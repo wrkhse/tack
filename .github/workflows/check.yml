@@ -394,7 +394,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
       # The archive URL and its SHA-256 are pinned, so CI installs one immutable
       # tidy release and never pipes a download into a shell.
@@ -437,10 +436,9 @@ jobs:
               ;;
           esac
 
-      # A PR must not supply both the gate conditions and the proof that
-      # checks them. Run the proof from the base tree so a gate change and
-      # its proof land in two reviewed steps. Scoped to pull_request: on a
-      # push to main the checked-out main IS the authoritative proof.
+      # The proof's logic is pinned to the base commit; the workflow wiring
+      # that runs it is protected by the manager's merge guard. Scoped to
+      # pull_request: on a push to main the checked-out main IS the proof.
       - name: Pin gate proof to base commit
         if: github.event_name == 'pull_request'
         env:
@@ -448,10 +446,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
           git cat-file -e "${BASE_SHA}^{commit}"
-          git cat-file -e "${BASE_SHA}:.github/scripts/test-review-gate.sh"
-          git checkout "$BASE_SHA" -- .github/scripts/test-review-gate.sh
-          git status --short -- .github/scripts/test-review-gate.sh
+          gated_file=.github/scripts/test-review-gate.sh
+          # Notice before checkout: the base copy (not the PR's) is what runs.
+          git diff --quiet "$BASE_SHA" HEAD -- "$gated_file" || \
+            echo "::notice::this PR modifies the gate proof; the base copy runs"
+          # Fail closed: only the PR that adds the proof may fall back to HEAD.
+          add_status=$(git diff --name-status "$BASE_SHA" HEAD -- "$gated_file")
+          if git cat-file -e "$BASE_SHA:$gated_file" 2>/dev/null; then
+            git checkout "$BASE_SHA" -- "$gated_file"
+          elif [ "$add_status" = "A"$'\t'"$gated_file" ]; then
+            git cat-file -e "$BASE_SHA:$gated_file" || git checkout HEAD -- "$gated_file"
+          else
+            echo '::error::gate proof absent from base and not added by this PR; refusing HEAD fallback'
+            exit 1
+          fi
 
       - name: Prove review gate step conditions
         shell: bash

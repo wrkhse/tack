@@ -5,6 +5,11 @@ set -euo pipefail
 # complementary. The if: expressions are READ from the discovered workflow,
 # never hardcoded here: a new or edited token survives translation and fails
 # the proof instead of being silently accepted.
+#
+# The proof's logic is pinned to the base commit; the workflow wiring that
+# runs it is protected by the manager's merge guard.
+# The Enforce step's run is pinned too; its verdict logic is covered by
+# test-enforce-verdict.sh.
 root=$(cd "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 
 tmp=$(mktemp -d)
@@ -118,16 +123,26 @@ require_condition() {
   fi
 }
 
+# The Enforce step is named differently across the family; resolve it from
+# the workflow so one byte-identical script serves every repo.
+if grep -qF -- '- name: Enforce posted review verdict' "$workflow"; then
+  enforce_step='Enforce posted review verdict'
+elif grep -qF -- '- name: Enforce review verdict' "$workflow"; then
+  enforce_step='Enforce review verdict'
+else
+  printf 'FAIL: no Enforce review verdict step in the review workflow\n' >&2
+  exit 1
+fi
 post_cond=$(extract_step_field 'Post review' if)
-enforce_cond=$(extract_step_field 'Enforce posted review verdict' if)
+enforce_cond=$(extract_step_field "$enforce_step" if)
 failclosed_cond=$(extract_step_field 'Require a fresh posted review' if)
 
 require_condition 'Post review' "$post_cond"
-require_condition 'Enforce posted review verdict' "$enforce_cond"
+require_condition "$enforce_step" "$enforce_cond"
 require_condition 'Require a fresh posted review' "$failclosed_cond"
 
 printf 'ok: extracted if: condition from "Post review"\n'
-printf 'ok: extracted if: condition from "Enforce posted review verdict"\n'
+printf 'ok: extracted if: condition from "%s"\n' "$enforce_step"
 printf 'ok: extracted if: condition from "Require a fresh posted review"\n'
 
 # ---------------------------------------------------------------------------
@@ -292,6 +307,18 @@ check_paths 'carried=false, post=success via fallback' true true false
 set_scenario false success true false false
 check_paths 'carried=false, post=success, core checks failed' true true false
 
+# A prerequisite failed: with always() false, every gate step that carries
+# always() is skipped. A step that drops always() would read true here and
+# fail this proof.
+set_scenario false skipped false
+always=false
+actual=$(translate "$post_cond")
+expect 'always=false - Post review' "$actual" false
+actual=$(translate "$enforce_cond")
+expect 'always=false - Enforce posted review verdict' "$actual" false
+actual=$(translate "$failclosed_cond")
+expect 'always=false - Require a fresh posted review' "$actual" false
+
 # ---------------------------------------------------------------------------
 # 5. Pin the fail-closed behavior itself, not just its step condition.
 # ---------------------------------------------------------------------------
@@ -328,20 +355,91 @@ fi
 printf 'ok: fail-closed step emits named error and exits 1\n'
 
 # ---------------------------------------------------------------------------
-# 6. continue-on-error would let a skipped gate read as a passing one, so
-#    neither the review job nor any of its steps may set it.
+# 6. continue-on-error would let a failed gate read as a passing one. All five
+#    family workflows have zero occurrences today, so the key is rejected
+#    anywhere in the workflow that owns the review job.
 # ---------------------------------------------------------------------------
 
-awk '
-  /^  review:/ { in_review = 1; print; next }
-  in_review && /^  [^[:space:]#]/ { exit }
-  in_review && /^[^[:space:]#]/ { exit }
-  in_review { print }
-' "$workflow" > "$tmp/review-job.yml"
-
-if grep -qE 'continue-on-error:[[:space:]]*true' "$tmp/review-job.yml"; then
-  printf 'FAIL: review job or a gate step uses continue-on-error\n' >&2
+if grep -qF 'continue-on-error:' "$workflow"; then
+  printf 'FAIL: continue-on-error is set in %s\n' "$(basename "$workflow")" >&2
   exit 1
 fi
 
-printf 'ok: no continue-on-error in review job\n'
+printf 'ok: no continue-on-error in %s\n' "$(basename "$workflow")"
+
+# ---------------------------------------------------------------------------
+# 7. The wiring that runs the proof must not be skippable from a PR: the pin
+#    step runs only for pull requests, and the proof step has no if: at all.
+#    Both are read from the workflow, so an edit that changes either fails.
+# ---------------------------------------------------------------------------
+
+# A named step's single-line if: value from anywhere in the workflow. Empty
+# output means the step has no if:. A folded if: block yields ">-".
+step_if() {
+  awk -v want="$1" '
+    function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+    /^[[:space:]]*-[[:space:]]+(name|uses|run|id):/ {
+      if (seen) exit
+      seen = 0
+      if ($0 ~ /-[[:space:]]*name:/) {
+        label = $0
+        sub(/^[[:space:]]*-[[:space:]]*name:[[:space:]]*/, "", label)
+        if (trim(label) == want) seen = 1
+      }
+      next
+    }
+    seen && /^[[:space:]]*if:/ {
+      v = $0
+      sub(/^[[:space:]]*if:[[:space:]]*/, "", v)
+      print trim(v)
+      exit
+    }
+  ' "$workflow"
+}
+
+pin_if=$(step_if 'Pin gate proof to base commit')
+if [ "$pin_if" != "github.event_name == 'pull_request'" ]; then
+  printf 'FAIL: pin step if: must be exactly github.event_name == '\''pull_request'\'' (got %s)\n' "$pin_if" >&2
+  exit 1
+fi
+printf 'ok: pin step runs only on pull requests\n'
+
+proof_if=$(step_if 'Prove review gate step conditions')
+if [ -n "$proof_if" ]; then
+  printf 'FAIL: proof step must have no if: condition (got %s)\n' "$proof_if" >&2
+  exit 1
+fi
+printf 'ok: proof step has no if: condition\n'
+
+# ---------------------------------------------------------------------------
+# 8. The Enforce step's run must invoke the base-pinned script exactly. A
+#    no-op, an extra '|| true', or 'set +e' would swallow a FIX FIRST verdict
+#    while the conditions above still pass. The verdict logic itself is
+#    covered by test-enforce-verdict.sh in the review job's gather-test.
+# ---------------------------------------------------------------------------
+
+enforce_run=$(extract_step_field "$enforce_step" run)
+if [ "$enforce_run" != 'bash .github/scripts/enforce-review-verdict.sh' ]; then
+  printf 'FAIL: Enforce step run must be exactly bash .github/scripts/enforce-review-verdict.sh (got %s)\n' "$enforce_run" >&2
+  exit 1
+fi
+printf 'ok: Enforce step runs the pinned enforce script exactly\n'
+
+# ---------------------------------------------------------------------------
+# 9. Every gate step's if: must carry always(); otherwise a failed
+#    prerequisite skips the step and can leave the merge gate open.
+# ---------------------------------------------------------------------------
+
+for entry in \
+  "Post review|$post_cond" \
+  "$enforce_step|$enforce_cond" \
+  "Require a fresh posted review|$failclosed_cond"
+do
+  name=${entry%%|*}
+  cond=${entry#*|}
+  if [[ "$cond" != *"always()"* ]]; then
+    printf 'FAIL: %s if: must contain always()\n' "$name" >&2
+    exit 1
+  fi
+done
+printf 'ok: all gate steps require always()\n'
