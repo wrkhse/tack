@@ -128,7 +128,6 @@ impl HostTransport {
             }
             Err(error) => {
                 self.failed = true;
-                drop(self.stream.take());
                 Err(error)
             }
         }
@@ -137,7 +136,10 @@ impl HostTransport {
     /// Run one validated call on the stream opened by `connect()`.
     fn call_once(&mut self, request: &str, deadline: Instant) -> Result<String, StallError> {
         let id = request_id(request)?;
-        let reader = self.stream.as_mut().ok_or(StallError::Malformed)?;
+        let reader = self
+            .stream
+            .as_mut()
+            .ok_or_else(|| StallError::Io("host not connected".to_owned()))?;
         let broker = self.broker.as_deref();
         let timeout = remaining(deadline)?;
         set_timeouts(reader.get_mut(), timeout)?;
@@ -188,7 +190,8 @@ impl HostTransport {
     /// Connect and finish the single `host.start` exchange.
     ///
     /// The reader is kept only once barn has answered with a matching id and a
-    /// stall name. `call` latches the transport on any failure.
+    /// stall name. `connect` latches startup failures; `call` latches call
+    /// failures.
     fn handshake(&mut self, deadline: Instant) -> Result<(), StallError> {
         let connect_budget = remaining(deadline)?;
         let connected = connect_bounded(&self.endpoint.socket_path, connect_budget)?;
@@ -1460,7 +1463,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_slow_stall_start_does_not_spend_the_call_budget() {
+    async fn a_start_delay_does_not_spend_the_call_budget_after_connect() {
         let dir = TempDir::new();
         let socket = dir.path().join("host.sock");
         let host = slow_start_host(&socket, Duration::from_millis(150));
@@ -1532,7 +1535,7 @@ mod tests {
 
         assert_eq!(
             tokio::task::block_in_place(|| transport.call(CALL_FRAME, deadline)),
-            Err(StallError::Malformed)
+            Err(StallError::Io("host not connected".to_owned()))
         );
         assert_eq!(
             tokio::task::block_in_place(|| transport.call(CALL_FRAME, deadline)),

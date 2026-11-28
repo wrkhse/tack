@@ -1317,7 +1317,7 @@ sleep 5"#
         });
         // The marker must be due after the two-second host startup deadline.
         let script = Script::new(&format!(
-            r#"( sleep 3; touch "$(dirname "$0")/marker" ) &
+            r#"( sleep 4; touch "$(dirname "$0")/marker" ) &
 echo '{endpoint}'
 sleep 5"#
         ));
