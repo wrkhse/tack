@@ -29,6 +29,7 @@ An abstraction is justified only when it removes concepts from the caller's ment
 
 ## Project Rules
 
+- Run `git config core.hooksPath .githooks` once per clone; worktrees share it.
 - Make invalid decisions difficult to express through strict APIs and hard module boundaries.
 - Keep protocol packages limited to contracts, serialization, and protocol invariants.
 - Keep runtime packages independent of concrete providers; assemble implementations at composition roots.

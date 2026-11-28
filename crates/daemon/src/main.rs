@@ -15,7 +15,7 @@ use tack_daemon::control;
 use tack_daemon::grants::{Grants, MAX_CALLS, MAX_NAME_BYTES};
 use tack_daemon::host_transport::{ControlBroker, HostEndpoint, HostTransport};
 use tack_daemon::pipe::{self, PipeError};
-use tack_daemon::stall::{Clock, StallClient, SystemClock};
+use tack_daemon::stall::{Clock, StallClient, StallError, SystemClock};
 use tack_daemon::transport::{TransportError, bind};
 use tack_daemon::{
     ERR_SOCKET_MISMATCH, EXIT_ENGINE, EXIT_LOCK_BUSY, EXIT_USAGE, SOCKET_NAME, STALL_STARTUP_MS,
@@ -513,11 +513,14 @@ fn launch_stall_with(
     let deadline = SystemClock.deadline(Duration::from_millis(STALL_STARTUP_MS));
     let mut client =
         launch_from_child(&mut child, deadline, broker).map_err(|error| error.to_string())?;
-    let ready = SystemClock.deadline(Duration::from_millis(STALL_STARTUP_MS));
-
-    if let Err(error) = client.transport_mut().connect(ready) {
+    if let Err(error) = client.transport_mut().connect() {
         kill_and_wait(&mut child);
-        return Err(unavailable(&error.to_string()));
+        let reason = match error {
+            StallError::Io(reason) => reason,
+            other => other.to_string(),
+        };
+
+        return Err(unavailable(&reason));
     }
 
     Ok(Stall::Host { client, child })
@@ -1281,6 +1284,58 @@ sleep 5"#
             an_error_line_timeout_reaps_the_helper_group();
             a_child_without_a_stdout_pipe_is_reaped();
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_host_that_never_answers_host_start_is_a_named_launch_denial() {
+        use std::io::BufRead;
+        use std::os::unix::net::UnixListener;
+
+        let scratch = Script::new("exit 0");
+        let socket = scratch.0.join("host.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let host = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(4)))
+                .unwrap();
+            let mut reader = BufReader::new(stream);
+            let mut line = String::new();
+
+            reader.read_line(&mut line).unwrap();
+            let start: serde_json::Value = serde_json::from_str(line.trim_end()).unwrap();
+            assert_eq!(start["method"].as_str(), Some("host.start"));
+
+            line.clear();
+            assert_eq!(reader.read_line(&mut line).unwrap(), 0);
+        });
+
+        let endpoint = serde_json::json!({
+            "protocol": 1,
+            "socket_path": socket,
+            "token": "t",
+        });
+        // The marker must be due after the two-second host startup deadline.
+        let script = Script::new(&format!(
+            r#"( sleep 3; touch "$(dirname "$0")/marker" ) &
+echo '{endpoint}'
+sleep 5"#
+        ));
+        let override_bin = script.0.join("barn").to_string_lossy().into_owned();
+        let plugin = std::env::temp_dir();
+        let state = script.0.join("state");
+
+        let result = tokio::task::block_in_place(|| {
+            launch_stall_with(Some(&override_bin), &plugin, &state, test_broker()).map(|_| ())
+        });
+
+        assert_eq!(
+            result,
+            Err("tack: plugin unavailable: stall_startup_timeout".to_owned())
+        );
+        host.join().unwrap();
+        thread::sleep(Duration::from_millis(1500));
+        assert!(!script.marker().exists());
     }
 
     #[tokio::test(flavor = "multi_thread")]
