@@ -23,7 +23,7 @@ use tokio::time::timeout;
 
 use crate::{
     STALL_STARTUP_MS, STALL_STARTUP_TIMEOUT,
-    stall::{StallError, Transport},
+    stall::{Clock, StallError, SystemClock, Transport},
 };
 
 /// The two plain values barn supplies at stall start: the path of its host
@@ -117,7 +117,9 @@ impl HostTransport {
     /// # Errors
     ///
     /// Returns the handshake failure when barn cannot authenticate.
-    pub fn connect(&mut self, deadline: Instant) -> Result<(), StallError> {
+    pub fn connect(&mut self) -> Result<(), StallError> {
+        let deadline = SystemClock.deadline(self.startup);
+
         match self.handshake(deadline) {
             Ok(()) => Ok(()),
             Err(StallError::Timeout) => {
@@ -126,35 +128,18 @@ impl HostTransport {
             }
             Err(error) => {
                 self.failed = true;
-                drop(self.stream.take());
                 Err(error)
             }
         }
     }
 
-    /// Run one validated call on the connection, opening it on first use.
-    fn call_once(&mut self, request: &str, mut deadline: Instant) -> Result<String, StallError> {
+    /// Run one validated call on the stream opened by `connect()`.
+    fn call_once(&mut self, request: &str, deadline: Instant) -> Result<String, StallError> {
         let id = request_id(request)?;
-        let call_budget = deadline
-            .checked_duration_since(Instant::now())
-            .unwrap_or(Duration::ZERO);
-
-        if self.stream.is_none() {
-            let startup = Instant::now()
-                .checked_add(self.startup)
-                .unwrap_or_else(Instant::now);
-
-            self.handshake(startup).map_err(|error| match error {
-                StallError::Timeout => StallError::Io(STALL_STARTUP_TIMEOUT.to_owned()),
-                other => other,
-            })?;
-
-            deadline = Instant::now()
-                .checked_add(call_budget)
-                .unwrap_or_else(Instant::now);
-        }
-
-        let reader = self.stream.as_mut().ok_or(StallError::Malformed)?;
+        let reader = self
+            .stream
+            .as_mut()
+            .ok_or_else(|| StallError::Io("host not connected".to_owned()))?;
         let broker = self.broker.as_deref();
         let timeout = remaining(deadline)?;
         set_timeouts(reader.get_mut(), timeout)?;
@@ -205,7 +190,8 @@ impl HostTransport {
     /// Connect and finish the single `host.start` exchange.
     ///
     /// The reader is kept only once barn has answered with a matching id and a
-    /// stall name. `call` latches the transport on any failure.
+    /// stall name. `connect` latches startup failures; `call` latches call
+    /// failures.
     fn handshake(&mut self, deadline: Instant) -> Result<(), StallError> {
         let connect_budget = remaining(deadline)?;
         let connected = connect_bounded(&self.endpoint.socket_path, connect_budget)?;
@@ -1342,6 +1328,7 @@ mod tests {
 
         let endpoint = HostEndpoint::new(socket, TOKEN.to_owned());
         let mut transport = HostTransport::new(endpoint);
+        tokio::task::block_in_place(|| transport.connect()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
 
         assert_eq!(
@@ -1358,6 +1345,7 @@ mod tests {
         let host = fake_host(&socket, "{}");
         let endpoint = HostEndpoint::new(socket, TOKEN.to_owned());
         let mut transport = HostTransport::new(endpoint);
+        tokio::task::block_in_place(|| transport.connect()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
 
         assert_eq!(
@@ -1375,6 +1363,7 @@ mod tests {
         let host = fake_host(&socket, reply);
         let endpoint = HostEndpoint::new(socket, TOKEN.to_owned());
         let mut transport = HostTransport::new(endpoint);
+        tokio::task::block_in_place(|| transport.connect()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
 
         assert_eq!(
@@ -1392,6 +1381,7 @@ mod tests {
         let host = fake_host(&socket, reply);
         let endpoint = HostEndpoint::new(socket, TOKEN.to_owned());
         let mut transport = HostTransport::new(endpoint);
+        tokio::task::block_in_place(|| transport.connect()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
 
         assert_eq!(
@@ -1432,6 +1422,7 @@ mod tests {
 
         let endpoint = HostEndpoint::new(socket, TOKEN.to_owned());
         let mut transport = HostTransport::new(endpoint);
+        tokio::task::block_in_place(|| transport.connect()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         let oversize = "x".repeat(MAX_LINE_BYTES);
 
@@ -1459,7 +1450,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(5);
 
         assert_eq!(
-            tokio::task::block_in_place(|| transport.call(CALL_FRAME, deadline)),
+            tokio::task::block_in_place(|| transport.connect()),
             Err(StallError::Malformed)
         );
         assert_eq!(
@@ -1472,12 +1463,13 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_slow_stall_start_does_not_spend_the_call_budget() {
+    async fn a_start_delay_does_not_spend_the_call_budget_after_connect() {
         let dir = TempDir::new();
         let socket = dir.path().join("host.sock");
         let host = slow_start_host(&socket, Duration::from_millis(150));
         let endpoint = HostEndpoint::new(socket, TOKEN.to_owned());
         let mut transport = HostTransport::new(endpoint);
+        tokio::task::block_in_place(|| transport.connect()).unwrap();
         let deadline = Instant::now() + Duration::from_millis(100);
 
         assert_eq!(
@@ -1522,7 +1514,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_millis(100);
 
         assert_eq!(
-            tokio::task::block_in_place(|| transport.call(CALL_FRAME, deadline)),
+            tokio::task::block_in_place(|| transport.connect()),
             Err(StallError::Io("stall_startup_timeout".to_owned()))
         );
         assert_eq!(
@@ -1531,6 +1523,24 @@ mod tests {
         );
 
         host.join().unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_call_without_a_stream_fails_closed() {
+        let dir = TempDir::new();
+        let socket = dir.path().join("missing.sock");
+        let endpoint = HostEndpoint::new(socket, TOKEN.to_owned());
+        let mut transport = HostTransport::new(endpoint);
+        let deadline = Instant::now() + Duration::from_secs(5);
+
+        assert_eq!(
+            tokio::task::block_in_place(|| transport.call(CALL_FRAME, deadline)),
+            Err(StallError::Io("host not connected".to_owned()))
+        );
+        assert_eq!(
+            tokio::task::block_in_place(|| transport.call(CALL_FRAME, deadline)),
+            Err(StallError::Io("host handshake failed; no retry".into()))
+        );
     }
 
     // A fake host that finishes host.start, then closes before answering the
@@ -1571,6 +1581,7 @@ mod tests {
         let host = mid_call_failure_host(&socket, checked);
         let endpoint = HostEndpoint::new(socket, TOKEN.to_owned());
         let mut transport = HostTransport::new(endpoint);
+        tokio::task::block_in_place(|| transport.connect()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
 
         assert_eq!(
@@ -1797,6 +1808,7 @@ mod tests {
         let host = fake_host(&socket, reply);
         let endpoint = HostEndpoint::new(socket, TOKEN.to_owned());
         let mut transport = HostTransport::new(endpoint);
+        tokio::task::block_in_place(|| transport.connect()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
 
         assert_eq!(
@@ -1872,6 +1884,7 @@ mod tests {
         };
         let endpoint = HostEndpoint::new(socket, TOKEN.to_owned());
         let mut transport = HostTransport::with_broker(endpoint, Arc::new(broker));
+        tokio::task::block_in_place(|| transport.connect()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
 
         assert_eq!(
@@ -1983,6 +1996,7 @@ mod tests {
         };
         let endpoint = HostEndpoint::new(socket, TOKEN.to_owned());
         let mut transport = HostTransport::with_broker(endpoint, Arc::new(broker));
+        tokio::task::block_in_place(|| transport.connect()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
 
         assert_eq!(
@@ -2007,6 +2021,7 @@ mod tests {
         };
         let endpoint = HostEndpoint::new(socket, TOKEN.to_owned());
         let mut transport = HostTransport::with_broker(endpoint, Arc::new(broker));
+        tokio::task::block_in_place(|| transport.connect()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
 
         assert_eq!(
