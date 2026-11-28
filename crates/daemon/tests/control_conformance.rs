@@ -26,7 +26,6 @@ use tack_protocol::wire::{
 
 const WAIT: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(10);
-const READY_WAIT: Duration = Duration::from_secs(10);
 const HARNESS_CALL: &str = r#"{"call":"navigate","input":{"target":"proof"}}"#;
 const HARNESS_REPLY: &str = "{\"result\":{\"reached\":\"harness\"}}\n";
 const GRANTS: &str = r#"{"grants":{"control-proof":{"control":{"calls":["navigate"]}}}}"#;
@@ -285,49 +284,37 @@ fn wait_for_socket(socket: &Path) -> UnixStream {
     }
 }
 
-/// Wait for a cold stall to leave its startup window. An unknown tool name
-/// is refused without reaching any plugin, so this cannot touch the harness.
+/// Wait for a cold stall to leave its startup window. The ready tool replies
+/// without reaching any plugin, so this cannot touch the harness.
 fn wait_until_ready(socket: &Path) {
-    let deadline = Instant::now()
-        .checked_add(READY_WAIT)
-        .unwrap_or_else(Instant::now);
+    let mut stream = wait_for_socket(socket);
+    stream.set_read_timeout(Some(WAIT)).unwrap();
+    stream.set_write_timeout(Some(WAIT)).unwrap();
 
-    loop {
-        let mut stream = wait_for_socket(socket);
-        stream.set_read_timeout(Some(WAIT)).unwrap();
-        stream.set_write_timeout(Some(WAIT)).unwrap();
+    let request = Request::Tool {
+        id: 999,
+        version: PROTOCOL_VERSION,
+        name: "ready".to_owned(),
+        input: json!({}),
+    };
+    stream.write_all(&encode_line(&request).unwrap()).unwrap();
+    stream.flush().unwrap();
 
-        let request = Request::Tool {
+    let mut reader = BufReader::new(stream);
+    let line = read_line(&mut reader).unwrap().expect("the daemon replied");
+    let reply: Reply = serde_json::from_slice(&line).unwrap();
+
+    assert_eq!(
+        reply,
+        Reply::Tool {
             id: 999,
             version: PROTOCOL_VERSION,
-            name: "__readiness_probe__".to_owned(),
-            input: json!({}),
-        };
-        stream.write_all(&encode_line(&request).unwrap()).unwrap();
-        stream.flush().unwrap();
-
-        let mut reader = BufReader::new(stream);
-        let line = read_line(&mut reader).unwrap().expect("the daemon replied");
-        let reply: Reply = serde_json::from_slice(&line).unwrap();
-
-        let warming_up = reply
-            == Reply::Error {
-                id: 999,
-                version: PROTOCOL_VERSION,
-                error: ReplyError::DaemonError,
-                message: "timeout".to_owned(),
-            };
-
-        if !warming_up {
-            return;
+            content: vec![Content {
+                kind: "text".to_owned(),
+                text: "ready".to_owned(),
+            }],
         }
-
-        assert!(
-            Instant::now() < deadline,
-            "the stall never became ready: timeout"
-        );
-        thread::sleep(POLL);
-    }
+    );
 }
 
 fn tool_reply(socket: &Path) -> Reply {
