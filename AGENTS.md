@@ -2,7 +2,7 @@
 
 ## Setup
 
-Run `git config core.hooksPath .githooks` once per clone; worktrees share it.
+See the one-time local setup in [CONTRIBUTING.md](CONTRIBUTING.md#one-time-local-setup).
 
 ## Sources
 

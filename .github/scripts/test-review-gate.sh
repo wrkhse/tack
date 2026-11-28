@@ -190,8 +190,11 @@ EOF
 
 set_scenario() {
   # $1 = carried (true|false), $2 = post outcome (success|failure|skipped),
-  # $3 = primary produced a usable review (true|false)
+  # $3 = primary produced a usable review (true|false),
+  # $4 = fallback produced a usable review (default false),
+  # $5 = core checks outcome == success (default true)
   local carried="$1" post="$2" primary_ok="$3"
+  local fallback_ok="${4:-false}" core_checks_ok="${5:-true}"
 
   always=true
 
@@ -219,9 +222,19 @@ set_scenario() {
     primary_failed_eq_false=false
   fi
 
-  fallback_eq_success=false
-  fallback_failed_eq_false=false
-  core_checks_eq_success=true
+  if [ "$fallback_ok" = true ]; then
+    fallback_eq_success=true
+    fallback_failed_eq_false=true
+  else
+    fallback_eq_success=false
+    fallback_failed_eq_false=false
+  fi
+
+  if [ "$core_checks_ok" = true ]; then
+    core_checks_eq_success=true
+  else
+    core_checks_eq_success=false
+  fi
 }
 
 expect() {
@@ -267,6 +280,17 @@ check_paths 'carried=false, post=failure' false false true
 
 set_scenario false skipped false
 check_paths 'carried=false, post=skipped' false false true
+
+# The fallback attempt, not the primary, produced the usable review: Post
+# review must still run, so Enforce runs and fail-closed stays off.
+set_scenario false success false true
+check_paths 'carried=false, post=success via fallback' true true false
+
+# Core checks failed but a fresh review was posted: tack's step conditions
+# do not gate on core checks, so the posted verdict is still enforced. Pin
+# this so a future edit that adds a core_checks conjunct fails the proof.
+set_scenario false success true false false
+check_paths 'carried=false, post=success, core checks failed' true true false
 
 # ---------------------------------------------------------------------------
 # 5. Pin the fail-closed behavior itself, not just its step condition.
