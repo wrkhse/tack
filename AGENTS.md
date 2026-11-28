@@ -1,5 +1,9 @@
 # Agent Instructions
 
+## Setup
+
+See the one-time local setup in [CONTRIBUTING.md](CONTRIBUTING.md#one-time-local-setup).
+
 ## Sources
 
 - **Code:** Before writing, modifying, refactoring, reviewing, or debugging code, load and apply the global `code-discipline` skill and its active language reference.
