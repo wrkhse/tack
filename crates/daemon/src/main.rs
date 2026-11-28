@@ -1334,7 +1334,7 @@ sleep 5"#
             Err("tack: plugin unavailable: stall_startup_timeout".to_owned())
         );
         host.join().unwrap();
-        thread::sleep(Duration::from_millis(1500));
+        thread::sleep(Duration::from_millis(2700));
         assert!(!script.marker().exists());
     }
 
