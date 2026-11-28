@@ -134,7 +134,7 @@ impl HostTransport {
         }
     }
 
-    /// Run one validated call on the stream opened by connect().
+    /// Run one validated call on the stream opened by `connect()`.
     fn call_once(&mut self, request: &str, deadline: Instant) -> Result<String, StallError> {
         let id = request_id(request)?;
         let reader = self.stream.as_mut().ok_or(StallError::Malformed)?;
