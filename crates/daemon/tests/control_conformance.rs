@@ -284,8 +284,9 @@ fn wait_for_socket(socket: &Path) -> UnixStream {
     }
 }
 
-/// Wait for a cold stall to leave its startup window. The ready tool replies
-/// without reaching any plugin, so this cannot touch the harness.
+/// Wait for a cold stall to leave its startup window. The ready tool is
+/// dispatched to the fixture plugin, whose body makes no control call, so
+/// this cannot touch the harness.
 fn wait_until_ready(socket: &Path) {
     let mut stream = wait_for_socket(socket);
     stream.set_read_timeout(Some(WAIT)).unwrap();
