@@ -394,6 +394,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       # The archive URL and its SHA-256 are pinned, so CI installs one immutable
       # tidy release and never pipes a download into a shell.
@@ -435,6 +436,22 @@ jobs:
               exit "$status"
               ;;
           esac
+
+      # A PR must not supply both the gate conditions and the proof that
+      # checks them. Run the proof from the base tree so a gate change and
+      # its proof land in two reviewed steps. Scoped to pull_request: on a
+      # push to main the checked-out main IS the authoritative proof.
+      - name: Pin gate proof to base commit
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git cat-file -e "${BASE_SHA}^{commit}"
+          git cat-file -e "${BASE_SHA}:.github/scripts/test-review-gate.sh"
+          git checkout "$BASE_SHA" -- .github/scripts/test-review-gate.sh
+          git status --short -- .github/scripts/test-review-gate.sh
 
       - name: Prove review gate step conditions
         shell: bash
