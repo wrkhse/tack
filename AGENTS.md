@@ -34,7 +34,7 @@ An abstraction is justified only when it removes concepts from the caller's ment
 - Explain and obtain approval before adding a production dependency.
 - Do not modify a quality gate, suppression, test, or health floor merely to make a change pass.
 
-For tack Rust code, use Cargo with the pinned 1.100 toolchain. cargo fmt --all, cargo clippy --workspace --all-targets -- -D warnings and cargo test --workspace gate every change. JavaScript is generated output only; Node/Bun appear only to run OpenCode in end-to-end checks, never in the build toolchain.
+For tack Rust code, use Cargo with the pinned 1.100 toolchain. cargo fmt --all, cargo clippy --workspace --all-targets --features tack_daemon/control-conformance -- -D warnings and cargo test --workspace gate every change. The control-conformance proof runs separately with `cargo test -p tack_daemon --features control-conformance --test control_conformance` against a real barn (TACK_BARN_BIN), which CI's e2e job does. JavaScript is generated output only; Node/Bun appear only to run OpenCode in end-to-end checks, never in the build toolchain.
 
 ## Work
 
