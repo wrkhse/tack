@@ -1,5 +1,9 @@
 # Agent Instructions
 
+## Setup
+
+Run `git config core.hooksPath .githooks` once per clone; worktrees share it.
+
 ## Sources
 
 - **Code:** Before writing, modifying, refactoring, reviewing, or debugging code, load and apply the global `code-discipline` skill and its active language reference.
