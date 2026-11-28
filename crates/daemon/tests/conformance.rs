@@ -112,7 +112,10 @@ fn call_with_reply(reply: &str) -> Result<String, StallError> {
     let (result_tx, result_rx) = mpsc::channel();
     let worker = thread::spawn(move || {
         let _guard = handle.enter();
-        let outcome = tokio::task::block_in_place(|| transport.call(CALL_FRAME, deadline));
+        let outcome = tokio::task::block_in_place(|| {
+            transport.connect()?;
+            transport.call(CALL_FRAME, deadline)
+        });
         let _ = result_tx.send(outcome);
     });
 
