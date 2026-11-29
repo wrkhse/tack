@@ -697,12 +697,12 @@ if [ "$changed_status" -ne 1 ]; then
     "$changed_status" >&2
   exit 1
 fi
-[ "$(grep -F 'FAIL: base-reset if: must be exactly' \
-  "$tmp/reset-if-changed.out" | head -1)" = \
-  "FAIL: base-reset if: must be exactly" ] || {
-  printf 'FAIL: wrong named error for a changed reset if:\n' >&2
-  exit 1
-}
+first_fail=$(grep -F 'FAIL:' "$tmp/reset-if-changed.out" | head -1)
+case "$first_fail" in
+  'FAIL: base-reset if: must be exactly'*) ;;
+  *) printf 'FAIL: wrong named error for a changed reset if:\n' >&2
+     exit 1 ;;
+esac
 
 mutate_reset_if missing "$tmp/reset-if-missing"
 missing_status=0
@@ -713,12 +713,12 @@ if [ "$missing_status" -ne 1 ]; then
     "$missing_status" >&2
   exit 1
 fi
-[ "$(grep -F 'FAIL: base-reset if: must be exactly' \
-  "$tmp/reset-if-missing.out" | head -1)" = \
-  "FAIL: base-reset if: must be exactly" ] || {
-  printf 'FAIL: wrong named error for a missing reset if:\n' >&2
-  exit 1
-}
+first_fail=$(grep -F 'FAIL:' "$tmp/reset-if-missing.out" | head -1)
+case "$first_fail" in
+  'FAIL: base-reset if: must be exactly'*) ;;
+  *) printf 'FAIL: wrong named error for a missing reset if:\n' >&2
+     exit 1 ;;
+esac
 printf 'ok: changed and missing reset if: both fail the proof\n'
 
 printf 'ok: Enforce step keys and shell are restricted\n'
