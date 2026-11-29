@@ -145,10 +145,11 @@ review_step_order() {
   awk '
     /^  review:/ { in_review = 1; next }
     in_review && /^  [^[:space:]#]/ { exit }
-    in_review && /^[[:space:]]*-[[:space:]]*name:/ {
+    in_review && /^[[:space:]]*-[[:space:]]/ {
       label = $0
-      sub(/^[[:space:]]*-[[:space:]]*name:[[:space:]]*/, "", label)
+      sub(/^[[:space:]]*-[[:space:]]*/, "", label)
       sub(/[[:space:]]*$/, "", label)
+      if (label ~ /^name:[[:space:]]*/) { sub(/^name:[[:space:]]*/, "", label) }
       print label
     }
   ' "$workflow"
@@ -547,9 +548,17 @@ printf 'ok: base-reset runs only on pull requests\n'
 
 order_file="$tmp/review-step-order.txt"
 review_step_order > "$order_file"
+# 'Verify proof wiring' is the SINGLE permitted step between the base reset
+# and the proof: it runs the base-pinned verifier that checks this workflow.
+# Any other step, named or unnamed, fails closed below.
 next_step=$(awk -v want="$reset_name" '
   $0 == want { getline nxt; print (nxt == "" ? "<none>" : nxt); exit }
 ' "$order_file")
+if [ "$next_step" = 'Verify proof wiring' ]; then
+  next_step=$(awk -v want='Verify proof wiring' '
+    $0 == want { getline nxt; print (nxt == "" ? "<none>" : nxt); exit }
+  ' "$order_file")
+fi
 if [ "$next_step" != 'Prove review gate step conditions' ]; then
   printf 'FAIL: a step runs between the base reset and the proof: %s\n' "$next_step" >&2
   exit 1
@@ -806,15 +815,14 @@ make_proof_fixture "$tmp/step-between"
 awk -v reset='Pin review scripts to the base commit' -v proof='Prove review gate step conditions' '
   $0 ~ ("^[[:space:]]*-[[:space:]]*name:[[:space:]]*" reset "[[:space:]]*$") { in_reset = 1 }
   in_reset && $0 ~ ("^[[:space:]]*-[[:space:]]*name:[[:space:]]*" proof "[[:space:]]*$") {
-    print "      - name: Restore head scripts"
+    print "      - run: git checkout HEAD -- .github/scripts"
     print "        shell: bash"
-    print "        run: git checkout HEAD -- .github/scripts"
     in_reset = 0
   }
   { print }
 ' "$workflow" > "$tmp/step-between/.github/workflows/check.yml"
 expect_fixture_fail step-between "$tmp/step-between" \
-  'FAIL: a step runs between the base reset and the proof: Restore head scripts'
+  'FAIL: a step runs between the base reset and the proof: run: git checkout HEAD -- .github/scripts'
 
 # Commenting out the whole-tree removal leaves no executable rm -rf line.
 make_proof_fixture "$tmp/comment-reset"

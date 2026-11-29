@@ -486,12 +486,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify proof wiring
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        shell: bash
-        run: bash .github/scripts/verify-proof-wiring.sh
       # A PR must not supply the scripts that judge it. A full fetch keeps the
       # base tree local, so pinning needs no write credential on the remote.
       - name: Pin review scripts to the base commit
@@ -534,6 +528,12 @@ jobs:
             fi
           done
           git status --short -- .github/scripts
+      - name: Verify proof wiring
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: bash .github/scripts/verify-proof-wiring.sh
       - name: Prove review gate step conditions
         shell: bash
         run: bash .github/scripts/test-review-gate.sh

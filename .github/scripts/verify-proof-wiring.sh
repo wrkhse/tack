@@ -129,16 +129,21 @@ if grep -q 'continue-on-error:' "$tmp/wiring-block"; then
   exit 1
 fi
 
-# 6. The proof must be the immediately following step after the reset. Every
-# step opener counts, including unnamed "- run:" and "- uses:" steps.
-next_step=''
+# 6. The proof must follow the reset, with exactly one permitted step between
+# them: 'Verify proof wiring' runs this base-pinned verifier, so the allowance
+# is deliberate and bounded. Every other step opener counts, including an
+# unnamed "- run:" or "- uses:" step, and fails closed.
+verify_re='^[[:space:]]*-[[:space:]]*name:[[:space:]]*Verify proof wiring[[:space:]]*$'
+next_line=''
 for n in $(grep -nE "$step_re" "$tmp/head.yml" | cut -d: -f1 || true); do
-  if [ "$n" -gt "$reset_line" ]; then
-    next_step=$n
-    break
-  fi
+  if [ "$n" -gt "$reset_line" ]; then next_line=$n; break; fi
 done
-if [ "$next_step" != "$proof_line" ]; then
+if [ -n "$next_line" ] && awk -v n="$next_line" 'NR == n { print; exit }' "$tmp/head.yml" | grep -qE "$verify_re"; then
+  for n in $(grep -nE "$step_re" "$tmp/head.yml" | cut -d: -f1 || true); do
+    if [ "$n" -gt "$next_line" ]; then next_line=$n; break; fi
+  done
+fi
+if [ "$next_line" != "$proof_line" ]; then
   printf 'FAIL: a step sits between the base reset and the proof\n' >&2
   exit 1
 fi
