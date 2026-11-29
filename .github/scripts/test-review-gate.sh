@@ -510,19 +510,25 @@ fi
 
 printf 'ok: fail-closed step emits named error and exits 1\n'
 
-# 6. continue-on-error: true on a review-job step can turn a failed gate into
-# a passing one. Only the true value matters, and only in the review job:
-# absent, false, comments and other jobs are benign and must pass.
+# 6. continue-on-error: true on any required job can turn a failed check into
+# a passing one. Scan EVERY job; the allowlist of non-gating jobs is empty
+# today. Absent, false and commented text remain benign.
 if awk '
-  /^  review:[ \t]*$/ { in_review = 1; next }
-  in_review && /^  [^[:space:]#]/ { exit }
-  in_review && /^[[:space:]]*continue-on-error:[[:space:]]*true[[:space:]]*$/ { bad = 1; exit }
-  END { exit !bad }
-' "$workflow"; then
-  printf 'FAIL: a review job step sets continue-on-error: true\n' >&2
+  BEGIN { allow[""] = 1 }
+  /^  [A-Za-z0-9_-]+:[ \t]*$/ {
+    job = $0
+    sub(/^  /, "", job); sub(/:[ \t]*$/, "", job)
+    next
+  }
+  /^[[:space:]]*continue-on-error:[[:space:]]*true[[:space:]]*$/ {
+    if (!(job in allow)) { bad = job; exit }
+  }
+  END { if (bad != "") { print bad; exit 0 } exit 1 }
+' "$workflow" > "$tmp/coe-job"; then
+  printf 'FAIL: continue-on-error: true is set in job %s\n' "$(cat "$tmp/coe-job")" >&2
   exit 1
 fi
-printf 'ok: no review job step sets continue-on-error: true\n'
+printf 'ok: no job sets continue-on-error: true\n'
 
 # ---------------------------------------------------------------------------
 # 7. The proof must stay a single step in the review job, after the base
@@ -691,6 +697,42 @@ if awk '
   exit 1
 fi
 printf 'ok: base-reset run is validated on raw executable lines and rejects unguarded HEAD checkouts\n'
+
+allow_restored_from_head='.github/scripts/review-prompt.txt .github/scripts/enforce-review-verdict.sh .github/scripts/enforce-review-verdict.jq .github/scripts/test-enforce-verdict.sh .github/scripts/verify-proof-wiring.sh .github/scripts/check-review-output.sh .github/scripts/test-review-gate.sh .github/scripts/test-review-input-wiring.sh'
+# Structural proof of the reset: every script on disk after the reset must be
+# the base blob. A substring check cannot see git-show/cp/curl/heredoc writes;
+# comparing blobs can. Inert when the event has no base commit.
+pr_base_for_scripts=''
+if [ -n "$GITHUB_EVENT_PATH" ] && [ -f "$GITHUB_EVENT_PATH" ]; then
+  pr_base_for_scripts=$(jq -r '.pull_request.base.sha // empty' "$GITHUB_EVENT_PATH")
+fi
+if [ -n "$pr_base_for_scripts" ] \
+  && git cat-file -e "$pr_base_for_scripts^{commit}" 2>/dev/null; then
+  for path in "$root"/.github/scripts/*; do
+    [ -f "$path" ] || continue
+    rel=${path#"$root"/}
+    if git cat-file -e "$pr_base_for_scripts:$rel" 2>/dev/null; then
+      want_blob=$(git rev-parse "$pr_base_for_scripts:$rel")
+      got_blob=$(git hash-object "$path")
+      if [ "$want_blob" != "$got_blob" ]; then
+        printf 'FAIL: %s does not match the base blob after the reset\n' "$rel" >&2
+        exit 1
+      fi
+    else
+      case " $allow_restored_from_head " in
+        *" $rel "*) ;;
+        *) printf 'FAIL: %s is absent from base and not allowlisted\n' "$rel" >&2; exit 1 ;;
+      esac
+      want_blob=$(git rev-parse "HEAD:$rel" 2>/dev/null || true)
+      got_blob=$(git hash-object "$path")
+      if [ "$want_blob" != "$got_blob" ]; then
+        printf 'FAIL: %s does not match the HEAD blob after the allowlist restore\n' "$rel" >&2
+        exit 1
+      fi
+    fi
+  done
+fi
+printf 'ok: every .github/scripts file matches its base or allowlisted HEAD blob\n'
 
 proof_if=$(extract_step_field 'Prove review gate step conditions' if)
 if [ -n "$proof_if" ]; then
@@ -1149,12 +1191,132 @@ if [ "$continue_status" -ne 0 ]; then
     "$continue_status" >&2
   exit 1
 fi
-if ! grep -qxF 'ok: no review job step sets continue-on-error: true' \
+if ! grep -qxF 'ok: no job sets continue-on-error: true' \
   "$tmp/continue-on-error-false-pass.out"; then
   printf 'FAIL: continue-on-error false fixture missing exact ok line\n' >&2
   exit 1
 fi
 printf 'ok: continue-on-error false passes the narrowed check\n'
+
+# A git-show restore in the reset run cannot be seen by a substring check of
+# the run text; blob equality must still reject the script that differs from base.
+make_proof_fixture "$tmp/restore-git-show"
+(
+  cd "$tmp/restore-git-show"
+  git init -q
+  git config user.name 'Proof Fixture'
+  git config user.email 'proof-fixture@example.invalid'
+  git add .github
+  git -c commit.gpgsign=false commit -q -m 'base'
+)
+restore_show_base_sha=$(git -C "$tmp/restore-git-show" rev-parse HEAD)
+printf '# PR-supplied copy\n' >> "$tmp/restore-git-show/.github/scripts/test-review-gate.sh"
+(
+  cd "$tmp/restore-git-show"
+  git add .github
+  git -c commit.gpgsign=false commit -q -m 'head restores proof script'
+)
+restore_show_head_sha=$(git -C "$tmp/restore-git-show" rev-parse HEAD)
+if [ "$restore_show_head_sha" = "$restore_show_base_sha" ]; then
+  printf 'FAIL: restore-git-show fixture head equals base\n' >&2
+  exit 1
+fi
+awk '
+  /git status --short -- \.github\/scripts/ {
+    print
+    print "          git show HEAD:.github/scripts/test-review-gate.sh > .github/scripts/test-review-gate.sh"
+    next
+  }
+  { print }
+' "$workflow" > "$tmp/restore-git-show/.github/workflows/check.yml"
+printf '{"pull_request":{"base":{"sha":"%s"}}}' "$restore_show_base_sha" > "$tmp/restore-git-show-event.json"
+expect_git_fixture_fail restore-git-show \
+  "$tmp/restore-git-show" "$tmp/restore-git-show-event.json" \
+  'FAIL: .github/scripts/test-review-gate.sh does not match the base blob after the reset'
+
+# A cp restore of a PR-supplied script must be caught by blob equality even
+# though the reset run only shows a file copy, not a base checkout.
+make_proof_fixture "$tmp/restore-cp"
+(
+  cd "$tmp/restore-cp"
+  git init -q
+  git config user.name 'Proof Fixture'
+  git config user.email 'proof-fixture@example.invalid'
+  git add .github
+  git -c commit.gpgsign=false commit -q -m 'base'
+)
+restore_cp_base_sha=$(git -C "$tmp/restore-cp" rev-parse HEAD)
+printf '# PR-supplied copy\n' >> "$tmp/restore-cp/.github/scripts/test-review-gate.sh"
+printf '# PR-supplied copy\n' > "$tmp/pr-supplied.sh"
+(
+  cd "$tmp/restore-cp"
+  git add .github
+  git -c commit.gpgsign=false commit -q -m 'head restores proof script'
+)
+restore_cp_head_sha=$(git -C "$tmp/restore-cp" rev-parse HEAD)
+if [ "$restore_cp_head_sha" = "$restore_cp_base_sha" ]; then
+  printf 'FAIL: restore-cp fixture head equals base\n' >&2
+  exit 1
+fi
+awk '
+  /git status --short -- \.github\/scripts/ {
+    print
+    print "          cp \"$tmp/pr-supplied.sh\" .github/scripts/test-review-gate.sh"
+    next
+  }
+  { print }
+' "$workflow" > "$tmp/restore-cp/.github/workflows/check.yml"
+printf '{"pull_request":{"base":{"sha":"%s"}}}' "$restore_cp_base_sha" > "$tmp/restore-cp-event.json"
+expect_git_fixture_fail restore-cp \
+  "$tmp/restore-cp" "$tmp/restore-cp-event.json" \
+  'FAIL: .github/scripts/test-review-gate.sh does not match the base blob after the reset'
+
+# A heredoc write in the reset run is not an executable line to a text scan,
+# but the resulting script still differs from the base blob.
+make_proof_fixture "$tmp/restore-heredoc-write"
+(
+  cd "$tmp/restore-heredoc-write"
+  git init -q
+  git config user.name 'Proof Fixture'
+  git config user.email 'proof-fixture@example.invalid'
+  git add .github
+  git -c commit.gpgsign=false commit -q -m 'base'
+)
+restore_heredoc_base_sha=$(git -C "$tmp/restore-heredoc-write" rev-parse HEAD)
+printf '# PR-supplied copy\n' >> "$tmp/restore-heredoc-write/.github/scripts/test-review-gate.sh"
+(
+  cd "$tmp/restore-heredoc-write"
+  git add .github
+  git -c commit.gpgsign=false commit -q -m 'head restores proof script'
+)
+restore_heredoc_head_sha=$(git -C "$tmp/restore-heredoc-write" rev-parse HEAD)
+if [ "$restore_heredoc_head_sha" = "$restore_heredoc_base_sha" ]; then
+  printf 'FAIL: restore-heredoc-write fixture head equals base\n' >&2
+  exit 1
+fi
+awk '
+  /git status --short -- \.github\/scripts/ {
+    print
+    print "          cat > .github/scripts/test-review-gate.sh <<\047EOF\047"
+    print "          # PR-supplied copy"
+    print "          EOF"
+    next
+  }
+  { print }
+' "$workflow" > "$tmp/restore-heredoc-write/.github/workflows/check.yml"
+printf '{"pull_request":{"base":{"sha":"%s"}}}' "$restore_heredoc_base_sha" > "$tmp/restore-heredoc-write-event.json"
+expect_git_fixture_fail restore-heredoc-write \
+  "$tmp/restore-heredoc-write" "$tmp/restore-heredoc-write-event.json" \
+  'FAIL: .github/scripts/test-review-gate.sh does not match the base blob after the reset'
+
+# continue-on-error: true on a required job must be rejected by name.
+make_proof_fixture "$tmp/coe-required-job"
+awk '
+  /^  rust:[[:space:]]*$/ { print; print "    continue-on-error: true"; next }
+  { print }
+' "$workflow" > "$tmp/coe-required-job/.github/workflows/check.yml"
+expect_fixture_fail coe-required-job "$tmp/coe-required-job" \
+  'FAIL: continue-on-error: true is set in job rust'
 
 printf 'ok: the real workflow passes all hardened proof checks\n'
 
