@@ -578,6 +578,11 @@ if [ "$verify_run" != 'bash .github/scripts/verify-proof-wiring.sh' ]; then
   printf 'FAIL: Verify proof wiring run must be exactly bash .github/scripts/verify-proof-wiring.sh\n' >&2
   exit 1
 fi
+verify_if=$(extract_step_field 'Verify proof wiring' if)
+if [ -n "$verify_if" ]; then
+  printf 'FAIL: Verify proof wiring step may not carry an if: condition\n' >&2
+  exit 1
+fi
 verify_block=$(step_block 'Verify proof wiring')
 if ! printf '%s\n' "$verify_block" | grep -qF 'BASE_SHA: ${{ github.event.pull_request.base.sha }}' \
   || ! printf '%s\n' "$verify_block" | grep -qF 'HEAD_SHA: ${{ github.event.pull_request.head.sha }}'; then
@@ -587,13 +592,49 @@ fi
 printf 'ok: the wiring verifier step is present, pinned and bound to the PR SHAs\n'
 
 raw_run_lines "$reset_name" > "$tmp/reset-run-raw.txt"
+# Emit only executable run lines. A comment outside quotes, a heredoc body and
+# a ':' no-op argument are not executable shell; they must never satisfy a
+# structural assertion about the reset.
+clean_run_lines() {
+  awk '
+    function strip_comment(s,   i, c, q, out) {
+      q = ""; out = ""
+      for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (q == "" && (c == "\"" || c == "\047")) { q = c; out = out c; continue }
+        if (q != "" && c == q) { q = ""; out = out c; continue }
+        if (q == "" && c == "#") break
+        out = out c
+      }
+      return out
+    }
+    {
+      line = strip_comment($0)
+      trimmed = line
+      sub(/^[[:space:]]*/, "", trimmed)
+      if (heredoc != "") {
+        if (trimmed == heredoc) heredoc = ""
+        next
+      }
+      if (trimmed ~ /^:/ || trimmed == "") next
+      if (line ~ /<<-?[[:space:]]*[\047"]?[A-Za-z_][A-Za-z0-9_]*/) {
+        hd = line
+        sub(/^.*<<-?[[:space:]]*[\047"]?/, "", hd)
+        sub(/[^A-Za-z0-9_].*$/, "", hd)
+        heredoc = hd
+      }
+      print line
+    }
+  ' "$1"
+}
+clean_run_lines "$tmp/reset-run-raw.txt" > "$tmp/reset-run-clean.txt"
 require_raw_command() {
   local needle="$1"
   if ! awk -v needle="$needle" '
     { line = $0; sub(/^[[:space:]]*/, "", line) }
-    index(line, needle) && line !~ /^#/ && index(line, "echo") == 0 { found = 1; exit }
+    index(line, needle) == 1 && index(line, "echo") == 0 { found = 1; exit }
     END { exit !found }
-  ' "$tmp/reset-run-raw.txt"; then
+  ' "$tmp/reset-run-clean.txt"; then
     printf 'FAIL: base-reset run has no executable line for %s\n' "$needle" >&2
     exit 1
   fi
@@ -606,15 +647,21 @@ for needle in \
 do
   require_raw_command "$needle"
 done
-if ! grep -qF '::error::$f is absent from base and not added by this PR; refusing HEAD fallback' "$tmp/reset-run-raw.txt"; then
+if ! grep -qF '::error::$f is absent from base and not added by this PR; refusing HEAD fallback' "$tmp/reset-run-clean.txt"; then
   printf 'FAIL: base-reset run is missing the named HEAD-fallback error\n' >&2
   exit 1
 fi
+# The checkout must be guarded in the SAME command: the guard has to appear
+# before the checkout in the comment-stripped text, not anywhere on the line.
 if awk '
   { line = $0; sub(/^[[:space:]]*/, "", line) }
-  index(line, "git checkout HEAD --") && index(line, "git cat-file -e \"$BASE_SHA:$f\" ||") == 0 { bad = 1; exit }
+  index(line, "git checkout HEAD --") == 1 {
+    co = index(line, "git checkout HEAD --")
+    guard = index(line, "git cat-file -e \"$BASE_SHA:$f\" ||")
+    if (guard == 0 || guard > co) { bad = 1; exit }
+  }
   END { exit !bad }
-' "$tmp/reset-run-raw.txt"; then
+' "$tmp/reset-run-clean.txt"; then
   printf 'FAIL: base-reset step has an unguarded HEAD checkout\n' >&2
   exit 1
 fi
@@ -923,6 +970,58 @@ awk '
 ' "$workflow" > "$tmp/verify-wrong-base/.github/workflows/check.yml"
 expect_fixture_fail verify-wrong-base "$tmp/verify-wrong-base" \
   'FAIL: Verify proof wiring env must bind BASE_SHA and HEAD_SHA to the PR SHAs'
+
+# A heredoc body is not an executable command, even though it repeats the text.
+make_proof_fixture "$tmp/reset-heredoc"
+awk '
+  /rm -rf -- \.github\/scripts/ {
+    print "          cat <<\047EOF\047"
+    print "          rm -rf -- .github/scripts"
+    print "          EOF"
+    next
+  }
+  { print }
+' "$workflow" > "$tmp/reset-heredoc/.github/workflows/check.yml"
+expect_fixture_fail reset-heredoc "$tmp/reset-heredoc" \
+  'FAIL: base-reset run has no executable line for rm -rf -- .github/scripts'
+
+# A quoted ':' no-op argument must not count as the removal command.
+make_proof_fixture "$tmp/reset-noop"
+awk '
+  /rm -rf -- \.github\/scripts/ {
+    print "          : \047rm -rf -- .github/scripts\047"
+    next
+  }
+  { print }
+' "$workflow" > "$tmp/reset-noop/.github/workflows/check.yml"
+expect_fixture_fail reset-noop "$tmp/reset-noop" \
+  'FAIL: base-reset run has no executable line for rm -rf -- .github/scripts'
+
+# A guard demoted to a comment must not protect the HEAD checkout.
+make_proof_fixture "$tmp/checkout-comment"
+awk '
+  index($0, "|| git checkout HEAD --") {
+    print
+    print "          git checkout HEAD -- \"$f\" # git cat-file -e \"$BASE_SHA:$f\" ||"
+    next
+  }
+  { print }
+' "$workflow" > "$tmp/checkout-comment/.github/workflows/check.yml"
+expect_fixture_fail checkout-comment "$tmp/checkout-comment" \
+  'FAIL: base-reset step has an unguarded HEAD checkout'
+
+# An if: on the verifier step must be rejected by name.
+make_proof_fixture "$tmp/verify-if-false"
+awk '
+  /^[[:space:]]*-[[:space:]]*name:[[:space:]]*Verify proof wiring[[:space:]]*$/ {
+    print
+    print "        if: false"
+    next
+  }
+  { print }
+' "$workflow" > "$tmp/verify-if-false/.github/workflows/check.yml"
+expect_fixture_fail verify-if-false "$tmp/verify-if-false" \
+  'FAIL: Verify proof wiring step may not carry an if: condition'
 
 printf 'ok: the real workflow passes all hardened proof checks\n'
 
