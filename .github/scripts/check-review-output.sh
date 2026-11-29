@@ -43,9 +43,10 @@ final_text_excerpt() {
   printf 'Review final text excerpt (last %s lines, at most %s bytes):\n' \
     "$excerpt_lines" "$excerpt_bytes" >&2
   jq -sr '[.[] | select(.type == "text") | (.part.text // "")] | join("\n")' "$events" \
+    | tr -d '\r' \
     | tail -n "$excerpt_lines" \
-    | head -c "$excerpt_bytes" \
-    | sed 's/^/  | /' >&2 || true
+    | tail -c "$excerpt_bytes" \
+    | awk '{ printf "  | %s\n", $0 }' >&2 || true
 }
 
 if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then

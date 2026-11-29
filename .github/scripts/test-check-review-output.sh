@@ -134,7 +134,7 @@ if [ "$excerpt_rc" -ne 1 ]; then
   printf 'FAIL: no-marker excerpt stream exited %s, expected exactly 1\n' "$excerpt_rc" >&2
   exit 1
 fi
-grep -qF -- '::error title=review_no_verdict_marker::review produced no verdict marker for opencode/test-model' "$excerpt_out" || {
+grep -qxF -- '::error title=review_no_verdict_marker::review produced no verdict marker for opencode/test-model' "$excerpt_out" || {
   printf 'FAIL: no-marker excerpt stream did not emit the exact named error line\n' >&2
   exit 1
 }
@@ -155,5 +155,78 @@ if grep -qF -- 'END_OF_LONG_LINE' "$excerpt_out"; then
   exit 1
 fi
 printf 'ok: no-marker error prints a bounded final-text excerpt\n'
+
+# A bare CR in the model text must not let an injected annotation start at
+# column 1 after the excerpt lines are prefixed.
+cr_text="INJECT_PREFIX"$'\r'"::error title=injected::injected-message"$'\n'"ANALYSIS_LINE"
+jq -nc --arg text "$cr_text" \
+  '{"type":"text","part":{"type":"text","text":$text}}' \
+  > "$tmp/no-marker-cr.jsonl"
+
+cr_out="$tmp/no-marker-cr.out"
+cr_rc=0
+bash "$check" "$tmp/no-marker-cr.jsonl" 0 "$model" > "$cr_out" 2>&1 || cr_rc=$?
+if [ "$cr_rc" -ne 1 ]; then
+  printf 'FAIL: no-marker CR stream exited %s, expected exactly 1\n' "$cr_rc" >&2
+  exit 1
+fi
+grep -qxF -- '::error title=review_no_verdict_marker::review produced no verdict marker for opencode/test-model' "$cr_out" || {
+  printf 'FAIL: no-marker CR stream did not emit the exact named error line\n' >&2
+  exit 1
+}
+grep -qF -- 'Review final text excerpt (last 40 lines, at most 4000 bytes):' "$cr_out" || {
+  printf 'FAIL: no-marker CR excerpt header is missing\n' >&2
+  exit 1
+}
+if grep -q -- '^::error title=injected' "$cr_out"; then
+  printf 'FAIL: a bare CR created an annotation at line start\n' >&2
+  exit 1
+fi
+grep -qF -- '  | INJECT_PREFIX::error title=injected::injected-message' "$cr_out" || {
+  printf 'FAIL: no-marker CR excerpt is missing the CR-normalised prefixed text\n' >&2
+  exit 1
+}
+grep -qF -- 'ANALYSIS_LINE' "$cr_out" || {
+  printf 'FAIL: no-marker CR excerpt is missing ANALYSIS_LINE\n' >&2
+  exit 1
+}
+printf 'ok: a bare CR cannot create an annotation\n'
+
+# An oversized early line must not evict the final text from the excerpt.
+y=''
+i=1
+while [ "$i" -le 5000 ]; do
+  y="${y}Y"
+  i=$((i + 1))
+done
+early_big_text="EARLY_BIG_LINE_${y}"$'\n'"FINAL_TEXT_SURVIVES"
+jq -nc --arg text "$early_big_text" \
+  '{"type":"text","part":{"type":"text","text":$text}}' \
+  > "$tmp/no-marker-early-big.jsonl"
+
+early_big_out="$tmp/no-marker-early-big.out"
+early_big_rc=0
+bash "$check" "$tmp/no-marker-early-big.jsonl" 0 "$model" > "$early_big_out" 2>&1 || early_big_rc=$?
+if [ "$early_big_rc" -ne 1 ]; then
+  printf 'FAIL: no-marker early-big stream exited %s, expected exactly 1\n' "$early_big_rc" >&2
+  exit 1
+fi
+grep -qxF -- '::error title=review_no_verdict_marker::review produced no verdict marker for opencode/test-model' "$early_big_out" || {
+  printf 'FAIL: no-marker early-big stream did not emit the exact named error line\n' >&2
+  exit 1
+}
+grep -qF -- 'Review final text excerpt (last 40 lines, at most 4000 bytes):' "$early_big_out" || {
+  printf 'FAIL: no-marker early-big excerpt header is missing\n' >&2
+  exit 1
+}
+grep -qF -- 'FINAL_TEXT_SURVIVES' "$early_big_out" || {
+  printf 'FAIL: no-marker early-big excerpt is missing the final text\n' >&2
+  exit 1
+}
+if grep -qF -- 'EARLY_BIG_LINE_' "$early_big_out"; then
+  printf 'FAIL: no-marker early-big excerpt kept an oversized early line\n' >&2
+  exit 1
+fi
+printf 'ok: the excerpt keeps the final text when an early line is oversized\n'
 
 printf 'ok: all five bad streams are named exactly and telemetry is text-free\n'
