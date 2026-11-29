@@ -42,11 +42,10 @@ final_text_excerpt() {
   jq -ser 'any(.[]; .type == "text")' "$events" > /dev/null 2>&1 || return 0
   printf 'Review final text excerpt (last %s lines, at most %s bytes):\n' \
     "$excerpt_lines" "$excerpt_bytes" >&2
-  jq -sr '[.[] | select(.type == "text") | (.part.text // "")] | join("\n")' "$events" \
-    | tr -d '\r' \
+  jq -sr '[.[] | select(.type == "text") | (.part.text // "")] | join("\n") | gsub("[\r\u2028\u2029]"; "")' "$events" \
     | tail -n "$excerpt_lines" \
     | tail -c "$excerpt_bytes" \
-    | awk '{ printf "  | %s\n", $0 }' >&2 || true
+    | awk '{ printf "  | %s\n", $0 }' >&2
 }
 
 if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
