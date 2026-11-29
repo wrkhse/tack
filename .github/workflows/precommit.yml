@@ -63,10 +63,11 @@ jobs:
         run: bash .github/scripts/test-pre-commit.sh
       - name: Review fixture under bash 3.2
         if: runner.os == 'macOS'
-        shell: /bin/bash --noprofile --norc {0}
+        shell: /bin/bash --noprofile --norc -eo pipefail {0}
         run: |
           printf 'system bash: %s\n' "$BASH_VERSION"
           /bin/bash .github/scripts/test-review-bootstrap.sh
+          /bin/bash .github/scripts/test-review-post.sh
 
   summary:
     if: always()
