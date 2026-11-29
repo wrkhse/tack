@@ -64,6 +64,9 @@ fi
 expect_failure status "$good" 7 \
   '::error title=review_process_failed::review process failed with status 7 for opencode/test-model'
 
+expect_failure timeout "$good" 124 \
+  '::error title=review_timeout::review timed out with status 124 for opencode/test-model'
+
 : > "$tmp/empty.jsonl"
 expect_failure empty "$tmp/empty.jsonl" 0 \
   '::error title=review_no_output::review produced no output for opencode/test-model'
@@ -85,4 +88,4 @@ printf '%s\n' \
 expect_failure no-marker "$tmp/no-marker.jsonl" 0 \
   '::error title=review_no_verdict_marker::review produced no verdict marker for opencode/test-model'
 
-printf 'ok: all four bad streams are named exactly and telemetry is text-free\n'
+printf 'ok: all five bad streams are named exactly and telemetry is text-free\n'

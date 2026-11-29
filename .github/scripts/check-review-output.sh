@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Four distinct no-result failures, each named, so a review that produces no
+# Five distinct no-result failures, each named, so a review that produces no
 # usable verdict is diagnosable from the job log alone. Telemetry is counts,
 # kinds and timings only: never the prompt, event text or token contents.
 events=${1:?usage: check-review-output.sh EVENTS STATUS MODEL}
@@ -20,6 +20,12 @@ telemetry() {
   printf 'Review token totals: %s\n' \
     "$(jq -sr '[.[] | select(.type == "step_finish") | .part.tokens] | {i:(map(.input // 0)|add), o:(map(.output // 0)|add), r:(map(.reasoning // 0)|add)} | "input=\(.i) output=\(.o) reasoning=\(.r)"' "$events")"
 }
+
+if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+  telemetry
+  printf '::error title=review_timeout::review timed out with status %s for %s\n' "$status" "$model" >&2
+  exit 1
+fi
 
 if [ "$status" -ne 0 ]; then
   telemetry

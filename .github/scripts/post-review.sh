@@ -548,7 +548,12 @@ validate_reply() {
   ' "$work/findings.json") || return 2
 
   model_verdict=$(verdict_line < "$work/reply") || return 2
-  if [ -n "$model_verdict" ] && [ "$model_verdict" != "$verdict" ]; then
+  if [ "$model_verdict" = '**Verdict: FIX FIRST**' ] && \
+     [ "$verdict" != '**Verdict: FIX FIRST**' ]; then
+    printf 'WARNING: findings say %s but the review says FIX FIRST; using FIX FIRST\n' \
+      "$verdict" >&2
+    verdict='**Verdict: FIX FIRST**'
+  elif [ -n "$model_verdict" ] && [ "$model_verdict" != "$verdict" ]; then
     printf 'WARNING: verdict %s disagrees with the findings JSON; using %s\n' \
       "$model_verdict" "$verdict" >&2
   fi
