@@ -1,6 +1,6 @@
 # Source SDK: a source stall behind tack's framed hook
 
-**Status: Planned.** Awaits owner approval.
+**Status: Planned.** Implementation pending; the decisions are settled.
 
 ## You can
 
@@ -23,9 +23,8 @@ flowchart LR
 
 ## What it builds
 
-This page proposes the `poll` hook, `on.poll`, `ctx.emit`, `ctx.state`,
+This page defines the `poll` hook, `on.poll`, `ctx.emit`, `ctx.state`,
 `ctx.input`, `ctx.http` and a `Reply::Poll` carrying `events` and `state`.
-Open question 1 records the alternative to the proposed reply.
 
 ### 1. Framed poll hook
 
@@ -40,7 +39,7 @@ or tack-client crate.
 Files: `crates/protocol/src/wire.rs`, `crates/daemon/src/stall.rs`,
 `rust/crates/core/src/event_before_framed.rs` in sourcefed.
 
-Poll request (proposed):
+Poll request:
 
 ```rust
 let request = Request::Hook {
@@ -82,12 +81,12 @@ The cursor is bounded by sourcefed's `MAX_POSITION_LEN`.
 Files: `crates/sdk/tack.d.luau`, `crates/sdk/src/lib.rs`;
 sourcefed's `docs/source-plugins/p4-github-issues-source.md`.
 
-Source handler (proposed):
+Source handler:
 
 ```luau
 return {
     name = "github-issues",
-    needs = { "sdk", "http" },
+    needs = { tack.needs.sdk, tack.needs.http },
     on = {
         poll = function(ctx)
             local repo = ctx.input.config.repo
@@ -117,14 +116,24 @@ return {
 
 The GitHub source uses IDs `item.matched:<repo>#<number>:<at>` and
 `issue.comment:<repo>#<number>:<commentId>`; comments carry `body`.
-The SDK declarations are emitted only for plugins declaring the `sdk` need.
+The SDK declarations are emitted only for a plugin declaring
+`tack.needs.sdk`.
+
+#### The `tack` SDK module
+
+The SDK is a global module named `tack`. A plugin names each capability it
+calls as `tack.needs.<name>`, as in
+`needs = { tack.needs.sdk, tack.needs.http }`. The wire form carries the flat
+names (`sdk`, `http`). The build audit refuses a declared need the global SDK
+module does not export and names the offender. `crates/sdk/tack.d.luau` is the
+single authority for exported names; the CLI holds no hardcoded supported list.
 
 **Verified by** SDK declaration and real-stall tests that assert exact emitted
 events and returned state across polls, including the cursor bound.
 
 ### 3. Grants for the http capability
 
-A plugin declares the `http` need and the host grants exact hosts per source.
+A plugin declares `tack.needs.http` and the host grants exact hosts per source.
 A request passes only with both the declared need and the exact host grant.
 The default is deny, with no wildcards, prefixes or case folding. This applies
 tack#125's declared-needs intersection with host grants to barn's
@@ -134,7 +143,7 @@ plugin, never from a frame.
 Files: `crates/daemon/src/grants.rs`, `crates/daemon/src/control.rs`,
 `crates/sdk/tack.d.luau`.
 
-Grant and call (proposed):
+Grant and call:
 
 ```json
 { "grants": { "github-issues": { "http": { "hosts": ["api.github.com"] } } } }
@@ -144,7 +153,7 @@ Grant and call (proposed):
 local issues = ctx.http.get("https://api.github.com/repos/wrkhse/tack/issues")
 ```
 
-**Credentials.** The host holds the token; proposed `ctx.http` attaches it
+**Credentials.** The host holds the token; `ctx.http` attaches it
 only for the granted host. Luau never sees the token, and it never appears in
 frames or logs. barn's host configuration places the credential alongside the
 `network_hosts` grant, with `NetAuth` naming the secret, such as
@@ -166,11 +175,11 @@ entries and 1 MiB modules; its configurable memory ceiling has a 16 MiB
 minimum floor. Synchronous capability callbacks bound their own work.
 
 sourcefed's framed client owns the 8500 ms poll deadline. The daemon's poll
-dispatch uses a separate poll budget proposed in the barn and tack PRs; the VM
-takes the minimum of that budget and its own per-call cap.
+dispatch uses a separate poll budget in the barn and tack PRs; the VM takes
+the minimum of that budget and its own per-call cap.
 
-These proposed caps refuse excess with the named reason, never silently
-truncate, and leave the cursor unchanged when a poll is refused.
+These caps refuse excess with the named reason, never silently truncate, and
+leave the cursor unchanged when a poll is refused.
 
 | Cap                    | Value         | At the cap                |
 | ---------------------- | ------------- | ------------------------- |
@@ -202,7 +211,7 @@ operator-visible named state, without advancing the cursor or dropping events.
 A denied HTTP host is a named refusal, not a silent drop. An event-hook failure
 after a successful poll keeps the event with a named reason, as P4 decides.
 
-Files in barn at `95065f65`:
+Files in barn at the pinned revision:
 
 - `crates/barn-luau/src/sandbox/mod.rs`: 16 MiB memory floor and per-call clock.
 - `crates/barn-luau/src/sandbox/errors.rs`: `MAX_DEPTH` 16, `MAX_ENTRIES`
@@ -214,7 +223,7 @@ Files in barn at `95065f65`:
 - `crates/barn-luau/src/require.rs`: 1 MiB module cap.
 - `crates/barn/src/policy.rs`: exact `network_hosts`.
 
-Bounded reply read (proposed):
+Bounded reply read:
 
 ```rust
 let line = read_line(&mut reader)?.ok_or("no poll reply")?;
@@ -226,32 +235,32 @@ limit, one reply per poll, and named deadline and oversize refusals.
 
 ## Barn changes
 
-At barn rev `95065f65`, named by sourcefed P4, barn-luau looks up
-`invocation.hook` by name. Wired hook names include `eventBefore` and the
-tool hooks; there is no poll hook. barn-stall frames carry hook and tool
-requests and hook, tool and error replies; no reply shape carries source
-emissions or state. There is no collecting `ctx.emit`, host-held `ctx.state`,
-`ctx.http` bridge to `net.request`, or per-source host-config grant wiring
-to `network_hosts`.
+barn-luau looks up `invocation.hook` by name. Wired hook names include
+`eventBefore` and the tool hooks; there is no poll hook. barn-stall frames
+carry hook and tool requests and hook, tool and error replies; no reply shape
+carries source emissions or state. There is no collecting `ctx.emit`,
+host-held `ctx.state`, `ctx.http` bridge to `net.request`, or per-source
+host-config grant wiring to `network_hosts`.
 
-Each change has its own planned barn PR before tack's pin bump:
+Each change has its own planned barn PR before the shared pin bump:
 
-1. Dispatch the proposed poll hook.
+1. Dispatch the poll hook.
 2. Collect `ctx.emit` events in one bounded reply and return `ctx.state`
    for the sourcefed store.
 3. Bridge `ctx.http` to `net.request` with exact-host checks.
 4. Wire per-source declared needs to the host grant's `network_hosts`.
 
 These PRs are separate from chauffeur#92, where barn stays unchanged. No new
-dependency is added. tack pins barn at
-`52b736505ec82b1e058f1ab27bd7c280b6b8724b`; its CI uses that manifest pin.
+dependency is added. One barn revision serves both tack CI's proof and
+sourcefed's P4 runner: tack's manifest pins it, sourcefed's runner reaches it
+through tack, and the bump lands in its own PR.
 
 ## Files by repo
 
 - tack: `crates/protocol/src/wire.rs`, `crates/sdk/tack.d.luau`,
   `crates/daemon/src/stall.rs`, `crates/daemon/src/grants.rs`,
   `.github/workflows/check.yml`.
-- barn at `95065f65`: `crates/barn-luau/src/sandbox/*`,
+- barn at the pinned revision: `crates/barn-luau/src/sandbox/*`,
   `crates/barn-luau/src/require.rs`, `crates/barn-stall/src/frames.rs`,
   `crates/barn/src/policy.rs`, `crates/barn/src/supervisor.rs`.
 - sourcefed: `rust/crates/core/src/event_before_framed.rs`,
@@ -275,8 +284,7 @@ sourcefed core. Core sends each event through `eventBefore` before
 or host grant yields a named refusal. Deny-on-failure belongs to tool hooks.
 
 This matches P4's diagram in sourcefed#164, so P4's flow needs no change.
-Only its blocker paragraph needs updating when this plan is approved; that
-update is outside this PR.
+P4's blocker paragraph updates in its own PR.
 
 CI runs formatting, clippy, workspace tests, dependency checks, mutation
 shards, end-to-end and packaged smoke checks.
@@ -285,48 +293,40 @@ shards, end-to-end and packaged smoke checks.
 
 The plugin runs in a barn stall through tack's SDK.
 
-| Choice       | Decision                                  | By    | When       |
-| ------------ | ----------------------------------------- | ----- | ---------- |
-| VM ownership | barn stall via tack's SDK (chauffeur#92). | owner | 2026-11-27 |
+| Choice               | Decision                                               | Basis                                           | By    | When       |
+| -------------------- | ------------------------------------------------------ | ----------------------------------------------- | ----- | ---------- |
+| VM ownership         | barn stall via tack's SDK (chauffeur#92).              | barn owns the sandbox.                          | owner | 2026-11-27 |
+| Drive path           | PollEngine calls tack's poll hook.                     | sourcefed never launches barn.                  | owner | 2026-11-29 |
+| Grants               | Declared need and exact host grant required.           | tack#125 applied to http.                       | owner | 2026-11-29 |
+| State                | Store owns cursor and state; commits with events.      | Crash replay.                                   | owner | 2026-11-29 |
+| Cap behaviour        | Refuse with a named reason.                            | No silent truncation.                           | owner | 2026-11-29 |
+| Poll results (Q1)    | A `Reply::Poll` carries events and state.              | `Reply` is non-exhaustive.                      | owner | 2026-11-29 |
+| Poll scheduling (Q2) | sourcefed's PollEngine decides a poll is due.          | The store owns scheduling.                      | owner | 2026-11-29 |
+| Contract major (Q3)  | Major 1, with declarations added additively.           | `check_contract_major` requires an exact match. | owner | 2026-11-29 |
+| Barn revision (Q4)   | One revision for tack CI and P4, bumped in its own PR. | Both paths prove the same engine.               | owner | 2026-11-29 |
+| SDK proof (Q5)       | tack CI builds barn and runs the fixture source.       | The SDK belongs to tack.                        | owner | 2026-11-29 |
+| P4 proof (Q6)        | sourcefed CI runs tack's daemon at a pinned commit.    | tack launches barn; sourcefed never does.       | owner | 2026-11-29 |
 
-## Proposed (awaits owner approval)
+### Roads not taken
 
-These are owner-facing proposals, not prior decisions.
+**Q1, poll results.** A `Reply::Poll` carries `events` and `state`.
+**Rejected:** `annotate` fields: too small for an event list, and they mix a
+verdict with data.
 
-| Choice        | Proposal                                          | Basis                          |
-| ------------- | ------------------------------------------------- | ------------------------------ |
-| Drive path    | PollEngine calls tack's poll hook.                | sourcefed never launches barn. |
-| Grants        | Declared need and exact host grant required.      | tack#125 applied to http.      |
-| State         | Store owns cursor and state; commits with events. | Crash replay.                  |
-| Cap behaviour | Refuse with a named reason.                       | No silent truncation.          |
+**Q2, poll scheduling.** sourcefed's `PollEngine` decides when a poll is due.
+**Rejected:** a daemon timer, which moves scheduling into tack.
 
-For proof, tack CI runs the SDK fixture and sourcefed CI runs P4 through a
-pinned tack daemon; questions 5 and 6 record the alternatives.
+**Q3, contract major.** Contract major 1, with declarations added additively.
+**Rejected:** major 2, which breaks `check_contract_major`'s exact match.
 
-## Open questions
+**Q4, barn revisions.** One revision serves tack CI's proof and sourcefed's P4
+runner, bumped in its own PR.
+**Rejected:** independent pins, which let each project prove a different engine.
 
-1. How do poll results return?
-   - **(Recommended)** A proposed `Reply::Poll` carries events and state.
-     `Request` and `Reply` are non-exhaustive, so the variant is additive.
-   - `annotate` fields carry `events` and `state`. P3 caps annotations at
-     32 entries, 64-byte keys and 512-byte values, so an event list cannot
-     ride there; overloading annotations also mixes a verdict with data.
-2. Who decides a poll is due?
-   - **(Recommended)** sourcefed's PollEngine, because the store owns scheduling.
-   - A daemon timer moves scheduling into tack.
-3. Which SDK contract major applies?
-   - **(Recommended)** Keep major 1 and add declarations additively, since
-     `check_contract_major` requires an exact match.
-   - Bump to 2 to mark the expanded contract.
-4. How are barn pins aligned?
-   - **(Recommended)** Use one revision for tack CI proof and the sourcefed P4
-     runner, bumped in its own PR, so both prove the same engine.
-   - Use independent pins to let each project advance separately.
-5. Where does the SDK proof run?
-   - **(Recommended)** tack CI builds barn at the pinned rev and runs the
-     fixture source.
-   - sourcefed CI runs the SDK proof.
-6. Where is P4 proven?
-   - **(Recommended)** sourcefed CI runs tack's daemon at a pinned commit;
-     tack launches barn, so sourcefed never launches barn.
-   - A joint proof runs in chauffeur CI.
+**Q5, SDK proof.** tack CI builds barn at the pinned revision and runs the
+fixture source.
+**Rejected:** sourcefed CI runs the SDK proof; the SDK belongs to tack.
+
+**Q6, P4 proof.** sourcefed CI runs tack's daemon at a pinned commit.
+**Rejected:** a joint proof in chauffeur CI, because chauffeur#92 leaves barn
+unchanged.
