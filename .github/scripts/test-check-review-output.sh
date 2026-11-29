@@ -194,10 +194,14 @@ printf 'ok: a bare CR cannot create an annotation\n'
 
 # The 40-line window must be kept when the final line is not oversized:
 # WINDOW_LINE_11 survives, WINDOW_LINE_10 falls outside the window.
+# Build exactly 50 lines with no trailing LF. A trailing LF makes jq emit
+# 51 lines, so tail -n 40 keeps 12..51 and drops WINDOW_LINE_11.
 window_text=''
+sep=''
 i=1
 while [ "$i" -le 50 ]; do
-  window_text="${window_text}WINDOW_LINE_${i}"$'\n'
+  window_text="${window_text}${sep}WINDOW_LINE_${i}"
+  sep=$'\n'
   i=$((i + 1))
 done
 jq -nc --arg text "$window_text" \
