@@ -510,18 +510,19 @@ fi
 
 printf 'ok: fail-closed step emits named error and exits 1\n'
 
-# ---------------------------------------------------------------------------
-# 6. continue-on-error would let a failed gate read as a passing one. All five
-#    family workflows have zero occurrences today, so the key is rejected
-#    anywhere in the workflow that owns the review job.
-# ---------------------------------------------------------------------------
-
-if grep -qF 'continue-on-error:' "$workflow"; then
-  printf 'FAIL: continue-on-error is set in %s\n' "$(basename "$workflow")" >&2
+# 6. continue-on-error: true on a review-job step can turn a failed gate into
+# a passing one. Only the true value matters, and only in the review job:
+# absent, false, comments and other jobs are benign and must pass.
+if awk '
+  /^  review:[ \t]*$/ { in_review = 1; next }
+  in_review && /^  [^[:space:]#]/ { exit }
+  in_review && /^[[:space:]]*continue-on-error:[[:space:]]*true[[:space:]]*$/ { bad = 1; exit }
+  END { exit !bad }
+' "$workflow"; then
+  printf 'FAIL: a review job step sets continue-on-error: true\n' >&2
   exit 1
 fi
-
-printf 'ok: no continue-on-error in %s\n' "$(basename "$workflow")"
+printf 'ok: no review job step sets continue-on-error: true\n'
 
 # ---------------------------------------------------------------------------
 # 7. The proof must stay a single step in the review job, after the base
@@ -591,6 +592,24 @@ if ! printf '%s\n' "$verify_block" | grep -qF 'BASE_SHA: ${{ github.event.pull_r
 fi
 printf 'ok: the wiring verifier step is present, pinned and bound to the PR SHAs\n'
 
+# Self-healing allowlist guard. During the introducing PR the verifier is new,
+# so it is absent from base and this block is inert: the file comes from HEAD.
+# From the merge onward base contains it, and the HEAD-restore allowlist entry
+# must never hand the proof a different copy.
+if [ -n "$GITHUB_EVENT_PATH" ] && [ -f "$GITHUB_EVENT_PATH" ]; then
+  pr_base_sha=$(jq -r '.pull_request.base.sha // empty' "$GITHUB_EVENT_PATH")
+  if [ -n "$pr_base_sha" ] \
+    && git cat-file -e "$pr_base_sha:.github/scripts/verify-proof-wiring.sh" 2>/dev/null; then
+    want_blob=$(git rev-parse "$pr_base_sha:.github/scripts/verify-proof-wiring.sh")
+    got_blob=$(git hash-object "$root/.github/scripts/verify-proof-wiring.sh")
+    if [ "$want_blob" != "$got_blob" ]; then
+      printf 'FAIL: allowlist restored a non-base copy of verify-proof-wiring.sh\n' >&2
+      exit 1
+    fi
+  fi
+fi
+printf 'ok: verifier script matches the base copy when one exists\n'
+
 raw_run_lines "$reset_name" > "$tmp/reset-run-raw.txt"
 # Emit only executable run lines. A comment outside quotes, a heredoc body and
 # a ':' no-op argument are not executable shell; they must never satisfy a
@@ -651,14 +670,20 @@ if ! grep -qF '::error::$f is absent from base and not added by this PR; refusin
   printf 'FAIL: base-reset run is missing the named HEAD-fallback error\n' >&2
   exit 1
 fi
-# The checkout must be guarded in the SAME command: the guard has to appear
-# before the checkout in the comment-stripped text, not anywhere on the line.
+# The checkout must be guarded in the SAME command. Match it ANYWHERE in the
+# comment-stripped line: a brace wrapper or a false-or prefix must not let an
+# embedded unguarded checkout past the check.
 if awk '
-  { line = $0; sub(/^[[:space:]]*/, "", line) }
-  index(line, "git checkout HEAD --") == 1 {
-    co = index(line, "git checkout HEAD --")
-    guard = index(line, "git cat-file -e \"$BASE_SHA:$f\" ||")
-    if (guard == 0 || guard > co) { bad = 1; exit }
+  {
+    line = $0; sub(/^[[:space:]]*/, "", line)
+    rest = line
+    while ((co = index(rest, "git checkout HEAD --")) > 0) {
+      prefix = substr(rest, 1, co - 1)
+      cmd = prefix
+      sub(/^.*[;{}]/, "", cmd)
+      if (index(cmd, "git cat-file -e \"$BASE_SHA:$f\"") == 0) { bad = 1; exit }
+      rest = substr(rest, co + 1)
+    }
   }
   END { exit !bad }
 ' "$tmp/reset-run-clean.txt"; then
@@ -1022,6 +1047,107 @@ awk '
 ' "$workflow" > "$tmp/verify-if-false/.github/workflows/check.yml"
 expect_fixture_fail verify-if-false "$tmp/verify-if-false" \
   'FAIL: Verify proof wiring step may not carry an if: condition'
+
+# A brace-wrapped unguarded checkout must not slip past the guard check.
+make_proof_fixture "$tmp/checkout-braces"
+awk '
+  index($0, "|| git checkout HEAD --") {
+    print
+    print "          { git checkout HEAD -- \"$f\"; }"
+    next
+  }
+  { print }
+' "$workflow" > "$tmp/checkout-braces/.github/workflows/check.yml"
+expect_fixture_fail checkout-braces "$tmp/checkout-braces" \
+  'FAIL: base-reset step has an unguarded HEAD checkout'
+
+# A false-or prefix is not the cat-file guard either.
+make_proof_fixture "$tmp/checkout-false-or"
+awk '
+  index($0, "|| git checkout HEAD --") {
+    print
+    print "          false || git checkout HEAD -- \"$f\""
+    next
+  }
+  { print }
+' "$workflow" > "$tmp/checkout-false-or/.github/workflows/check.yml"
+expect_fixture_fail checkout-false-or "$tmp/checkout-false-or" \
+  'FAIL: base-reset step has an unguarded HEAD checkout'
+
+# The allowlist guard needs real git history: base holds the verifier and the
+# head restores a different copy. Run the proof from inside that repo with a
+# synthetic pull-request event, and require the named FAIL line.
+expect_git_fixture_fail() {
+  local name="$1" target="$2" event="$3" needle="$4"
+  local status=0
+  (
+    cd "$target"
+    GITHUB_EVENT_PATH="$event" GITHUB_REPOSITORY=wrkhse/tack \
+      bash "$target/.github/scripts/test-review-gate.sh"
+  ) > "$tmp/$name.out" 2>&1 || status=$?
+  if [ "$status" -ne 1 ]; then
+    printf 'FAIL: %s fixture exited %s, expected exactly 1\n' "$name" "$status" >&2
+    exit 1
+  fi
+  if ! grep -qxF -- "$needle" "$tmp/$name.out"; then
+    printf 'FAIL: %s fixture did not emit the exact named error: %s\n' "$name" "$needle" >&2
+    exit 1
+  fi
+  printf 'ok: %s fixture rejected by name\n' "$name"
+}
+
+make_proof_fixture "$tmp/allowlist-restores-verifier-from-HEAD"
+cp -- "$root/.github/scripts/verify-proof-wiring.sh" \
+  "$tmp/allowlist-restores-verifier-from-HEAD/.github/scripts/verify-proof-wiring.sh"
+(
+  cd "$tmp/allowlist-restores-verifier-from-HEAD"
+  git init -q
+  git config user.name 'Proof Fixture'
+  git config user.email 'proof-fixture@example.invalid'
+  git add .github
+  git -c commit.gpgsign=false commit -q -m 'base'
+)
+base_sha=$(git -C "$tmp/allowlist-restores-verifier-from-HEAD" rev-parse HEAD)
+printf '# PR-supplied copy\n' >> "$tmp/allowlist-restores-verifier-from-HEAD/.github/scripts/verify-proof-wiring.sh"
+(
+  cd "$tmp/allowlist-restores-verifier-from-HEAD"
+  git add .github
+  git -c commit.gpgsign=false commit -q -m 'head restores verifier'
+)
+head_sha=$(git -C "$tmp/allowlist-restores-verifier-from-HEAD" rev-parse HEAD)
+if [ "$head_sha" = "$base_sha" ]; then
+  printf 'FAIL: allowlist fixture head equals base\n' >&2
+  exit 1
+fi
+printf '{"pull_request":{"base":{"sha":"%s"}}}' "$base_sha" > "$tmp/allowlist-event.json"
+expect_git_fixture_fail allowlist-restores-verifier-from-HEAD \
+  "$tmp/allowlist-restores-verifier-from-HEAD" "$tmp/allowlist-event.json" \
+  'FAIL: allowlist restored a non-base copy of verify-proof-wiring.sh'
+
+# continue-on-error: false is benign and must pass the narrowed check.
+make_proof_fixture "$tmp/continue-on-error-false-pass"
+awk '
+  /^[[:space:]]*-[[:space:]]*name:[[:space:]]*Verify proof wiring[[:space:]]*$/ {
+    print
+    print "        continue-on-error: false"
+    next
+  }
+  { print }
+' "$workflow" > "$tmp/continue-on-error-false-pass/.github/workflows/check.yml"
+continue_status=0
+bash "$tmp/continue-on-error-false-pass/.github/scripts/test-review-gate.sh" \
+  > "$tmp/continue-on-error-false-pass.out" 2>&1 || continue_status=$?
+if [ "$continue_status" -ne 0 ]; then
+  printf 'FAIL: continue-on-error false fixture exited %s, expected 0\n' \
+    "$continue_status" >&2
+  exit 1
+fi
+if ! grep -qxF 'ok: no review job step sets continue-on-error: true' \
+  "$tmp/continue-on-error-false-pass.out"; then
+  printf 'FAIL: continue-on-error false fixture missing exact ok line\n' >&2
+  exit 1
+fi
+printf 'ok: continue-on-error false passes the narrowed check\n'
 
 printf 'ok: the real workflow passes all hardened proof checks\n'
 
