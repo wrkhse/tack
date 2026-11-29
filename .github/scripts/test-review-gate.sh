@@ -565,6 +565,27 @@ if [ "$next_step" != 'Prove review gate step conditions' ]; then
 fi
 printf 'ok: the proof is the immediately following step after the base reset\n'
 
+# The verifier step is REQUIRED, not merely permitted: it is the only check
+# comparing the head review-job if: to base. Assert its count, run and env
+# here in the base-pinned proof so a PR cannot delete or neuter it silently.
+verify_count=$(grep -cE '^[[:space:]]*-[[:space:]]*name:[[:space:]]*Verify proof wiring[[:space:]]*$' "$workflow" || true)
+if [ "$verify_count" -ne 1 ]; then
+  printf 'FAIL: expected exactly one Verify proof wiring step\n' >&2
+  exit 1
+fi
+verify_run=$(extract_step_field 'Verify proof wiring' run)
+if [ "$verify_run" != 'bash .github/scripts/verify-proof-wiring.sh' ]; then
+  printf 'FAIL: Verify proof wiring run must be exactly bash .github/scripts/verify-proof-wiring.sh\n' >&2
+  exit 1
+fi
+verify_block=$(step_block 'Verify proof wiring')
+if ! printf '%s\n' "$verify_block" | grep -qF 'BASE_SHA: ${{ github.event.pull_request.base.sha }}' \
+  || ! printf '%s\n' "$verify_block" | grep -qF 'HEAD_SHA: ${{ github.event.pull_request.head.sha }}'; then
+  printf 'FAIL: Verify proof wiring env must bind BASE_SHA and HEAD_SHA to the PR SHAs\n' >&2
+  exit 1
+fi
+printf 'ok: the wiring verifier step is present, pinned and bound to the PR SHAs\n'
+
 raw_run_lines "$reset_name" > "$tmp/reset-run-raw.txt"
 require_raw_command() {
   local needle="$1"
@@ -869,6 +890,39 @@ awk '
 ' "$workflow" > "$tmp/githubenvironment/.github/workflows/check.yml"
 expect_fixture_fail githubenvironment "$tmp/githubenvironment" \
   'FAIL: a step appends BASH_ENV or SHELLOPTS to GITHUB_ENV'
+
+# The verifier step is required: deleting it must fail the count assertion.
+make_proof_fixture "$tmp/verify-deleted"
+awk '
+  /^[[:space:]]*-[[:space:]]*name:[[:space:]]*Verify proof wiring[[:space:]]*$/ { dropping = 1; next }
+  dropping && /^[[:space:]]*-[[:space:]]+(name|uses|run|id):/ { dropping = 0 }
+  dropping { next }
+  { print }
+' "$workflow" > "$tmp/verify-deleted/.github/workflows/check.yml"
+expect_fixture_fail verify-deleted "$tmp/verify-deleted" \
+  'FAIL: expected exactly one Verify proof wiring step'
+
+# A no-op verifier run must fail the exact-run assertion.
+make_proof_fixture "$tmp/verify-noop"
+awk '
+  /^[[:space:]]*-[[:space:]]*name:[[:space:]]*Verify proof wiring[[:space:]]*$/ { in_verify = 1; print; next }
+  in_verify && /^[[:space:]]*-[[:space:]]+(name|uses|run|id):/ { in_verify = 0 }
+  in_verify && index($0, "bash .github/scripts/verify-proof-wiring.sh") { print "        run: true"; next }
+  { print }
+' "$workflow" > "$tmp/verify-noop/.github/workflows/check.yml"
+expect_fixture_fail verify-noop "$tmp/verify-noop" \
+  'FAIL: Verify proof wiring run must be exactly bash .github/scripts/verify-proof-wiring.sh'
+
+# Binding BASE_SHA to the head SHA must fail the env-binding assertion.
+make_proof_fixture "$tmp/verify-wrong-base"
+awk '
+  /^[[:space:]]*-[[:space:]]*name:[[:space:]]*Verify proof wiring[[:space:]]*$/ { in_verify = 1; print; next }
+  in_verify && /^[[:space:]]*-[[:space:]]+(name|uses|run|id):/ { in_verify = 0 }
+  in_verify && index($0, "pull_request.base.sha") { print "        BASE_SHA: ${{ github.event.pull_request.head.sha }}"; next }
+  { print }
+' "$workflow" > "$tmp/verify-wrong-base/.github/workflows/check.yml"
+expect_fixture_fail verify-wrong-base "$tmp/verify-wrong-base" \
+  'FAIL: Verify proof wiring env must bind BASE_SHA and HEAD_SHA to the PR SHAs'
 
 printf 'ok: the real workflow passes all hardened proof checks\n'
 

@@ -213,4 +213,97 @@ case_f=$(commit_workflow 'F: proof run text altered with extra arg')
 run_case case-f 1 \
   'FAIL: proof step run text differs from base' "$case_f"
 
+# G) Positive allowance branch: exactly one named 'Verify proof wiring' step
+# sits between the reset and the proof. It uses shell bash, runs the
+# allowlisted verifier script, and binds BASE_SHA/HEAD_SHA to the PR SHAs.
+# The verifier must accept this pinned step.
+cat > "$workflow" <<'YAML'
+name: check
+on:
+  pull_request
+jobs:
+  review:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pin review scripts to the base commit
+        shell: bash
+        run: echo base
+      - name: Verify proof wiring
+        shell: bash
+        run: bash .github/scripts/verify-proof-wiring.sh
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      - name: Prove review gate step conditions
+        shell: bash
+        run: bash .github/scripts/test-review-gate.sh
+YAML
+case_g=$(commit_workflow 'case-g: valid pinned verifier step')
+run_case case-g 0 \
+  'ok: head workflow proof wiring matches the base-pinned verifier' "$case_g"
+printf 'ok: case-g allows a pinned verifier step between reset and proof\n'
+
+# H) Neutralised run: same as G, but the intervening verifier step runs
+# 'true' instead of the allowlisted verifier script.
+cat > "$workflow" <<'YAML'
+name: check
+on:
+  pull_request
+jobs:
+  review:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pin review scripts to the base commit
+        shell: bash
+        run: echo base
+      - name: Verify proof wiring
+        shell: bash
+        run: true
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      - name: Prove review gate step conditions
+        shell: bash
+        run: bash .github/scripts/test-review-gate.sh
+YAML
+case_h=$(commit_workflow 'case-h: neutralised verifier run')
+run_case case-h 1 \
+  'FAIL: intervening Verify proof wiring run is not the allowlisted script' "$case_h"
+
+# I) Neutralised env: same as G, but BASE_SHA is bound to the PR head SHA
+# instead of the PR base SHA.
+cat > "$workflow" <<'YAML'
+name: check
+on:
+  pull_request
+jobs:
+  review:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pin review scripts to the base commit
+        shell: bash
+        run: echo base
+      - name: Verify proof wiring
+        shell: bash
+        run: bash .github/scripts/verify-proof-wiring.sh
+        env:
+          BASE_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      - name: Prove review gate step conditions
+        shell: bash
+        run: bash .github/scripts/test-review-gate.sh
+YAML
+case_i=$(commit_workflow 'case-i: neutralised verifier env')
+run_case case-i 1 \
+  'FAIL: intervening Verify proof wiring env is not bound to the PR SHAs' "$case_i"
+
 printf 'ok: all proof-wiring fixture cases passed\n'

@@ -139,6 +139,18 @@ for n in $(grep -nE "$step_re" "$tmp/head.yml" | cut -d: -f1 || true); do
   if [ "$n" -gt "$reset_line" ]; then next_line=$n; break; fi
 done
 if [ -n "$next_line" ] && awk -v n="$next_line" 'NR == n { print; exit }' "$tmp/head.yml" | grep -qE "$verify_re"; then
+  v_end=$(proof_end "$tmp/head.yml" "$next_line")
+  awk -v s="$next_line" -v e="$v_end" 'NR >= s && NR < e' "$tmp/head.yml" > "$tmp/verify-step"
+  v_run=$(step_run "$tmp/verify-step")
+  if [ "$v_run" != 'bash .github/scripts/verify-proof-wiring.sh' ]; then
+    printf 'FAIL: intervening Verify proof wiring run is not the allowlisted script\n' >&2
+    exit 1
+  fi
+  if ! grep -qF 'BASE_SHA: ${{ github.event.pull_request.base.sha }}' "$tmp/verify-step" \
+    || ! grep -qF 'HEAD_SHA: ${{ github.event.pull_request.head.sha }}' "$tmp/verify-step"; then
+    printf 'FAIL: intervening Verify proof wiring env is not bound to the PR SHAs\n' >&2
+    exit 1
+  fi
   for n in $(grep -nE "$step_re" "$tmp/head.yml" | cut -d: -f1 || true); do
     if [ "$n" -gt "$next_line" ]; then next_line=$n; break; fi
   done
