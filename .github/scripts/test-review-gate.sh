@@ -460,26 +460,18 @@ fi
 printf 'ok: no continue-on-error in %s\n' "$(basename "$workflow")"
 
 # ---------------------------------------------------------------------------
-# 7. The wiring that runs the proof must not be skippable from a PR: the pin
-#    step runs only for pull requests, and the proof step has no if: at all.
-#    Both are read from the workflow, so an edit that changes either fails.
+# 7. The proof step must not be skippable from a PR: it has no if: at all,
+#    runs from the review job's base-reset scripts tree, and its run is read
+#    from the workflow so an edit that changes it fails.
 # ---------------------------------------------------------------------------
 
-# Read a named step's if: with the field extractor, scanning the whole
-# workflow (the proof and pin steps live outside the review job). Its step
-# and job boundaries stop a folded if: in a later job from being mistaken
-# for the step's own condition.
+# Read the proof step's if: and run: with the field extractor, scanning the
+# whole workflow. Its step and job boundaries stop a folded if: in a later
+# job from being mistaken for the step's own condition.
 if ! grep -qE '^[[:space:]]*-[[:space:]]*name:[[:space:]]*Prove review gate step conditions[[:space:]]*$' "$workflow"; then
   printf 'FAIL: proof step "Prove review gate step conditions" is missing\n' >&2
   exit 1
 fi
-
-pin_if=$(extract_step_field 'Pin gate proof to base commit' if any)
-if [ "$pin_if" != "github.event_name == 'pull_request'" ]; then
-  printf 'FAIL: pin step if: must be exactly github.event_name == '\''pull_request'\'' (got %s)\n' "$pin_if" >&2
-  exit 1
-fi
-printf 'ok: pin step runs only on pull requests\n'
 
 proof_if=$(extract_step_field 'Prove review gate step conditions' if any)
 if [ -n "$proof_if" ]; then
@@ -494,25 +486,6 @@ if [ "$proof_run" != 'bash .github/scripts/test-review-gate.sh' ]; then
   exit 1
 fi
 printf 'ok: proof step runs the pinned script\n'
-
-pin_run=$(extract_step_field 'Pin gate proof to base commit' run any)
-for needle in \
-  'git fetch --no-tags --depth=1 origin "$BASE_SHA"' \
-  'gated_file=.github/scripts/test-review-gate.sh' \
-  'git checkout "$BASE_SHA" -- "$gated_file"' \
-  '::error::base commit' \
-  'refusing HEAD fallback'
-do
-  if [[ "$pin_run" != *"$needle"* ]]; then
-    printf 'FAIL: pin step run is missing %s\n' "$needle" >&2
-    exit 1
-  fi
-done
-if [[ "$pin_run" == *"git checkout HEAD --"* ]]; then
-  printf 'FAIL: pin step run has a HEAD fallback checkout\n' >&2
-  exit 1
-fi
-printf 'ok: pin step checks out the base copy of the proof\n'
 
 # ---------------------------------------------------------------------------
 # 8. The Enforce step's run must invoke the base-pinned script exactly. A
