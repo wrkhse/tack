@@ -109,6 +109,30 @@ extract_step_field() {
   ' "$workflow"
 }
 
+# Print one step's full block from the review job, or nothing if absent.
+step_block() {
+  awk -v want="$1" '
+    function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+    {
+      if ($0 ~ /^  review:/) in_review = 1
+      if (!in_review) next
+      if ($0 ~ /^  [^[:space:]#]/) exit
+      if (!seen) {
+        if ($0 ~ /^[[:space:]]*-[[:space:]]+name:/) {
+          label = $0
+          sub(/^[[:space:]]*-[[:space:]]*name:[[:space:]]*/, "", label)
+          if (trim(label) == want) { seen = 1; print }
+        }
+        next
+      }
+      match($0, /^[[:space:]]*/)
+      if (RLENGTH <= 4 && trim($0) != "") exit
+      if ($0 ~ /^[[:space:]]*-[[:space:]]+(name|uses|run|id):/) exit
+      print
+    }
+  ' "$workflow"
+}
+
 require_condition() {
   local step="$1" cond="$2"
 
@@ -460,32 +484,94 @@ fi
 printf 'ok: no continue-on-error in %s\n' "$(basename "$workflow")"
 
 # ---------------------------------------------------------------------------
-# 7. The proof step must not be skippable from a PR: it has no if: at all,
-#    runs from the review job's base-reset scripts tree, and its run is read
-#    from the workflow so an edit that changes it fails.
+# 7. The proof must stay a single step in the review job, after the base
+#    reset that supplies this script, with no if:, no env or shell trick, and
+#    an exact run. The reset's run is checked here too: without the whole-tree
+#    base checkout the proof would execute the PR's own weakened copy.
 # ---------------------------------------------------------------------------
 
-# Read the proof step's if: and run: with the field extractor, scanning the
-# whole workflow. Its step and job boundaries stop a folded if: in a later
-# job from being mistaken for the step's own condition.
-if ! grep -qE '^[[:space:]]*-[[:space:]]*name:[[:space:]]*Prove review gate step conditions[[:space:]]*$' "$workflow"; then
-  printf 'FAIL: proof step "Prove review gate step conditions" is missing\n' >&2
+reset_name='Pin review scripts to the base commit'
+reset_count=$(grep -cE '^[[:space:]]*-[[:space:]]*name:[[:space:]]*Pin review scripts to the base commit[[:space:]]*$' "$workflow" || :)
+proof_count=$(grep -cE '^[[:space:]]*-[[:space:]]*name:[[:space:]]*Prove review gate step conditions[[:space:]]*$' "$workflow" || :)
+if [ "$reset_count" != 1 ] || [ "$proof_count" != 1 ]; then
+  printf 'FAIL: expected exactly one base-reset step and one proof step (got %s and %s)\n' "$reset_count" "$proof_count" >&2
   exit 1
 fi
+printf 'ok: exactly one base-reset step and one proof step\n'
 
-proof_if=$(extract_step_field 'Prove review gate step conditions' if any)
+reset_line=$(grep -nE '^[[:space:]]*-[[:space:]]*name:[[:space:]]*Pin review scripts to the base commit[[:space:]]*$' "$workflow" | cut -d: -f1)
+proof_line=$(grep -nE '^[[:space:]]*-[[:space:]]*name:[[:space:]]*Prove review gate step conditions[[:space:]]*$' "$workflow" | cut -d: -f1)
+if [ "$proof_line" -le "$reset_line" ]; then
+  printf 'FAIL: the proof step must run after the base-reset step\n' >&2
+  exit 1
+fi
+printf 'ok: proof runs after the base reset\n'
+
+reset_run=$(extract_step_field "$reset_name" run)
+for needle in \
+  'rm -rf -- .github/scripts' \
+  'git checkout "$BASE_SHA" -- .github/scripts' \
+  'add_status=$(git diff --name-status "$BASE_SHA" HEAD -- "$f")' \
+  'git cat-file -e "$BASE_SHA:$f" || git checkout HEAD -- "$f"' \
+  '::error::$f is absent from base and not added by this PR; refusing HEAD fallback'
+do
+  case "$reset_run" in
+    *"$needle"*) ;;
+    *) printf 'FAIL: base-reset run is missing %s\n' "$needle" >&2; exit 1 ;;
+  esac
+done
+if printf '%s\n' "$reset_run" | grep -qE 'git checkout HEAD -- \.github/scripts|git checkout HEAD -- "\$gated_file"'; then
+  printf 'FAIL: base-reset step has an unguarded HEAD checkout\n' >&2
+  exit 1
+fi
+printf 'ok: base-reset run checks out the whole base scripts tree and fails closed\n'
+
+proof_if=$(extract_step_field 'Prove review gate step conditions' if)
 if [ -n "$proof_if" ]; then
   printf 'FAIL: proof step must have no if: condition (got %s)\n' "$proof_if" >&2
   exit 1
 fi
-printf 'ok: proof step exists and has no if: condition\n'
-
-proof_run=$(extract_step_field 'Prove review gate step conditions' run any)
+proof_run=$(extract_step_field 'Prove review gate step conditions' run)
 if [ "$proof_run" != 'bash .github/scripts/test-review-gate.sh' ]; then
   printf 'FAIL: proof step run must be exactly bash .github/scripts/test-review-gate.sh (got %s)\n' "$proof_run" >&2
   exit 1
 fi
-printf 'ok: proof step runs the pinned script\n'
+printf 'ok: proof step is in the review job, has no if: and runs the pinned script\n'
+
+proof_block=$(step_block 'Prove review gate step conditions')
+if [ -z "$proof_block" ]; then
+  printf 'FAIL: no proof step block in the review job\n' >&2
+  exit 1
+fi
+if printf '%s\n' "$proof_block" | grep -qE 'BASH_ENV|SHELLOPTS'; then
+  printf 'FAIL: proof step may not set BASH_ENV or SHELLOPTS\n' >&2
+  exit 1
+fi
+proof_keys=$(printf '%s\n' "$proof_block" | awk '
+  NR == 1 { match($0, /^[[:space:]]*/); keyindent = RLENGTH + 2 }
+  /^[[:space:]]*-[[:space:]]*name:/ { print "name"; next }
+  {
+    match($0, /^[[:space:]]*/)
+    if (RLENGTH == keyindent && $0 !~ /^[[:space:]]*#/ && $0 ~ /[^[:space:]#]/) {
+      key = $0
+      sub(/^[[:space:]]*/, "", key)
+      sub(/:.*/, "", key)
+      print key
+    }
+  }
+')
+while IFS= read -r key; do
+  case "$key" in
+    name|shell|run) ;;
+    *) printf 'FAIL: proof step has unexpected key %s\n' "$key" >&2; exit 1 ;;
+  esac
+done <<< "$proof_keys"
+proof_shell=$(extract_step_field 'Prove review gate step conditions' shell)
+if [ "$proof_shell" != 'bash' ]; then
+  printf 'FAIL: proof step shell must be exactly bash (got %s)\n' "$proof_shell" >&2
+  exit 1
+fi
+printf 'ok: proof step keys and shell are restricted\n'
 
 # ---------------------------------------------------------------------------
 # 8. The Enforce step's run must invoke the base-pinned script exactly. A
@@ -526,23 +612,7 @@ printf 'ok: all gate steps require always()\n'
 #     could reconfigure bash before the pinned script runs.
 # ---------------------------------------------------------------------------
 
-enforce_block=$(awk -v want="$enforce_step" '
-  function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
-  {
-    if (!seen) {
-      if ($0 ~ /^[[:space:]]*-[[:space:]]+name:/) {
-        label = $0
-        sub(/^[[:space:]]*-[[:space:]]*name:[[:space:]]*/, "", label)
-        if (trim(label) == want) { seen = 1; print }
-      }
-      next
-    }
-    match($0, /^[[:space:]]*/)
-    if (RLENGTH <= 4 && trim($0) != "") exit
-    if ($0 ~ /^[[:space:]]*-[[:space:]]+(name|uses|run|id):/) exit
-    print
-  }
-' "$workflow")
+enforce_block=$(step_block "$enforce_step")
 
 if [ -z "$enforce_block" ]; then
   printf 'FAIL: no Enforce step block for %s\n' "$enforce_step" >&2

@@ -445,6 +445,9 @@ jobs:
       - name: Test review bootstrap fail-closed
         shell: bash
         run: bash .github/scripts/test-review-bootstrap.sh
+      - name: Test review gate proof script
+        shell: bash
+        run: bash .github/scripts/test-review-gate.sh
 
   # Scripts AND prompt come from the base SHA via the pin; the YAML is editable
   # by a same-repo PR. The manager's merge guard diff-checks every PR touching
