@@ -439,6 +439,12 @@ jobs:
       - name: Prove review gate step conditions
         shell: bash
         run: bash .github/scripts/test-review-gate.sh
+      - name: Test review no-result check
+        shell: bash
+        run: bash .github/scripts/test-check-review-output.sh
+      - name: Test posted verdict anchoring
+        shell: bash
+        run: bash .github/scripts/test-review-post.sh
 
   # Scripts AND prompt come from the base SHA via the pin; the YAML is editable
   # by a same-repo PR. The manager's merge guard diff-checks every PR touching
@@ -495,7 +501,15 @@ jobs:
             .github/scripts/test-enforce-verdict.sh \
             .github/scripts/check-review-output.sh
           do
-            git cat-file -e "$BASE_SHA:$f" 2>/dev/null || git checkout HEAD -- "$f"
+            add_status=$(git diff --name-status "$BASE_SHA" HEAD -- "$f")
+            if git cat-file -e "$BASE_SHA:$f" 2>/dev/null; then
+              continue
+            elif [ "$add_status" = "A"$'\t'"$f" ]; then
+              echo "::notice::$f is added by this PR; using the HEAD copy"
+            else
+              echo "::error::$f is absent from base and not added by this PR; refusing HEAD fallback"
+              exit 1
+            fi
           done
           git status --short -- .github/scripts
       # One read of the head's check runs. The three conformance checks stay

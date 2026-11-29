@@ -20,44 +20,53 @@ expect_failure() {
   local name="$1" events="$2" status="$3" needle="$4"
   local out="$tmp/$name.out" rc=0
   bash "$check" "$events" "$status" "$model" > "$out" 2>&1 || rc=$?
-  if [ "$rc" -eq 0 ]; then
-    printf 'FAIL: %s exited 0, expected a named error\n' "$name" >&2
+  if [ "$rc" -ne 1 ]; then
+    printf 'FAIL: %s exited %s, expected exactly 1\n' "$name" "$rc" >&2
     exit 1
   fi
   grep -qF -- "$needle" "$out" || {
-    printf 'FAIL: %s did not emit %s\n' "$name" "$needle" >&2
+    printf 'FAIL: %s did not emit exactly: %s\n' "$name" "$needle" >&2
     exit 1
   }
   if grep -qF -- "$sentinel" "$out"; then
     printf 'FAIL: %s leaked model text in telemetry\n' "$name" >&2
     exit 1
   fi
-  printf 'ok: %s -> %s\n' "$name" "$needle"
+  printf 'ok: %s exits 1 with exact error line\n' "$name"
 }
 
 bash "$check" "$good" 0 "$model" > "$tmp/good.out" 2>&1
-grep -qF 'Review token totals: input=10 output=2 reasoning=5' "$tmp/good.out" || {
-  printf 'FAIL: good stream did not print token telemetry\n' >&2
+{
+  printf '%s\n' 'Review event counts: step_finish=1 step_start=1 text=1'
+  printf 'Review tool kinds: %s\n' ''
+  printf '%s\n' \
+    'Review step timings ms: 2' \
+    'Review token totals: input=10 output=2 reasoning=5' \
+    'review output is usable for opencode/test-model'
+} > "$tmp/expected.out"
+diff -u "$tmp/expected.out" "$tmp/good.out" > /dev/null || {
+  printf 'FAIL: good stream telemetry did not match exactly\n' >&2
+  diff -u "$tmp/expected.out" "$tmp/good.out" >&2 || true
   exit 1
 }
+printf 'ok: good stream exits 0 with exact counts-only telemetry\n'
 if grep -qF -- "$sentinel" "$tmp/good.out"; then
   printf 'FAIL: telemetry leaked model text\n' >&2
   exit 1
 fi
-printf 'ok: good stream passes with counts-only telemetry\n'
 
 expect_failure status "$good" 7 \
-  '::error::review process failed with status 7 for opencode/test-model'
+  '::error title=review_process_failed::review process failed with status 7 for opencode/test-model'
 
 : > "$tmp/empty.jsonl"
 expect_failure empty "$tmp/empty.jsonl" 0 \
-  '::error::review produced no output for opencode/test-model'
+  '::error title=review_no_output::review produced no output for opencode/test-model'
 
 printf '%s\n' \
   '{"type":"error","part":{"type":"error","name":"provider","message":"SECRET_ERROR_TEXT_LEAK"}}' \
   > "$tmp/error.jsonl"
 expect_failure error "$tmp/error.jsonl" 0 \
-  '::error::review reported 1 error event(s) for opencode/test-model'
+  '::error title=review_error_event::review reported 1 error event(s) for opencode/test-model'
 if grep -qF 'SECRET_ERROR_TEXT_LEAK' "$tmp/error.out"; then
   printf 'FAIL: error telemetry leaked error text\n' >&2
   exit 1
@@ -68,6 +77,6 @@ printf '%s\n' \
   '{"type":"text","part":{"type":"text","text":"no verdict here"}}' \
   > "$tmp/no-marker.jsonl"
 expect_failure no-marker "$tmp/no-marker.jsonl" 0 \
-  '::error::review produced no verdict marker for opencode/test-model'
+  '::error title=review_no_verdict_marker::review produced no verdict marker for opencode/test-model'
 
-printf 'ok: all four bad streams are named and telemetry is text-free\n'
+printf 'ok: all four bad streams are named exactly and telemetry is text-free\n'

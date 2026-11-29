@@ -14,7 +14,7 @@ telemetry() {
   printf 'Review event counts: %s\n' \
     "$(jq -sr 'group_by(.type) | map("\(.[0].type)=\(length)") | join(" ")' "$events")"
   printf 'Review tool kinds: %s\n' \
-    "$(jq -sr '[.[] | select(.type == "tool_use") | .part.tool] | map(select(. != null)) | group_by(.) | map("\(.[0])=\(length)") | join(" ")' "$events")"
+    "$(jq -sr '[.[] | select(.type == "tool_use") | .part.tool] | map(select(. != null)) | map(if (type == "string" and length <= 40 and test("^[A-Za-z0-9_.-]+$")) then . else "other" end) | group_by(.) | map("\(.[0])=\(length)") | join(" ")' "$events")"
   printf 'Review step timings ms: %s\n' \
     "$(jq -sr '[.[] | select(.type == "step_finish") | ((.part.time.end // 0) - (.part.time.start // 0))] | add // 0' "$events")"
   printf 'Review token totals: %s\n' \
@@ -23,25 +23,28 @@ telemetry() {
 
 if [ "$status" -ne 0 ]; then
   telemetry
-  printf '::error::review process failed with status %s for %s\n' "$status" "$model" >&2
+  printf '::error title=review_process_failed::review process failed with status %s for %s\n' "$status" "$model" >&2
   exit 1
 fi
 
 if [ ! -s "$events" ] || ! jq -e . "$events" > /dev/null 2>&1; then
-  printf '::error::review produced no output for %s\n' "$model" >&2
+  printf '::error title=review_no_output::review produced no output for %s\n' "$model" >&2
   exit 1
 fi
 
 error_count=$(jq -sr '[.[] | select(.type == "error")] | length' "$events")
 if [ "$error_count" -ne 0 ]; then
   telemetry
-  printf '::error::review reported %s error event(s) for %s\n' "$error_count" "$model" >&2
+  printf '::error title=review_error_event::review reported %s error event(s) for %s\n' "$error_count" "$model" >&2
   exit 1
 fi
 
+# Deliberately looser than post-review.sh's line-1 marker rule: a reply whose
+# marker is misplaced still reaches post-review's single repair turn, and that
+# strict gate rejects it (see test-review-post.sh).
 if ! jq -es 'any(.[]; .type == "text" and ((.part.text // "") | contains("<!-- opencode-review -->")))' "$events" > /dev/null; then
   telemetry
-  printf '::error::review produced no verdict marker for %s\n' "$model" >&2
+  printf '::error title=review_no_verdict_marker::review produced no verdict marker for %s\n' "$model" >&2
   exit 1
 fi
 

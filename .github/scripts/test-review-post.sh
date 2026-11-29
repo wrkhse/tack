@@ -364,9 +364,10 @@ QUOTED_DIFF
 events "$quoted" > "$tmp/events.jsonl"
 expect_posted
 expect_sections
-jq -e --arg marker "$marker" --arg verdict "$merge_as_is" --arg fix_first "$fix_first" '.body
-  | (split("\n") | .[0] == $marker) and (.[1] == $verdict)
-  and (contains($fix_first) | not)
+jq -e --arg marker "$marker" --arg verdict "$merge_as_is" --arg fix_first "$fix_first" '
+  .body | split("\n") as $lines
+  | ($lines[0] == $marker) and ($lines[1] == $verdict)
+  and (($lines | join("\n")) | contains($fix_first) | not)
 ' "$tmp/comment-payload.json" > /dev/null
 printf 'ok: a verdict quoted from the diff cannot steer the posted verdict\n'
 
