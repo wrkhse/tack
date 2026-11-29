@@ -1355,11 +1355,13 @@ expect_fixture_fail coe-expression-job "$tmp/coe-expression-job" \
 make_proof_fixture "$tmp/always-comment"
 awk '
   /^[[:space:]]*-[[:space:]]*name:[[:space:]]*Enforce posted review verdict[[:space:]]*$/ { in_enforce = 1; print; next }
-  in_enforce && /^[[:space:]]*if: >-/ {
+  in_enforce && /^[[:space:]]*if:[[:space:]]*>-[[:space:]]*$/ {
     print "        if: steps.post_review.outcome == '\''success'\'' # always()"
-    in_enforce = 0
+    in_fold = 1
     next
   }
+  in_fold && /^[[:space:]]{10}[^[:space:]]/ { next }
+  in_fold { in_fold = 0; in_enforce = 0 }
   { print }
 ' "$workflow" > "$tmp/always-comment/.github/workflows/check.yml"
 expect_fixture_fail always-comment "$tmp/always-comment" \
