@@ -133,6 +133,39 @@ step_block() {
   ' "$workflow"
 }
 
+review_job_block() {
+  awk '
+    /^  review:/ { in_review = 1; print; next }
+    in_review && /^  [^[:space:]#]/ { exit }
+    in_review { print }
+  ' "$workflow"
+}
+
+review_step_order() {
+  awk '
+    /^  review:/ { in_review = 1; next }
+    in_review && /^  [^[:space:]#]/ { exit }
+    in_review && /^[[:space:]]*-[[:space:]]*name:/ {
+      label = $0
+      sub(/^[[:space:]]*-[[:space:]]*name:[[:space:]]*/, "", label)
+      sub(/[[:space:]]*$/, "", label)
+      print label
+    }
+  ' "$workflow"
+}
+
+raw_run_lines() {
+  awk -v want="$1" '
+    BEGIN { reset = "^[[:space:]]*-[[:space:]]*name:[[:space:]]*" want "[[:space:]]*$" }
+    $0 ~ reset { in_step = 1; next }
+    in_step && $0 ~ /^[[:space:]]*-[[:space:]]/ { exit }
+    in_step && /^[[:space:]]*run:[[:space:]]*[|][[:space:]]*$/ { in_run = 1; next }
+    in_step && !in_run && /^  [^[:space:]#]/ { exit }
+    in_run && /^  [^[:space:]#]/ { exit }
+    in_run { print }
+  ' "$workflow"
+}
+
 require_condition() {
   local step="$1" cond="$2"
 
@@ -419,8 +452,9 @@ if [ "$expect_core" = true ]; then
     printf 'FAIL: "Check core gates" step missing from the review workflow\n' >&2
     exit 1
   fi
-  if ! grep -qF 'Core gate failed or was cancelled at' "$core_run"; then
-    printf 'FAIL: "Check core gates" does not fail closed on a core failure\n' >&2
+  core_run_raw=$(raw_run_lines 'Check core gates')
+  if ! printf '%s\n' "$core_run_raw" | grep -qE '^[[:space:]]*exit 1[[:space:]]*$'; then
+    printf 'FAIL: Check core gates does not fail closed on a core failure\n' >&2
     exit 1
   fi
   printf 'ok: core-checks-failed - review job fails at Check core gates\n'
@@ -506,39 +540,55 @@ printf 'ok: exactly one base-reset step and one proof step\n'
 
 reset_if=$(extract_step_field "$reset_name" if)
 if [ "$reset_if" != "github.event_name == 'pull_request'" ]; then
-  printf 'FAIL: base-reset if: must be exactly'
-  printf " github.event_name == 'pull_request' (got %s)\n" \
-    "$reset_if" >&2
+  printf "FAIL: base-reset if: must be exactly github.event_name == 'pull_request' (got %s)\n" "$reset_if" >&2
   exit 1
 fi
 printf 'ok: base-reset runs only on pull requests\n'
 
-reset_line=$(grep -nE '^[[:space:]]*-[[:space:]]*name:[[:space:]]*Pin review scripts to the base commit[[:space:]]*$' "$workflow" | cut -d: -f1)
-proof_line=$(grep -nE '^[[:space:]]*-[[:space:]]*name:[[:space:]]*Prove review gate step conditions[[:space:]]*$' "$workflow" | cut -d: -f1)
-if [ "$proof_line" -le "$reset_line" ]; then
-  printf 'FAIL: the proof step must run after the base-reset step\n' >&2
+order_file="$tmp/review-step-order.txt"
+review_step_order > "$order_file"
+next_step=$(awk -v want="$reset_name" '
+  $0 == want { getline nxt; print (nxt == "" ? "<none>" : nxt); exit }
+' "$order_file")
+if [ "$next_step" != 'Prove review gate step conditions' ]; then
+  printf 'FAIL: a step runs between the base reset and the proof: %s\n' "$next_step" >&2
   exit 1
 fi
-printf 'ok: proof runs after the base reset\n'
+printf 'ok: the proof is the immediately following step after the base reset\n'
 
-reset_run=$(extract_step_field "$reset_name" run)
+raw_run_lines "$reset_name" > "$tmp/reset-run-raw.txt"
+require_raw_command() {
+  local needle="$1"
+  if ! awk -v needle="$needle" '
+    { line = $0; sub(/^[[:space:]]*/, "", line) }
+    index(line, needle) && line !~ /^#/ && index(line, "echo") == 0 { found = 1; exit }
+    END { exit !found }
+  ' "$tmp/reset-run-raw.txt"; then
+    printf 'FAIL: base-reset run has no executable line for %s\n' "$needle" >&2
+    exit 1
+  fi
+}
 for needle in \
   'rm -rf -- .github/scripts' \
   'git checkout "$BASE_SHA" -- .github/scripts' \
   'add_status=$(git diff --name-status "$BASE_SHA" HEAD -- "$f")' \
-  'git cat-file -e "$BASE_SHA:$f" || git checkout HEAD -- "$f"' \
-  '::error::$f is absent from base and not added by this PR; refusing HEAD fallback'
+  'git cat-file -e "$BASE_SHA:$f" || git checkout HEAD -- "$f"'
 do
-  case "$reset_run" in
-    *"$needle"*) ;;
-    *) printf 'FAIL: base-reset run is missing %s\n' "$needle" >&2; exit 1 ;;
-  esac
+  require_raw_command "$needle"
 done
-if printf '%s\n' "$reset_run" | grep -qE 'git checkout HEAD -- \.github/scripts|git checkout HEAD -- "\$gated_file"'; then
+if ! grep -qF '::error::$f is absent from base and not added by this PR; refusing HEAD fallback' "$tmp/reset-run-raw.txt"; then
+  printf 'FAIL: base-reset run is missing the named HEAD-fallback error\n' >&2
+  exit 1
+fi
+if awk '
+  { line = $0; sub(/^[[:space:]]*/, "", line) }
+  index(line, "git checkout HEAD --") && index(line, "git cat-file -e \"$BASE_SHA:$f\" ||") == 0 { bad = 1; exit }
+  END { exit !bad }
+' "$tmp/reset-run-raw.txt"; then
   printf 'FAIL: base-reset step has an unguarded HEAD checkout\n' >&2
   exit 1
 fi
-printf 'ok: base-reset run checks out the whole base scripts tree and fails closed\n'
+printf 'ok: base-reset run is validated on raw executable lines and rejects unguarded HEAD checkouts\n'
 
 proof_if=$(extract_step_field 'Prove review gate step conditions' if)
 if [ -n "$proof_if" ]; then
@@ -557,8 +607,19 @@ if [ -z "$proof_block" ]; then
   printf 'FAIL: no proof step block in the review job\n' >&2
   exit 1
 fi
-if printf '%s\n' "$proof_block" | grep -qE 'BASH_ENV|SHELLOPTS'; then
-  printf 'FAIL: proof step may not set BASH_ENV or SHELLOPTS\n' >&2
+review_block="$tmp/review-job-block.txt"
+review_job_block > "$review_block"
+if grep -E 'BASH_ENV|SHELLOPTS' "$review_block" | grep -qvE 'GITHUB_ENV'; then
+  printf 'FAIL: review job may not set BASH_ENV or SHELLOPTS anywhere\n' >&2
+  exit 1
+fi
+if grep -E 'BASH_ENV|SHELLOPTS' "$workflow" | grep -qvE 'GITHUB_ENV'; then
+  printf 'FAIL: workflow may not set BASH_ENV or SHELLOPTS anywhere\n' >&2
+  exit 1
+fi
+if grep -E 'BASH_ENV|SHELLOPTS' "$review_block" \
+  | grep -qE '>>?[[:space:]]*"?\$GITHUB_ENV"?'; then
+  printf 'FAIL: a step appends BASH_ENV or SHELLOPTS to GITHUB_ENV\n' >&2
   exit 1
 fi
 proof_keys=$(printf '%s\n' "$proof_block" | awk '
@@ -630,11 +691,6 @@ enforce_block=$(step_block "$enforce_step")
 
 if [ -z "$enforce_block" ]; then
   printf 'FAIL: no Enforce step block for %s\n' "$enforce_step" >&2
-  exit 1
-fi
-
-if printf '%s\n' "$enforce_block" | grep -qE 'BASH_ENV|SHELLOPTS'; then
-  printf 'FAIL: Enforce step may not set BASH_ENV or SHELLOPTS\n' >&2
   exit 1
 fi
 
@@ -720,5 +776,92 @@ case "$first_fail" in
      exit 1 ;;
 esac
 printf 'ok: changed and missing reset if: both fail the proof\n'
+
+# Negative fixtures for the remaining hardened proofs. Each copies the real
+# workflow and this proof into a fake repo, mutates only the workflow copy,
+# and requires the named FAIL line from that copy.
+make_proof_fixture() {
+  mkdir -p "$1/.github/workflows" "$1/.github/scripts"
+  cp -- "$workflow" "$1/.github/workflows/check.yml"
+  cp -- "$root/.github/scripts/test-review-gate.sh" "$1/.github/scripts/"
+}
+
+expect_fixture_fail() {
+  local name="$1" target="$2" needle="$3"
+  local status=0
+  bash "$target/.github/scripts/test-review-gate.sh" > "$tmp/$name.out" 2>&1 || status=$?
+  if [ "$status" -ne 1 ]; then
+    printf 'FAIL: %s fixture exited %s, expected exactly 1\n' "$name" "$status" >&2
+    exit 1
+  fi
+  if ! grep -qxF -- "$needle" "$tmp/$name.out"; then
+    printf 'FAIL: %s fixture did not emit the exact named error: %s\n' "$name" "$needle" >&2
+    exit 1
+  fi
+  printf 'ok: %s fixture rejected by name\n' "$name"
+}
+
+# A new named step between the base reset and the proof must be rejected by name.
+make_proof_fixture "$tmp/step-between"
+awk -v reset='Pin review scripts to the base commit' -v proof='Prove review gate step conditions' '
+  $0 ~ ("^[[:space:]]*-[[:space:]]*name:[[:space:]]*" reset "[[:space:]]*$") { in_reset = 1 }
+  in_reset && $0 ~ ("^[[:space:]]*-[[:space:]]*name:[[:space:]]*" proof "[[:space:]]*$") {
+    print "      - name: Restore head scripts"
+    print "        shell: bash"
+    print "        run: git checkout HEAD -- .github/scripts"
+    in_reset = 0
+  }
+  { print }
+' "$workflow" > "$tmp/step-between/.github/workflows/check.yml"
+expect_fixture_fail step-between "$tmp/step-between" \
+  'FAIL: a step runs between the base reset and the proof: Restore head scripts'
+
+# Commenting out the whole-tree removal leaves no executable rm -rf line.
+make_proof_fixture "$tmp/comment-reset"
+awk '
+  /rm -rf -- \.github\/scripts/ { print "# " $0; next }
+  { print }
+' "$workflow" > "$tmp/comment-reset/.github/workflows/check.yml"
+expect_fixture_fail comment-reset "$tmp/comment-reset" \
+  'FAIL: base-reset run has no executable line for rm -rf -- .github/scripts'
+
+# A raw HEAD checkout outside the same-line cat-file guard must be rejected.
+make_proof_fixture "$tmp/unguarded-head"
+awk '
+  /git status --short -- \.github\/scripts/ {
+    print
+    print "          git checkout HEAD -- \"$f\""
+    next
+  }
+  { print }
+' "$workflow" > "$tmp/unguarded-head/.github/workflows/check.yml"
+expect_fixture_fail unguarded-head "$tmp/unguarded-head" \
+  'FAIL: base-reset step has an unguarded HEAD checkout'
+
+# A job-level BASH_ENV in the review job must be rejected anywhere.
+make_proof_fixture "$tmp/job-bash-env"
+awk '
+  /^  review:/ { in_review = 1; print; next }
+  in_review && !inserted && /^    env:[[:space:]]*$/ {
+    print "    env:"
+    print "      BASH_ENV: /tmp/evil"
+    inserted = 1
+  }
+  { print }
+' "$workflow" > "$tmp/job-bash-env/.github/workflows/check.yml"
+expect_fixture_fail job-bash-env "$tmp/job-bash-env" \
+  'FAIL: review job may not set BASH_ENV or SHELLOPTS anywhere'
+
+make_proof_fixture "$tmp/githubenvironment"
+awk '
+  /^  review:/ { in_review = 1; print; next }
+  in_review && /^  [^[:space:]#]/ { in_review = 0 }
+  in_review && /^      - uses: actions\/checkout/ && !done { print; print "      - name: Poison bash env"; print "        shell: bash"; print "        run: echo BASH_ENV=/tmp/evil >> \"$GITHUB_ENV\""; done = 1; next }
+  { print }
+' "$workflow" > "$tmp/githubenvironment/.github/workflows/check.yml"
+expect_fixture_fail githubenvironment "$tmp/githubenvironment" \
+  'FAIL: a step appends BASH_ENV or SHELLOPTS to GITHUB_ENV'
+
+printf 'ok: the real workflow passes all hardened proof checks\n'
 
 printf 'ok: Enforce step keys and shell are restricted\n'
