@@ -1211,9 +1211,23 @@ awk '
   }
   { print }
 ' "$workflow" > "$tmp/continue-on-error-false-pass/.github/workflows/check.yml"
+(
+  cd "$tmp/continue-on-error-false-pass"
+  git init -q
+  git config user.name 'Proof Fixture'
+  git config user.email 'proof-fixture@example.invalid'
+  git add .github
+  git -c commit.gpgsign=false commit -q -m 'base'
+)
+base_sha=$(git -C "$tmp/continue-on-error-false-pass" rev-parse HEAD)
+printf '{"pull_request":{"base":{"sha":"%s"}}}' "$base_sha" > "$tmp/continue-on-error-false-pass/fixture-event.json"
 continue_status=0
-  WRKHSE_FIXTURE_CHILD=1 bash "$tmp/continue-on-error-false-pass/.github/scripts/test-review-gate.sh" \
-    > "$tmp/continue-on-error-false-pass.out" 2>&1 || continue_status=$?
+(
+  cd "$tmp/continue-on-error-false-pass"
+  WRKHSE_FIXTURE_CHILD=1 GITHUB_EVENT_PATH="$tmp/continue-on-error-false-pass/fixture-event.json" BASE_SHA="$base_sha" \
+    bash "$tmp/continue-on-error-false-pass/.github/scripts/test-review-gate.sh" \
+    > "$tmp/continue-on-error-false-pass.out" 2>&1
+) || continue_status=$?
 if [ "$continue_status" -ne 0 ]; then
   printf 'FAIL: continue-on-error false fixture exited %s, expected 0\n' \
     "$continue_status" >&2
@@ -1391,9 +1405,23 @@ expect_fixture_fail always-comment "$tmp/always-comment" \
 # The continue-on-error key may be absent entirely: deny-by-default must accept
 # a workflow that has no such key on any job or step.
 make_proof_fixture "$tmp/coe-absent-pass"
+(
+  cd "$tmp/coe-absent-pass"
+  git init -q
+  git config user.name 'Proof Fixture'
+  git config user.email 'proof-fixture@example.invalid'
+  git add .github
+  git -c commit.gpgsign=false commit -q -m 'base'
+)
+base_sha=$(git -C "$tmp/coe-absent-pass" rev-parse HEAD)
+printf '{"pull_request":{"base":{"sha":"%s"}}}' "$base_sha" > "$tmp/coe-absent-pass/fixture-event.json"
 absent_status=0
-WRKHSE_FIXTURE_CHILD=1 bash "$tmp/coe-absent-pass/.github/scripts/test-review-gate.sh" \
-  > "$tmp/coe-absent-pass.out" 2>&1 || absent_status=$?
+(
+  cd "$tmp/coe-absent-pass"
+  WRKHSE_FIXTURE_CHILD=1 GITHUB_EVENT_PATH="$tmp/coe-absent-pass/fixture-event.json" BASE_SHA="$base_sha" \
+    bash "$tmp/coe-absent-pass/.github/scripts/test-review-gate.sh" \
+    > "$tmp/coe-absent-pass.out" 2>&1
+) || absent_status=$?
 if [ "$absent_status" -ne 0 ] \
   || ! grep -qxF 'ok: no job sets continue-on-error to anything other than false' \
     "$tmp/coe-absent-pass.out"; then
@@ -1410,9 +1438,23 @@ awk '
   }
   { print }
 ' "$workflow" > "$tmp/coe-comment-false-pass/.github/workflows/check.yml"
+(
+  cd "$tmp/coe-comment-false-pass"
+  git init -q
+  git config user.name 'Proof Fixture'
+  git config user.email 'proof-fixture@example.invalid'
+  git add .github
+  git -c commit.gpgsign=false commit -q -m 'base'
+)
+base_sha=$(git -C "$tmp/coe-comment-false-pass" rev-parse HEAD)
+printf '{"pull_request":{"base":{"sha":"%s"}}}' "$base_sha" > "$tmp/coe-comment-false-pass/fixture-event.json"
 comment_false_status=0
-WRKHSE_FIXTURE_CHILD=1 bash "$tmp/coe-comment-false-pass/.github/scripts/test-review-gate.sh" \
-  > "$tmp/coe-comment-false-pass.out" 2>&1 || comment_false_status=$?
+(
+  cd "$tmp/coe-comment-false-pass"
+  WRKHSE_FIXTURE_CHILD=1 GITHUB_EVENT_PATH="$tmp/coe-comment-false-pass/fixture-event.json" BASE_SHA="$base_sha" \
+    bash "$tmp/coe-comment-false-pass/.github/scripts/test-review-gate.sh" \
+    > "$tmp/coe-comment-false-pass.out" 2>&1
+) || comment_false_status=$?
 if [ "$comment_false_status" -ne 0 ] \
   || ! grep -qxF 'ok: no job sets continue-on-error to anything other than false' \
     "$tmp/coe-comment-false-pass.out"; then

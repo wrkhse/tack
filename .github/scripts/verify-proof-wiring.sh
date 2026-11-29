@@ -173,7 +173,11 @@ for proof_step in 'Prove review gate step conditions' 'Test review gate proof sc
   if [ -z "$p_line" ]; then
     continue
   fi
-  p_end=$(proof_end "$tmp/head.yml" "$p_line")
+  p_end=$(awk -v s="$p_line" -v step_re="$step_re" '
+    NR <= s { next }
+    $0 ~ step_re || $0 ~ /^  [A-Za-z0-9_-]+:[ \t]*$/ { print NR; found = 1; exit }
+    END { if (!found) print NR + 1 }
+  ' "$tmp/head.yml")
   awk -v s="$p_line" -v e="$p_end" 'NR >= s && NR < e' "$tmp/head.yml" > "$tmp/proof-if-block"
   if grep -qE '^[[:space:]]*if:[[:space:]]*' "$tmp/proof-if-block"; then
     printf 'FAIL: proof step %s must have no if: condition\n' "$proof_step" >&2
