@@ -939,18 +939,33 @@ esac
 printf 'ok: changed and missing reset if: both fail the proof\n'
 
 # Negative fixtures for the remaining hardened proofs. Each copies the real
-# workflow and this proof into a fake repo, mutates only the workflow copy,
-# and requires the named FAIL line from that copy.
+# workflow and the full scripts tree into a fake repo, mutates only the
+# workflow copy, and requires the named FAIL line from that copy. The whole
+# tree must be present so the base-blob guard resolves inside the fake repo.
 make_proof_fixture() {
   mkdir -p "$1/.github/workflows" "$1/.github/scripts"
   cp -- "$workflow" "$1/.github/workflows/check.yml"
-  cp -- "$root/.github/scripts/test-review-gate.sh" "$1/.github/scripts/"
+  cp -- "$root/.github/scripts/"* "$1/.github/scripts/"
 }
 
 expect_fixture_fail() {
   local name="$1" target="$2" needle="$3"
-  local status=0
-  WRKHSE_FIXTURE_CHILD=1 bash "$target/.github/scripts/test-review-gate.sh" > "$tmp/$name.out" 2>&1 || status=$?
+  local status=0 base_sha
+  (
+    cd "$target"
+    git init -q
+    git config user.name 'Proof Fixture'
+    git config user.email 'proof-fixture@example.invalid'
+    git add .github
+    git -c commit.gpgsign=false commit -q -m 'base'
+  )
+  base_sha=$(git -C "$target" rev-parse HEAD)
+  printf '{"pull_request":{"base":{"sha":"%s"}}}' "$base_sha" > "$target/fixture-event.json"
+  (
+    cd "$target"
+    WRKHSE_FIXTURE_CHILD=1 GITHUB_EVENT_PATH="$target/fixture-event.json" BASE_SHA="$base_sha" \
+      bash "$target/.github/scripts/test-review-gate.sh" > "$tmp/$name.out" 2>&1
+  ) || status=$?
   if [ "$status" -ne 1 ]; then
     printf 'FAIL: %s fixture exited %s, expected exactly 1\n' "$name" "$status" >&2
     exit 1
@@ -1138,10 +1153,13 @@ expect_fixture_fail checkout-false-or "$tmp/checkout-false-or" \
 # synthetic pull-request event, and require the named FAIL line.
 expect_git_fixture_fail() {
   local name="$1" target="$2" event="$3" needle="$4"
-  local status=0
+  local status=0 base_sha
+  cp -- "$event" "$target/fixture-event.json"
+  base_sha=$(jq -r '.pull_request.base.sha // empty' "$target/fixture-event.json")
   (
     cd "$target"
-    WRKHSE_FIXTURE_CHILD=1 GITHUB_EVENT_PATH="$event" GITHUB_REPOSITORY=wrkhse/tack \
+    WRKHSE_FIXTURE_CHILD=1 GITHUB_EVENT_PATH="$target/fixture-event.json" \
+      BASE_SHA="$base_sha" GITHUB_REPOSITORY=wrkhse/tack \
       bash "$target/.github/scripts/test-review-gate.sh"
   ) > "$tmp/$name.out" 2>&1 || status=$?
   if [ "$status" -ne 1 ]; then
@@ -1415,6 +1433,42 @@ awk '
 ' "$workflow" > "$tmp/coe-comment-expression/.github/workflows/check.yml"
 expect_fixture_fail coe-comment-expression "$tmp/coe-comment-expression" \
   'FAIL: continue-on-error is set to a non-false value (review:${{ true }})'
+
+# Post-merge regression: base already carries the verifier and the full
+# scripts tree. The base-blob guard must be self-consistent here and the child
+# must pass, not exit 128 on a missing verifier or a foreign base object.
+make_proof_fixture "$tmp/post-merge-base"
+(
+  cd "$tmp/post-merge-base"
+  git init -q
+  git config user.name 'Proof Fixture'
+  git config user.email 'proof-fixture@example.invalid'
+  git add .github
+  git -c commit.gpgsign=false commit -q -m 'base'
+)
+post_merge_base_sha=$(git -C "$tmp/post-merge-base" rev-parse HEAD)
+if ! git -C "$tmp/post-merge-base" cat-file -e \
+  "$post_merge_base_sha:.github/scripts/verify-proof-wiring.sh" 2>/dev/null; then
+  printf 'FAIL: post-merge fixture base lacks verify-proof-wiring.sh\n' >&2
+  exit 1
+fi
+printf '{"pull_request":{"base":{"sha":"%s"}}}' \
+  "$post_merge_base_sha" > "$tmp/post-merge-base/fixture-event.json"
+post_status=0
+(
+  cd "$tmp/post-merge-base"
+  WRKHSE_FIXTURE_CHILD=1 \
+    GITHUB_EVENT_PATH="$tmp/post-merge-base/fixture-event.json" \
+    BASE_SHA="$post_merge_base_sha" \
+    bash "$tmp/post-merge-base/.github/scripts/test-review-gate.sh"
+) > "$tmp/post-merge.out" 2>&1 || post_status=$?
+if [ "$post_status" -ne 0 ] \
+  || ! grep -qxF 'ok: every .github/scripts file matches its base or allowlisted HEAD blob' \
+    "$tmp/post-merge.out"; then
+  printf 'FAIL: post-merge fixture did not pass\n' >&2
+  exit 1
+fi
+printf 'ok: post-merge fixture passes with verify-proof-wiring.sh in base\n'
 
 printf 'ok: the real workflow passes all hardened proof checks\n'
 

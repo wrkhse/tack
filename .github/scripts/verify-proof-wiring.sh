@@ -160,6 +160,28 @@ if [ "$next_line" != "$proof_line" ]; then
   exit 1
 fi
 
+# A skipped proof step proves nothing: the proof's own if: assertion cannot
+# help, because a step with 'if: false' never runs. Only this external
+# verifier, which always runs, can see the if:. Absent is the only value
+# accepted for either proof step; 'if: false' is rejected by name.
+#
+# A proof step absent from the head is an accepted difference when the base
+# fixture does not have it either; only a present step can carry a forbidden
+# if:. The pinned proof step is guaranteed present by check 2 above.
+for proof_step in 'Prove review gate step conditions' 'Test review gate proof script'; do
+  p_line=$(grep -nE "^[[:space:]]*-[[:space:]]*name:[[:space:]]*$proof_step[[:space:]]*\$" "$tmp/head.yml" | head -n1 | cut -d: -f1 || true)
+  if [ -z "$p_line" ]; then
+    continue
+  fi
+  p_end=$(proof_end "$tmp/head.yml" "$p_line")
+  awk -v s="$p_line" -v e="$p_end" 'NR >= s && NR < e' "$tmp/head.yml" > "$tmp/proof-if-block"
+  if grep -qE '^[[:space:]]*if:[[:space:]]*' "$tmp/proof-if-block"; then
+    printf 'FAIL: proof step %s must have no if: condition\n' "$proof_step" >&2
+    exit 1
+  fi
+done
+printf 'ok: both proof steps have no if: condition\n'
+
 # 7. The review job's if: block must equal the base's, folded lines included.
 review_if "$tmp/head.yml" > "$tmp/head-if"
 review_if "$tmp/base.yml" > "$tmp/base-if"

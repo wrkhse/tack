@@ -447,4 +447,64 @@ case_m=$(commit_workflow 'M: checkout without persist-credentials false')
 run_case case-m 1 \
   'FAIL: review job checkout must set persist-credentials: false' "$case_m"
 
+# N) An if: on the 'Prove review gate step conditions' proof step must be
+# rejected: a skipped proof proves nothing, and the proof's own assertion
+# cannot help because the step never runs.
+cat > "$workflow" <<'YAML'
+name: check
+on:
+  pull_request
+jobs:
+  review:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Pin review scripts to the base commit
+        shell: bash
+        run: echo base
+      - name: Prove review gate step conditions
+        if: false
+        shell: bash
+        run: bash .github/scripts/test-review-gate.sh
+YAML
+case_n=$(commit_workflow 'N: proof step with if: false')
+run_case case-n 1 \
+  'FAIL: proof step Prove review gate step conditions must have no if: condition' "$case_n"
+
+# O) The second proof step is guarded too: an if: on 'Test review gate proof
+# script' must be rejected by the always-running external verifier.
+cat > "$workflow" <<'YAML'
+name: check
+on:
+  pull_request
+jobs:
+  review:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Pin review scripts to the base commit
+        shell: bash
+        run: echo base
+      - name: Prove review gate step conditions
+        shell: bash
+        run: bash .github/scripts/test-review-gate.sh
+      - name: Test review gate proof script
+        if: false
+        shell: bash
+        run: bash .github/scripts/test-review-gate.sh
+YAML
+case_o=$(commit_workflow 'O: proof script step with if: false')
+run_case case-o 1 \
+  'FAIL: proof step Test review gate proof script must have no if: condition' "$case_o"
+
 printf 'ok: all proof-wiring fixture cases passed\n'
