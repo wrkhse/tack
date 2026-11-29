@@ -445,6 +445,9 @@ jobs:
       - name: Test posted verdict anchoring
         shell: bash
         run: bash .github/scripts/test-review-post.sh
+      - name: Test review bootstrap fail-closed
+        shell: bash
+        run: bash .github/scripts/test-review-bootstrap.sh
 
   # Scripts AND prompt come from the base SHA via the pin; the YAML is editable
   # by a same-repo PR. The manager's merge guard diff-checks every PR touching
@@ -505,7 +508,12 @@ jobs:
             if git cat-file -e "$BASE_SHA:$f" 2>/dev/null; then
               continue
             elif [ "$add_status" = "A"$'\t'"$f" ]; then
-              echo "::notice::$f is added by this PR; using the HEAD copy"
+              # This step checks out the WHOLE scripts tree from base, so a
+              # PR-added script is gone from the worktree and must be restored
+              # here. Do not copy #154's single-file pin, where the same line
+              # was dead code because the file was still on disk.
+              git cat-file -e "$BASE_SHA:$f" || git checkout HEAD -- "$f"
+              echo "::notice::$f is added by this PR; restored from HEAD"
             else
               echo "::error::$f is absent from base and not added by this PR; refusing HEAD fallback"
               exit 1

@@ -382,6 +382,10 @@ misplaced=$(printf '%s\n' 'The diff quotes the review shape.' "$marker" "$fix_fi
 events "$misplaced" > "$tmp/events.jsonl"
 events "$(reply "$fix_first" "$findings")" > "$tmp/repair-events.jsonl"
 expect_posted "$repair_model"
+grep -qF 'line 1 is not' "$tmp/main.err" || {
+  printf 'FAIL: a misplaced marker did not reach the repair path\n' >&2
+  exit 1
+}
 jq -se 'length == 1' "$tmp/opencode-calls.jsonl" > /dev/null
 printf 'ok: a misplaced marker is repaired once and posts only the repair\n'
 

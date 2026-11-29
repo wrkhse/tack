@@ -93,7 +93,7 @@ verdict_line() {
       line = $0
       sub(/^[[:space:]]+/, "", line)
       sub(/[[:space:]]+$/, "", line)
-      if (line != marker) exit 1
+      if (line != marker) exit
       next
     }
     NR == 2 {
