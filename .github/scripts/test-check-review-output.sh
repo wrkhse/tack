@@ -108,4 +108,52 @@ printf '%s\n' \
 expect_failure no-marker "$tmp/no-marker.jsonl" 0 \
   '::error title=review_no_verdict_marker::review produced no verdict marker for opencode/test-model'
 
+# A long final text event: the excerpt must keep the tail line but drop early
+# lines and the far end of the oversized last line.
+text=''
+i=1
+while [ "$i" -le 50 ]; do
+  text="${text}EXCERPT_OLD_LINE_${i}"$'\n'
+  i=$((i + 1))
+done
+x=''
+i=1
+while [ "$i" -le 5000 ]; do
+  x="${x}X"
+  i=$((i + 1))
+done
+text="${text}EXCERPT_TAIL_LINE_${x}END_OF_LONG_LINE"
+jq -nc --arg text "$text" \
+  '{"type":"text","part":{"type":"text","text":$text}}' \
+  > "$tmp/no-marker-excerpt.jsonl"
+
+excerpt_out="$tmp/no-marker-excerpt.out"
+excerpt_rc=0
+bash "$check" "$tmp/no-marker-excerpt.jsonl" 0 "$model" > "$excerpt_out" 2>&1 || excerpt_rc=$?
+if [ "$excerpt_rc" -ne 1 ]; then
+  printf 'FAIL: no-marker excerpt stream exited %s, expected exactly 1\n' "$excerpt_rc" >&2
+  exit 1
+fi
+grep -qF -- '::error title=review_no_verdict_marker::review produced no verdict marker for opencode/test-model' "$excerpt_out" || {
+  printf 'FAIL: no-marker excerpt stream did not emit the exact named error line\n' >&2
+  exit 1
+}
+grep -qF -- 'Review final text excerpt (last 40 lines, at most 4000 bytes):' "$excerpt_out" || {
+  printf 'FAIL: no-marker excerpt header is missing\n' >&2
+  exit 1
+}
+grep -qF -- 'EXCERPT_TAIL_LINE_' "$excerpt_out" || {
+  printf 'FAIL: no-marker excerpt is missing the final line prefix\n' >&2
+  exit 1
+}
+if grep -qE -- 'EXCERPT_OLD_LINE_1$' "$excerpt_out"; then
+  printf 'FAIL: no-marker excerpt leaked a line outside the 40-line window\n' >&2
+  exit 1
+fi
+if grep -qF -- 'END_OF_LONG_LINE' "$excerpt_out"; then
+  printf 'FAIL: no-marker excerpt leaked text beyond the 4000-byte budget\n' >&2
+  exit 1
+fi
+printf 'ok: no-marker error prints a bounded final-text excerpt\n'
+
 printf 'ok: all five bad streams are named exactly and telemetry is text-free\n'

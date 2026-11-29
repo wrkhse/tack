@@ -3,10 +3,14 @@ set -euo pipefail
 
 # Five distinct no-result failures, each named, so a review that produces no
 # usable verdict is diagnosable from the job log alone. Telemetry is counts,
-# kinds and timings only: never the prompt, event text or token contents.
+# kinds and timings only; only the no-marker error prints a bounded excerpt of
+# the model's final text (last 40 lines, at most 4000 bytes).
 events=${1:?usage: check-review-output.sh EVENTS STATUS MODEL}
 status=${2:?usage: check-review-output.sh EVENTS STATUS MODEL}
 model=${3:?usage: check-review-output.sh EVENTS STATUS MODEL}
+
+excerpt_lines=40
+excerpt_bytes=4000
 
 level=${4:-error}
 case "$level" in
@@ -32,6 +36,16 @@ telemetry() {
     "$(jq -sr '[.[] | select(.type == "step_finish") | ((.part.time.end // 0) - (.part.time.start // 0))] | add // 0' "$events")"
   printf 'Review token totals: %s\n' \
     "$(jq -sr '[.[] | select(.type == "step_finish") | .part.tokens] | {i:(map(.input // 0)|add), o:(map(.output // 0)|add), r:(map(.reasoning // 0)|add)} | "input=\(.i) output=\(.o) reasoning=\(.r)"' "$events")"
+}
+
+final_text_excerpt() {
+  jq -ser 'any(.[]; .type == "text")' "$events" > /dev/null 2>&1 || return 0
+  printf 'Review final text excerpt (last %s lines, at most %s bytes):\n' \
+    "$excerpt_lines" "$excerpt_bytes" >&2
+  jq -sr '[.[] | select(.type == "text") | (.part.text // "")] | join("\n")' "$events" \
+    | tail -n "$excerpt_lines" \
+    | head -c "$excerpt_bytes" \
+    | sed 's/^/  | /' >&2 || true
 }
 
 if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
@@ -63,6 +77,7 @@ fi
 # strict gate rejects it (see test-review-post.sh).
 if ! jq -es 'any(.[]; .type == "text" and ((.part.text // "") | contains("<!-- opencode-review -->")))' "$events" > /dev/null; then
   telemetry
+  final_text_excerpt
   emit review_no_verdict_marker 'review produced no verdict marker for %s' "$model"
   exit 1
 fi
