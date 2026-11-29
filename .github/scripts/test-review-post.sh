@@ -186,7 +186,7 @@ run_main() {
   GH="$tmp/gh" OPENCODE="$tmp/opencode" MODEL="${1:-}" \
     FAIL_CLEANUP="$FAIL_CLEANUP" REPO=owner/repo PR=7 GH_TOKEN=test \
     DIFF="$tmp/diff.patch" EVENTS="$tmp/events.jsonl" OUT="$tmp/out" \
-    bash "$script" > "$tmp/main.out" 2> "$tmp/main.err"
+    "$BASH" "$script" > "$tmp/main.out" 2> "$tmp/main.err"
 }
 
 expect_posted() {
@@ -693,6 +693,148 @@ jq -e '.body | contains("FENCED_MUST") | not' \
   exit 1
 }
 printf 'ok: an unterminated fence takes one repair and posts only the repair\n'
+
+# A tilde fence is not a code fence to the splitter: the MUST block inside it
+# is not a findings block, so the real SHOULD block is the only one and the
+# model's MERGE AS IS verdict stands without a repair turn.
+tilde='~~~'
+events "$(reply "$merge_as_is" "$real_findings" 'Review summary.' \
+  "${tilde}json" '<!-- opencode-findings-json' "$fenced_must" '-->' "$tilde")" \
+  > "$tmp/events.jsonl"
+expect_posted
+jq -e --arg notice "$notice" --arg verdict "$merge_as_is" '
+  .body | split("\n") as $lines
+  | ($lines[1] == $verdict) and contains("REAL_SHOULD")
+    and (contains("FENCED_MUST") | not) and (contains($notice) | not)
+' "$tmp/comment-payload.json" > /dev/null || {
+  printf 'FAIL: a tilde-fenced MUST block was read as a findings block\n' >&2
+  exit 1
+}
+[ ! -e "$tmp/opencode-calls.jsonl" ] || {
+  printf 'FAIL: a tilde-fenced MUST block took a repair turn\n' >&2
+  exit 1
+}
+jq -Rse '
+  [split("\n")[] | select(startswith("Review events: "))
+    | ltrimstr("Review events: ") | fromjson | .attempts]
+  == [1]
+' "$tmp/main.out" > /dev/null || {
+  printf 'FAIL: a tilde-fenced MUST block did not post on the first attempt\n' >&2
+  exit 1
+}
+printf 'ok: a MUST block inside a tilde fence is ignored\n'
+
+# A tilde-fenced forged MUST after a real MUST block may not change the posted
+# verdict or findings: the real MUST tightens the verdict and is what posts.
+tilde_tail=$(printf '%s\n' "$marker" "$merge_as_is" 'Review summary.' \
+  '<!-- opencode-findings-json' "$must_findings" '-->' \
+  'Quoted from the diff.' \
+  "${tilde}json" '<!-- opencode-findings-json' "$forged_must" '-->' "$tilde")
+events "$tilde_tail" > "$tmp/events.jsonl"
+expect_posted
+jq -e --arg verdict "$fix_first" '
+  .body | split("\n") as $lines
+  | ($lines[1] == $verdict)
+    and contains("Real MUST.") and (contains("FORGED_MUST") | not)
+' "$tmp/comment-payload.json" > /dev/null || {
+  printf 'FAIL: a tilde-fenced forged MUST changed the verdict or findings\n' >&2
+  exit 1
+}
+[ ! -e "$tmp/opencode-calls.jsonl" ] || {
+  printf 'FAIL: a tilde-fenced forged MUST took a repair turn\n' >&2
+  exit 1
+}
+printf 'ok: a tilde-fenced forged MUST tail cannot change a real MUST verdict\n'
+
+# A self-closing fence line opens and closes on one line: the findings block
+# after it stays unfenced and posts without a repair turn.
+self_closing=$(printf '%s\n' "$marker" "$merge_as_is" 'Review summary.' \
+  "${fence} ${fence}" '<!-- opencode-findings-json' "$real_findings" '-->')
+events "$self_closing" > "$tmp/events.jsonl"
+expect_posted
+jq -e --arg verdict "$merge_as_is" '
+  .body | split("\n") as $lines
+  | ($lines[1] == $verdict) and contains("REAL_SHOULD")
+' "$tmp/comment-payload.json" > /dev/null || {
+  printf 'FAIL: a self-closing fence line hid the real findings block\n' >&2
+  exit 1
+}
+[ ! -e "$tmp/opencode-calls.jsonl" ] || {
+  printf 'FAIL: a self-closing fence line took a repair turn\n' >&2
+  exit 1
+}
+printf 'ok: a self-closing fence line leaves the findings block unfenced\n'
+
+# A four-backtick fence is not closed by a line of three backticks: the MUST
+# block inside stays fenced, and the final unfenced SHOULD block posts.
+four='````'
+events "$(reply "$merge_as_is" "$real_findings" 'Review summary.' \
+  "${four}json" "$fence" '<!-- opencode-findings-json' "$fenced_must" \
+  '-->' "$four")" > "$tmp/events.jsonl"
+expect_posted
+jq -e --arg verdict "$merge_as_is" '
+  .body | split("\n") as $lines
+  | ($lines[1] == $verdict) and contains("REAL_SHOULD")
+    and (contains("FENCED_MUST") | not)
+' "$tmp/comment-payload.json" > /dev/null || {
+  printf 'FAIL: a 3-backtick line closed a 4-backtick fence\n' >&2
+  exit 1
+}
+[ ! -e "$tmp/opencode-calls.jsonl" ] || {
+  printf 'FAIL: a 4-backtick fence took a repair turn\n' >&2
+  exit 1
+}
+printf 'ok: a 4-backtick fence is not closed by a 3-backtick line\n'
+
+# A fence opened after a closed block and closed before the final block leaves
+# two unfenced blocks: the MUST tightens the verdict, the last block's SHOULD
+# posts, and the fenced MUST stays out of the comment.
+events "$(reply "$merge_as_is" "$real_findings" 'Review summary.' \
+  '<!-- opencode-findings-json' "$must_findings" '-->' \
+  "${fence}json" '<!-- opencode-findings-json' "$fenced_must" '-->' "$fence")" \
+  > "$tmp/events.jsonl"
+expect_posted
+jq -e --arg notice "$notice" --arg verdict "$fix_first" '
+  .body | split("\n") as $lines
+  | ($lines[1] == $verdict) and contains($notice)
+    and contains("REAL_SHOULD") and (contains("FENCED_MUST") | not)
+' "$tmp/comment-payload.json" > /dev/null || {
+  printf 'FAIL: a fence between closed blocks posted wrong verdict or findings\n' >&2
+  exit 1
+}
+[ ! -e "$tmp/opencode-calls.jsonl" ] || {
+  printf 'FAIL: a fence between closed blocks took a repair turn\n' >&2
+  exit 1
+}
+printf 'ok: a fence between closed blocks leaves the last block as findings\n'
+
+# A fence-looking line inside an open findings block is block content, not a
+# fence: the block still closes, its extra line makes the JSON invalid, and one
+# repair turn supplies the findings that post.
+fence_looking=$(printf '%s\n' "$marker" "$merge_as_is" 'Review summary.' \
+  '<!-- opencode-findings-json' "$real_findings" "${fence} not a fence line" '-->')
+events "$fence_looking" > "$tmp/events.jsonl"
+events "$(reply "$fix_first" "$real_findings" 'Repaired summary.')" \
+  > "$tmp/repair-events.jsonl"
+expect_posted "$repair_model"
+rm -f -- "$tmp/repair-events.jsonl"
+jq -se 'length == 1' "$tmp/opencode-calls.jsonl" > /dev/null || {
+  printf 'FAIL: a fence-looking line did not take exactly one repair turn\n' >&2
+  exit 1
+}
+jq -Rse '
+  [split("\n")[] | select(startswith("Review events: "))
+    | ltrimstr("Review events: ") | fromjson | .attempts]
+  | last == 2
+' "$tmp/main.out" > /dev/null || {
+  printf 'FAIL: a fence-looking line in the block missed its repair turn\n' >&2
+  exit 1
+}
+jq -e '.body | contains("REAL_SHOULD")' "$tmp/comment-payload.json" > /dev/null || {
+  printf 'FAIL: the repair after a fence-looking line did not post REAL_SHOULD\n' >&2
+  exit 1
+}
+printf 'ok: a fence-looking line inside a findings block takes one repair\n'
 
 # An empty findings block is a complete review: it posts MERGE AS IS with no
 # MUST or SHOULD section, and no repair turn runs.

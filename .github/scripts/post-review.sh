@@ -106,12 +106,36 @@ verdict_line() {
   '
 }
 
+# One fence rule for both the block splitter and the summary: backtick and
+# tilde fences, opening run of 3+, closing only on the same character with a
+# run at least as long and no info string. A line with two or more runs is
+# self-closing and never toggles.
+fence_awk='
+function fence_parse(s,   t, c, n, i, m, rest, info) {
+  t = s
+  sub(/^[[:space:]]*/, "", t)
+  c = substr(t, 1, 1)
+  if (c != "`" && c != "~") return ""
+  n = 0
+  while (substr(t, n + 1, 1) == c) n++
+  if (n < 3) return ""
+  rest = substr(t, n + 1)
+  m = 0
+  for (i = 1; i <= length(rest); i++) {
+    if (substr(rest, i, 1) == c) { m++; if (m >= 3) return "" }
+    else m = 0
+  }
+  info = (rest ~ /[^[:space:]]/) ? 1 : 0
+  return c SUBSEP n SUBSEP info
+}
+'
+
 # Prints the prose after the verdict (or from the start if there is no verdict)
 # up to the first bullet, findings block, backtick fence of any language, or line
 # that is only a JSON array. Drops headings, HTML comments, trailing run links, and
 # leading, trailing and repeated blank lines.
 summary_text() {
-  VERDICT="$1" awk '
+  VERDICT="$1" awk "${fence_awk}"'
     function trim(s) {
       sub(/^[[:space:]]+/, "", s)
       sub(/[[:space:]]+$/, "", s)
@@ -120,6 +144,7 @@ summary_text() {
     function blank(s) { return s ~ /^[[:space:]]*$/ }
 
     BEGIN { after = ENVIRON["VERDICT"] == "" }
+    fence_parse($0) != "" { exit }
     !after { after = trim($0) == ENVIRON["VERDICT"]; next }
     /^[[:space:]]*<!-- opencode-findings-json/ { exit }
     /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]/ { exit }
@@ -139,28 +164,42 @@ summary_text() {
 }
 
 # Split every closed findings block outside a code fence into
-# $dir/block-N.json, and write the count to $dir/count. A fence that never
-# closes leaves the rest of the reply fenced, matching summary_text's rule.
+# $dir/block-N.json, and write the count to $dir/count. Both backtick and
+# tilde fences use the shared rule; one that never closes leaves the rest of
+# the reply fenced, matching summary_text's rule.
 # Blocks quoted in prose are still split: a MUST in any of them makes the
 # verdict stricter, while posted findings still come from the last block.
 split_findings_blocks() {
   local reply="$1" dir="$2"
   mkdir -p "$dir"
-  awk -v dir="$dir" '
-    /^[[:space:]]*```/ { fenced = !fenced; next }
-    fenced { next }
-    /^<!-- opencode-findings-json[[:space:]]*$/ {
-      open = 1; n = 0; next
+  awk -v dir="$dir" "${fence_awk}"'
+    {
+      if (open) {
+        if (/^-->[[:space:]]*$/) {
+          open = 0
+          count++
+          out = dir "/block-" count ".json"
+          for (i = 1; i <= n; i++) printf "%s\n", lines[i] > out
+          close(out)
+          next
+        }
+        lines[++n] = $0
+        next
+      }
+      p = fence_parse($0)
+      if (p != "") {
+        split(p, fp, SUBSEP)
+        if (!fenced) { fenced = 1; fence_char = fp[1]; fence_run = fp[2]; next }
+        if (fp[1] == fence_char && fp[2] >= fence_run && fp[3] == 0) {
+          fenced = 0; fence_char = ""; fence_run = 0; next
+        }
+        next
+      }
+      if (fenced) next
+      if (/^<!-- opencode-findings-json[[:space:]]*$/) {
+        open = 1; n = 0; next
+      }
     }
-    open && /^-->[[:space:]]*$/ {
-      open = 0
-      count++
-      out = dir "/block-" count ".json"
-      for (i = 1; i <= n; i++) printf "%s\n", lines[i] > out
-      close(out)
-      next
-    }
-    open { lines[++n] = $0 }
     END { printf "%s\n", count + 0 > (dir "/count") }
   ' "$reply"
 }
