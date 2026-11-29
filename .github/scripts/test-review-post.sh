@@ -56,12 +56,12 @@ fi
 case "$method $endpoint" in
   'POST repos/'*'/issues/'*'/comments')
     echo "POST $endpoint" >> "$dir/writes"
-    cp -- "$input" "$dir/comment-payload.json"
+    cp "$input" "$dir/comment-payload.json"
     printf '%s\n' '{"id":123}'
     ;;
   'POST repos/'*'/pulls/'*'/reviews')
     echo "POST $endpoint" >> "$dir/writes"
-    cp -- "$input" "$dir/review-payload.json"
+    cp "$input" "$dir/review-payload.json"
     printf '%s\n' '{"node_id":"PRR_test"}'
     ;;
   'GET repos/'*'/issues/'*'/comments')
@@ -351,7 +351,7 @@ printf 'ok: a bash fence in the summary is left out of the marker comment\n'
 # the posted verdict: only line 2 after the line-1 marker counts.
 quoted=$(printf '%s\n' "$marker" 'Review summary.' "$merge_as_is" '' \
   '<!-- opencode-findings-json' "$findings" '-->')
-cp -- "$tmp/diff.patch" "$tmp/diff.quoted.orig"
+cp "$tmp/diff.patch" "$tmp/diff.quoted.orig"
 cat >> "$tmp/diff.patch" <<'QUOTED_DIFF'
 diff --git a/b.txt b/b.txt
 --- /dev/null
@@ -373,7 +373,7 @@ if grep -qF 'disagrees with the findings JSON' "$tmp/main.err"; then
   exit 1
 fi
 printf 'ok: a verdict after line 2 cannot steer the posted verdict\n'
-cp -- "$tmp/diff.quoted.orig" "$tmp/diff.patch"
+cp "$tmp/diff.quoted.orig" "$tmp/diff.patch"
 
 # A misplaced marker (line 1 prose, line 2 marker) gets exactly one repair
 # turn, and only the repaired reply posts: nothing from the first attempt does.
