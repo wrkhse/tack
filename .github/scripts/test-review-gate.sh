@@ -201,9 +201,13 @@ else
   printf 'FAIL: no Enforce review verdict step in the review workflow\n' >&2
   exit 1
 fi
+# A trailing YAML comment is not part of an if: value.
 post_cond=$(extract_step_field 'Post review' if)
+post_cond=${post_cond%%#*}
 enforce_cond=$(extract_step_field "$enforce_step" if)
+enforce_cond=${enforce_cond%%#*}
 failclosed_cond=$(extract_step_field 'Require a fresh posted review' if)
+failclosed_cond=${failclosed_cond%%#*}
 
 require_condition 'Post review' "$post_cond"
 require_condition "$enforce_step" "$enforce_cond"
@@ -449,6 +453,7 @@ if [ "$expect_core" = true ]; then
   expect 'core-checks-failed - Require a fresh posted review' "$(translate "$failclosed_cond")" false
 
   core_run=$(extract_step_field 'Check core gates' run)
+core_run=${core_run%%#*}
   if [ -z "$core_run" ]; then
     printf 'FAIL: "Check core gates" step missing from the review workflow\n' >&2
     exit 1
@@ -480,6 +485,7 @@ expect 'always=false - Require a fresh posted review' "$actual" false
 # ---------------------------------------------------------------------------
 
 failclosed_run=$(extract_step_field 'Require a fresh posted review' run)
+failclosed_run=${failclosed_run%%#*}
 if [ -z "$failclosed_run" ]; then
   echo 'FAIL: could not read run block of step "Require a fresh posted review"' >&2
   exit 1
@@ -510,25 +516,27 @@ fi
 
 printf 'ok: fail-closed step emits named error and exits 1\n'
 
-# 6. continue-on-error: true on any required job can turn a failed check into
-# a passing one. Scan EVERY job; the allowlist of non-gating jobs is empty
-# today. Absent, false and commented text remain benign.
-if awk '
-  BEGIN { allow[""] = 1 }
-  /^  [A-Za-z0-9_-]+:[ \t]*$/ {
-    job = $0
-    sub(/^  /, "", job); sub(/:[ \t]*$/, "", job)
-    next
+# 6. continue-on-error is deny-by-default: a job or step may omit it or set
+# the literal false, and nothing else is accepted. Matching only 'true' would
+# let an expression such as ${{ true }} turn a failed required check green.
+job_re='^  [A-Za-z0-9_-]+:[ \t]*$'
+coe_re='^[[:space:]]*continue-on-error:[[:space:]]*(.*)$'
+bad_coe=$(awk -v job_re="$job_re" -v coe_re="$coe_re" '
+  $0 ~ job_re {
+    job = $0; sub(/^  /, "", job); sub(/:[ \t]*$/, "", job); next
   }
-  /^[[:space:]]*continue-on-error:[[:space:]]*true[[:space:]]*$/ {
-    if (!(job in allow)) { bad = job; exit }
+  match($0, coe_re) {
+    value = $0
+    sub(/^[[:space:]]*continue-on-error:[[:space:]]*/, "", value)
+    sub(/[[:space:]]+$/, "", value)
+    if (value != "" && value != "false") { print job ":" value; exit }
   }
-  END { if (bad != "") { print bad; exit 0 } exit 1 }
-' "$workflow" > "$tmp/coe-job"; then
-  printf 'FAIL: continue-on-error: true is set in job %s\n' "$(cat "$tmp/coe-job")" >&2
+' "$workflow")
+if [ -n "$bad_coe" ]; then
+  printf 'FAIL: continue-on-error is set to a non-false value (%s)\n' "$bad_coe" >&2
   exit 1
 fi
-printf 'ok: no job sets continue-on-error: true\n'
+printf 'ok: no job sets continue-on-error to anything other than false\n'
 
 # ---------------------------------------------------------------------------
 # 7. The proof must stay a single step in the review job, after the base
@@ -818,6 +826,7 @@ for entry in \
 do
   name=${entry%%|*}
   cond=${entry#*|}
+  cond=${cond%%#*}
   if [[ "$cond" != *"always()"* ]]; then
     printf 'FAIL: %s if: must contain always()\n' "$name" >&2
     exit 1
@@ -1191,7 +1200,7 @@ if [ "$continue_status" -ne 0 ]; then
     "$continue_status" >&2
   exit 1
 fi
-if ! grep -qxF 'ok: no job sets continue-on-error: true' \
+if ! grep -qxF 'ok: no job sets continue-on-error to anything other than false' \
   "$tmp/continue-on-error-false-pass.out"; then
   printf 'FAIL: continue-on-error false fixture missing exact ok line\n' >&2
   exit 1
@@ -1316,7 +1325,45 @@ awk '
   { print }
 ' "$workflow" > "$tmp/coe-required-job/.github/workflows/check.yml"
 expect_fixture_fail coe-required-job "$tmp/coe-required-job" \
-  'FAIL: continue-on-error: true is set in job rust'
+  'FAIL: continue-on-error is set to a non-false value (rust:true)'
+
+# A non-false continue-on-error, whether on a step or on a job, must fail by
+# name; a comment cannot turn it back into the literal false.
+make_proof_fixture "$tmp/coe-expression-gate"
+awk '
+  /^[[:space:]]*-[[:space:]]*name:[[:space:]]*Post review[[:space:]]*$/ {
+    print
+    print "        continue-on-error: ${{ true }}"
+    next
+  }
+  { print }
+' "$workflow" > "$tmp/coe-expression-gate/.github/workflows/check.yml"
+expect_fixture_fail coe-expression-gate "$tmp/coe-expression-gate" \
+  'FAIL: continue-on-error is set to a non-false value (review:${{ true }})'
+
+make_proof_fixture "$tmp/coe-expression-job"
+awk '
+  /^  rust:[[:space:]]*$/ { print; print "    continue-on-error: ${{ true }}"; next }
+  { print }
+' "$workflow" > "$tmp/coe-expression-job/.github/workflows/check.yml"
+expect_fixture_fail coe-expression-job "$tmp/coe-expression-job" \
+  'FAIL: continue-on-error is set to a non-false value (rust:${{ true }})'
+
+# A trailing '# always()' must not satisfy the always() requirement. The gate
+# step's if: is replaced by a single-line condition that genuinely lacks
+# always(), so only the comment could have made the check pass.
+make_proof_fixture "$tmp/always-comment"
+awk '
+  /^[[:space:]]*-[[:space:]]*name:[[:space:]]*Enforce posted review verdict[[:space:]]*$/ { in_enforce = 1; print; next }
+  in_enforce && /^[[:space:]]*if: >-/ {
+    print "        if: steps.post_review.outcome == '\''success'\'' # always()"
+    in_enforce = 0
+    next
+  }
+  { print }
+' "$workflow" > "$tmp/always-comment/.github/workflows/check.yml"
+expect_fixture_fail always-comment "$tmp/always-comment" \
+  'FAIL: Enforce posted review verdict if: must contain always()'
 
 printf 'ok: the real workflow passes all hardened proof checks\n'
 

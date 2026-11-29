@@ -168,4 +168,26 @@ if ! cmp -s "$tmp/head-if" "$tmp/base-if"; then
   exit 1
 fi
 
+# 8. The review job's checkout must land on the PR head. Only the default
+# (no ref:) or the PR head SHA expression is accepted; a base-SHA ref would
+# review the base tree while the proof scripts come from the head.
+checkout_ref=$(awk '
+  /^  review:[ \t]*$/ { in_review = 1; next }
+  in_review && /^  [^[:space:]#]/ { in_review = 0 }
+  in_review && /^[[:space:]]*-[[:space:]]*uses:[[:space:]]*actions\/checkout/ { in_checkout = 1; next }
+  in_checkout && /^[[:space:]]*-[[:space:]]/ { in_checkout = 0 }
+  in_checkout && /^[[:space:]]*ref:[[:space:]]*/ {
+    value = $0
+    sub(/^[[:space:]]*ref:[[:space:]]*/, "", value)
+    sub(/[[:space:]]+$/, "", value)
+    print value
+    exit
+  }
+' "$tmp/head.yml")
+if [ -n "$checkout_ref" ] && [ "$checkout_ref" != '${{ github.event.pull_request.head.sha }}' ]; then
+  printf 'FAIL: review job checkout is not pinned to the PR head\n' >&2
+  exit 1
+fi
+printf 'ok: review job checkout uses the PR head or the default\n'
+
 printf 'ok: head workflow proof wiring matches the base-pinned verifier\n'

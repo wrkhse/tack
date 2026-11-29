@@ -306,4 +306,30 @@ case_i=$(commit_workflow 'case-i: neutralised verifier env')
 run_case case-i 1 \
   'FAIL: intervening Verify proof wiring env is not bound to the PR SHAs' "$case_i"
 
+# J) The review job's checkout pinned to the PR base SHA must be rejected.
+cat > "$workflow" <<'YAML'
+name: check
+on:
+  pull_request
+jobs:
+  review:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+      - name: Pin review scripts to the base commit
+        shell: bash
+        run: echo base
+      - name: Prove review gate step conditions
+        shell: bash
+        run: bash .github/scripts/test-review-gate.sh
+YAML
+case_j=$(commit_workflow 'J: checkout pinned to base SHA')
+run_case case-j 1 \
+  'FAIL: review job checkout is not pinned to the PR head' "$case_j"
+
 printf 'ok: all proof-wiring fixture cases passed\n'
