@@ -74,6 +74,7 @@ jobs:
           esac
           /bin/bash .github/scripts/test-review-bootstrap.sh
           /bin/bash .github/scripts/test-review-post.sh
+          /bin/bash .github/scripts/test-gather-review-input.sh
 
   summary:
     if: always()
