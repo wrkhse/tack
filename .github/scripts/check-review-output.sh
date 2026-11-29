@@ -8,6 +8,19 @@ events=${1:?usage: check-review-output.sh EVENTS STATUS MODEL}
 status=${2:?usage: check-review-output.sh EVENTS STATUS MODEL}
 model=${3:?usage: check-review-output.sh EVENTS STATUS MODEL}
 
+level=${4:-error}
+case "$level" in
+  error|warning) ;;
+  *) printf 'FAIL: level must be error or warning\n' >&2; exit 2 ;;
+esac
+
+emit() {
+  local title="$1" message
+  shift
+  printf -v message "$@"
+  printf '::$s title=$s::$s\n' "$level" "$title" "$message" >&2
+}
+
 telemetry() {
   [ -s "$events" ] || return 0
   jq -e . "$events" > /dev/null 2>&1 || return 0
@@ -23,25 +36,25 @@ telemetry() {
 
 if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
   telemetry
-  printf '::error title=review_timeout::review timed out with status %s for %s\n' "$status" "$model" >&2
+  emit review_timeout 'review timed out with status %s for %s' "$status" "$model"
   exit 1
 fi
 
 if [ "$status" -ne 0 ]; then
   telemetry
-  printf '::error title=review_process_failed::review process failed with status %s for %s\n' "$status" "$model" >&2
+  emit review_process_failed 'review process failed with status %s for %s' "$status" "$model"
   exit 1
 fi
 
 if [ ! -s "$events" ] || ! jq -e . "$events" > /dev/null 2>&1; then
-  printf '::error title=review_no_output::review produced no output for %s\n' "$model" >&2
+  emit review_no_output 'review produced no output for %s' "$model"
   exit 1
 fi
 
 error_count=$(jq -sr '[.[] | select(.type == "error")] | length' "$events")
 if [ "$error_count" -ne 0 ]; then
   telemetry
-  printf '::error title=review_error_event::review reported %s error event(s) for %s\n' "$error_count" "$model" >&2
+  emit review_error_event 'review reported %s error event(s) for %s' "$error_count" "$model"
   exit 1
 fi
 
@@ -50,7 +63,7 @@ fi
 # strict gate rejects it (see test-review-post.sh).
 if ! jq -es 'any(.[]; .type == "text" and ((.part.text // "") | contains("<!-- opencode-review -->")))' "$events" > /dev/null; then
   telemetry
-  printf '::error title=review_no_verdict_marker::review produced no verdict marker for %s\n' "$model" >&2
+  emit review_no_verdict_marker 'review produced no verdict marker for %s' "$model"
   exit 1
 fi
 

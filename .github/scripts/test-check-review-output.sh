@@ -67,6 +67,26 @@ expect_failure status "$good" 7 \
 expect_failure timeout "$good" 124 \
   '::error title=review_timeout::review timed out with status 124 for opencode/test-model'
 
+expect_failure timeout137 "$good" 137 \
+  '::error title=review_timeout::review timed out with status 137 for opencode/test-model'
+
+warn_out="$tmp/warning.out"
+warn_rc=0
+bash "$check" "$good" 7 "$model" warning > "$warn_out" 2>&1 || warn_rc=$?
+if [ "$warn_rc" -ne 1 ]; then
+  printf 'FAIL: warning mode exited %s, expected exactly 1\n' "$warn_rc" >&2
+  exit 1
+fi
+grep -qF '::warning title=review_process_failed::review process failed with status 7 for opencode/test-model' "$warn_out" || {
+  printf 'FAIL: warning mode did not emit the named warning\n' >&2
+  exit 1
+}
+if grep -qF '::error title=' "$warn_out"; then
+  printf 'FAIL: a retryable primary failure emitted an error annotation\n' >&2
+  exit 1
+fi
+printf 'ok: a retryable primary failure is a warning and still fails closed\n'
+
 : > "$tmp/empty.jsonl"
 expect_failure empty "$tmp/empty.jsonl" 0 \
   '::error title=review_no_output::review produced no output for opencode/test-model'

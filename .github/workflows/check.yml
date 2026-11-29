@@ -663,7 +663,9 @@ jobs:
           timeout --kill-after=10s "${REVIEW_TIMEOUT_SEC}s" \
             opencode run --model "$MODEL" --variant low --format json \
             < "$RUNNER_TEMP/review-prompt.txt" > "$events" || status=$?
-          if bash .github/scripts/check-review-output.sh "$events" "$status" "$MODEL"; then
+          # A primary no-result is retryable: annotate it as a warning so a
+          # successful fallback leaves a green job with no error annotation.
+          if bash .github/scripts/check-review-output.sh "$events" "$status" "$MODEL" warning; then
             echo "failed=false" >> "$GITHUB_OUTPUT"
             echo "REVIEW_MODEL=$MODEL" >> "$GITHUB_ENV"
           else
