@@ -74,7 +74,7 @@ for entry in "${allowlist[@]}"; do
     review-prompt.txt|check-review-output.sh) continue ;;
     test-check-review-output.sh|test-review-bootstrap.sh) continue ;;
   esac
-  absent_entry="$name"
+  absent_entry="$entry"
   break
 done
 if [ -z "$absent_entry" ]; then
@@ -163,7 +163,7 @@ to base contents\n" >&2
 }
 printf 'ok: exact base tree, allowlisted restore, no unlisted PR scripts\n'
 
-base=$(make_repo "$tmp/absent" no "$absent_entry")
+base=$(make_repo "$tmp/absent" no "${absent_entry##*/}")
 absent_status=0
 (cd "$tmp/absent" && BASE_SHA="$base" bash "$tmp/bootstrap.sh") \
   > "$tmp/absent.out" 2>&1 || absent_status=$?
