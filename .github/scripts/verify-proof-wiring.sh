@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Base-pinned structural verifier for the review job's proof step. It runs
+# from the base scripts tree and reads the workflows at HEAD and at the base
+# commit, so a pull request cannot weaken the step that proves the review gate
+# conditions. Every rejection is a named, single-line error so the job log is
+# diagnosable.
+
+: "${BASE_SHA:?BASE_SHA is required}"
+: "${HEAD_SHA:?HEAD_SHA is required}"
+
+root=$(cd "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+cd "$root"
+
+# Find the one workflow that defines the review job. Fail closed if the
+# checkout does not have exactly one, so no ambiguous file is ever judged.
+review_count=0
+review_base=''
+for wf in "$root"/.github/workflows/*.yml; do
+  if grep -qE '^  review:' "$wf"; then
+    review_count=$((review_count + 1))
+    review_base=$(basename -- "$wf")
+  fi
+done
+if [ "$review_count" -ne 1 ]; then
+  printf 'FAIL: expected exactly one workflow with a review job, found %s\n' \
+    "$review_count" >&2
+  exit 1
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+
+# Read both copies: the base tree pins the verifier, and its workflow is the
+# reference the head must match. Neither copy may come from the working tree.
+git show "$HEAD_SHA:.github/workflows/$review_base" > "$tmp/head.yml"
+git show "$BASE_SHA:.github/workflows/$review_base" > "$tmp/base.yml"
+
+reset_re='^[[:space:]]*-[[:space:]]*name:[[:space:]]*Pin review scripts to the base commit[[:space:]]*$'
+proof_re='^[[:space:]]*-[[:space:]]*name:[[:space:]]*Prove review gate step conditions[[:space:]]*$'
+# Any step opener at review-job step indentation, named or unnamed.
+step_re='^[[:space:]]*-[[:space:]]'
+
+# Bound a named step: from its name line up to the next step opener, or EOF.
+proof_end() {
+  local file=$1 start=$2 end='' n total
+  for n in $(grep -nE "$step_re" "$file" | cut -d: -f1 || true); do
+    if [ "$n" -gt "$start" ]; then
+      end=$n
+      break
+    fi
+  done
+  if [ -z "$end" ]; then
+    total=$(wc -l < "$file")
+    end=$((total + 1))
+  fi
+  printf '%s\n' "$end"
+}
+
+# The first run line in a step block, with the leading "run:" stripped.
+step_run() {
+  awk '
+    /^[ \t]*run:[ \t]*/ {
+      line = $0
+      sub(/^[ \t]*run:[ \t]*/, "", line)
+      print line
+      exit
+    }
+  ' "$1"
+}
+
+# The review job's if: block, including folded continuation lines.
+review_if() {
+  awk '
+    /^  review:[ \t]*$/ { in_review=1; next }
+    in_review && /^    if:/ { print; in_if=1; next }
+    in_if && /^      / { print; next }
+    in_if { in_if=0 }
+  ' "$1"
+}
+
+# 1. The base-reset step must exist in the head workflow.
+reset_lines=$(grep -nE "$reset_re" "$tmp/head.yml" || true)
+reset_line=${reset_lines%%:*}
+if [ -z "$reset_line" ]; then
+  printf 'FAIL: base-reset step is absent from the head workflow\n' >&2
+  exit 1
+fi
+
+# 2. Exactly one proof step, named verbatim, must exist in the head workflow.
+proof_count=$(grep -cE "$proof_re" "$tmp/head.yml" || true)
+if [ "$proof_count" -ne 1 ]; then
+  printf 'FAIL: proof step is absent from the head workflow\n' >&2
+  exit 1
+fi
+proof_lines=$(grep -nE "$proof_re" "$tmp/head.yml" || true)
+proof_line=${proof_lines%%:*}
+
+# Isolate both proof step blocks and read their run lines.
+head_end=$(proof_end "$tmp/head.yml" "$proof_line")
+awk -v s="$proof_line" -v e="$head_end" 'NR >= s && NR < e' \
+  "$tmp/head.yml" > "$tmp/head-proof-block"
+head_run=$(step_run "$tmp/head-proof-block")
+
+base_proof_line=$(grep -nE "$proof_re" "$tmp/base.yml" | head -n1 | cut -d: -f1 || true)
+base_end=$(proof_end "$tmp/base.yml" "$base_proof_line")
+awk -v s="$base_proof_line" -v e="$base_end" 'NR >= s && NR < e' \
+  "$tmp/base.yml" > "$tmp/base-proof-block"
+base_run=$(step_run "$tmp/base-proof-block")
+
+# 3. The run target must be the allowlisted script; trailing args may follow.
+if ! printf '%s\n' "$head_run" | grep -qE '^bash \.github/scripts/test-review-gate\.sh([[:space:]]|$)'; then
+  printf 'FAIL: proof step run target is not the allowlisted script\n' >&2
+  exit 1
+fi
+
+# 4. The run text must equal the base's, verbatim.
+if [ "$head_run" != "$base_run" ]; then
+  printf 'FAIL: proof step run text differs from base\n' >&2
+  exit 1
+fi
+
+# 5. No continue-on-error from the reset through the end of the proof step.
+awk -v s="$reset_line" -v e="$head_end" 'NR >= s && NR < e' \
+  "$tmp/head.yml" > "$tmp/wiring-block"
+if grep -q 'continue-on-error:' "$tmp/wiring-block"; then
+  printf 'FAIL: proof wiring has continue-on-error\n' >&2
+  exit 1
+fi
+
+# 6. The proof must be the immediately following step after the reset. Every
+# step opener counts, including unnamed "- run:" and "- uses:" steps.
+next_step=''
+for n in $(grep -nE "$step_re" "$tmp/head.yml" | cut -d: -f1 || true); do
+  if [ "$n" -gt "$reset_line" ]; then
+    next_step=$n
+    break
+  fi
+done
+if [ "$next_step" != "$proof_line" ]; then
+  printf 'FAIL: a step sits between the base reset and the proof\n' >&2
+  exit 1
+fi
+
+# 7. The review job's if: block must equal the base's, folded lines included.
+review_if "$tmp/head.yml" > "$tmp/head-if"
+review_if "$tmp/base.yml" > "$tmp/base-if"
+if ! cmp -s "$tmp/head-if" "$tmp/base-if"; then
+  printf 'FAIL: review job if: differs from base\n' >&2
+  exit 1
+fi
+
+printf 'ok: head workflow proof wiring matches the base-pinned verifier\n'

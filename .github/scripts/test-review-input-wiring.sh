@@ -1,0 +1,216 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Offline fixture for verify-proof-wiring.sh. It builds a tiny git repo with
+# a minimal review workflow, then points the verifier at HEAD commits that
+# each carry one wiring defect. Every defect must fail closed with its exact
+# named error; the unchanged workflow must pass. No network, no gh.
+
+script_dir=$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+verifier="$script_dir/verify-proof-wiring.sh"
+
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+
+repo="$tmp/repo"
+workflow="$repo/.github/workflows/check.yml"
+runner="$repo/.github/scripts/verify-proof-wiring.sh"
+mkdir -p "$(dirname -- "$workflow")" "$(dirname -- "$runner")"
+cp "$verifier" "$runner"
+chmod 755 "$runner"
+
+git -C "$repo" init -q
+git -C "$repo" config user.name 'Proof Wiring Fixture'
+git -C "$repo" config user.email 'fixture@example.invalid'
+
+# The verifier computes its root from its own location, so the copy inside the
+# fixture repo makes it read that repo's workflows and git objects.
+commit_workflow() {
+  local message=$1
+  git -C "$repo" add .github
+  git -C "$repo" -c commit.gpgsign=false commit -q -m "$message"
+  git -C "$repo" rev-parse HEAD
+}
+
+run_case() {
+  local name=$1 expect_rc=$2 needle=$3 head_sha=$4
+  local out="$tmp/$name.out" rc=0
+  BASE_SHA="$base_sha" HEAD_SHA="$head_sha" bash "$runner" > "$out" 2>&1 || rc=$?
+  if [ "$rc" -ne "$expect_rc" ]; then
+    printf 'FAIL: %s exited %s, expected %s\n' "$name" "$rc" "$expect_rc" >&2
+    cat "$out" >&2 || true
+    exit 1
+  fi
+  grep -qxF -- "$needle" "$out" || {
+    printf 'FAIL: %s did not emit exact line: %s\n' "$name" "$needle" >&2
+    exit 1
+  }
+  printf 'ok: %s exits %s with the exact named line\n' "$name" "$expect_rc"
+}
+
+# Base workflow: a review job whose reset step is followed immediately by the
+# proof step running the allowlisted script, with no continue-on-error. The
+# review job's if: block is folded across lines and must be matched verbatim.
+cat > "$workflow" <<'YAML'
+name: check
+on:
+  pull_request
+jobs:
+  review:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pin review scripts to the base commit
+        shell: bash
+        run: echo base
+      - name: Prove review gate step conditions
+        shell: bash
+        run: bash .github/scripts/test-review-gate.sh
+YAML
+base_sha=$(commit_workflow base)
+
+run_case positive 0 \
+  'ok: head workflow proof wiring matches the base-pinned verifier' "$base_sha"
+
+# A) Delete the proof step.
+cat > "$workflow" <<'YAML'
+name: check
+on:
+  pull_request
+jobs:
+  review:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pin review scripts to the base commit
+        shell: bash
+        run: echo base
+YAML
+case_a=$(commit_workflow 'A: delete proof step')
+run_case case-a 1 \
+  'FAIL: proof step is absent from the head workflow' "$case_a"
+
+# B) Add continue-on-error inside the proof step block.
+cat > "$workflow" <<'YAML'
+name: check
+on:
+  pull_request
+jobs:
+  review:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pin review scripts to the base commit
+        shell: bash
+        run: echo base
+      - name: Prove review gate step conditions
+        continue-on-error: true
+        shell: bash
+        run: bash .github/scripts/test-review-gate.sh
+YAML
+case_b=$(commit_workflow 'B: continue-on-error')
+run_case case-b 1 \
+  'FAIL: proof wiring has continue-on-error' "$case_b"
+
+# C) Point the proof step at a different script.
+cat > "$workflow" <<'YAML'
+name: check
+on:
+  pull_request
+jobs:
+  review:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pin review scripts to the base commit
+        shell: bash
+        run: echo base
+      - name: Prove review gate step conditions
+        shell: bash
+        run: bash .github/scripts/other.sh
+YAML
+case_c=$(commit_workflow 'C: other run target')
+run_case case-c 1 \
+  'FAIL: proof step run target is not the allowlisted script' "$case_c"
+
+# D) Insert an unnamed step between the reset and the proof. It has no name:,
+# so the "step between" check must count every step opener, not just named ones.
+cat > "$workflow" <<'YAML'
+name: check
+on:
+  pull_request
+jobs:
+  review:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pin review scripts to the base commit
+        shell: bash
+        run: echo base
+      - run: git checkout HEAD -- .github/scripts
+      - name: Prove review gate step conditions
+        shell: bash
+        run: bash .github/scripts/test-review-gate.sh
+YAML
+case_d=$(commit_workflow 'D: unnamed step between reset and proof')
+run_case case-d 1 \
+  'FAIL: a step sits between the base reset and the proof' "$case_d"
+
+# E) Weaken the review job's folded if: block (pull_request -> push).
+cat > "$workflow" <<'YAML'
+name: check
+on:
+  pull_request
+jobs:
+  review:
+    if: >-
+      github.event_name == 'push' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pin review scripts to the base commit
+        shell: bash
+        run: echo base
+      - name: Prove review gate step conditions
+        shell: bash
+        run: bash .github/scripts/test-review-gate.sh
+YAML
+case_e=$(commit_workflow 'E: weakened review job if')
+run_case case-e 1 \
+  'FAIL: review job if: differs from base' "$case_e"
+
+# F) Alter the proof step's run text while still pointing at the allowlisted
+# script, by appending an argument.
+cat > "$workflow" <<'YAML'
+name: check
+on:
+  pull_request
+jobs:
+  review:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pin review scripts to the base commit
+        shell: bash
+        run: echo base
+      - name: Prove review gate step conditions
+        shell: bash
+        run: bash .github/scripts/test-review-gate.sh --extra
+YAML
+case_f=$(commit_workflow 'F: proof run text altered with extra arg')
+run_case case-f 1 \
+  'FAIL: proof step run text differs from base' "$case_f"
+
+printf 'ok: all proof-wiring fixture cases passed\n'

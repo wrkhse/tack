@@ -445,6 +445,9 @@ jobs:
       - name: Test review bootstrap fail-closed
         shell: bash
         run: bash .github/scripts/test-review-bootstrap.sh
+      - name: Test review wiring verifier
+        shell: bash
+        run: bash .github/scripts/test-review-input-wiring.sh
       - name: Test review gate proof script
         shell: bash
         run: bash .github/scripts/test-review-gate.sh
@@ -483,6 +486,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify proof wiring
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: bash .github/scripts/verify-proof-wiring.sh
       # A PR must not supply the scripts that judge it. A full fetch keeps the
       # base tree local, so pinning needs no write credential on the remote.
       - name: Pin review scripts to the base commit
@@ -498,14 +507,16 @@ jobs:
           rm -rf -- .github/scripts
           git checkout "$BASE_SHA" -- .github/scripts
           # Only these allowlisted files may be restored from HEAD, and only
-          # when the PR adds them. check-review-output.sh is new in this PR;
-          # the other four already exist in base. The loop below names an
-          # error for an allowlisted file absent from base and not added.
+          # when the PR adds them. check-review-output.sh and
+          # verify-proof-wiring.sh are new in this PR; the other four already
+          # exist in base. The loop below names an error for an allowlisted
+          # file absent from base and not added.
           for f in \
             .github/scripts/review-prompt.txt \
             .github/scripts/enforce-review-verdict.sh \
             .github/scripts/enforce-review-verdict.jq \
             .github/scripts/test-enforce-verdict.sh \
+            .github/scripts/verify-proof-wiring.sh \
             .github/scripts/check-review-output.sh
           do
             add_status=$(git diff --name-status "$BASE_SHA" HEAD -- "$f")
