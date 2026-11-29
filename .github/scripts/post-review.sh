@@ -84,12 +84,23 @@ events_diagnostics() {
   tail -n 5 -- "$events" | cut -c 1-400
 }
 
-# Prints the first verdict line, if present, without surrounding whitespace.
+# Prints the verdict only when it is the line immediately after a line-1
+# marker. A verdict-looking line quoted from the diff anywhere else is not a
+# verdict: returning empty makes validate_reply use the JSON-derived verdict.
 verdict_line() {
-  awk '
-    { line = $0; sub(/^[[:space:]]+/, "", line); sub(/[[:space:]]+$/, "", line) }
-    line ~ /^\*\*Verdict:[^*]*\*\*$/ {
-      print line
+  awk -v marker="$review_marker" '
+    NR == 1 {
+      line = $0
+      sub(/^[[:space:]]+/, "", line)
+      sub(/[[:space:]]+$/, "", line)
+      if (line != marker) exit 1
+      next
+    }
+    NR == 2 {
+      line = $0
+      sub(/^[[:space:]]+/, "", line)
+      sub(/[[:space:]]+$/, "", line)
+      if (line ~ /^\*\*Verdict:[^*]*\*\*$/) print line
       exit
     }
   '
@@ -513,7 +524,7 @@ minimize_old_reviews() {
 # missing or invalid findings block, or no review marker. Returns 2 for other
 # failures, such as an errored run.
 validate_reply() {
-  local events="$1" work="$2" verdict model_verdict
+  local events="$1" work="$2" verdict model_verdict first_line
 
   reply_text "$events" > "$work/reply" || return 2
 
@@ -525,8 +536,9 @@ validate_reply() {
 
   extract_findings "$work" || return $?
 
-  if ! grep -qF -- "$review_marker" "$work/reply"; then
-    printf 'ERROR: review reply has no %s marker\n' "$review_marker" >&2
+  first_line=$(awk 'NR == 1 { line = $0; sub(/^[[:space:]]+/, "", line); sub(/[[:space:]]+$/, "", line); print line; exit }' "$work/reply")
+  if [ "$first_line" != "$review_marker" ]; then
+    printf 'ERROR: review reply line 1 is not %s\n' "$review_marker" >&2
     return 1
   fi
 
