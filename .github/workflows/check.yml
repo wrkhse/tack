@@ -492,11 +492,14 @@ jobs:
         run: |
           set -euo pipefail
           git cat-file -e "${BASE_SHA}^{commit}"
+          # The review job must use exactly the base scripts tree: drop the
+          # PR's whole tree first so unlisted PR-added scripts cannot survive.
+          rm -rf -- .github/scripts
           git checkout "$BASE_SHA" -- .github/scripts
-          # These files are new in this PR, so they are absent from the
-          # base SHA; the manager's merge guard checks their content. Restore
-          # only them from the checked-out PR tree, after a git cat-file check
-          # confirms they are absent from the base, never a pre-existing script.
+          # Only these allowlisted files may be restored from HEAD, and only
+          # when the PR adds them. check-review-output.sh is new in this PR;
+          # the other four already exist in base. The loop below names an
+          # error for an allowlisted file absent from base and not added.
           for f in \
             .github/scripts/review-prompt.txt \
             .github/scripts/enforce-review-verdict.sh \
