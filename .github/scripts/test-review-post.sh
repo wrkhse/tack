@@ -349,7 +349,7 @@ printf 'ok: a bash fence in the summary is left out of the marker comment\n'
 
 # A marker and verdict quoted from the diff later in the reply must not steer
 # the posted verdict: only line 2 after the line-1 marker counts.
-quoted=$(printf '%s\n' "$marker" "$fix_first" 'Review summary.' '' \
+quoted=$(printf '%s\n' "$marker" 'Review summary.' "$merge_as_is" '' \
   '<!-- opencode-findings-json' "$findings" '-->')
 cp -- "$tmp/diff.patch" "$tmp/diff.quoted.orig"
 cat >> "$tmp/diff.patch" <<'QUOTED_DIFF'
@@ -368,7 +368,11 @@ jq -e --arg marker "$marker" --arg verdict "$fix_first" --arg other "$merge_as_i
   | ($lines[0] == $marker) and ($lines[1] == $verdict)
   and (($lines | join("\n")) | contains($other) | not)
 ' "$tmp/comment-payload.json" > /dev/null
-printf 'ok: a verdict quoted from the diff cannot steer the posted verdict\n'
+if grep -qF 'disagrees with the findings JSON' "$tmp/main.err"; then
+  printf 'FAIL: a verdict after line 2 was read as the review verdict\n' >&2
+  exit 1
+fi
+printf 'ok: a verdict after line 2 cannot steer the posted verdict\n'
 cp -- "$tmp/diff.quoted.orig" "$tmp/diff.patch"
 
 # A misplaced marker (line 1 prose, line 2 marker) gets exactly one repair

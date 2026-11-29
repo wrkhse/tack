@@ -13,6 +13,7 @@ good="$tmp/good.jsonl"
 printf '%s\n' \
   '{"type":"step_start","timestamp":1,"part":{"type":"step-start"}}' \
   "{\"type\":\"text\",\"timestamp\":2,\"part\":{\"type\":\"text\",\"text\":\"<!-- opencode-review --> $sentinel\"}}" \
+  '{"type":"tool_use","part":{"tool":"BAD<tool>&name-with-special-chars-012345678901234567890123456789"}}' \
   '{"type":"step_finish","timestamp":3,"part":{"type":"step-finish","time":{"start":1,"end":3},"tokens":{"input":10,"output":2,"reasoning":5}}}' \
   > "$good"
 
@@ -37,8 +38,8 @@ expect_failure() {
 
 bash "$check" "$good" 0 "$model" > "$tmp/good.out" 2>&1
 {
-  printf '%s\n' 'Review event counts: step_finish=1 step_start=1 text=1'
-  printf 'Review tool kinds: %s\n' ''
+  printf '%s\n' 'Review event counts: step_finish=1 step_start=1 text=1 tool_use=1'
+  printf '%s\n' 'Review tool kinds: other=1'
   printf '%s\n' \
     'Review step timings ms: 2' \
     'Review token totals: input=10 output=2 reasoning=5' \
@@ -50,6 +51,11 @@ diff -u "$tmp/expected.out" "$tmp/good.out" > /dev/null || {
   exit 1
 }
 printf 'ok: good stream exits 0 with exact counts-only telemetry\n'
+if grep -qF 'BAD<tool>' "$tmp/good.out"; then
+  printf 'FAIL: a hostile tool name leaked into telemetry\n' >&2
+  exit 1
+fi
+printf 'ok: hostile tool names are reported as other\n'
 if grep -qF -- "$sentinel" "$tmp/good.out"; then
   printf 'FAIL: telemetry leaked model text\n' >&2
   exit 1
