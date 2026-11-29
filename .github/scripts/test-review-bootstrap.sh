@@ -33,12 +33,13 @@ make_repo() {
   printf 'base\n' > "$dir/.github/scripts/test-enforce-verdict.sh"
   git -C "$dir" add -A
   git -C "$dir" commit -qm base
+  base_commit=$(git -C "$dir" rev-parse HEAD)
   if [ "$with_new" = yes ]; then
     printf 'head copy from PR\n' > "$dir/.github/scripts/check-review-output.sh"
     git -C "$dir" add -A
     git -C "$dir" commit -qm head
   fi
-  git -C "$dir" rev-parse HEAD
+  printf '%s\n' "$base_commit"
 }
 
 base=$(make_repo "$tmp/added" yes)
