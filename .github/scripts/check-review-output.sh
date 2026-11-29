@@ -18,7 +18,7 @@ emit() {
   local title="$1" message
   shift
   printf -v message "$@"
-  printf '::$s title=$s::$s\n' "$level" "$title" "$message" >&2
+  printf '::%s title=%s::%s\n' "$level" "$title" "$message" >&2
 }
 
 telemetry() {
