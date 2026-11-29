@@ -57,7 +57,7 @@ extract_step_field() {
       }
 
       if ($0 ~ /^[[:space:]]*-[[:space:]]+(name|uses|run|id):/) {
-        if (collecting) {
+        if (collecting || done) {
           done = 1
           next
         }
