@@ -528,6 +528,7 @@ bad_coe=$(awk -v job_re="$job_re" -v coe_re="$coe_re" '
   match($0, coe_re) {
     value = $0
     sub(/^[[:space:]]*continue-on-error:[[:space:]]*/, "", value)
+    sub(/#.*$/, "", value)
     sub(/[[:space:]]+$/, "", value)
     if (value != "" && value != "false") { print job ":" value; exit }
   }
@@ -1356,7 +1357,7 @@ make_proof_fixture "$tmp/always-comment"
 awk '
   /^[[:space:]]*-[[:space:]]*name:[[:space:]]*Enforce posted review verdict[[:space:]]*$/ { in_enforce = 1; print; next }
   in_enforce && /^[[:space:]]*if:[[:space:]]*>-[[:space:]]*$/ {
-    print "        if: steps.post_review.outcome == '\''success'\'' # always()"
+    print "        if: (steps.carry_forward.outputs.carried == '\''true'\'' || steps.post_review.outcome == '\''success'\'') # always()"
     in_fold = 1
     next
   }
@@ -1366,6 +1367,54 @@ awk '
 ' "$workflow" > "$tmp/always-comment/.github/workflows/check.yml"
 expect_fixture_fail always-comment "$tmp/always-comment" \
   'FAIL: Enforce posted review verdict if: must contain always()'
+
+# A YAML comment after a literal false is not part of the value: the narrowed
+# continue-on-error check must still accept it.
+# The continue-on-error key may be absent entirely: deny-by-default must accept
+# a workflow that has no such key on any job or step.
+make_proof_fixture "$tmp/coe-absent-pass"
+absent_status=0
+WRKHSE_FIXTURE_CHILD=1 bash "$tmp/coe-absent-pass/.github/scripts/test-review-gate.sh" \
+  > "$tmp/coe-absent-pass.out" 2>&1 || absent_status=$?
+if [ "$absent_status" -ne 0 ] \
+  || ! grep -qxF 'ok: no job sets continue-on-error to anything other than false' \
+    "$tmp/coe-absent-pass.out"; then
+  printf 'FAIL: absent continue-on-error key was rejected\n' >&2
+  exit 1
+fi
+printf 'ok: absent continue-on-error key passes\n'
+make_proof_fixture "$tmp/coe-comment-false-pass"
+awk '
+  /^[[:space:]]*-[[:space:]]*name:[[:space:]]*Post review[[:space:]]*$/ {
+    print
+    print "        continue-on-error: false # note"
+    next
+  }
+  { print }
+' "$workflow" > "$tmp/coe-comment-false-pass/.github/workflows/check.yml"
+comment_false_status=0
+WRKHSE_FIXTURE_CHILD=1 bash "$tmp/coe-comment-false-pass/.github/scripts/test-review-gate.sh" \
+  > "$tmp/coe-comment-false-pass.out" 2>&1 || comment_false_status=$?
+if [ "$comment_false_status" -ne 0 ] \
+  || ! grep -qxF 'ok: no job sets continue-on-error to anything other than false' \
+    "$tmp/coe-comment-false-pass.out"; then
+  printf 'FAIL: continue-on-error false with comment was rejected\n' >&2
+  exit 1
+fi
+printf 'ok: continue-on-error false with a comment passes\n'
+
+# The same comment must not turn an expression back into literal false.
+make_proof_fixture "$tmp/coe-comment-expression"
+awk '
+  /^[[:space:]]*-[[:space:]]*name:[[:space:]]*Post review[[:space:]]*$/ {
+    print
+    print "        continue-on-error: ${{ true }} # note"
+    next
+  }
+  { print }
+' "$workflow" > "$tmp/coe-comment-expression/.github/workflows/check.yml"
+expect_fixture_fail coe-comment-expression "$tmp/coe-comment-expression" \
+  'FAIL: continue-on-error is set to a non-false value (review:${{ true }})'
 
 printf 'ok: the real workflow passes all hardened proof checks\n'
 

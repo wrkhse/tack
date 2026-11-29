@@ -168,26 +168,48 @@ if ! cmp -s "$tmp/head-if" "$tmp/base-if"; then
   exit 1
 fi
 
-# 8. The review job's checkout must land on the PR head. Only the default
-# (no ref:) or the PR head SHA expression is accepted; a base-SHA ref would
-# review the base tree while the proof scripts come from the head.
-checkout_ref=$(awk '
+# 8. The review job's checkout must land on the PR head, stay in this repo,
+# and leave no write credential. Scan the WHOLE step: a key under any nested
+# path is caught, not just one remembered indentation.
+checkout_step=$(awk '
   /^  review:[ \t]*$/ { in_review = 1; next }
-  in_review && /^  [^[:space:]#]/ { in_review = 0 }
-  in_review && /^[[:space:]]*-[[:space:]]*uses:[[:space:]]*actions\/checkout/ { in_checkout = 1; next }
-  in_checkout && /^[[:space:]]*-[[:space:]]/ { in_checkout = 0 }
-  in_checkout && /^[[:space:]]*ref:[[:space:]]*/ {
-    value = $0
-    sub(/^[[:space:]]*ref:[[:space:]]*/, "", value)
-    sub(/[[:space:]]+$/, "", value)
-    print value
-    exit
-  }
+  in_review && /^  [^[:space:]#]/ { exit }
+  in_review && /^[[:space:]]*-[[:space:]]*uses:[[:space:]]*actions\/checkout/ { in_checkout = 1; print; next }
+  in_checkout && /^[[:space:]]*-[[:space:]]/ { exit }
+  in_checkout && /^[^[:space:]#]/ { exit }
+  in_checkout { print }
 ' "$tmp/head.yml")
+if [ -z "$checkout_step" ]; then
+  printf 'FAIL: review job has no actions/checkout step\n' >&2
+  exit 1
+fi
+checkout_ref=$(printf '%s\n' "$checkout_step" | awk '
+  /^[[:space:]]*ref:[[:space:]]*/ {
+    v = $0; sub(/^[[:space:]]*ref:[[:space:]]*/, "", v); sub(/#.*$/, "", v); sub(/[[:space:]]+$/, "", v)
+    print v; exit
+  }')
 if [ -n "$checkout_ref" ] && [ "$checkout_ref" != '${{ github.event.pull_request.head.sha }}' ]; then
   printf 'FAIL: review job checkout is not pinned to the PR head\n' >&2
   exit 1
 fi
-printf 'ok: review job checkout uses the PR head or the default\n'
+checkout_repo=$(printf '%s\n' "$checkout_step" | awk '
+  /^[[:space:]]*repository:[[:space:]]*/ {
+    v = $0; sub(/^[[:space:]]*repository:[[:space:]]*/, "", v); sub(/#.*$/, "", v); sub(/[[:space:]]+$/, "", v)
+    print v; exit
+  }')
+if [ -n "$checkout_repo" ] && [ "$checkout_repo" != '${{ github.repository }}' ]; then
+  printf 'FAIL: review job checkout repository is not the PR repository\n' >&2
+  exit 1
+fi
+if ! printf '%s\n' "$checkout_step" | awk '
+  /^[[:space:]]*persist-credentials:[[:space:]]*/ {
+    v = $0; sub(/^[[:space:]]*persist-credentials:[[:space:]]*/, "", v); sub(/#.*$/, "", v); sub(/[[:space:]]+$/, "", v)
+    if (v == "false") { ok = 1; exit }
+  }
+  END { exit !ok }'; then
+  printf 'FAIL: review job checkout must set persist-credentials: false\n' >&2
+  exit 1
+fi
+printf 'ok: review job checkout uses the PR head, this repo, no write credential\n'
 
 printf 'ok: head workflow proof wiring matches the base-pinned verifier\n'

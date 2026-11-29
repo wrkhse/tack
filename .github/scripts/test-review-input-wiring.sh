@@ -62,6 +62,9 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Pin review scripts to the base commit
         shell: bash
         run: echo base
@@ -86,6 +89,9 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Pin review scripts to the base commit
         shell: bash
         run: echo base
@@ -106,6 +112,9 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Pin review scripts to the base commit
         shell: bash
         run: echo base
@@ -130,6 +139,9 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Pin review scripts to the base commit
         shell: bash
         run: echo base
@@ -154,6 +166,9 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Pin review scripts to the base commit
         shell: bash
         run: echo base
@@ -178,6 +193,9 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Pin review scripts to the base commit
         shell: bash
         run: echo base
@@ -202,6 +220,9 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Pin review scripts to the base commit
         shell: bash
         run: echo base
@@ -228,6 +249,9 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Pin review scripts to the base commit
         shell: bash
         run: echo base
@@ -259,6 +283,9 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Pin review scripts to the base commit
         shell: bash
         run: echo base
@@ -289,6 +316,9 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Pin review scripts to the base commit
         shell: bash
         run: echo base
@@ -321,6 +351,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
       - name: Pin review scripts to the base commit
         shell: bash
         run: echo base
@@ -331,5 +362,89 @@ YAML
 case_j=$(commit_workflow 'J: checkout pinned to base SHA')
 run_case case-j 1 \
   'FAIL: review job checkout is not pinned to the PR head' "$case_j"
+
+# K) A base-SHA ref hidden under a nested key path must still be caught: the
+# verifier scans the whole checkout step, not one remembered indentation.
+cat > "$workflow" <<'YAML'
+name: check
+on:
+  pull_request
+jobs:
+  review:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          nested:
+            ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Pin review scripts to the base commit
+        shell: bash
+        run: echo base
+      - name: Prove review gate step conditions
+        shell: bash
+        run: bash .github/scripts/test-review-gate.sh
+YAML
+case_k=$(commit_workflow 'K: base ref under nested key')
+run_case case-k 1 \
+  'FAIL: review job checkout is not pinned to the PR head' "$case_k"
+
+# L) A checkout that pulls a different repository leaves the proof scripts
+# coming from somewhere other than this PR's repository.
+cat > "$workflow" <<'YAML'
+name: check
+on:
+  pull_request
+jobs:
+  review:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          repository: other/repo
+      - name: Pin review scripts to the base commit
+        shell: bash
+        run: echo base
+      - name: Prove review gate step conditions
+        shell: bash
+        run: bash .github/scripts/test-review-gate.sh
+YAML
+case_l=$(commit_workflow 'L: checkout from another repository')
+run_case case-l 1 \
+  'FAIL: review job checkout repository is not the PR repository' "$case_l"
+
+# M) A checkout that never disables persist-credentials leaves a write token
+# in the checked-out tree.
+cat > "$workflow" <<'YAML'
+name: check
+on:
+  pull_request
+jobs:
+  review:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Pin review scripts to the base commit
+        shell: bash
+        run: echo base
+      - name: Prove review gate step conditions
+        shell: bash
+        run: bash .github/scripts/test-review-gate.sh
+YAML
+case_m=$(commit_workflow 'M: checkout without persist-credentials false')
+run_case case-m 1 \
+  'FAIL: review job checkout must set persist-credentials: false' "$case_m"
 
 printf 'ok: all proof-wiring fixture cases passed\n'
