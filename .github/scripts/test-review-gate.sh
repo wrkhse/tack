@@ -116,7 +116,7 @@ step_block() {
     {
       if ($0 ~ /^  review:/) in_review = 1
       if (!in_review) next
-      if ($0 ~ /^  [^[:space:]#]/) exit
+      if ($0 ~ /^  [^[:space:]#]/ && $0 !~ /^  review:/) exit
       if (!seen) {
         if ($0 ~ /^[[:space:]]*-[[:space:]]+name:/) {
           label = $0
