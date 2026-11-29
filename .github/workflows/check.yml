@@ -486,6 +486,7 @@ jobs:
       # A PR must not supply the scripts that judge it. A full fetch keeps the
       # base tree local, so pinning needs no write credential on the remote.
       - name: Pin review scripts to the base commit
+        if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         shell: bash

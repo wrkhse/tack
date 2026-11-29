@@ -341,6 +341,11 @@ check_paths 'carried=false, post=success via fallback' true true false
 # reclassify the gate as tack-style.
 core_token="steps.core_checks.outcome == 'success'"
 
+# A new port repo must be added to this map in tack and that change landed
+# on tack main before its own port PR opens: the base-pinned proof in the
+# review job reads this map from the base commit and fails closed for an
+# unknown repo. EXPECT_CORE_CHECKS is for local runs only; CI always sets
+# GITHUB_REPOSITORY.
 expect_core_checks() {
   case "$1" in
     wrkhse/sourcefed|wrkhse/chauffeur) printf 'true\n' ;;
@@ -499,6 +504,15 @@ if [ "$reset_count" != 1 ] || [ "$proof_count" != 1 ]; then
 fi
 printf 'ok: exactly one base-reset step and one proof step\n'
 
+reset_if=$(extract_step_field "$reset_name" if)
+if [ "$reset_if" != "github.event_name == 'pull_request'" ]; then
+  printf 'FAIL: base-reset if: must be exactly'
+  printf " github.event_name == 'pull_request' (got %s)\n" \
+    "$reset_if" >&2
+  exit 1
+fi
+printf 'ok: base-reset runs only on pull requests\n'
+
 reset_line=$(grep -nE '^[[:space:]]*-[[:space:]]*name:[[:space:]]*Pin review scripts to the base commit[[:space:]]*$' "$workflow" | cut -d: -f1)
 proof_line=$(grep -nE '^[[:space:]]*-[[:space:]]*name:[[:space:]]*Prove review gate step conditions[[:space:]]*$' "$workflow" | cut -d: -f1)
 if [ "$proof_line" -le "$reset_line" ]; then
@@ -650,5 +664,61 @@ if [ "$enforce_shell" != "bash" ]; then
   printf 'FAIL: Enforce step shell must be exactly bash (got %s)\n' "$enforce_shell" >&2
   exit 1
 fi
+
+# Negative fixtures for the restored reset trigger: run a copy of this
+# proof against a mutated workflow in a fake repo, so the exact assertion
+# is exercised without touching the real workflow.
+mutate_reset_if() {
+  local mode="$1" target="$2"
+  mkdir -p "$target/.github/workflows" "$target/.github/scripts"
+  awk -v mode="$mode" '
+    BEGIN {
+      reset = "^[[:space:]]*-[[:space:]]*name:[[:space:]]*"
+      reset = reset "Pin review scripts to the base commit[[:space:]]*$"
+    }
+    $0 ~ reset { in_step = 1; print; next }
+    in_step && $0 ~ /^[[:space:]]*-[[:space:]]/ { in_step = 0 }
+    in_step && $0 ~ /^[[:space:]]*if:/ {
+      if (mode == "changed") sub(/pull_request/, "push")
+      if (mode == "missing") next
+    }
+    { print }
+  ' "$workflow" > "$target/.github/workflows/check.yml"
+  cp -- "$root/.github/scripts/test-review-gate.sh" \
+    "$target/.github/scripts/"
+}
+
+mutate_reset_if changed "$tmp/reset-if-changed"
+changed_status=0
+bash "$tmp/reset-if-changed/.github/scripts/test-review-gate.sh" \
+  > "$tmp/reset-if-changed.out" 2>&1 || changed_status=$?
+if [ "$changed_status" -ne 1 ]; then
+  printf 'FAIL: a changed reset if: was accepted (exit %s)\n' \
+    "$changed_status" >&2
+  exit 1
+fi
+[ "$(grep -F 'FAIL: base-reset if: must be exactly' \
+  "$tmp/reset-if-changed.out" | head -1)" = \
+  "FAIL: base-reset if: must be exactly" ] || {
+  printf 'FAIL: wrong named error for a changed reset if:\n' >&2
+  exit 1
+}
+
+mutate_reset_if missing "$tmp/reset-if-missing"
+missing_status=0
+bash "$tmp/reset-if-missing/.github/scripts/test-review-gate.sh" \
+  > "$tmp/reset-if-missing.out" 2>&1 || missing_status=$?
+if [ "$missing_status" -ne 1 ]; then
+  printf 'FAIL: a missing reset if: was accepted (exit %s)\n' \
+    "$missing_status" >&2
+  exit 1
+fi
+[ "$(grep -F 'FAIL: base-reset if: must be exactly' \
+  "$tmp/reset-if-missing.out" | head -1)" = \
+  "FAIL: base-reset if: must be exactly" ] || {
+  printf 'FAIL: wrong named error for a missing reset if:\n' >&2
+  exit 1
+}
+printf 'ok: changed and missing reset if: both fail the proof\n'
 
 printf 'ok: Enforce step keys and shell are restricted\n'
