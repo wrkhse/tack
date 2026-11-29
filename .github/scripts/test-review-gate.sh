@@ -823,6 +823,13 @@ if [ "$enforce_shell" != "bash" ]; then
   exit 1
 fi
 
+# Every fixture runs a COPY of this proof. A positive fixture's copy passes
+# every real check and would otherwise re-enter the fixture section forever,
+# so children stop here after the real assertions have run.
+if [ -n "${WRKHSE_FIXTURE_CHILD:-}" ]; then
+  printf 'ok: child proof run, fixtures skipped\n'
+  exit 0
+fi
 # Negative fixtures for the restored reset trigger: run a copy of this
 # proof against a mutated workflow in a fake repo, so the exact assertion
 # is exercised without touching the real workflow.
@@ -891,7 +898,7 @@ make_proof_fixture() {
 expect_fixture_fail() {
   local name="$1" target="$2" needle="$3"
   local status=0
-  bash "$target/.github/scripts/test-review-gate.sh" > "$tmp/$name.out" 2>&1 || status=$?
+  WRKHSE_FIXTURE_CHILD=1 bash "$target/.github/scripts/test-review-gate.sh" > "$tmp/$name.out" 2>&1 || status=$?
   if [ "$status" -ne 1 ]; then
     printf 'FAIL: %s fixture exited %s, expected exactly 1\n' "$name" "$status" >&2
     exit 1
@@ -1082,7 +1089,7 @@ expect_git_fixture_fail() {
   local status=0
   (
     cd "$target"
-    GITHUB_EVENT_PATH="$event" GITHUB_REPOSITORY=wrkhse/tack \
+    WRKHSE_FIXTURE_CHILD=1 GITHUB_EVENT_PATH="$event" GITHUB_REPOSITORY=wrkhse/tack \
       bash "$target/.github/scripts/test-review-gate.sh"
   ) > "$tmp/$name.out" 2>&1 || status=$?
   if [ "$status" -ne 1 ]; then
@@ -1135,8 +1142,8 @@ awk '
   { print }
 ' "$workflow" > "$tmp/continue-on-error-false-pass/.github/workflows/check.yml"
 continue_status=0
-bash "$tmp/continue-on-error-false-pass/.github/scripts/test-review-gate.sh" \
-  > "$tmp/continue-on-error-false-pass.out" 2>&1 || continue_status=$?
+  WRKHSE_FIXTURE_CHILD=1 bash "$tmp/continue-on-error-false-pass/.github/scripts/test-review-gate.sh" \
+    > "$tmp/continue-on-error-false-pass.out" 2>&1 || continue_status=$?
 if [ "$continue_status" -ne 0 ]; then
   printf 'FAIL: continue-on-error false fixture exited %s, expected 0\n' \
     "$continue_status" >&2
