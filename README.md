@@ -1,14 +1,16 @@
 # tack
 
-tack is a Rust CLI and daemon for running one Luau plugin in OpenCode.
+tack is a universal agent adapter: one plugin, every harness. Write a plugin
+once, build it for the agent you use, and the same verdicts apply in OpenCode,
+Claude Code, Pi and Codex. Four harness adapters ship in v0.1.0-rc.6.
 
-Slice 1's design: a plugin is compiled into a generated OpenCode JavaScript
-wrapper. The wrapper forwards hooks and tool runs as NDJSON over an owner-only
-Unix socket to an auto-started, per-user daemon. The daemon runs the plugin's
-Luau in an `mlua` sandbox with a 16 MiB memory limit and a 100 ms deadline per
-call.
+A plugin is Luau that runs in a barn stall and returns a verdict: allow, deny,
+rewrite, annotate or drop. tack's daemon holds no VM; barn runs the plugin and
+tack routes each call and its verdict between the harness and the stall.
 
-A plugin is a Luau table. This one denies `git push` and exposes one tool:
+## A plugin
+
+This one denies `git push` and exposes one tool:
 
 ```lua
 --!strict
@@ -28,17 +30,54 @@ return {
 }
 ```
 
-## Design path
+## Design
 
-Slice 1 builds toward this path:
+tack has one core, extensions its compiler builds in, and connections that
+reach each supported harness.
 
 ```mermaid
-flowchart LR
-    Plugin["Luau plugin"] -->|"tack build"| Wrapper["generated wrapper<br/>OpenCode JS"]
-    Wrapper -->|"NDJSON"| Socket["owner-only<br/>Unix socket"]
-    Socket --> Daemon["per-user daemon<br/>auto-started"]
-    Daemon --> Sandbox["mlua sandbox<br/>16 MiB, 100 ms"]
-    Sandbox --> OpenCode["OpenCode"]
+flowchart TB
+    subgraph Connections["Connections"]
+        OC["OpenCode adapter"]
+        CC["Claude Code adapter"]
+        PI["Pi adapter"]
+        CX["Codex adapter"]
+        MCP["MCP server"]
+        CLI["CLI"]
+        subgraph Extensions["Extensions"]
+            BARN["barn<br/>Luau stalls"]
+            MODS["modules from git<br/>skills, transports, client, sdk"]
+            subgraph Core["Core"]
+                ADAPT["universal agent adapter<br/>one plugin, every harness"]
+            end
+        end
+    end
+
+    OC -->|"hook events"| ADAPT
+    CC -->|"hook events"| ADAPT
+    PI -->|"hook events"| ADAPT
+    CX -->|"hook events"| ADAPT
+    MCP -->|"tool calls"| ADAPT
+    CLI -->|"build and run"| ADAPT
+    ADAPT -->|"plugin call, verdict back"| BARN
+    ADAPT -->|"loads"| MODS
+```
+
+The core is the adapter itself. A plugin is Luau that a barn stall runs, and
+it returns a verdict of allow, deny, rewrite, annotate or drop for one hook
+call. tack's daemon holds no VM, so a plugin's rules and tools read the same
+whichever harness sent the call.
+
+Extensions are modules its compiler builds in: barn for plugin stalls, plus
+skills, transports, the client and an opt-in SDK, and modules loaded from git.
+They carry a plugin's capabilities, so the core stays one adapter.
+
+Connections are harness adapters for OpenCode, Claude Code, Pi and Codex, an
+MCP server, and the CLI. Four adapters ship in v0.1.0-rc.6, so one plugin
+builds for any of them:
+
+```bash
+tack build fixtures/safe-push --out dist --target codex
 ```
 
 ## Install
@@ -92,7 +131,7 @@ A Codex mod build emits the Codex hook and MCP files under `dist/codex/`:
 tack build fixtures/safe-push --out dist --target codex
 ```
 
-This is a pre-release for trying the current slice, not a stable release.
+This is a pre-release for trying the current build, not a stable release.
 
 Plugin stalls are supervised by barn, a separate program installed beside
 tack's binaries as three binaries: `barn`, `barn-exec` and
@@ -154,14 +193,23 @@ cargo build --release
 Build the example plugin with
 `target/release/tack build fixtures/safe-push --out dist`.
 
+## More
+
+[Plan index](docs/plans/README.md) ·
+[Source SDK](docs/plans/source-sdk.md) ·
+[Architecture](https://github.com/wrkhse/tack/issues/1) ·
+[Agent guide](AGENTS.md)
+
 ## Roadmap
 
-- [Slice 1: one plugin, OpenCode, unsandboxed daemon](docs/plans/slices/slice-1.md) —
-  Implemented (v0.1.0-rc.2).
-- [Slice 2: one plugin, Claude Code, native hook client](docs/plans/slices/slice-2.md) —
-  Implemented (v0.1.0-rc.3).
-- [Slice 3: one plugin, Pi, native hook client](docs/plans/slices/slice-3.md) —
-  Implemented (v0.1.0-rc.4).
-- [Slice 4: one tack plugin as a Codex adapter](docs/plans/slices/slice-4.md) —
-  Implemented (v0.1.0-rc.5).
-- More harnesses and MCP support — Planned.
+- [ ] Source SDK poll hook ([plan](docs/plans/source-sdk.md),
+      [tack#148](https://github.com/wrkhse/tack/pull/148))
+- [ ] MCP server ([tack#1](https://github.com/wrkhse/tack/issues/1))
+- [ ] Move tack's Luau crate into barn
+      ([barn#23](https://github.com/wrkhse/barn/issues/23))
+- [ ] CLI split and clap adoption
+- [ ] Telemetry module ([tack#90](https://github.com/wrkhse/tack/issues/90))
+- [ ] Reload ([tack#99](https://github.com/wrkhse/tack/issues/99))
+- [ ] Skills ([tack#8](https://github.com/wrkhse/tack/issues/8))
+- [ ] Client ([tack#17](https://github.com/wrkhse/tack/issues/17))
+- [ ] Transports ([tack#22](https://github.com/wrkhse/tack/issues/22))
