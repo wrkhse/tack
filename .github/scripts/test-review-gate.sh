@@ -156,6 +156,7 @@ steps.review_primary.outcome == 'success'|$primary_eq_success
 steps.review_primary.outputs.failed == 'false'|$primary_failed_eq_false
 steps.review_fallback.outcome == 'success'|$fallback_eq_success
 steps.review_fallback.outputs.failed == 'false'|$fallback_failed_eq_false
+steps.guard.outputs.allowed == 'true'|$guard_allowed_eq_true
 EOF
 
   leftover=$expr
@@ -197,6 +198,10 @@ set_scenario() {
   local fallback_ok="${4:-false}" core_checks_ok="${5:-true}"
 
   always=true
+
+  # The guard is modelled as allowing here; a blocked guard fails the review
+  # job by name in the guard step itself before these always() gate steps run.
+  guard_allowed_eq_true=true
 
   if [ "$carried" = true ]; then
     carried_eq_true=true
