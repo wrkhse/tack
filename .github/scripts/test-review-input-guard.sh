@@ -234,6 +234,22 @@ if [ -z "$guard_line" ] || [ -z "$core_line" ] || [ -z "$fetch_line" ] \
 fi
 printf 'ok: guard runs before Check core gates and Fetch PR metadata\n'
 
+require_guard_id() {
+  local block_file="$1"
+  guard_id=$(awk '
+    index($0, "- name: Require successful dependencies") { in_guard = 1; next }
+    in_guard && /^      - / { exit }
+    in_guard && /^        id: guard$/ { found = 1 }
+    END { print found ? "guard" : "" }
+  ' "$block_file")
+  if [ "$guard_id" != guard ]; then
+    printf 'FAIL: guard step is missing id: guard\n' >&2
+    return 1
+  fi
+  printf 'ok: guard step has id: guard\n'
+}
+require_guard_id "$block" || exit 1
+
 # The guard itself must come from the base, never from the PR under review.
 if ! grep -qF '            .github/scripts/guard-review-inputs.sh \' "$block"; then
   printf 'FAIL: guard script is not in the base-script pin allowlist\n' >&2
@@ -278,3 +294,20 @@ if [ -n "$bad_steps" ]; then
 fi
 
 printf 'ok: workflow gates every always() step\n'
+
+# Named negative: a guard step without id: guard must fail by name.
+cp -- "$block" "$tmp/no-guard-id.yml"
+awk '
+  index($0, "- name: Require successful dependencies") { in_guard = 1; print; next }
+  in_guard && /^      - / { in_guard = 0 }
+  in_guard && /^        id: guard$/ { next }
+  { print }
+' "$tmp/no-guard-id.yml" > "$tmp/no-guard-id.mutated"
+no_id_status=0
+require_guard_id "$tmp/no-guard-id.mutated" > "$tmp/no-guard-id.out" 2>&1 || no_id_status=$?
+if [ "$no_id_status" -ne 1 ] \
+  || ! grep -qxF 'FAIL: guard step is missing id: guard' "$tmp/no-guard-id.out"; then
+  printf 'FAIL: missing-guard-id fixture did not emit the named error\n' >&2
+  exit 1
+fi
+printf 'ok: missing-guard-id fixture rejected by name\n'
