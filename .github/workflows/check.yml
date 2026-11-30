@@ -439,6 +439,9 @@ jobs:
       - name: Prove review gate step conditions
         shell: bash
         run: bash .github/scripts/test-review-gate.sh
+      - name: Test review input guard
+        shell: bash
+        run: bash .github/scripts/test-review-input-guard.sh
       - name: Test review no-result check
         shell: bash
         run: bash .github/scripts/test-check-review-output.sh
@@ -455,9 +458,10 @@ jobs:
   # decision, 11-28).
   review:
     needs: [rust, e2e, smoke, format]
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+    # On pull_request events, fork PRs fail the required context by name in
+    # the guard, before any secret is read; no review job is skipped. See
+    # CONTRIBUTING.md for the manual review path.
+    if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -496,11 +500,13 @@ jobs:
           # PR's whole tree first so unlisted PR-added scripts cannot survive.
           rm -rf -- .github/scripts
           git checkout "$BASE_SHA" -- .github/scripts
-          # Only these allowlisted files may be restored from HEAD, and only
-          # when the PR adds them. check-review-output.sh is new in this PR;
-          # the other four already exist in base. The loop below names an
-          # error for an allowlisted file absent from base and not added.
+          # Only these allowlisted files may be restored from HEAD. The
+          # PR-added scripts are check-review-output.sh and
+          # guard-review-inputs.sh (when added); they are restored from HEAD
+          # only while absent from base. The loop below names an error for an
+          # allowlisted file absent from base and not added.
           for f in \
+            .github/scripts/guard-review-inputs.sh \
             .github/scripts/review-prompt.txt \
             .github/scripts/enforce-review-verdict.sh \
             .github/scripts/enforce-review-verdict.jq \
@@ -523,6 +529,17 @@ jobs:
             fi
           done
           git status --short -- .github/scripts
+      - name: Require successful dependencies
+        id: guard
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: bash .github/scripts/guard-review-inputs.sh
       # One read of the head's check runs. The three conformance checks stay
       # independently required; this only catches a failed or cancelled run
       # that has already concluded on this head. No polling, no retries.
@@ -675,7 +692,7 @@ jobs:
       - name: Review (fallback)
         id: review_fallback
         if: >-
-          always() && steps.carry_forward.outputs.carried != 'true' &&
+          always() && steps.guard.outputs.allowed == 'true' && steps.carry_forward.outputs.carried != 'true' &&
           (steps.review_primary.outcome != 'success' ||
            steps.review_primary.outputs.failed == 'true')
         timeout-minutes: 8
@@ -702,7 +719,7 @@ jobs:
       - name: Post review
         id: post_review
         if: >-
-          always() && steps.carry_forward.outputs.carried != 'true' &&
+          always() && steps.guard.outputs.allowed == 'true' && steps.carry_forward.outputs.carried != 'true' &&
           ((steps.review_primary.outcome == 'success' &&
             steps.review_primary.outputs.failed == 'false') ||
            (steps.review_fallback.outcome == 'success' &&
@@ -724,7 +741,7 @@ jobs:
       # verdict for a docs-only PR let the review job pass.
       - name: Enforce posted review verdict
         if: >-
-          always() && (steps.carry_forward.outputs.carried == 'true' || steps.post_review.outcome == 'success')
+          always() && steps.guard.outputs.allowed == 'true' && (steps.carry_forward.outputs.carried == 'true' || steps.post_review.outcome == 'success')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -734,7 +751,7 @@ jobs:
         run: bash .github/scripts/enforce-review-verdict.sh
       - name: Require a fresh posted review
         if: >-
-          always() && steps.carry_forward.outputs.carried != 'true' && steps.post_review.outcome != 'success'
+          always() && steps.guard.outputs.allowed == 'true' && steps.carry_forward.outputs.carried != 'true' && steps.post_review.outcome != 'success'
         shell: bash
         run: |
           set -euo pipefail
