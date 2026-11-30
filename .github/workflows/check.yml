@@ -511,6 +511,7 @@ jobs:
             .github/scripts/enforce-review-verdict.jq \
             .github/scripts/test-enforce-verdict.sh \
             .github/scripts/verify-proof-wiring.sh \
+            .github/scripts/verify-enforcer-blobs.sh \
             .github/scripts/check-review-output.sh
           do
             add_status=$(git diff --name-status "$BASE_SHA" HEAD -- "$f")
@@ -735,6 +736,11 @@ jobs:
           EVENTS: ${{ runner.temp }}/review-events.jsonl
         shell: bash
         run: bash .github/scripts/post-review.sh
+      - name: Verify enforcer blobs
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash .github/scripts/verify-enforcer-blobs.sh
       # The gate is the verdict the bot actually posted, read back from the
       # API, never the model's own words. Only MERGE AS IS and the advisory
       # verdict for a docs-only PR let the review job pass.

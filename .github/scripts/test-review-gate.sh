@@ -707,7 +707,7 @@ if awk '
 fi
 printf 'ok: base-reset run is validated on raw executable lines and rejects unguarded HEAD checkouts\n'
 
-allow_restored_from_head='.github/scripts/review-prompt.txt .github/scripts/enforce-review-verdict.sh .github/scripts/enforce-review-verdict.jq .github/scripts/test-enforce-verdict.sh .github/scripts/verify-proof-wiring.sh .github/scripts/check-review-output.sh .github/scripts/test-review-gate.sh .github/scripts/test-review-input-wiring.sh'
+allow_restored_from_head='.github/scripts/review-prompt.txt .github/scripts/enforce-review-verdict.sh .github/scripts/enforce-review-verdict.jq .github/scripts/test-enforce-verdict.sh .github/scripts/verify-proof-wiring.sh .github/scripts/check-review-output.sh .github/scripts/test-review-gate.sh .github/scripts/test-review-input-wiring.sh .github/scripts/verify-enforcer-blobs.sh'
 # Structural proof of the reset: every script on disk after the reset must be
 # the base blob. A substring check cannot see git-show/cp/curl/heredoc writes;
 # comparing blobs can. Inert when the event has no base commit.
@@ -875,6 +875,13 @@ if [ "$enforce_shell" != "bash" ]; then
   exit 1
 fi
 
+# Proof of hermetic fixtures: a child must never inherit CI's real event path.
+if [ -n "${WRKHSE_FIXTURE_CHILD:-}" ] \
+  && [ -n "${GITHUB_EVENT_PATH:-}" ] \
+  && [[ "$GITHUB_EVENT_PATH" != "$root/"* ]]; then
+  printf 'FAIL: fixture child inherited a foreign GITHUB_EVENT_PATH\n' >&2
+  exit 1
+fi
 # Every fixture runs a COPY of this proof. A positive fixture's copy passes
 # every real check and would otherwise re-enter the fixture section forever,
 # so children stop here after the real assertions have run.
@@ -1512,6 +1519,31 @@ if [ "$post_status" -ne 0 ] \
 fi
 printf 'ok: post-merge fixture passes with verify-proof-wiring.sh in base\n'
 
+# A step inserted after the proof can rewrite the enforcer on disk; the
+# pre-Enforce blob re-verification must reject it by name.
+make_proof_fixture "$tmp/enforcer-rewritten"
+(
+  cd "$tmp/enforcer-rewritten"
+  git init -q
+  git config user.name 'Proof Fixture'
+  git config user.email 'proof-fixture@example.invalid'
+  git add .github
+  git -c commit.gpgsign=false commit -q -m 'base'
+)
+enf_base_sha=$(git -C "$tmp/enforcer-rewritten" rev-parse HEAD)
+printf '# PR-supplied enforcer\n' > "$tmp/enforcer-rewritten/.github/scripts/enforce-review-verdict.sh"
+enf_status=0
+(
+  cd "$tmp/enforcer-rewritten"
+  BASE_SHA="$enf_base_sha" bash .github/scripts/verify-enforcer-blobs.sh
+) > "$tmp/enforcer-rewritten.out" 2>&1 || enf_status=$?
+if [ "$enf_status" -ne 1 ] \
+  || ! grep -qxF 'FAIL: .github/scripts/enforce-review-verdict.sh does not match the base blob before Enforce' \
+    "$tmp/enforcer-rewritten.out"; then
+  printf 'FAIL: enforcer-rewritten fixture did not emit the named error\n' >&2
+  exit 1
+fi
+printf 'ok: enforcer-rewritten fixture rejected by name\n'
 printf 'ok: the real workflow passes all hardened proof checks\n'
 
 printf 'ok: Enforce step keys and shell are restricted\n'

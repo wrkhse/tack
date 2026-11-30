@@ -507,4 +507,66 @@ case_o=$(commit_workflow 'O: proof script step with if: false')
 run_case case-o 1 \
   'FAIL: proof step Test review gate proof script must have no if: condition' "$case_o"
 
+# P) A SECOND checkout pinned to the PR base SHA must be rejected even when the
+# first checkout is compliant. Every checkout is scanned, not just the first.
+cat > "$workflow" <<'YAML'
+name: check
+on:
+  pull_request
+jobs:
+  review:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Pin review scripts to the base commit
+        shell: bash
+        run: echo base
+      - name: Prove review gate step conditions
+        shell: bash
+        run: bash .github/scripts/test-review-gate.sh
+YAML
+case_p=$(commit_workflow 'P: second checkout pinned to base SHA')
+run_case case-p 1 \
+  'FAIL: review job checkout is not pinned to the PR head' "$case_p"
+
+# Q) A SECOND checkout from another repository must be rejected even when the
+# first checkout is compliant.
+cat > "$workflow" <<'YAML'
+name: check
+on:
+  pull_request
+jobs:
+  review:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          repository: other/repo
+      - name: Pin review scripts to the base commit
+        shell: bash
+        run: echo base
+      - name: Prove review gate step conditions
+        shell: bash
+        run: bash .github/scripts/test-review-gate.sh
+YAML
+case_q=$(commit_workflow 'Q: second checkout from another repository')
+run_case case-q 1 \
+  'FAIL: review job checkout repository is not the PR repository' "$case_q"
+
 printf 'ok: all proof-wiring fixture cases passed\n'
