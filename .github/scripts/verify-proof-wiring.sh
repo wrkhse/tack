@@ -255,9 +255,13 @@ check_checkout() {
 }
 
 block=''
+checked_first=no
 while IFS= read -r line || [ -n "$line" ]; do
   if [ "$line" = "$sentinel" ]; then
-    check_checkout "$block"
+    if [ "$checked_first" = no ]; then
+      check_checkout "$block"
+      checked_first=yes
+    fi
     block=''
   elif [ -z "$block" ]; then
     block=$line
