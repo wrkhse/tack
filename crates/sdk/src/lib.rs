@@ -126,6 +126,9 @@ mod tests {
 
     #[test]
     fn exported_needs_returns_empty_without_declare_tack() {
-        assert!(exported_needs("needs: { sdk: string }").is_empty());
+        assert_eq!(
+            exported_needs("needs: { sdk: string }"),
+            Vec::<String>::new()
+        );
     }
 }
