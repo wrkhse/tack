@@ -104,8 +104,7 @@ impl Sandbox {
                 let name = match &key {
                     LuaValue::String(s) => s
                         .to_str()
-                        .map(|b| b.to_string())
-                        .unwrap_or_else(|_| "?".to_string()),
+                        .map_or_else(|_| "?".to_string(), |b| b.to_string()),
                     _ => format!("{key:?}"),
                 };
                 Err(mlua::Error::runtime(format!(
