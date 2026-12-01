@@ -321,39 +321,6 @@ fn an_unknown_need_still_fails() {
 }
 
 #[test]
-fn tack_needs_sdk_builds() {
-    let scratch = Scratch::new();
-    scratch.write(
-        "plugin.luau",
-        r#"return { name = "sdk-plugin", needs = { tack.needs.sdk } }"#,
-    );
-    let out = scratch.path().join("dist");
-
-    build(scratch.path(), &out, BuildOptions::default()).expect("tack.needs.sdk builds");
-
-    let declarations = std::fs::read_to_string(out.join("sdk").join("tack.d.luau"))
-        .expect("SDK declarations emitted");
-    assert_eq!(declarations, TACK_D_LUAU);
-}
-
-#[test]
-fn tack_needs_unknown_is_refused_by_name() {
-    let scratch = Scratch::new();
-    scratch.write(
-        "plugin.luau",
-        r#"return { name = "unknown-plugin", needs = { tack.needs.htp } }"#,
-    );
-    let out = scratch.path().join("dist");
-
-    let result = build(scratch.path(), &out, BuildOptions::default());
-
-    assert!(matches!(
-        result,
-        Err(tack_cli::BuildError::NeedMissing(name)) if name == "htp"
-    ));
-}
-
-#[test]
 fn an_unlisted_build_removes_stale_sdk_output() {
     let scratch = Scratch::new();
     let plugin = sdk_plugin(&scratch);
@@ -1401,4 +1368,37 @@ return {
             "expected the undeclared node_modules call, got {error:?}"
         );
     }
+}
+
+#[test]
+fn tack_needs_sdk_builds() {
+    let scratch = Scratch::new();
+    scratch.write(
+        "plugin.luau",
+        r#"return { name = "sdk-plugin", needs = { tack.needs.sdk } }"#,
+    );
+    let out = scratch.path().join("dist");
+
+    build(scratch.path(), &out, BuildOptions::default()).expect("tack.needs.sdk builds");
+
+    let declarations = std::fs::read_to_string(out.join("sdk").join("tack.d.luau"))
+        .expect("SDK declarations emitted");
+    assert_eq!(declarations, TACK_D_LUAU);
+}
+
+#[test]
+fn tack_needs_unknown_is_refused_by_name() {
+    let scratch = Scratch::new();
+    scratch.write(
+        "plugin.luau",
+        r#"return { name = "unknown-plugin", needs = { tack.needs.htp } }"#,
+    );
+    let out = scratch.path().join("dist");
+
+    let result = build(scratch.path(), &out, BuildOptions::default());
+
+    assert!(matches!(
+        result,
+        Err(tack_cli::BuildError::NeedMissing(name)) if name == "htp"
+    ));
 }
