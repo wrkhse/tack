@@ -9,6 +9,7 @@ pub const SDK_NEED: &str = "sdk";
 
 /// Parse the need names exported by the `tack` global's `needs` table from the
 /// contents of `tack.d.luau`. This file is the single authority.
+#[must_use]
 pub fn exported_needs(content: &str) -> Vec<String> {
     let mut names = Vec::new();
     let Some((_head, rest)) = content.split_once("declare tack") else {
@@ -20,7 +21,7 @@ pub fn exported_needs(content: &str) -> Vec<String> {
     let Some(brace_idx) = rest2.find('{') else {
         return names;
     };
-    let Some(after) = rest2.get(brace_idx + 1..) else {
+    let Some(after) = rest2.get(brace_idx.saturating_add(1)..) else {
         return names;
     };
     let Some(end) = after.find('}') else {
