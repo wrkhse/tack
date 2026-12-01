@@ -30,8 +30,8 @@ pub fn exported_needs(content: &str) -> Vec<String> {
     let Some(block) = after.get(..end) else {
         return names;
     };
-    for line in block.lines() {
-        let trimmed = line.trim();
+    for segment in block.split(',') {
+        let trimmed = segment.trim();
         if let Some((key_raw, _)) = trimmed.split_once(':') {
             let key = key_raw.trim();
             if !key.is_empty()
@@ -114,7 +114,7 @@ mod tests {
     #[test]
     fn exported_needs_parses_the_sdk_file() {
         let names = exported_needs(TACK_D_LUAU);
-        assert_eq!(names, vec!["sdk", "http", "sandbox", "daemon", "opencode"]);
+        assert_eq!(names, vec!["sdk", "sandbox", "daemon", "opencode"]);
     }
 
     #[test]
@@ -138,5 +138,12 @@ mod tests {
             "declare tack: {\n    needs: {\n        1foo: string,\n        ok: string,\n    },\n}";
         let names = exported_needs(content);
         assert_eq!(names, vec!["ok"]);
+    }
+
+    #[test]
+    fn exported_needs_handles_multiple_keys_on_one_line() {
+        let content = "declare tack: { needs: { a: string, b: string } }";
+        let names = exported_needs(content);
+        assert_eq!(names, vec!["a", "b"]);
     }
 }

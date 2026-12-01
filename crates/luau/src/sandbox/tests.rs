@@ -922,3 +922,29 @@ fn a_poisoned_call_lock_fails_closed() {
     );
     assert_eq!(sandbox.manifest(), Err(EngineError::Poisoned));
 }
+
+#[test]
+fn sandbox_rejects_unknown_tack_need_by_name() {
+    let scratch = Scratch::new();
+    scratch.write(
+        "plugin.luau",
+        r#"return { name = "t", needs = { tack.needs.bogus } }"#,
+    );
+    let limits = default_limits();
+    let result = Sandbox::new(scratch.path(), limits, Capabilities::default());
+    assert!(result.is_err());
+}
+
+#[test]
+fn sandbox_rejects_unknown_tack_need_by_name() {
+    let scratch = Scratch::new();
+    scratch.write(
+        "plugin.luau",
+        r#"return { name = "t", needs = { tack.needs.bogus } }"#,
+    );
+    let limits = default_limits();
+    let result = Sandbox::new(scratch.path(), limits, Capabilities::default());
+    assert!(result.is_err());
+    let message = result.unwrap_err().to_string();
+    assert!(message.contains("bogus"));
+}

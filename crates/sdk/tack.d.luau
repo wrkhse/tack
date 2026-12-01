@@ -106,7 +106,6 @@ export type Plugin = {
 declare tack: {
     needs: {
         sdk: string,
-        http: string,
         sandbox: string,
         daemon: string,
         opencode: string,

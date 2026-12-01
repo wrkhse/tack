@@ -338,6 +338,23 @@ fn an_unknown_need_htp_is_refused_by_name() {
 }
 
 #[test]
+fn tack_needs_unknown_is_refused_by_name() {
+    let scratch = Scratch::new();
+    scratch.write(
+        "plugin.luau",
+        r#"return { name = "unknown-plugin", needs = { tack.needs.htp } }"#,
+    );
+    let out = scratch.path().join("dist");
+
+    let result = build(scratch.path(), &out, BuildOptions::default());
+
+    assert_eq!(
+        result.unwrap_err().to_string(),
+        "sandbox:tack: need not exported by tack.needs: htp"
+    );
+}
+
+#[test]
 fn an_unlisted_build_removes_stale_sdk_output() {
     let scratch = Scratch::new();
     let plugin = sdk_plugin(&scratch);
