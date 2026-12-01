@@ -95,7 +95,7 @@ impl Sandbox {
         let loader = require::install(&lua, state)?;
         require::confine_global_require(&lua)?;
         let needs_table = lua.create_table()?;
-        for name in tack_sdk::exported_needs(tack_sdk::TACK_D_LUAU) {
+        for name in exported_needs(TACK_D_LUAU) {
             needs_table.set(name.clone(), name)?;
         }
         let needs_meta = lua.create_table()?;
@@ -299,4 +299,46 @@ impl Sandbox {
         }
         Ok(definitions)
     }
+}
+
+const TACK_D_LUAU: &str = include_str!("../../sdk/tack.d.luau");
+
+fn exported_needs(content: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let Some((_head, rest)) = content.split_once("declare tack") else {
+        return names;
+    };
+    let Some((_h2, rest2)) = rest.split_once("needs:") else {
+        return names;
+    };
+    let Some(brace_idx) = rest2.find('{') else {
+        return names;
+    };
+    let Some(after) = rest2.get(brace_idx + 1..) else {
+        return names;
+    };
+    let Some(end) = after.find('}') else {
+        return names;
+    };
+    let block = match after.get(..end) {
+        Some(s) => s,
+        None => return names,
+    };
+    for line in block.lines() {
+        let trimmed = line.trim();
+        if let Some((key_raw, _)) = trimmed.split_once(':') {
+            let key = key_raw.trim();
+            if !key.is_empty()
+                && key.chars().all(|c| c.is_alphanumeric() || c == '_')
+                && key
+                    .chars()
+                    .next()
+                    .map(|c| c.is_alphabetic() || c == '_')
+                    .unwrap_or(false)
+            {
+                names.push(key.to_string());
+            }
+        }
+    }
+    names
 }
