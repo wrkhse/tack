@@ -314,15 +314,14 @@ fn exported_needs(content: &str) -> Vec<String> {
     let Some(brace_idx) = rest2.find('{') else {
         return names;
     };
-    let Some(after) = rest2.get(brace_idx + 1..) else {
+    let Some(after) = rest2.get(brace_idx.saturating_add(1)..) else {
         return names;
     };
     let Some(end) = after.find('}') else {
         return names;
     };
-    let block = match after.get(..end) {
-        Some(s) => s,
-        None => return names,
+    let Some(block) = after.get(..end) else {
+        return names;
     };
     for line in block.lines() {
         let trimmed = line.trim();
@@ -333,8 +332,7 @@ fn exported_needs(content: &str) -> Vec<String> {
                 && key
                     .chars()
                     .next()
-                    .map(|c| c.is_alphabetic() || c == '_')
-                    .unwrap_or(false)
+                    .is_some_and(|c| c.is_alphabetic() || c == '_')
             {
                 names.push(key.to_string());
             }
