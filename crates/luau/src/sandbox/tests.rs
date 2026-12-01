@@ -932,7 +932,22 @@ fn sandbox_rejects_unknown_tack_need_by_name() {
     );
     let limits = default_limits();
     let result = Sandbox::new(scratch.path(), limits, Capabilities::default());
-    assert!(result.is_err());
+    assert_eq!(
+        result.unwrap_err().to_string(),
+        "need not exported by tack.needs: bogus"
+    );
+}
+
+#[test]
+fn an_ordinary_script_error_keeps_its_traceback() {
+    let scratch = Scratch::new();
+    scratch.write(
+        "plugin.luau",
+        r#"error("need not exported by tack.needs: mine")"#,
+    );
+    let limits = default_limits();
+    let result = Sandbox::new(scratch.path(), limits, Capabilities::default());
     let message = result.unwrap_err().to_string();
-    assert!(message.contains("bogus"));
+    assert!(message.contains("need not exported by tack.needs: mine"));
+    assert!(message.contains("stack traceback"));
 }

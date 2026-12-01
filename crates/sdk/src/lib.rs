@@ -7,32 +7,51 @@ pub const TACK_D_LUAU: &str = include_str!("../tack.d.luau");
 /// The manifest need that opts a tool into the SDK module.
 pub const SDK_NEED: &str = "sdk";
 
+/// A `tack.needs` entry declared as a nested table; each export is a string.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NestedNeed(pub String);
+
+impl std::fmt::Display for NestedNeed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "tack.needs.{} is a nested table; each export is a string",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for NestedNeed {}
+
 /// Parse the need names exported by the `tack` global's `needs` table from the
 /// contents of `tack.d.luau`. This file is the single authority.
-#[must_use]
-pub fn exported_needs(content: &str) -> Vec<String> {
+///
+/// # Errors
+///
+/// Returns [`NestedNeed`] naming the first entry whose value is a table.
+pub fn exported_needs(content: &str) -> Result<Vec<String>, NestedNeed> {
     let mut names = Vec::new();
     let Some((_head, rest)) = content.split_once("declare tack") else {
-        return names;
+        return Ok(names);
     };
     let Some((_h2, rest2)) = rest.split_once("needs:") else {
-        return names;
+        return Ok(names);
     };
     let Some(brace_idx) = rest2.find('{') else {
-        return names;
+        return Ok(names);
     };
     let Some(after) = rest2.get(brace_idx.saturating_add(1)..) else {
-        return names;
+        return Ok(names);
     };
     let Some(end) = after.find('}') else {
-        return names;
+        return Ok(names);
     };
     let Some(block) = after.get(..end) else {
-        return names;
+        return Ok(names);
     };
     for segment in block.split(',') {
         let trimmed = segment.trim();
-        if let Some((key_raw, _)) = trimmed.split_once(':') {
+        if let Some((key_raw, value)) = trimmed.split_once(':') {
             let key = key_raw.trim();
             if !key.is_empty()
                 && key.chars().all(|c| c.is_alphanumeric() || c == '_')
@@ -41,11 +60,14 @@ pub fn exported_needs(content: &str) -> Vec<String> {
                     .next()
                     .is_some_and(|c| c.is_alphabetic() || c == '_')
             {
+                if value.trim_start().starts_with('{') {
+                    return Err(NestedNeed(key.to_string()));
+                }
                 names.push(key.to_string());
             }
         }
     }
-    names
+    Ok(names)
 }
 
 /// The contract major this SDK emits declarations for.
@@ -113,22 +135,23 @@ mod tests {
 
     #[test]
     fn exported_needs_parses_the_sdk_file() {
-        let names = exported_needs(TACK_D_LUAU);
-        assert_eq!(names, vec!["sdk", "sandbox", "daemon", "opencode"]);
+        assert_eq!(
+            exported_needs(TACK_D_LUAU),
+            Ok(vec!["sdk", "sandbox", "daemon", "opencode"])
+        );
     }
 
     #[test]
     fn exported_needs_handles_crafted_content() {
         let content = "declare tack: {\n    needs: {\n        foo: string,\n        bar_baz: string,\n        : string,\n    },\n}";
-        let names = exported_needs(content);
-        assert_eq!(names, vec!["foo", "bar_baz"]);
+        assert_eq!(exported_needs(content), Ok(vec!["foo", "bar_baz"]));
     }
 
     #[test]
     fn exported_needs_returns_empty_without_declare_tack() {
         assert_eq!(
             exported_needs("needs: { sdk: string }"),
-            Vec::<String>::new()
+            Ok(Vec::<String>::new())
         );
     }
 
@@ -136,14 +159,27 @@ mod tests {
     fn exported_needs_rejects_digit_led_keys() {
         let content =
             "declare tack: {\n    needs: {\n        1foo: string,\n        ok: string,\n    },\n}";
-        let names = exported_needs(content);
-        assert_eq!(names, vec!["ok"]);
+        assert_eq!(exported_needs(content), Ok(vec!["ok"]));
     }
 
     #[test]
     fn exported_needs_handles_multiple_keys_on_one_line() {
         let content = "declare tack: { needs: { a: string, b: string } }";
-        let names = exported_needs(content);
-        assert_eq!(names, vec!["a", "b"]);
+        assert_eq!(exported_needs(content), Ok(vec!["a", "b"]));
+    }
+
+    #[test]
+    fn exported_needs_refuses_a_nested_table_by_name() {
+        let content =
+            "declare tack: { needs: { sdk: string, http: { get: string }, daemon: string } }";
+        assert_eq!(exported_needs(content), Err(NestedNeed("http".to_owned())));
+    }
+
+    #[test]
+    fn nested_need_names_the_entry() {
+        assert_eq!(
+            NestedNeed("http".to_owned()).to_string(),
+            "tack.needs.http is a nested table; each export is a string"
+        );
     }
 }

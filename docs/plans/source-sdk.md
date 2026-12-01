@@ -1,11 +1,18 @@
 # Source SDK: a source stall behind tack's framed hook
 
-**Status: In progress.** Implementation pending; the decisions are settled.
+**Status: In progress.** Slice 1, the `tack.needs` namespace and the build audit
+by name, is in review in wrkhse/tack#175. The poll hook, source context, http
+grants and bounds are planned.
 
 ## You can
 
-Run a GitHub issues source as a Luau stall. A due poll reads issues and emits
-an event such as `item.matched:wrkhse/tack#23:2026-11-28T12:00:00Z`.
+Name each capability a plugin uses as `tack.needs.<name>`.
+`needs = { tack.needs.sdk }` builds and carries the wire name `sdk`;
+`needs = { tack.needs.htp }` fails, naming `htp`.
+
+With the whole SDK, run a GitHub issues source as a Luau stall. A due poll
+reads issues and emits an event such as
+`item.matched:wrkhse/tack#23:2026-11-28T12:00:00Z`.
 
 ## The path of a poll
 
@@ -127,6 +134,8 @@ calls as `tack.needs.<name>`, as in
 names (`sdk`, `http`). The build audit refuses a declared need the global SDK
 module does not export and names the offender. `crates/sdk/tack.d.luau` is the
 single authority for exported names; the CLI holds no hardcoded supported list.
+The module exports `sdk`, `sandbox`, `daemon` and `opencode`; part 3 adds
+`http` with its grants.
 
 **Verified by** SDK declaration and real-stall tests that assert exact emitted
 events and returned state across polls, including the cursor bound.
@@ -293,20 +302,20 @@ shards, end-to-end and packaged smoke checks.
 
 The plugin runs in a barn stall through tack's SDK.
 
-| Choice               | Decision                                               | Basis                                           | By    | When       |
-| -------------------- | ------------------------------------------------------ | ----------------------------------------------- | ----- | ---------- |
-| VM ownership         | barn stall via tack's SDK (chauffeur#92).              | barn owns the sandbox.                          | owner | 2026-11-27 |
-| Drive path           | PollEngine calls tack's poll hook.                     | sourcefed never launches barn.                  | owner | 2026-11-29 |
-| Grants               | Declared need and exact host grant required.           | tack#125 applied to http.                       | owner | 2026-11-29 |
-| State                | Store owns cursor and state; commits with events.      | Crash replay.                                   | owner | 2026-11-29 |
-| Cap behaviour        | Refuse with a named reason.                            | No silent truncation.                           | owner | 2026-11-29 |
-| Poll results (Q1)    | A `Reply::Poll` carries events and state.              | `Reply` is non-exhaustive.                      | owner | 2026-11-29 |
-| Poll scheduling (Q2) | sourcefed's PollEngine decides a poll is due.          | The store owns scheduling.                      | owner | 2026-11-29 |
-| Contract major (Q3)  | Major 1, with declarations added additively.           | `check_contract_major` requires an exact match. | owner | 2026-11-29 |
-| Barn revision (Q4)   | One revision for tack CI and P4, bumped in its own PR. | Both paths prove the same engine.               | owner | 2026-11-29 |
-| SDK proof (Q5)       | tack CI builds barn and runs the fixture source.       | The SDK belongs to tack.                        | owner | 2026-11-29 |
-| P4 proof (Q6)        | sourcefed CI runs tack's daemon at a pinned commit.    | tack launches barn; sourcefed never does.       | owner | 2026-11-29 |
-| tack.needs exports   | sdk, sandbox, daemon, opencode as tack.needs           | single authority for exported names             | owner | 2026-12-01 |
+| Choice               | Decision                                                               | Basis                                                            | By    | When       |
+| -------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------- | ----- | ---------- |
+| VM ownership         | barn stall via tack's SDK (chauffeur#92).                              | barn owns the sandbox.                                           | owner | 2026-11-27 |
+| Drive path           | PollEngine calls tack's poll hook.                                     | sourcefed never launches barn.                                   | owner | 2026-11-29 |
+| Grants               | Declared need and exact host grant required.                           | tack#125 applied to http.                                        | owner | 2026-11-29 |
+| State                | Store owns cursor and state; commits with events.                      | Crash replay.                                                    | owner | 2026-11-29 |
+| Cap behaviour        | Refuse with a named reason.                                            | No silent truncation.                                            | owner | 2026-11-29 |
+| Poll results (Q1)    | A `Reply::Poll` carries events and state.                              | `Reply` is non-exhaustive.                                       | owner | 2026-11-29 |
+| Poll scheduling (Q2) | sourcefed's PollEngine decides a poll is due.                          | The store owns scheduling.                                       | owner | 2026-11-29 |
+| Contract major (Q3)  | Major 1, with declarations added additively.                           | `check_contract_major` requires an exact match.                  | owner | 2026-11-29 |
+| Barn revision (Q4)   | One revision for tack CI and P4, bumped in its own PR.                 | Both paths prove the same engine.                                | owner | 2026-11-29 |
+| SDK proof (Q5)       | tack CI builds barn and runs the fixture source.                       | The SDK belongs to tack.                                         | owner | 2026-11-29 |
+| P4 proof (Q6)        | sourcefed CI runs tack's daemon at a pinned commit.                    | tack launches barn; sourcefed never does.                        | owner | 2026-11-29 |
+| tack.needs exports   | sdk, sandbox, daemon, opencode; `tack.d.luau` is the single authority. | The existing needs keep their names; http comes with its grants. | owner | 2026-12-01 |
 
 ### Roads not taken
 

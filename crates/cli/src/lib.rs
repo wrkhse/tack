@@ -416,12 +416,14 @@ fn load(plugin_dir: &Path, out: &Path) -> Result<(PathBuf, PluginManifest), Buil
         return Err(BuildError::CapabilityCount);
     }
 
+    let supported = tack_sdk::exported_needs(tack_sdk::TACK_D_LUAU)
+        .map_err(|nested| BuildError::NeedMissing(nested.0))?;
+
     for need in &manifest.needs {
         if need.starts_with(CONTROL_CALL_PREFIX) {
             validate_entry(need)?;
             continue;
         }
-        let supported = tack_sdk::exported_needs(tack_sdk::TACK_D_LUAU);
         if !supported.iter().any(|n| n == need) {
             return Err(BuildError::NeedMissing(need.clone()));
         }
