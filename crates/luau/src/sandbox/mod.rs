@@ -102,8 +102,11 @@ impl Sandbox {
         let index_fn = lua.create_function(
             |_, (_t, key): (LuaValue, LuaValue)| -> mlua::Result<LuaValue> {
                 let name = match &key {
-                    LuaValue::String(s) => s.to_str().unwrap_or("?").to_string(),
-                    _ => format!("{key}"),
+                    LuaValue::String(s) => s
+                        .to_str()
+                        .map(|b| b.to_string())
+                        .unwrap_or_else(|_| "?".to_string()),
+                    _ => format!("{key:?}"),
                 };
                 Err(mlua::Error::runtime(format!(
                     "need not exported by tack.needs: {name}"
