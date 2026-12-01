@@ -28,6 +28,7 @@ use tack_protocol::wire::{
 const GRANTS_ENV: &str = "TACK_GRANTS";
 const BARN_BIN_ENV: &str = "TACK_BARN_BIN";
 const BARN_BIN_NAME: &str = "barn";
+const BARN_STATE_DIR_VAR: &str = "BARN_STATE_DIR";
 
 /// The one named denial for a plugin the daemon cannot reach.
 fn unavailable(reason: &str) -> String {
@@ -367,6 +368,7 @@ impl ChildStream {
 struct BarnLaunch {
     program: PathBuf,
     args: Vec<OsString>,
+    state_dir: PathBuf,
     stdout: ChildStream,
     stderr: ChildStream,
 }
@@ -377,6 +379,7 @@ impl BarnLaunch {
 
         command
             .args(&self.args)
+            .env(BARN_STATE_DIR_VAR, &self.state_dir)
             .process_group(0)
             .stdout(self.stdout.stdio())
             .stderr(self.stderr.stdio());
@@ -386,8 +389,7 @@ impl BarnLaunch {
 }
 
 /// The exact launch: one stall, stdout for the endpoint, logs on stderr.
-/// barn resolves and owns its state folder, so the launch sets no environment.
-fn barn_launch(binary: &Path, plugin: &Path, daemon_pid: u32) -> BarnLaunch {
+fn barn_launch(binary: &Path, plugin: &Path, daemon_pid: u32, state: &Path) -> BarnLaunch {
     BarnLaunch {
         program: binary.to_path_buf(),
         args: vec![
@@ -398,6 +400,7 @@ fn barn_launch(binary: &Path, plugin: &Path, daemon_pid: u32) -> BarnLaunch {
             OsString::from("--daemon-pid"),
             OsString::from(daemon_pid.to_string()),
         ],
+        state_dir: state.join("barn"),
         stdout: ChildStream::Piped,
         stderr: ChildStream::Inherit,
     }
@@ -480,20 +483,30 @@ fn launch_from_child(
 }
 
 /// Start barn, read its one endpoint line and bind the host transport.
-fn launch_stall(plugin: &Path, broker: Arc<dyn ControlBroker>) -> Result<Stall, String> {
-    launch_stall_with(std::env::var(BARN_BIN_ENV).ok().as_deref(), plugin, broker)
+fn launch_stall(
+    plugin: &Path,
+    state: &Path,
+    broker: Arc<dyn ControlBroker>,
+) -> Result<Stall, String> {
+    launch_stall_with(
+        std::env::var(BARN_BIN_ENV).ok().as_deref(),
+        plugin,
+        state,
+        broker,
+    )
 }
 
 /// The launch with an explicit barn override, so the named deny is testable.
 fn launch_stall_with(
     override_bin: Option<&str>,
     plugin: &Path,
+    state: &Path,
     broker: Arc<dyn ControlBroker>,
 ) -> Result<Stall, String> {
     let plugin = plugin_path(plugin)?;
     let exe = std::env::current_exe().map_err(|_| unavailable("barn not found"))?;
     let binary = find_barn(override_bin, &exe)?;
-    let mut child = barn_launch(&binary, &plugin, std::process::id())
+    let mut child = barn_launch(&binary, &plugin, std::process::id(), state)
         .command()
         .spawn()
         .map_err(|error| unavailable(&format!("barn launch failed: {}", error.kind())))?;
@@ -545,7 +558,7 @@ async fn run(args: Args, state: PathBuf) -> i32 {
         }
     };
 
-    let launched = tokio::task::block_in_place(|| launch_stall(&args.plugin, broker));
+    let launched = tokio::task::block_in_place(|| launch_stall(&args.plugin, &state, broker));
     let stall = match launched {
         Ok(stall) => stall,
         Err(reason) => {
@@ -798,6 +811,7 @@ mod tests {
         let result = launch_stall_with(
             Some("/nonexistent/tack-test-barn"),
             &std::env::temp_dir(),
+            Path::new("/state/tack"),
             test_broker(),
         )
         .map(|_| ());
@@ -830,8 +844,13 @@ mod tests {
     }
 
     #[test]
-    fn the_barn_command_starts_one_stall_for_the_plugin() {
-        let launch = barn_launch(Path::new("/bin/barn"), Path::new("/plugins/demo"), 4321);
+    fn the_barn_command_carries_the_tack_state_dir() {
+        let launch = barn_launch(
+            Path::new("/bin/barn"),
+            Path::new("/plugins/demo"),
+            4321,
+            Path::new("/state/tack"),
+        );
 
         assert_eq!(
             launch.args,
@@ -844,6 +863,7 @@ mod tests {
                 OsString::from("4321"),
             ]
         );
+        assert_eq!(launch.state_dir, PathBuf::from("/state/tack/barn"));
         assert_eq!(launch.stdout, ChildStream::Piped);
         assert_eq!(launch.stderr, ChildStream::Inherit);
 
@@ -858,7 +878,14 @@ mod tests {
                 .map(OsString::as_os_str)
                 .collect::<Vec<_>>()
         );
-        assert_eq!(command.get_envs().count(), 0);
+        assert_eq!(
+            command
+                .get_envs()
+                .find(|(key, _)| *key == OsStr::new(BARN_STATE_DIR_VAR))
+                .and_then(|(_, value)| value)
+                .map(OsStr::to_os_string),
+            Some(OsString::from("/state/tack/barn"))
+        );
     }
 
     static NEXT_SCRIPT: AtomicU64 = AtomicU64::new(0);
@@ -1296,9 +1323,10 @@ sleep 5"#
         ));
         let override_bin = script.0.join("barn").to_string_lossy().into_owned();
         let plugin = std::env::temp_dir();
+        let state = script.0.join("state");
 
         let result = tokio::task::block_in_place(|| {
-            launch_stall_with(Some(&override_bin), &plugin, test_broker()).map(|_| ())
+            launch_stall_with(Some(&override_bin), &plugin, &state, test_broker()).map(|_| ())
         });
 
         assert_eq!(
@@ -1351,9 +1379,10 @@ sleep 5"#
         let barn = Script::new(&format!("sleep 0.15; echo '{endpoint}'; sleep 5"));
         let override_bin = barn.0.join("barn").to_string_lossy().into_owned();
         let plugin = std::env::temp_dir();
+        let state = barn.0.join("state");
 
         let mut stall = tokio::task::block_in_place(|| {
-            launch_stall_with(Some(&override_bin), &plugin, test_broker())
+            launch_stall_with(Some(&override_bin), &plugin, &state, test_broker())
         })
         .expect("a stall that writes its endpoint and host within startup bounds");
 
