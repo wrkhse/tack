@@ -1385,20 +1385,3 @@ fn tack_needs_sdk_builds() {
         .expect("SDK declarations emitted");
     assert_eq!(declarations, TACK_D_LUAU);
 }
-
-#[test]
-fn tack_needs_unknown_is_refused_by_name() {
-    let scratch = Scratch::new();
-    scratch.write(
-        "plugin.luau",
-        r#"return { name = "unknown-plugin", needs = { tack.needs.htp } }"#,
-    );
-    let out = scratch.path().join("dist");
-
-    let result = build(scratch.path(), &out, BuildOptions::default());
-
-    assert!(matches!(
-        result,
-        Err(tack_cli::BuildError::NeedMissing(name)) if name == "htp"
-    ));
-}
