@@ -39,7 +39,7 @@ pub fn exported_needs(content: &str) -> Vec<String> {
                 && key
                     .chars()
                     .next()
-                    .map_or(false, |c| c.is_alphabetic() || c == '_')
+                    .is_some_and(|c| c.is_alphabetic() || c == '_')
             {
                 names.push(key.to_string());
             }
