@@ -1,8 +1,7 @@
 # Source SDK: a source stall behind tack's framed hook
 
-**Status: In progress.** Slice 1, the `tack.needs` namespace and the build audit
-by name, is in review in wrkhse/tack#175. The poll hook, source context, http
-grants and bounds are planned.
+**Status: Held.** The Rust plugin SDK defines the build and runtime contract:
+https://github.com/wrkhse/tack/issues/23.
 
 ## You can
 
