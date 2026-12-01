@@ -137,14 +137,22 @@ mod tests {
     fn exported_needs_parses_the_sdk_file() {
         assert_eq!(
             exported_needs(TACK_D_LUAU),
-            Ok(vec!["sdk", "sandbox", "daemon", "opencode"])
+            Ok(vec![
+                "sdk".to_owned(),
+                "sandbox".to_owned(),
+                "daemon".to_owned(),
+                "opencode".to_owned()
+            ])
         );
     }
 
     #[test]
     fn exported_needs_handles_crafted_content() {
         let content = "declare tack: {\n    needs: {\n        foo: string,\n        bar_baz: string,\n        : string,\n    },\n}";
-        assert_eq!(exported_needs(content), Ok(vec!["foo", "bar_baz"]));
+        assert_eq!(
+            exported_needs(content),
+            Ok(vec!["foo".to_owned(), "bar_baz".to_owned()])
+        );
     }
 
     #[test]
@@ -159,13 +167,16 @@ mod tests {
     fn exported_needs_rejects_digit_led_keys() {
         let content =
             "declare tack: {\n    needs: {\n        1foo: string,\n        ok: string,\n    },\n}";
-        assert_eq!(exported_needs(content), Ok(vec!["ok"]));
+        assert_eq!(exported_needs(content), Ok(vec!["ok".to_owned()]));
     }
 
     #[test]
     fn exported_needs_handles_multiple_keys_on_one_line() {
         let content = "declare tack: { needs: { a: string, b: string } }";
-        assert_eq!(exported_needs(content), Ok(vec!["a", "b"]));
+        assert_eq!(
+            exported_needs(content),
+            Ok(vec!["a".to_owned(), "b".to_owned()])
+        );
     }
 
     #[test]
