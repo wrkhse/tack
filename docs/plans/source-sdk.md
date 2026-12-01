@@ -130,9 +130,9 @@ The SDK declarations are emitted only for a plugin declaring
 The SDK is a global module named `tack`. A plugin names each capability it
 calls as `tack.needs.<name>`, as in
 `needs = { tack.needs.sdk, tack.needs.http }`. The wire form carries the flat
-names (`sdk`, `http`). The build audit refuses a declared need the global SDK
-module does not export and names the offender. `crates/sdk/tack.d.luau` is the
-single authority for exported names; the CLI holds no hardcoded supported list.
+names (`sdk`, `http`). The build refuses a declared need the global SDK module
+does not export and names the offender. `crates/sdk/tack.d.luau` is the single
+authority for exported names; the CLI holds no hardcoded supported list.
 The module exports `sdk`, `sandbox`, `daemon` and `opencode`; part 3 adds
 `http` with its grants.
 
@@ -168,9 +168,8 @@ frames or logs. barn's host configuration places the credential alongside the
 `github-token`, and its scheme. The owner sets real secrets; this page names
 the mechanism.
 
-The build audit is developer feedback, not a security boundary: aliases,
-computed keys, concatenation, `pairs(ctx)` and dynamic require can bypass
-its literal control-call checks. The daemon refuses unauthorized calls.
+The build checks declared needs only; it does not read plugin code for
+capability calls. The daemon refuses every call the host has not granted.
 
 **Verified by** real-stall tests that assert exact outcomes for a declared
 need and exact host grant, each missing half, case changes and wildcard hosts.

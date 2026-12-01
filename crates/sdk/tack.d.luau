@@ -25,16 +25,11 @@ export type OnError = "deliver" | "deny"
 -- the capabilities it calls in its `needs` list, such as
 -- `tack.needs.sdk` (wire form `sdk`) or `control.call.navigate`.
 --
--- The build audit finds literal `ctx.control.call("<ident>", ...)` forms and
--- reports missing declarations as early, developer-facing feedback. It is not
--- fail-closed and cannot be complete in Lua, so it is not a security boundary:
--- aliases, computed keys, string concatenation, `pairs(ctx)` and dynamic
--- `require` are known bypasses.
---
--- The security boundary is the daemon's run-time refusal of undeclared or
--- ungranted calls, delivered by the host-grants PR (barn#71, tack#23). Until
--- that PR, `ctx.control` is not injected and a call fails as a script error
--- mapped to `daemon_error`.
+-- The build checks the declared needs only: a `control.call.<ident>` entry
+-- must be well formed and every other need must be a name this module exports.
+-- It does not read plugin code for calls. The security boundary is the daemon
+-- at run time: it forwards a control call only when the plugin declares it in
+-- `needs` and the host grants it, and refuses every other call.
 export type Control = { call: (name: string, input: any) -> any }
 
 -- Rust-backed helpers passed as the second hook and tool argument.
