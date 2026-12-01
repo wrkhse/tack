@@ -697,12 +697,9 @@ mod need_tests {
             let scratch = Scratch::new();
             let error = refused(&scratch, &source(&format!("\"{entry}\""), ""));
 
-            assert!(
-                matches!(
-                    &error,
-                    tack_cli::BuildError::InvalidCapabilityEntry(value) if value == entry
-                ),
-                "expected an invalid entry for {entry}, got {error:?}"
+            assert_eq!(
+                error.to_string(),
+                format!("invalid_capability_entry:{entry}")
             );
         }
     }
@@ -716,10 +713,7 @@ mod need_tests {
         let scratch = Scratch::new();
         let error = refused(&scratch, &source(&needs, ""));
 
-        assert!(
-            matches!(&error, tack_cli::BuildError::CapabilityCount),
-            "expected CapabilityCount, got {error:?}"
-        );
+        assert_eq!(error.to_string(), "capability_count");
     }
 
     #[test]
@@ -743,10 +737,7 @@ mod need_tests {
 
             let error = build(scratch.path(), &out, BuildOptions::default())
                 .expect_err("the 129th need is refused");
-            assert!(
-                matches!(&error, tack_cli::BuildError::CapabilityCount),
-                "expected CapabilityCount, got {error:?}"
-            );
+            assert_eq!(error.to_string(), "capability_count");
         }
     }
 
@@ -756,9 +747,8 @@ mod need_tests {
             let ident = "a".repeat(length);
             let entry = format!("control.call.{ident}");
             let needs = format!("\"{entry}\"");
-            let body = format!("ctx.control.call(\"{ident}\", payload)");
             let scratch = Scratch::new();
-            scratch.write("plugin.luau", &source(&needs, &body));
+            scratch.write("plugin.luau", &source(&needs, ""));
             let out = scratch.path().join("dist");
 
             if ok {
@@ -769,12 +759,9 @@ mod need_tests {
 
             let error = build(scratch.path(), &out, BuildOptions::default())
                 .expect_err("a 129 byte identifier is refused");
-            assert!(
-                matches!(
-                    &error,
-                    tack_cli::BuildError::InvalidCapabilityEntry(value) if value == &entry
-                ),
-                "expected InvalidCapabilityEntry for {entry}, got {error:?}"
+            assert_eq!(
+                error.to_string(),
+                format!("invalid_capability_entry:{entry}")
             );
         }
     }
