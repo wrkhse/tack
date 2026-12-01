@@ -131,4 +131,12 @@ mod tests {
             Vec::<String>::new()
         );
     }
+
+    #[test]
+    fn exported_needs_rejects_digit_led_keys() {
+        let content =
+            "declare tack: {\n    needs: {\n        1foo: string,\n        ok: string,\n    },\n}";
+        let names = exported_needs(content);
+        assert_eq!(names, vec!["ok"]);
+    }
 }
