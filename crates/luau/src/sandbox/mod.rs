@@ -33,6 +33,7 @@ use errors::MAX_ENTRIES;
 use loading::load_plugin;
 use outcome::decode_outcome;
 use values::{json_to_lua, lua_key, lua_to_json, read_tool};
+const TACK_D_LUAU: &str = include_str!("../../sdk/tack.d.luau");
 
 // The supported floor for the VM, its sandbox globals, and plugin startup.
 const MIN_MEMORY_BYTES: usize = 16 * 1024 * 1024;
@@ -300,8 +301,6 @@ impl Sandbox {
         Ok(definitions)
     }
 }
-
-const TACK_D_LUAU: &str = include_str!("../../sdk/tack.d.luau");
 
 fn exported_needs(content: &str) -> Vec<String> {
     let mut names = Vec::new();
