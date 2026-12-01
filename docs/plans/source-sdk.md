@@ -305,6 +305,7 @@ The plugin runs in a barn stall through tack's SDK.
 | Contract major (Q3)  | Major 1, with declarations added additively.           | `check_contract_major` requires an exact match. | owner | 2026-11-29 |
 | Barn revision (Q4)   | One revision for tack CI and P4, bumped in its own PR. | Both paths prove the same engine.               | owner | 2026-11-29 |
 | SDK proof (Q5)       | tack CI builds barn and runs the fixture source.       | The SDK belongs to tack.                        | owner | 2026-11-29 |
+| tack.needs exports   | sandbox/daemon/opencode kept as tack.needs exports     | keeps existing needs; single authority          | owner | 2026-12-01 |
 | P4 proof (Q6)        | sourcefed CI runs tack's daemon at a pinned commit.    | tack launches barn; sourcefed never does.       | owner | 2026-11-29 |
 
 ### Roads not taken

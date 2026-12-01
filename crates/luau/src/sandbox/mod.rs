@@ -94,6 +94,14 @@ impl Sandbox {
             .map_err(|message| EngineError::Load(LoadCause::Message(message)))?;
         let loader = require::install(&lua, state)?;
         require::confine_global_require(&lua)?;
+        let needs_table = lua.create_table()?;
+        let needs_meta = lua.create_table()?;
+        let index_fn = lua.create_function(|_, (_t, key): (LuaValue, LuaValue)| Ok(key))?;
+        needs_meta.set("__index", index_fn)?;
+        needs_table.set_metatable(Some(needs_meta))?;
+        let tack_table = lua.create_table()?;
+        tack_table.set("needs", needs_table)?;
+        lua.globals().set("tack", tack_table)?;
         lua.sandbox(true)?;
 
         let deadline = Arc::new(Deadline::new());

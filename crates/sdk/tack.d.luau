@@ -23,7 +23,7 @@ export type OnError = "deliver" | "deny"
 
 -- Capabilities are injected into hooks by the barn stall. A plugin declares
 -- the capabilities it calls in its `needs` list, such as
--- `control.call.navigate`.
+-- `tack.needs.sdk` (wire form `sdk`) or `control.call.navigate`.
 --
 -- The build audit finds literal `ctx.control.call("<ident>", ...)` forms and
 -- reports missing declarations as early, developer-facing feedback. It is not
@@ -97,4 +97,18 @@ export type Plugin = {
     toolBefore: (ToolBeforeFn | ToolBeforeHookTable)?,
     eventBefore: (EventBeforeFn | HookTable)?,
     tools: { [string]: ToolDef }?,
+}
+
+-- The tack SDK module. A plugin names each capability it uses as
+-- `tack.needs.<name>` (for example `tack.needs.sdk`); the wire form carries
+-- the flat name. `crates/sdk/tack.d.luau` is the single authority for the
+-- exported names.
+declare tack: {
+    needs: {
+        sdk: string,
+        http: string,
+        sandbox: string,
+        daemon: string,
+        opencode: string,
+    },
 }
