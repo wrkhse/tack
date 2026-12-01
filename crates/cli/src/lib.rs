@@ -396,43 +396,6 @@ fn audit_capabilities(
     Ok(())
 }
 
-/// Parse the need names exported by the `tack` global's `needs` table from the
-/// contents of `crates/sdk/tack.d.luau`. This file is the single authority.
-fn exported_needs(content: &str) -> Vec<String> {
-    // Find "needs:" then the following brace block.
-    let mut names = Vec::new();
-    if let Some(idx) = content.find("needs:") {
-        let rest = &content[idx + "needs:".len()..];
-        // find first '{'
-        if let Some(brace) = rest.find('{') {
-            let after = &rest[brace + 1..];
-            // find matching closing brace (first '}')
-            if let Some(end) = after.find('}') {
-                let block = &after[..end];
-                // extract identifiers followed by ':'
-                for line in block.lines() {
-                    let trimmed = line.trim();
-                    // handle "sdk: string," or "sdk: string"
-                    if let Some(colon) = trimmed.find(':') {
-                        let key = trimmed[..colon].trim();
-                        if !key.is_empty()
-                            && key.chars().all(|c| c.is_alphanumeric() || c == '_')
-                            && key
-                                .chars()
-                                .next()
-                                .map(|c| c.is_alphabetic() || c == '_')
-                                .unwrap_or(false)
-                        {
-                            names.push(key.to_string());
-                        }
-                    }
-                }
-            }
-        }
-    }
-    names
-}
-
 /// Canonicalize a plugin folder, read its manifest in the sandbox, check its
 /// needs, and audit capability calls against the capabilities declared in
 /// `needs`. A plugin declares the capabilities it uses in `needs`; the host
@@ -458,7 +421,7 @@ fn load(plugin_dir: &Path, out: &Path) -> Result<(PathBuf, PluginManifest), Buil
             validate_entry(need)?;
             continue;
         }
-        let supported = exported_needs(tack_sdk::TACK_D_LUAU);
+        let supported = tack_sdk::exported_needs(tack_sdk::TACK_D_LUAU);
         if !supported.iter().any(|n| n == need) {
             return Err(BuildError::NeedMissing(need.clone()));
         }

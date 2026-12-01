@@ -95,8 +95,15 @@ impl Sandbox {
         let loader = require::install(&lua, state)?;
         require::confine_global_require(&lua)?;
         let needs_table = lua.create_table()?;
+        for name in tack_sdk::exported_needs(tack_sdk::TACK_D_LUAU) {
+            needs_table.set(name.clone(), name)?;
+        }
         let needs_meta = lua.create_table()?;
-        let index_fn = lua.create_function(|_, (_t, key): (LuaValue, LuaValue)| Ok(key))?;
+        let index_fn = lua.create_function(|_, (_t, key): (LuaValue, LuaValue)| {
+            Err(mlua::Error::runtime(format!(
+                "need not exported by tack.needs: {key}"
+            )))
+        })?;
         needs_meta.set("__index", index_fn)?;
         needs_table.set_metatable(Some(needs_meta))?;
         let tack_table = lua.create_table()?;
