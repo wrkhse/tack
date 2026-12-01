@@ -933,4 +933,6 @@ fn sandbox_rejects_unknown_tack_need_by_name() {
     let limits = default_limits();
     let result = Sandbox::new(scratch.path(), limits, Capabilities::default());
     assert!(result.is_err());
+    let message = result.unwrap_err().to_string();
+    assert!(message.contains("bogus"));
 }

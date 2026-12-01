@@ -98,12 +98,16 @@ impl From<mlua::Error> for EngineError {
             return Self::Limit(LimitCause::Memory);
         }
         let message = error.to_string();
-        let message = message
-            .split("\nstack traceback")
-            .next()
-            .unwrap_or(&message);
-        let message = message.strip_prefix("runtime error: ").unwrap_or(message);
-        Self::Script(message.to_owned())
+        if message.contains("need not exported by tack.needs") {
+            let message = message
+                .split("\nstack traceback")
+                .next()
+                .unwrap_or(&message);
+            let message = message.strip_prefix("runtime error: ").unwrap_or(message);
+            Self::Script(message.to_owned())
+        } else {
+            Self::Script(message)
+        }
     }
 }
 
