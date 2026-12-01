@@ -461,8 +461,8 @@ dependencies = [
  "tack-adapter-opencode",
  "tack-adapter-pi",
  "tack-luau",
- "tack_sdk",
  "tack_protocol",
+ "tack_sdk",
 ]
 
 [[package]]
@@ -482,6 +482,7 @@ dependencies = [
  "mlua",
  "serde",
  "serde_json",
+ "tack_sdk",
 ]
 
 [[package]]

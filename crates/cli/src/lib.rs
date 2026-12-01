@@ -31,7 +31,6 @@ pub const DAEMON_BIN: &str = "tack-daemon";
 /// resolves it.
 pub const HOOK_BIN: &str = "tack-hook";
 
-const SUPPORTED: [&str; 4] = ["sandbox", "daemon", "opencode", tack_sdk::SDK_NEED];
 /// The largest number of Luau sources the capability audit reads.
 const MAX_AUDIT_FILES: usize = 64;
 /// The largest portion of one Luau source the capability audit reads.
@@ -417,12 +416,15 @@ fn load(plugin_dir: &Path, out: &Path) -> Result<(PathBuf, PluginManifest), Buil
         return Err(BuildError::CapabilityCount);
     }
 
+    let supported = tack_sdk::exported_needs(tack_sdk::TACK_D_LUAU)
+        .map_err(|nested| BuildError::NeedMissing(nested.0))?;
+
     for need in &manifest.needs {
         if need.starts_with(CONTROL_CALL_PREFIX) {
             validate_entry(need)?;
             continue;
         }
-        if !SUPPORTED.contains(&need.as_str()) {
+        if !supported.iter().any(|n| n == need) {
             return Err(BuildError::NeedMissing(need.clone()));
         }
     }

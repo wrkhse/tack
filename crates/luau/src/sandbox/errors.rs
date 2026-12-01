@@ -47,6 +47,18 @@ impl fmt::Display for LoadCause {
     }
 }
 
+/// A `tack.needs.<name>` lookup of a name `tack.d.luau` does not export.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct NeedNotExported(pub(super) String);
+
+impl fmt::Display for NeedNotExported {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "need not exported by tack.needs: {}", self.0)
+    }
+}
+
+impl std::error::Error for NeedNotExported {}
+
 /// A refused load, script call, limit or malformed plugin result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -82,6 +94,9 @@ impl From<mlua::Error> for EngineError {
         }
         if let Some(cause) = error.downcast_ref::<RequireCause>() {
             return Self::Load(LoadCause::Require(cause.clone()));
+        }
+        if let Some(refused) = error.downcast_ref::<NeedNotExported>() {
+            return Self::Script(refused.to_string());
         }
         if let Some(cause) = error.downcast_ref::<Self>() {
             return cause.clone();

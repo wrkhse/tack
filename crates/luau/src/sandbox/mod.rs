@@ -29,7 +29,7 @@ pub use capabilities::Capabilities;
 pub use errors::{EngineError, LimitCause, LoadCause};
 
 use deadline::Deadline;
-use errors::MAX_ENTRIES;
+use errors::{MAX_ENTRIES, NeedNotExported};
 use loading::load_plugin;
 use outcome::decode_outcome;
 use values::{json_to_lua, lua_key, lua_to_json, read_tool};
@@ -94,6 +94,7 @@ impl Sandbox {
             .map_err(|message| EngineError::Load(LoadCause::Message(message)))?;
         let loader = require::install(&lua, state)?;
         require::confine_global_require(&lua)?;
+        install_tack_global(&lua)?;
         lua.sandbox(true)?;
 
         let deadline = Arc::new(Deadline::new());
@@ -284,4 +285,31 @@ impl Sandbox {
         }
         Ok(definitions)
     }
+}
+
+/// Install the `tack` global whose `needs` table holds each name
+/// `tack.d.luau` exports; any other key raises [`NeedNotExported`].
+fn install_tack_global(lua: &Lua) -> Result<(), EngineError> {
+    let exported = tack_sdk::exported_needs(tack_sdk::TACK_D_LUAU)
+        .map_err(|nested| EngineError::Load(LoadCause::Message(nested.to_string())))?;
+    let needs_table = lua.create_table()?;
+    for name in exported {
+        needs_table.set(name.clone(), name)?;
+    }
+    let needs_meta = lua.create_table()?;
+    let index_fn = lua.create_function(
+        |_, (_t, key): (LuaValue, LuaValue)| -> mlua::Result<LuaValue> {
+            let name = match &key {
+                LuaValue::String(s) => s.to_string_lossy(),
+                _ => format!("{key:?}"),
+            };
+            Err(mlua::Error::external(NeedNotExported(name)))
+        },
+    )?;
+    needs_meta.set("__index", index_fn)?;
+    needs_table.set_metatable(Some(needs_meta))?;
+    let tack_table = lua.create_table()?;
+    tack_table.set("needs", needs_table)?;
+    lua.globals().set("tack", tack_table)?;
+    Ok(())
 }

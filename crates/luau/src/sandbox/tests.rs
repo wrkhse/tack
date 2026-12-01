@@ -922,3 +922,32 @@ fn a_poisoned_call_lock_fails_closed() {
     );
     assert_eq!(sandbox.manifest(), Err(EngineError::Poisoned));
 }
+
+#[test]
+fn sandbox_rejects_unknown_tack_need_by_name() {
+    let scratch = Scratch::new();
+    scratch.write(
+        "plugin.luau",
+        r#"return { name = "t", needs = { tack.needs.bogus } }"#,
+    );
+    let limits = default_limits();
+    let result = Sandbox::new(scratch.path(), limits, Capabilities::default());
+    assert_eq!(
+        result.unwrap_err().to_string(),
+        "need not exported by tack.needs: bogus"
+    );
+}
+
+#[test]
+fn an_ordinary_script_error_keeps_its_traceback() {
+    let scratch = Scratch::new();
+    scratch.write(
+        "plugin.luau",
+        r#"error("need not exported by tack.needs: mine")"#,
+    );
+    let limits = default_limits();
+    let result = Sandbox::new(scratch.path(), limits, Capabilities::default());
+    let message = result.unwrap_err().to_string();
+    assert!(message.contains("need not exported by tack.needs: mine"));
+    assert!(message.contains("stack traceback"));
+}
