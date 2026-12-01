@@ -482,6 +482,7 @@ dependencies = [
  "mlua",
  "serde",
  "serde_json",
+ "tack_sdk",
 ]
 
 [[package]]

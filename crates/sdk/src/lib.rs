@@ -110,4 +110,22 @@ mod tests {
             "contract_major_mismatch: found 0, expected 1"
         );
     }
+
+    #[test]
+    fn exported_needs_parses_the_sdk_file() {
+        let names = exported_needs(TACK_D_LUAU);
+        assert_eq!(names, vec!["sdk", "http", "sandbox", "daemon", "opencode"]);
+    }
+
+    #[test]
+    fn exported_needs_handles_crafted_content() {
+        let content = "declare tack: {\n    needs: {\n        foo: string,\n        bar_baz: string,\n        : string,\n    },\n}";
+        let names = exported_needs(content);
+        assert_eq!(names, vec!["foo", "bar_baz"]);
+    }
+
+    #[test]
+    fn exported_needs_returns_empty_without_declare_tack() {
+        assert!(exported_needs("needs: { sdk: string }").is_empty());
+    }
 }
