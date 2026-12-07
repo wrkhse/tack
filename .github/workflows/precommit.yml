@@ -42,39 +42,53 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
 
-  selftest:
+  # Two plain jobs, not a matrix: a matrix job skipped by its `if` reports
+  # under its unexpanded name, which would leave the required check pending.
+  selftest-ubuntu:
+    name: selftest (ubuntu-latest)
     needs: paths
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    if: needs.paths.outputs.run == 'true'
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - if: needs.paths.outputs.run == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: needs.paths.outputs.run == 'true'
-        name: Rust toolchain
+      - name: Rust toolchain
         run: |
           channel="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
           rustup toolchain install "$channel" --profile minimal --component rustfmt
-      - if: needs.paths.outputs.run == 'true'
-        name: Hook selftest
+      - name: Hook selftest
+        run: bash .github/scripts/test-pre-commit.sh
+
+  selftest-macos:
+    name: selftest (macos-latest)
+    needs: paths
+    if: needs.paths.outputs.run == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: |
+          channel="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
+          rustup toolchain install "$channel" --profile minimal --component rustfmt
+      - name: Hook selftest
         run: bash .github/scripts/test-pre-commit.sh
 
   summary:
     if: always()
-    needs: [paths, selftest]
+    needs: [paths, selftest-ubuntu, selftest-macos]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Report result
         run: |
           paths_result="${{ needs.paths.result }}"
-          result="${{ needs.selftest.result }}"
-          if [ "$paths_result" != "success" ] || [ "$result" = "failure" ] || [ "$result" = "cancelled" ]; then
+          result="${{ needs.selftest-ubuntu.result }} ${{ needs.selftest-macos.result }}"
+          if [ "$paths_result" != "success" ] || [[ "$result" == *failure* ]] || [[ "$result" == *cancelled* ]]; then
             echo "::error::hook selftest did not pass (paths=$paths_result, selftest=$result)"
             exit 1
           fi
