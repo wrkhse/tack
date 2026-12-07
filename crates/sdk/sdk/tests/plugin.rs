@@ -34,6 +34,27 @@ fn duplicate_tool_fails_the_build_by_name() {
 }
 
 #[test]
+fn a_plugin_carries_its_name_version_and_description() {
+    let bare = plugin("filesystem");
+    let full = plugin("filesystem")
+        .version("1.2.3")
+        .describe("File tools confined to granted folders");
+
+    assert_eq!(
+        (bare.name(), bare.version_number(), bare.description()),
+        ("filesystem", None, None)
+    );
+    assert_eq!(
+        (full.name(), full.version_number(), full.description()),
+        (
+            "filesystem",
+            Some("1.2.3"),
+            Some("File tools confined to granted folders")
+        )
+    );
+}
+
+#[test]
 fn distinct_tools_build_with_their_needs() {
     let tools = plugin("filesystem")
         .tools([
