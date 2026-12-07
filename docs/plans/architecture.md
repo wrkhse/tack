@@ -1092,7 +1092,7 @@ Each slice ends in a behaviour that runs through its real boundary.
 | Files             | shipped, user and trusted project layers                      |
 | Sandbox           | `nono` behind `Launcher`, in its own binary                   |
 | Extensions        | one `Extension` trait; modules inside sdk, extensions outside |
-| CLI framework     | incur, inside `sdk` (spiked; dependency approved?)            |
+| CLI framework     | incur, inside `sdk`; dependency approved                      |
 | MCP               | an adapter from S1; every tool listed by name                 |
 | Skills            | generated from tools by `skills add`, in `sdk`                |
 | Missing sandbox   | the build fails unless `sandbox().unsandboxed()`              |
