@@ -654,6 +654,40 @@ A custom component is a macro built from primitives and common components.
 cx.ui().panel("monitors.jinja", &json!({ "monitors": monitors })).await?;
 ```
 
+A plugin also adds harness commands that open a view, with keys bound inside
+it. A view re-renders when its data changes, and colors come from the
+harness's theme.
+
+```rust
+use tack::ui::{command, key};
+
+plugin("sourcefed").register(
+    ui().commands([
+        // /sourcefed opens the monitors view.
+        command("sourcefed", "monitors.jinja")
+            .keys([
+                key("up", "select_previous"),
+                key("down", "select_next"),
+                key("space", "monitor_toggle"),
+                key("d", "monitor_delete").confirm("Delete monitor?"),
+            ]),
+        command("sourcefed-logs", "logs.jinja"),
+    ]),
+)
+```
+
+sourcefed's interface needs each of these, so `ui` comes before rebuilding
+it.
+
+| sourcefed today                                  | With `ui`                            |
+| ------------------------------------------------ | ------------------------------------ |
+| OpenCode sidebar of monitors                     | `panel`, live                        |
+| `/sourcefed` monitors dialog, in OpenCode and Pi | a command opening a view             |
+| keys to move, stop, start and delete monitors    | `key` bindings, `.confirm` on delete |
+| `/sourcefed-logs`                                | a command opening the logs view      |
+| Pi status line                                   | `status`                             |
+| Pi theme colors                                  | the harness's theme                  |
+
 | Layer             | What it holds                                                                                    |
 | ----------------- | ------------------------------------------------------------------------------------------------ |
 | primitives        | `Box`, `Row`, `Column`, `Text`, `Code`, `Markdown`, `Link`, `Button`, `Input`, `Select`, `Image` |
@@ -1472,10 +1506,10 @@ Each slice ends in a behaviour that runs through its real boundary.
 | [S5: store and secrets](https://github.com/wrkhse/tack/issues/185)                            | Planned     |
 | [S6: scripts, file layers and trust](https://github.com/wrkhse/tack/issues/186)               | Planned     |
 | [S7: the generated client](https://github.com/wrkhse/tack/issues/187)                         | Planned     |
+| [S11: ui, native in every harness](https://github.com/wrkhse/tack/issues/195)                 | Planned     |
 | [S8: rebuilding the OpenCode plugins](https://github.com/wrkhse/tack/issues/188)              | Planned     |
 | [S9: transports, remote, js, python, signing](https://github.com/wrkhse/tack/issues/189)      | Held        |
 | [S10: bench, measuring a plugin in a real harness](https://github.com/wrkhse/tack/issues/193) | Planned     |
-| [S11: ui, native in every harness](https://github.com/wrkhse/tack/issues/195)                 | Planned     |
 
 ## Verification
 
