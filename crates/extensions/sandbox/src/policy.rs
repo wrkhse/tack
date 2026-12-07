@@ -73,6 +73,7 @@ impl Policy {
 
         for path in &self.grants.read {
             require_absolute(path)?;
+            let path = &seatbelt_alias(path);
             caps = caps.allow_path(path, AccessMode::Read).map_err(|source| {
                 PolicyError::ReadPath {
                     path: path.clone(),
@@ -83,6 +84,7 @@ impl Policy {
 
         for path in &self.grants.write {
             require_absolute(path)?;
+            let path = &seatbelt_alias(path);
             caps = caps
                 .allow_path(path, AccessMode::ReadWrite)
                 .map_err(|source| PolicyError::WritePath {
@@ -112,6 +114,24 @@ impl Policy {
 
         Ok(caps.block_dns())
     }
+}
+
+/// The path a caller is likely to use for `path`: `/var/x` for
+/// `/private/var/x` when `/var` links there, as macOS's `/var`, `/tmp` and
+/// `/etc` do. Seatbelt matches the path as the caller wrote it, and nono
+/// emits a rule for both the given path and its canonical form; a grant stored
+/// canonical would otherwise refuse `$TMPDIR` (`/var/folders/…`). Any other
+/// path is itself.
+fn seatbelt_alias(path: &Path) -> PathBuf {
+    let alias = path
+        .strip_prefix("/private")
+        .ok()
+        .map(|rest| Path::new("/").join(rest))
+        .filter(|alias| {
+            cfg!(target_os = "macos") && alias.canonicalize().is_ok_and(|real| real == path)
+        });
+
+    alias.unwrap_or_else(|| path.to_path_buf())
 }
 
 /// A grant has to name absolute paths so the sandbox does not depend on the
@@ -304,6 +324,40 @@ mod tests {
         });
 
         assert_eq!(covered, Some([true, false, true]));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_grant_under_private_also_names_its_root_alias_on_macos() {
+        let Some(real) = temp() else { return };
+        let alias = seatbelt_alias(&real);
+        let caps = policy(Vec::new(), vec![real.clone()], Network::Blocked)
+            .to_capability_set()
+            .ok();
+        let via_alias = Path::new("/").join(real.strip_prefix("/private").unwrap_or(&real));
+
+        assert!(real.starts_with("/private/var"), "{}", real.display());
+        assert_eq!(alias, via_alias);
+        assert_eq!(
+            seatbelt_alias(Path::new("/private/nonexistent/tack")),
+            PathBuf::from("/private/nonexistent/tack")
+        );
+        assert_eq!(
+            seatbelt_alias(Path::new("/usr/bin")),
+            PathBuf::from("/usr/bin")
+        );
+        let granted: Option<Vec<_>> = caps.map(|caps| {
+            caps.fs_capabilities()
+                .iter()
+                .map(|cap| (cap.original.clone(), cap.resolved.clone()))
+                .collect()
+        });
+        assert!(
+            granted
+                .as_ref()
+                .is_some_and(|granted| granted.contains(&(alias.clone(), real.clone()))),
+            "{granted:?}"
+        );
     }
 
     #[test]
