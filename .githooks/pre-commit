@@ -74,6 +74,10 @@ rust_files=()
 other_files=()
 if ((${#staged[@]} > 0)); then
   for file in "${staged[@]}"; do
+    # git counts no lines in a binary file (`-` `-`); tidy formats only text.
+    if [[ "$(git diff --cached --numstat -- "$file")" == -$'\t'-$'\t'* ]]; then
+      continue
+    fi
     case "$file" in
       *.rs) rust_files+=("$file") ;;
       *) other_files+=("$file") ;;
