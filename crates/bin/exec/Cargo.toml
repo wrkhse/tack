@@ -16,5 +16,8 @@ nono.workspace = true
 serde_json.workspace = true
 tack_sandbox = { path = "../../extensions/sandbox" }
 
+[dev-dependencies]
+tack_core = { path = "../../core" }
+
 [lints]
 workspace = true

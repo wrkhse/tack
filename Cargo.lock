@@ -1510,6 +1510,7 @@ version = "0.1.0-rc.6"
 dependencies = [
  "nono",
  "serde_json",
+ "tack_core",
  "tack_sandbox",
 ]
 

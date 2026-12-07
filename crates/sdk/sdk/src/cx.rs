@@ -1,5 +1,3 @@
-use std::io;
-
 use tack_core::Deny;
 
 use crate::Path;
@@ -40,18 +38,6 @@ impl Fs {
     pub async fn write(self, path: &Path, content: &str) -> Result<(), Deny> {
         tokio::fs::write(path.as_std(), content)
             .await
-            .map_err(|error| deny(path, &error))
-    }
-}
-
-// The operating system is the authority: no access check runs before the call.
-fn deny(path: &Path, error: &io::Error) -> Deny {
-    let path = path.to_string();
-    match error.kind() {
-        io::ErrorKind::PermissionDenied => Deny::FsDenied { path },
-        _ => Deny::FsFailed {
-            path,
-            reason: error.to_string(),
-        },
+            .map_err(|error| Deny::fs(path, &error))
     }
 }
