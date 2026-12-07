@@ -6,7 +6,7 @@ and the same verdicts apply wherever the agent runs.
 
 **Status:** v0.1.0-rc.6 ships the OpenCode, Claude Code, Pi and Codex
 adapters. The plugin SDK and modules below are planned, built in slices
-S1 to S9 ([plan](https://github.com/wrkhse/tack/issues/1)).
+S1 to S11 ([plan](https://github.com/wrkhse/tack/issues/1)).
 
 ## A plugin
 
@@ -87,7 +87,6 @@ each.
 | `sandbox`    | the operating system confines the plugin to its grants |
 | `store`      | typed documents kept across restarts                   |
 | `secrets`    | secrets from Keychain, 1Password or the environment    |
-| `data`       | JSON, YAML and TOML files as values                    |
 | `luau`       | Luau scripts the user can edit while it runs           |
 | `js`         | JavaScript scripts                                     |
 | `python`     | Python scripts in their own sandboxed process          |
@@ -146,12 +145,14 @@ The toolchain is pinned in `rust-toolchain.toml` (Rust 1.100).
 - [ ] [S1: filesystem over MCP, sandboxed](https://github.com/wrkhse/tack/issues/181)
 - [ ] [S2: every adapter carries every hook](https://github.com/wrkhse/tack/issues/182)
 - [ ] [S3: telemetry in every plugin](https://github.com/wrkhse/tack/issues/183)
-- [ ] [S4: plugin daemons](https://github.com/wrkhse/tack/issues/184)
-- [ ] [S5: store, secrets and data](https://github.com/wrkhse/tack/issues/185)
+- [ ] [S4: plugin daemons, hooks across plugins](https://github.com/wrkhse/tack/issues/184)
+- [ ] [S5: store and secrets](https://github.com/wrkhse/tack/issues/185)
 - [ ] [S6: scripts, file layers and trust](https://github.com/wrkhse/tack/issues/186)
 - [ ] [S7: the generated client](https://github.com/wrkhse/tack/issues/187)
-- [ ] [S8: rebuilding everyday OpenCode plugins](https://github.com/wrkhse/tack/issues/188)
-- [ ] [S9: transports, remote, js, python, signing](https://github.com/wrkhse/tack/issues/189)
+- [ ] [S8: ui, native in every harness](https://github.com/wrkhse/tack/issues/195)
+- [ ] [S9: sourcefed, rebuilt with full parity](https://github.com/wrkhse/tack/issues/188)
+- [ ] [S10: Chauffeur, rebuilt with full parity](https://github.com/wrkhse/tack/issues/197)
+- [ ] [S11: transports, remote, js, python, signing](https://github.com/wrkhse/tack/issues/189)
 
 ## More
 
