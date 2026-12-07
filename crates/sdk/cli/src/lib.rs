@@ -1,15 +1,17 @@
 //! Serves a plugin as an incur CLI: each tool is a command.
 
 use incur::Cli;
+use incur::mcp::{Discovery, Mcp};
 use tack_plugin::{BuildError, Plugin};
 
-/// The plugin as a CLI, one command per tool.
+/// The plugin as a CLI, one command per tool. `--mcp` serves the same tools over stdio MCP,
+/// each listed by its command name with its full schema.
 ///
 /// # Errors
 ///
 /// The plugin's `BuildError` when its definition is invalid.
 pub fn cli(plugin: Plugin) -> Result<Cli, BuildError> {
-    let mut cli = Cli::new(plugin.name());
+    let mut cli = Cli::new(plugin.name()).mcp(Mcp::new().discovery(Discovery::Direct));
     if let Some(description) = plugin.description() {
         cli = cli.description(description);
     }

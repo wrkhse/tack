@@ -123,6 +123,7 @@ version = "0.1.0-rc.6"
 dependencies = [
  "incur",
  "serde",
+ "serde_json",
  "tack",
 ]
 
@@ -682,7 +683,11 @@ dependencies = [
 name = "tack_plugin_cli"
 version = "0.1.0-rc.6"
 dependencies = [
+ "futures-core",
  "incur",
+ "serde",
+ "serde_json",
+ "tack_core",
  "tack_plugin",
 ]
 

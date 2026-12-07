@@ -41,6 +41,13 @@ impl Tool {
         self
     }
 
+    /// Describes the tool for its help and its agents.
+    #[must_use]
+    pub fn describe(mut self, description: &'static str) -> Self {
+        self.command = self.command.description(description);
+        self
+    }
+
     /// The tool's name, as its function is named.
     #[must_use]
     pub const fn name(&self) -> &'static str {
