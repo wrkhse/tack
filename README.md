@@ -6,7 +6,7 @@ and the same verdicts apply wherever the agent runs.
 
 **Status:** v0.1.0-rc.6 ships the OpenCode, Claude Code, Pi and Codex
 adapters. The plugin SDK and modules below are planned, built in slices
-S1 to S11 ([plan](https://github.com/wrkhse/tack/issues/1)).
+S1 to S10 ([plan](https://github.com/wrkhse/tack/issues/1)).
 
 ## A plugin
 
@@ -152,7 +152,6 @@ The toolchain is pinned in `rust-toolchain.toml` (Rust 1.100).
 - [ ] [S8: ui, native in every harness](https://github.com/wrkhse/tack/issues/195)
 - [ ] [S9: rebuilding everyday OpenCode plugins](https://github.com/wrkhse/tack/issues/188)
 - [ ] [S10: transports, remote, js, python, signing](https://github.com/wrkhse/tack/issues/189)
-- [ ] [S11: bench, measuring a plugin in a real harness](https://github.com/wrkhse/tack/issues/193)
 
 ## More
 
