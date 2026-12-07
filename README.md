@@ -55,6 +55,22 @@ filesystem grant --read ~/reference --write ~/work
 A write to `~/work/notes.md` succeeds. A write to `~/reference/notes.md` gets
 `Access denied`, refused by the operating system's sandbox.
 
+## Recording
+
+S1's `filesystem`, built with `tack build fixtures/filesystem --target mcp
+--out dist` and installed with `filesystem install <harness>`, in three
+harnesses with real models. The top pane is the harness; the bottom pane is
+`filesystem grant` and the two folders. The agent's write to `work/`, granted
+for writing, succeeds; its write to `reference/`, granted only for reading, is
+refused by the operating system with `fs_denied`, and `reference/` stays
+empty. Claude Code is pending a funded login.
+
+![OpenCode writes work/notes.md, and its write to reference/notes.md is refused with fs_denied](docs/media/s1-opencode.gif)
+
+![Codex writes work/notes.md, and its write to reference/notes.md is refused with fs_denied](docs/media/s1-codex.gif)
+
+![Pi writes work/notes.md, and its write to reference/notes.md is refused with fs_denied](docs/media/s1-pi.gif)
+
 ## How it works
 
 ```mermaid
