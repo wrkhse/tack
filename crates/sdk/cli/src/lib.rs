@@ -12,6 +12,9 @@ use tack_plugin::{BuildError, Plugin};
 /// The plugin's `BuildError` when its definition is invalid.
 pub fn cli(plugin: Plugin) -> Result<Cli, BuildError> {
     let mut cli = Cli::new(plugin.name()).mcp(Mcp::new().discovery(Discovery::Direct));
+    if let Some(version) = plugin.version_number() {
+        cli = cli.version(version);
+    }
     if let Some(description) = plugin.description() {
         cli = cli.description(description);
     }

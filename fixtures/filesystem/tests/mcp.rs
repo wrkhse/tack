@@ -65,6 +65,10 @@ fn initialize_names_the_server() {
     let responses = session(&[]);
 
     assert_eq!(responses[0]["result"]["serverInfo"]["name"], "filesystem");
+    assert_eq!(
+        responses[0]["result"]["serverInfo"]["version"],
+        env!("CARGO_PKG_VERSION")
+    );
     assert!(responses[0]["result"]["capabilities"]["tools"].is_object());
 }
 

@@ -8,6 +8,7 @@ use crate::Tool;
 pub const fn plugin(name: &'static str) -> Plugin {
     Plugin {
         name,
+        version: None,
         description: None,
         tools: Vec::new(),
     }
@@ -16,6 +17,7 @@ pub const fn plugin(name: &'static str) -> Plugin {
 /// A plugin's definition: its name, description and tools.
 pub struct Plugin {
     name: &'static str,
+    version: Option<&'static str>,
     description: Option<&'static str>,
     tools: Vec<Tool>,
 }
@@ -25,6 +27,14 @@ impl Plugin {
     #[must_use]
     pub const fn describe(mut self, description: &'static str) -> Self {
         self.description = Some(description);
+        self
+    }
+
+    /// Sets the version reported by `--version` and MCP `initialize`:
+    /// `.version(env!("CARGO_PKG_VERSION"))`.
+    #[must_use]
+    pub const fn version(mut self, version: &'static str) -> Self {
+        self.version = Some(version);
         self
     }
 
@@ -39,6 +49,12 @@ impl Plugin {
     #[must_use]
     pub const fn name(&self) -> &'static str {
         self.name
+    }
+
+    /// The plugin's version.
+    #[must_use]
+    pub const fn version_number(&self) -> Option<&'static str> {
+        self.version
     }
 
     /// The plugin's description.

@@ -8,6 +8,7 @@ use tack::{Content, Cx, Deny, Plugin, Schema, plugin, tool};
 #[must_use]
 pub fn definition() -> Plugin {
     plugin("filesystem")
+        .version(env!("CARGO_PKG_VERSION"))
         .describe("File tools confined to granted folders")
         .tools([tool!(write_file)
             .describe("Create a file, or overwrite one")
