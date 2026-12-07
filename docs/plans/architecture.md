@@ -228,14 +228,14 @@ flowchart LR
     C -->|"drop, annotate or allow"| S
 ```
 
-| Concern                | Rule                                                         |
-| ---------------------- | ------------------------------------------------------------ |
-| Handling it            | a script names the hook; Scripts and data shows each runtime |
-| Changing a handler     | saving the script changes the handler at the next call       |
-| Defining plugin absent | the handler is never called; the handling plugin loads       |
-| Payload off-schema     | the handler gets a named error and the event is kept         |
-| Project scripts        | handle another plugin's hook only in a trusted project       |
-| Breaking change        | a new hook name; the old name keeps its schema               |
+| Concern                | Rule                                                           |
+| ---------------------- | -------------------------------------------------------------- |
+| Handling it            | a script names the hook; Scripts and config shows each runtime |
+| Changing a handler     | saving the script changes the handler at the next call         |
+| Defining plugin absent | the handler is never called; the handling plugin loads         |
+| Payload off-schema     | the handler gets a named error and the event is kept           |
+| Project scripts        | handle another plugin's hook only in a trusted project         |
+| Breaking change        | a new hook name; the old name keeps its schema                 |
 
 A plugin handles its own hooks and core hooks with `hook!(f)` in Rust, or
 from a script.
@@ -306,14 +306,14 @@ The user's and project's roots are always `~/.config/<plugin>/` and
 - **Scripts** are identified by their path in the folder. A later layer
   replaces a script only at the same path; scripts with other names add to the
   folder, so a user's `rules/my-check.luau` runs beside `rules/steer.luau`.
-- **Data files** with the same path merge by key: tables merge deeply, a list
+- **Config files** with the same path merge by key: tables merge deeply, a list
   replaces the list below it, and a key set to `null` removes it. The crate's
   `level = "warn"` under a user's `level = "deny"` reads as `"deny"`, and
-  every other key keeps the crate's value. The `data` extension merges them;
+  every other key keeps the crate's value. `sdk`'s `config` module merges them;
   tack only orders the layers.
 
 tack reads no file's meaning. It hands each file to the runtime registered for
-its extension (`.json`, `.yaml` and `.toml` to `data`, `.luau` to `luau`,
+its extension (`.json`, `.yaml` and `.toml` to `sdk`'s `config`, `.luau` to `luau`,
 `.js` to `js`, `.py` to `python`) and injects the result into `cx`. The plugin
 decides what each file is for. In `~/.config/<plugin>/`, `grants.toml` and
 `telemetry.toml` are reserved: tack writes both and hands neither to a
@@ -325,13 +325,13 @@ let files = cx.files();
 // The names of the merged files in a folder.
 let names = files.list("rules/")?;
 
-// A data file's value as a type.
+// A config file's value as a type.
 let rule: Rule = files.get("rules/pnpm-only")?;
 
 // A script, called by function name with an input.
 let verdict = files.code("rules/steer.luau")?.call("check", &call).await?;
 
-// Which layer a file, or a data file's key, came from: crate, user or project.
+// Which layer a file, or a config file's key, came from: crate, user or project.
 let layer = files.layer("rules/pnpm-only")?;
 let level = files.layer_of("rules/pnpm-only", "level")?;
 ```
@@ -345,15 +345,15 @@ A project's layer comes from a repository, so it loads only after the user
 trusts it with `<plugin> trust <folder>`; a changed file asks again. A plugin
 can use `.layer(name)` to limit what a project's files may do.
 
-### Scripts and data
+### Scripts and config
 
-A file in a plugin's folders is either data or a script, by its extension.
-Data is a value the plugin's Rust reads; a script is code that runs in a
+A file in a plugin's folders is either config or a script, by its extension.
+Config is a value the plugin's Rust reads, loaded by `sdk` with no extension; a script is code that runs in a
 runtime extension.
 
 | Extension                 | Runtime  | Runs in                                    |
 | ------------------------- | -------- | ------------------------------------------ |
-| `.toml`, `.yaml`, `.json` | `data`   | nothing runs; the plugin reads the value   |
+| `.toml`, `.yaml`, `.json` | `config` | nothing runs; the plugin reads the value   |
 | `.luau`                   | `luau`   | the plugin's process, with limits per call |
 | `.js`                     | `js`     | the plugin's process, with limits per call |
 | `.py`                     | `python` | its own sandboxed process, one per script  |
@@ -367,7 +367,7 @@ script modules, such as `@chauffeur`.
 
 The same rule, Chauffeur's triage of sourcefed events, in each form:
 
-**Data**, which Chauffeur's Rust interprets. The same keys work in YAML and
+**Config**, which Chauffeur's Rust interprets. The same keys work in YAML and
 JSON.
 
 ```toml
@@ -456,7 +456,7 @@ async def triage(hook, cx):
 hooks = {"sourcefed.EventBefore": triage}
 ```
 
-Data suits rules a user tunes; a script suits logic. A runtime loads a file
+Config suits rules a user tunes; a script suits logic. A runtime loads a file
 only when its extension is registered: without `python()`, a `.py` file
 reports a load error and the rest still load.
 
@@ -781,7 +781,7 @@ flowchart TB
     Sdk["sdk<br/>plugin, Cx, CLI, MCP, skills, telemetry"] --> Core
     Run["daemon, sandbox"] --> Core
     State["store, secrets"] --> Core
-    Runtimes["data, luau, js, python"] --> Core
+    Runtimes["luau, js, python"] --> Core
     Reach["gen, client, transports"] --> Core
     Measure["bench"] --> Core
 ```
@@ -793,7 +793,6 @@ flowchart TB
 | `sandbox`    | starts the plugin's worker under its grants, via `nono`           |        |
 | `store`      | typed documents with migrations, kept across restarts             |        |
 | `secrets`    | secret values from Keychain, 1Password or environment             |        |
-| `data`       | `.json`, `.yaml` and `.toml` files as values                      |        |
 | `luau`       | Luau scripts: limits, scoped `require`, typed globals             |        |
 | `js`         | JavaScript scripts                                                |        |
 | `python`     | Python scripts, each in its own sandboxed process                 |        |
@@ -1092,18 +1091,17 @@ sourcefed grant --host api.github.com --secret github
 ## Example: Chauffeur
 
 Chauffeur steers an agent back on course after a tool call, and triages
-sourcefed's events before they reach the agent. Its rules are data files:
+sourcefed's events before they reach the agent. Its rules are config files:
 built into Chauffeur, saved by the user in `~/.config/chauffeur/rules/`, or
 kept by a project in `.chauffeur/rules/`.
 
 ```toml
 [dependencies]
-tack = { version = "0.1", features = ["daemon", "sandbox", "data", "luau"] }
+tack = { version = "0.1", features = ["daemon", "sandbox", "luau"] }
 ```
 
 ```rust
 use tack::daemon::daemon;
-use tack::data::data;
 use tack::luau::luau;
 use tack::sandbox::sandbox;
 use tack::Need::Net;
@@ -1115,7 +1113,6 @@ pub fn definition() -> Plugin {
         .files(["rules"])
         .register(daemon())
         .register(sandbox())
-        .register(data())
         .register(luau())
 }
 ```
@@ -1207,8 +1204,8 @@ sequenceDiagram
 The handler is a script in Chauffeur's `rules` folder, so Chauffeur's build
 knows nothing of sourcefed, and a user changes triage by saving the file. It
 drops bot comments, then asks Chauffeur's judge, a model call, whether the
-event blocks the agent's work. Scripts and data shows it in Luau, JavaScript,
-Python and as a data rule.
+event blocks the agent's work. Scripts and config shows it in Luau, JavaScript,
+Python and as a config rule.
 
 On sourcefed's side, `.kept()` turns the combined verdict into the event to
 send, or none.
@@ -1333,6 +1330,7 @@ tack/
 │   │   ├─ telemetry/ spans and sinks
 │   │   ├─ friction/  rules, the friction sink, friction_log
 │   │   ├─ grants/    grants.toml, asks
+│   │   ├─ config/    file layers, config files merged by key
 │   │   └─ macros/    tool!, hook! and derive(Hook)
 │   ├─ extensions/    one crate each: daemon, sandbox, store, bench…
 │   └─ bin/
@@ -1361,6 +1359,7 @@ flowchart TB
     Mcp["mcp<br/>stdio server"]
     Skills["skills<br/>skills add"]
     Grants["grants<br/>grants.toml, asks"]
+    Config["config<br/>file layers, merge by key"]
     Telemetry["telemetry<br/>spans, sinks"]
     Friction["friction<br/>rules, friction sink, friction_log"]
     Cli --> Commands
@@ -1368,6 +1367,7 @@ flowchart TB
     Skills --> Plugin
     Commands --> Plugin
     Grants --> Commands
+    Plugin --> Config
     Telemetry --> Commands
     Friction --> Telemetry
     Friction --> Commands
@@ -1381,6 +1381,7 @@ flowchart TB
 | `mcp`       | the stdio MCP server, every tool listed by name   | nothing; `--mcp`'s entry            |
 | `skills`    | generating skills from tools                      | nothing; `skills add`               |
 | `grants`    | `grants.toml`, asks and suggestions               | a read-only grant set               |
+| `config`    | the file layers; config files merged by key       | merged files, for `cx.files()`      |
 | `telemetry` | spans, the sinks and `telemetry.toml`             | `Sink` and the finished-span stream |
 | `friction`  | rules, the `friction` sink and `friction_log`     | nothing; it reads span streams      |
 
@@ -1405,7 +1406,7 @@ Each slice ends in a behaviour that runs through its real boundary.
 | [S2: every adapter carries every hook](https://github.com/wrkhse/tack/issues/182)             | Planned     |
 | [S3: telemetry in every plugin](https://github.com/wrkhse/tack/issues/183)                    | Planned     |
 | [S4: plugin daemons, hooks across plugins](https://github.com/wrkhse/tack/issues/184)         | Planned     |
-| [S5: store, secrets and data](https://github.com/wrkhse/tack/issues/185)                      | Planned     |
+| [S5: store and secrets](https://github.com/wrkhse/tack/issues/185)                            | Planned     |
 | [S6: scripts, file layers and trust](https://github.com/wrkhse/tack/issues/186)               | Planned     |
 | [S7: the generated client](https://github.com/wrkhse/tack/issues/187)                         | Planned     |
 | [S8: rebuilding the OpenCode plugins](https://github.com/wrkhse/tack/issues/188)              | Planned     |

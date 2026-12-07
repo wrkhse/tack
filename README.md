@@ -87,7 +87,6 @@ each.
 | `sandbox`    | the operating system confines the plugin to its grants |
 | `store`      | typed documents kept across restarts                   |
 | `secrets`    | secrets from Keychain, 1Password or the environment    |
-| `data`       | JSON, YAML and TOML files as values                    |
 | `luau`       | Luau scripts the user can edit while it runs           |
 | `js`         | JavaScript scripts                                     |
 | `python`     | Python scripts in their own sandboxed process          |
@@ -147,7 +146,7 @@ The toolchain is pinned in `rust-toolchain.toml` (Rust 1.100).
 - [ ] [S2: every adapter carries every hook](https://github.com/wrkhse/tack/issues/182)
 - [ ] [S3: telemetry in every plugin](https://github.com/wrkhse/tack/issues/183)
 - [ ] [S4: plugin daemons](https://github.com/wrkhse/tack/issues/184)
-- [ ] [S5: store, secrets and data](https://github.com/wrkhse/tack/issues/185)
+- [ ] [S5: store and secrets](https://github.com/wrkhse/tack/issues/185)
 - [ ] [S6: scripts, file layers and trust](https://github.com/wrkhse/tack/issues/186)
 - [ ] [S7: the generated client](https://github.com/wrkhse/tack/issues/187)
 - [ ] [S8: rebuilding everyday OpenCode plugins](https://github.com/wrkhse/tack/issues/188)
