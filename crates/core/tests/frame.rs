@@ -22,6 +22,19 @@ fn a_refusal_is_named_by_its_code() {
 }
 
 #[test]
+fn an_invalid_call_is_named_invalid_args() {
+    let invalid = Deny::Invalid {
+        reason: "head and tail cannot both be given".to_owned(),
+    };
+
+    assert_eq!(invalid.code(), "invalid_args");
+    assert_eq!(
+        invalid.to_string(),
+        "invalid_args head and tail cannot both be given"
+    );
+}
+
+#[test]
 fn a_refused_access_is_fs_denied_with_its_path() {
     let eperm = std::io::Error::from_raw_os_error(1);
     let eacces = std::io::Error::from_raw_os_error(13);

@@ -71,7 +71,7 @@ fn the_reply_is_the_result_and_the_handler_does_not_run_in_the_front() {
     ));
 
     assert_eq!(code, 0, "{output}");
-    assert_eq!(output["text"], "ran in the worker", "{output}");
+    assert_eq!(output, "ran in the worker", "{output}");
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn the_worker_receives_one_request_line_naming_the_tool() {
     ));
 
     assert_eq!(code, 0, "{output}");
-    assert_eq!(output["text"], "{'tool':'greet','args':{}}", "{output}");
+    assert_eq!(output, "{'tool':'greet','args':{}}", "{output}");
 }
 
 #[test]
@@ -143,7 +143,7 @@ fn a_reply_of_exactly_the_limit_is_read() {
     let (code, output) = call(Script(script));
 
     assert_eq!(code, 0);
-    assert_eq!(output["text"].as_str().map(str::len), Some(16_777_197));
+    assert_eq!(output.as_str().map(str::len), Some(16_777_197));
 }
 
 #[test]
@@ -215,10 +215,10 @@ fn a_request_of_exactly_the_limit_is_sent() {
     let result = say_over_mcp(&text_for_request_of(max));
 
     assert_ne!(result["isError"], true, "{result}");
-    // incur gives a command's output to MCP as JSON: here the tool's Content.
+    // incur gives a command's output to MCP as JSON: here a string.
     assert_eq!(
         result["content"][0]["text"],
-        format!("{{\"text\":\"{}\"}}", max.saturating_sub(1)),
+        format!("\"{}\"", max.saturating_sub(1)),
         "{result}"
     );
 }

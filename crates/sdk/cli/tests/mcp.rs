@@ -1,4 +1,4 @@
-//! `--mcp` lists each tool directly, by its command name, with its description.
+//! `--mcp` lists each tool directly, by its name, with its description.
 
 use std::collections::VecDeque;
 use std::pin::Pin;
@@ -90,6 +90,6 @@ fn tools_list_names_each_granted_tool_with_its_description() {
         .collect();
     assert_eq!(
         names,
-        [(json!("read-text-file"), json!("Read a file as UTF-8 text"))]
+        [(json!("read_text_file"), json!("Read a file as UTF-8 text"))]
     );
 }

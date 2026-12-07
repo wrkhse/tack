@@ -30,13 +30,26 @@ fn call_write_file(scratch: &Scratch) -> Value {
         scratch,
         &[
             json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
-                "name": "write-file",
+                "name": "write_file",
                 "arguments": {"path": target, "content": "hi"},
             }}),
         ],
     );
 
     responses[1].clone()
+}
+
+fn names(scratch: &Scratch) -> Vec<Value> {
+    tools_list(scratch)
+        .iter()
+        .map(|tool| tool["name"].clone())
+        .collect()
+}
+
+/// Whether `--help` lists `command` with `description`.
+fn lists(help: &str, command: &str, description: &str) -> bool {
+    help.lines()
+        .any(|line| line.trim_start().strip_prefix(command).map(str::trim) == Some(description))
 }
 
 fn help(scratch: &Scratch) -> String {
@@ -131,13 +144,23 @@ fn grant_follows_xdg_config_home() {
 }
 
 #[test]
-fn ungranted_write_file_is_neither_listed_nor_callable() {
+fn with_only_a_read_grant_the_write_tools_are_neither_listed_nor_callable() {
     let scratch = Scratch::new("ungranted");
     let reference = real(&scratch, "reference");
     scratch.grant(&["--read".as_ref(), OsStr::new(&reference)]);
 
-    assert!(!help(&scratch).contains("write-file"));
-    assert_eq!(tools_list(&scratch), Vec::<Value>::new());
+    let help = help(&scratch);
+    for command in ["write-file", "edit-file", "create-directory"] {
+        assert!(!help.contains(command), "{help}");
+    }
+    assert_eq!(
+        names(&scratch),
+        [
+            json!("list_directory"),
+            json!("read_text_file"),
+            json!("search_files")
+        ]
+    );
 
     let out = scratch
         .filesystem()
@@ -155,7 +178,7 @@ fn ungranted_write_file_is_neither_listed_nor_callable() {
 
     let response = call_write_file(&scratch);
     assert!(
-        response.to_string().contains("write-file"),
+        response.to_string().contains("write_file"),
         "response: {response}"
     );
     assert_ne!(response["result"]["isError"], false, "response: {response}");
@@ -164,16 +187,26 @@ fn ungranted_write_file_is_neither_listed_nor_callable() {
 }
 
 #[test]
-fn granted_write_file_is_listed_and_works() {
+fn with_a_write_grant_every_tool_is_listed_and_write_file_works() {
     let scratch = Scratch::new("granted");
     scratch.grant_write();
 
-    assert!(help(&scratch).contains("  write-file  Create a file, or overwrite one\n"));
-    let names: Vec<_> = tools_list(&scratch)
-        .iter()
-        .map(|tool| tool["name"].clone())
-        .collect();
-    assert_eq!(names, [json!("write-file")]);
+    assert!(lists(
+        &help(&scratch),
+        "write-file",
+        "Create a file, or overwrite one"
+    ));
+    assert_eq!(
+        names(&scratch),
+        [
+            json!("create_directory"),
+            json!("edit_file"),
+            json!("list_directory"),
+            json!("read_text_file"),
+            json!("search_files"),
+            json!("write_file"),
+        ]
+    );
 
     let response = call_write_file(&scratch);
     assert_ne!(response["result"]["isError"], true, "response: {response}");
@@ -184,16 +217,15 @@ fn granted_write_file_is_listed_and_works() {
 }
 
 #[test]
-fn grant_is_not_served_over_mcp() {
+fn grant_skills_and_install_are_not_served_over_mcp() {
     let scratch = Scratch::new("grant-mcp");
     scratch.grant_write();
 
-    let names: Vec<_> = tools_list(&scratch)
-        .iter()
-        .map(|tool| tool["name"].clone())
-        .collect();
+    let names = names(&scratch);
 
-    assert!(!names.contains(&json!("grant")), "tools: {names:?}");
+    for hidden in ["grant", "skills", "skills_add", "install", "uninstall"] {
+        assert!(!names.contains(&json!(hidden)), "tools: {names:?}");
+    }
 }
 
 #[test]

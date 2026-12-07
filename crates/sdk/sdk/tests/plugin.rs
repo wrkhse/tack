@@ -119,3 +119,26 @@ fn distinct_tools_build_with_their_needs_and_isolation() {
         Ok("/bin/worker".into())
     );
 }
+
+#[derive(Deserialize, Schema)]
+struct Described {
+    /// Where.
+    path: String,
+}
+
+async fn described(args: Described, _: Cx) -> Result<Content, Deny> {
+    Ok(Content::text(args.path))
+}
+
+#[test]
+fn a_tool_reports_its_description_and_input_schema() {
+    let tool = tool!(described).describe("Do it");
+    let plain = tool!(write_file);
+
+    assert_eq!(tool.description(), Some("Do it"));
+    assert_eq!(plain.description(), None);
+    let schema = tool.input_schema();
+    assert_eq!(schema["type"], "object");
+    assert_eq!(schema["required"], serde_json::json!(["path"]));
+    assert_eq!(schema["properties"]["path"]["description"], "Where.");
+}

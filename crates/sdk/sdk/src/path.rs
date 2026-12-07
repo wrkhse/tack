@@ -15,6 +15,12 @@ impl Path {
     pub fn as_std(&self) -> &std::path::Path {
         &self.0
     }
+
+    /// `name` inside this path.
+    #[must_use]
+    pub fn join(&self, name: impl AsRef<std::path::Path>) -> Self {
+        Self(self.0.join(name))
+    }
 }
 
 impl From<std::path::PathBuf> for Path {

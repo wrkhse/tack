@@ -29,6 +29,11 @@ pub enum Deny {
         /// The operating system's description of the failure.
         reason: String,
     },
+    /// The arguments are well-formed but cannot be carried out as given.
+    Invalid {
+        /// Why, for the caller to correct the call.
+        reason: String,
+    },
 }
 
 impl Deny {
@@ -56,6 +61,7 @@ impl Deny {
         match self {
             Self::FsDenied { .. } => "fs_denied",
             Self::FsFailed { .. } => "fs_failed",
+            Self::Invalid { .. } => "invalid_args",
         }
     }
 }
@@ -65,6 +71,7 @@ impl fmt::Display for Deny {
         match self {
             Self::FsDenied { path } => write!(f, "fs_denied {path}"),
             Self::FsFailed { path, reason } => write!(f, "fs_failed {path}: {reason}"),
+            Self::Invalid { reason } => write!(f, "invalid_args {reason}"),
         }
     }
 }

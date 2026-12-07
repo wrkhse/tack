@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 fn call_write_file(path: &std::path::Path, content: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
-        "name": "write-file",
+        "name": "write_file",
         "arguments": {"path": path, "content": content},
     }})
 }
@@ -41,9 +41,10 @@ fn tools_list_has_write_file_with_its_description_and_schema() {
     );
 
     let tools = responses[1]["result"]["tools"].as_array().expect("tools");
-    assert_eq!(tools.len(), 1, "tools: {tools:?}");
-    let tool = &tools[0];
-    assert_eq!(tool["name"], "write-file");
+    let tool = tools
+        .iter()
+        .find(|tool| tool["name"] == "write_file")
+        .expect("write_file");
     assert_eq!(tool["description"], "Create a file, or overwrite one");
     let schema = &tool["inputSchema"];
     assert_eq!(schema["type"], "object");
@@ -70,11 +71,8 @@ fn tools_call_write_file_writes_the_file() {
     let result = &responses[1]["result"];
     assert_ne!(result["isError"], true, "result: {result}");
     let text = result["content"][0]["text"].as_str().expect("text content");
-    let content: Value = serde_json::from_str(text).expect("the tool's Content as JSON");
-    assert_eq!(
-        content,
-        json!({"text": format!("wrote {}", target.display())})
-    );
+    let content: Value = serde_json::from_str(text).expect("the tool's text as JSON");
+    assert_eq!(content, json!(format!("wrote {}", target.display())));
     assert_eq!(fs::read_to_string(&target).expect("read back"), "hi");
 }
 

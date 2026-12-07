@@ -1,0 +1,44 @@
+# install
+
+`<plugin> install <harness>` makes the plugin's granted tools native in a
+coding agent; `<plugin> uninstall <harness>` removes exactly what it wrote.
+Every file names the installed binary by its absolute path, and every call
+reaches the same `<plugin> --mcp` front, so it runs in the sandboxed worker.
+
+```mermaid
+flowchart LR
+    I["filesystem install &lt;harness&gt;"] --> O["OpenCode<br/>~/.config/opencode/plugins/filesystem/index.js"]
+    I --> P["Pi<br/>~/.pi/agent/extensions/filesystem/index.js"]
+    I --> C["Claude Code<br/>~/.claude/skills/filesystem/.claude-plugin/plugin.json"]
+    I --> X["Codex<br/>~/.config/filesystem/codex marketplace<br/>+ codex plugin marketplace add, plugin add"]
+    O & P -->|"one --mcp child per session"| M["filesystem --mcp"]
+    C & X -->|"bundled MCP server"| M
+```
+
+| File          | Role                                                                                                                          |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `mod.rs`      | `install` and `uninstall` commands, `Harness`, where each harness reads, the generated script and manifests                   |
+| `files.rs`    | writes one file; removes it and the folders it leaves empty, up to the harness's plugin folder                                |
+| `codex.rs`    | the local marketplace, and `codex plugin …` run with the caller's `CODEX_HOME`, 60 s each                                     |
+| `client.js`   | the MCP client both scripts share: started on the first call, 75 s per request, one restart after an exit, stopped in cleanup |
+| `opencode.js` | registers each tool with `ctx.tool.transform` under the plugin's namespace; cleanup stops the client                          |
+| `pi.js`       | registers `<plugin>_<tool>` with `pi.registerTool`; `session_shutdown` stops the client                                       |
+
+```bash
+filesystem grant --write ~/work
+filesystem install opencode    # or pi, claude, codex
+filesystem uninstall opencode
+```
+
+- The scripts are generated: `mod.rs` writes the binary path, plugin name,
+  description and granted tools as JSON constants above `client.js` and the
+  harness's registration. No JavaScript is built.
+- Folders follow each harness: `$XDG_CONFIG_HOME`, `$CLAUDE_CONFIG_DIR`,
+  `$PI_CODING_AGENT_DIR`, `$CODEX_HOME` (read by `codex` itself).
+- The tools are those granted at install time: run `install` again after
+  `grant`. A tool whose grant was withdrawn is refused by the front.
+- Codex starts MCP servers with a reduced environment; the bundled server
+  passes on `HOME` and `XDG_CONFIG_HOME` so it reads the same grants.
+- Codex caches a plugin by version, so `install codex` removes an earlier
+  install first. `uninstall codex` still removes the files when Codex no
+  longer has the plugin.
