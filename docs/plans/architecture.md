@@ -505,6 +505,42 @@ Sinks run in the plugin's tack code, outside the sandbox, so a span's
 attributes could carry what a handler read. A sink that sends over the
 network therefore needs a `Net` grant for its host, as any request does.
 
+### Friction
+
+Friction is where a plugin is harder to use than it should be. Telemetry finds
+it with rules matched against spans as they finish, and records each match as
+an entry in [frog](https://github.com/wevm/frog)'s format. It only records:
+it never blocks, slows or stops a call.
+
+| Rule               | Matches                                                    |
+| ------------------ | ---------------------------------------------------------- |
+| plugin fault       | a panic, timeout, sandbox refusal or upstream error        |
+| recurring deny     | the same named deny again and again in one session         |
+| rejected arguments | arguments that fail the tool's schema                      |
+| repeated call      | the same calls in a cycle, within one trace or across them |
+| the plugin's own   | a condition the plugin adds with `.friction(rule)`         |
+
+```rust
+plugin("chauffeur").friction([Rule::repeated_calls(5).except("monitor_status")])
+```
+
+The agent reports what it notices with `friction_log`, a tool every plugin
+has. Both kinds go to the `friction` sink:
+
+- An entry belongs to the plugin, never the project being worked on, so it
+  goes to the plugin's state folder. frog publishes it to the plugin's repo
+  only where that repo has opted in.
+- Repeats are one entry with a count, keyed by plugin version, tool and
+  error code.
+- An entry holds no arguments or output unless the plugin includes them, and
+  secrets are always removed.
+- Rule matches also reach every other sink as span events.
+
+```bash
+chauffeur friction
+chauffeur friction 20261207-repeated-calls --remove
+```
+
 ## Modules
 
 `sdk` is always present: it holds the plugin definition, `Cx`, the CLI, the
@@ -1115,6 +1151,12 @@ Each slice ends in a behaviour that runs through its real boundary.
   incur's commands take its own derive, so one plugin would otherwise carry
   both.
 - Whether a plugin can ship hand-written skills beside the generated ones.
+- Which friction rules are on by default, and whether a recurring deny or
+  rejected arguments count as friction for every plugin.
+- Whether an automatic friction entry resolves itself once a newer plugin
+  version stops matching, or only when its issue closes.
+- Which frog version's entry format `friction` writes, read from frog's
+  source before S3 builds it.
 - How `cx.fs()` reports a path outside the grants: the operating system's
   error, or a check before the call.
 - Whether every tool is a client method and a command, or a plugin also needs
