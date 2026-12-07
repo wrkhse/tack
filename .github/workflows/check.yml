@@ -21,7 +21,12 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  changes:
+    uses: ./.github/workflows/changes.yml
+
   rust:
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -342,7 +347,7 @@ jobs:
 
   mutants:
     needs: [mutants-shard, rust]
-    if: always()
+    if: always() && needs.rust.result != 'skipped'
     runs-on: ubuntu-latest
     steps:
       # A shard that published no outcome makes this download fail the job.
