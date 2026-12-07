@@ -1048,18 +1048,19 @@ official, and use the same interface as third-party ones.
 
 Each slice ends in a behaviour that runs through its real boundary.
 
-| Slice                                                                                    | Status      |
-| ---------------------------------------------------------------------------------------- | ----------- |
-| OpenCode, Claude Code, Pi and Codex adapters                                             | Implemented |
-| [S1: filesystem over MCP, sandboxed](https://github.com/wrkhse/tack/issues/181)          | Planned     |
-| [S2: every adapter carries every hook](https://github.com/wrkhse/tack/issues/182)        | Planned     |
-| [S3: telemetry in every plugin](https://github.com/wrkhse/tack/issues/183)               | Planned     |
-| [S4: plugin daemons, hooks across plugins](https://github.com/wrkhse/tack/issues/184)    | Planned     |
-| [S5: store, secrets and data](https://github.com/wrkhse/tack/issues/185)                 | Planned     |
-| [S6: scripts, file layers and trust](https://github.com/wrkhse/tack/issues/186)          | Planned     |
-| [S7: the generated client](https://github.com/wrkhse/tack/issues/187)                    | Planned     |
-| [S8: rebuilding the OpenCode plugins](https://github.com/wrkhse/tack/issues/188)         | Planned     |
-| [S9: transports, remote, js, python, signing](https://github.com/wrkhse/tack/issues/189) | Held        |
+| Slice                                                                                         | Status      |
+| --------------------------------------------------------------------------------------------- | ----------- |
+| OpenCode, Claude Code, Pi and Codex adapters                                                  | Implemented |
+| [S1: filesystem over MCP, sandboxed](https://github.com/wrkhse/tack/issues/181)               | Planned     |
+| [S2: every adapter carries every hook](https://github.com/wrkhse/tack/issues/182)             | Planned     |
+| [S3: telemetry in every plugin](https://github.com/wrkhse/tack/issues/183)                    | Planned     |
+| [S4: plugin daemons, hooks across plugins](https://github.com/wrkhse/tack/issues/184)         | Planned     |
+| [S5: store, secrets and data](https://github.com/wrkhse/tack/issues/185)                      | Planned     |
+| [S6: scripts, file layers and trust](https://github.com/wrkhse/tack/issues/186)               | Planned     |
+| [S7: the generated client](https://github.com/wrkhse/tack/issues/187)                         | Planned     |
+| [S8: rebuilding the OpenCode plugins](https://github.com/wrkhse/tack/issues/188)              | Planned     |
+| [S9: transports, remote, js, python, signing](https://github.com/wrkhse/tack/issues/189)      | Held        |
+| [S10: bench, measuring a plugin in a real harness](https://github.com/wrkhse/tack/issues/193) | Planned     |
 
 ## Verification
 
