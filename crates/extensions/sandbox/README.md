@@ -8,14 +8,13 @@ flowchart LR
     P["Policy<br/>read, write, network, executable"] --> L["Launcher::command"]
     L -->|"tack-exec &lt;policy-json&gt; &lt;worker&gt; args"| E["tack-exec<br/>Sandbox::apply_auto"]
     E -->|"exec"| W["worker"]
-    W -->|"EPERM / EACCES"| D["FsDenied<br/>fs_denied &lt;path&gt;"]
+    W -->|"EPERM / EACCES"| D["tack_core::Deny::fs<br/>fs_denied &lt;path&gt;"]
 ```
 
 | Module        | What it holds                                                                                            |
 | ------------- | -------------------------------------------------------------------------------------------------------- |
 | `policy.rs`   | `Grants` (`read`, `write`), `Network` (`Blocked` or `ProxyOnly(port)`), `Policy` and `to_capability_set` |
 | `launcher.rs` | `Launcher`: checks a policy and builds the `tack-exec` command                                           |
-| `deny.rs`     | `FsDenied`: a refused file access, named `fs_denied <path>`                                              |
 | `loader.rs`   | Linux only: the ELF dynamic loader and multiarch library folders a dynamically linked worker needs       |
 
 - A write grant is read and write; a read grant is read only.
@@ -24,7 +23,8 @@ flowchart LR
 - `ProxyOnly` on a Linux kernel without Landlock network rules (ABI v4) is refused by `tack-exec`: the seccomp fallback needs a supervisor an exec'd worker does not have.
 
 ```rust
-use tack_sandbox::{FsDenied, Grants, Launcher, Network, Policy};
+use tack_core::Deny;
+use tack_sandbox::{Grants, Launcher, Network, Policy};
 
 let policy = Policy {
     grants: Grants { read: vec!["/home/me/reference".into()], write: vec!["/home/me/work".into()] },
@@ -36,9 +36,7 @@ let child = Launcher::new("/usr/local/bin/tack-exec").command(&policy, ["--serve
 // In the worker:
 let path = std::path::Path::new("/home/me/reference/notes.md");
 if let Err(error) = std::fs::write(path, "hi") {
-    if let Some(deny) = FsDenied::from_io(path, &error) {
-        eprintln!("{deny}"); // fs_denied /home/me/reference/notes.md
-    }
+    eprintln!("{}", Deny::fs(path.display(), &error)); // fs_denied /home/me/reference/notes.md
 }
 ```
 

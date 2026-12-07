@@ -15,7 +15,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use tack_sandbox::{FsDenied, Grants, LaunchError, Launcher, Network, Policy};
+use tack_core::Deny;
+use tack_sandbox::{Grants, LaunchError, Launcher, Network, Policy};
 
 const DEADLINE: Duration = Duration::from_secs(15);
 
@@ -133,8 +134,10 @@ fn probe() {
 fn fs_outcome(target: &str, result: io::Result<()>) -> String {
     match result {
         Ok(()) => "ok".to_owned(),
-        Err(error) => FsDenied::from_io(Path::new(target), &error)
-            .map_or_else(|| format!("error {error}"), |deny| deny.to_string()),
+        Err(error) => match Deny::fs(target, &error) {
+            deny @ Deny::FsDenied { .. } => deny.to_string(),
+            Deny::FsFailed { .. } => format!("error {error}"),
+        },
     }
 }
 
