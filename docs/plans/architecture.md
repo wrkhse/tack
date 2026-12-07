@@ -81,7 +81,7 @@ pub fn definition() -> Plugin {
     plugin("notes")
         .tools([tool!(read_note).needs([FsRead])])
         .hooks([hook!(check_note).only([ToolKind::Write])])
-        .include(["rules/"])
+        .files(["rules"])
 }
 ```
 
@@ -105,12 +105,8 @@ plugin("sourcefed")
     .define::<EventBefore>()
     // Profiles, generated as each harness's own agent.
     .agents([triager])
-    // Folders shipped with the plugin as files.
-    .include(["rules/"])
-    // The user's folder; ~/.config/sourcefed/ when unset.
-    .home("~/.config/sourcefed")
-    // A project's folder; .sourcefed/ when unset.
-    .project(".sourcefed")
+    // Folders of files, gathered from the crate, the user and the project.
+    .files(["rules", "sources"])
     // Grants the CLI offers the user.
     .suggest([Grant::host("api.github.com")])
     // Where spans and logs go; the log file when unset.
@@ -258,19 +254,31 @@ cx.send(session, message).replay(Replay::Once).await?;
 
 ### Files
 
-A plugin's files come from three layers, merged by path. A later layer
-replaces a file with the same path and adds the rest.
+A plugin names its folders, and each folder is gathered from three layers in
+order. `.files(["rules"])` in sourcefed reads:
 
-| Layer   | Where                                | Reloads on save       |
-| ------- | ------------------------------------ | --------------------- |
-| shipped | the `.include` folders, in the build | under `tack dev` only |
-| user    | the home, `~/.config/<name>/`        | yes                   |
-| project | `.<name>/` in the session's project  | yes, once trusted     |
+| Layer   | Where                                    | Reloads on save       |
+| ------- | ---------------------------------------- | --------------------- |
+| crate   | `rules/` in the plugin's crate, built in | under `tack dev` only |
+| user    | `~/.config/sourcefed/rules/`             | yes                   |
+| project | `.sourcefed/rules/` in a trusted project | yes, once trusted     |
+
+The user's and project's roots are always `~/.config/<plugin>/` and
+`.<plugin>/`. Layers cascade by kind of file:
+
+- **Scripts** are identified by their path in the folder. A later layer
+  replaces a script only at the same path; scripts with other names add to the
+  folder, so a user's `rules/my-check.luau` runs beside `rules/steer.luau`.
+- **Data files** with the same path merge by key: tables merge deeply, a list
+  replaces the list below it, and a key set to `null` removes it. The crate's
+  `level = "warn"` from the crate under a user's `level = "deny"` reads as `"deny"`, and
+  every other key keeps the crate's value. The `data` extension merges them;
+  tack only orders the layers.
 
 tack reads no file's meaning. It hands each file to the runtime registered for
 its extension (`.json`, `.yaml` and `.toml` to `data`, `.luau` to `luau`,
 `.js` to `js`, `.py` to `python`) and injects the result into `cx`. The plugin
-decides what each file is for. `grants.toml` in the home is the one reserved
+decides what each file is for. `grants.toml` in `~/.config/<plugin>/` is the one reserved
 name, with `telemetry.toml`: tack writes both and hands neither to a runtime.
 
 ```rust
@@ -285,8 +293,9 @@ let rule: Rule = files.get("rules/pnpm-only")?;
 // A script, called by function name with an input.
 let verdict = files.code("rules/steer.luau")?.call("check", &call).await?;
 
-// Which layer the file came from: shipped, user or project.
+// Which layer a file, or a data file's key, came from: crate, user or project.
 let layer = files.layer("rules/pnpm-only")?;
+let level = files.layer_of("rules/pnpm-only", "level")?;
 ```
 
 The plugin's tack code reads the files and passes their contents to the
@@ -863,7 +872,7 @@ pub fn definition() -> Plugin {
             tool!(monitor_stop),
         ])
         .define::<EventBefore>()
-        .include(["sources/"])
+        .files(["sources"])
         .suggest([Grant::host("api.github.com"), Grant::secret(GITHUB)])
         .register(daemon().task(run))
         .register(sandbox())
@@ -951,7 +960,7 @@ use tack::{hook, plugin, Plugin};
 pub fn definition() -> Plugin {
     plugin("chauffeur")
         .hooks([hook!(steer).needs([Net]), hook!(triage).needs([Net])])
-        .include(["rules/"])
+        .files(["rules"])
         .register(daemon())
         .register(sandbox())
         .register(data())
@@ -1275,7 +1284,7 @@ Each slice ends in a behaviour that runs through its real boundary.
 | CLI pattern       | no arguments lists, arguments set, `--remove` undoes          |
 | Daemons           | one per plugin that needs one, never shared                   |
 | Telemetry         | always on; the plugin and user choose the sinks               |
-| Files             | shipped, user and trusted project layers                      |
+| Files             | `.files([folder])`: crate, user and trusted project layers    |
 | Sandbox           | `nono` behind `Launcher`, in its own binary                   |
 | Extensions        | one `Extension` trait; modules inside sdk, extensions outside |
 | CLI framework     | incur, inside `sdk`; dependency approved                      |
