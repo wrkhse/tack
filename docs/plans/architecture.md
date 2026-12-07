@@ -1025,10 +1025,9 @@ chauffeur trust ~/code/titles
 
 ### Triaging a sourcefed event
 
-sourcefed defines `EventBefore` in `sourcefed-hooks`, a crate holding only
-its hook types, so Chauffeur depends on the payload and not on sourcefed.
-`triage` takes an `EventBefore`, so sourcefed's daemon calls Chauffeur's for
-every event it polls.
+Chauffeur decides which sourcefed events reach the agent. A Dependabot comment
+on a pull request is dropped; a failing CI run on `main` arrives marked
+urgent. sourcefed works the same without Chauffeur: then every event arrives.
 
 ```mermaid
 sequenceDiagram
@@ -1039,8 +1038,31 @@ sequenceDiagram
     C-->>S: drop "bot comment"
     S->>C: EventBefore, CI failed on main
     C-->>S: annotate priority high
-    S->>O: send, priority high
+    S->>O: CI failed on main, priority high
 ```
+
+1. sourcefed polls a source and gets a new event.
+2. Before sending it, sourcefed runs its own hook, `EventBefore`, with
+   `cx.hook`. Its daemon calls every running plugin that answers that hook;
+   here, Chauffeur's daemon.
+3. Chauffeur's `triage` handler returns a verdict: `drop` with a reason,
+   `annotate` with fields to add, or `Allow`.
+4. sourcefed sends the event only if a verdict keeps it, with any annotation
+   added. With Chauffeur's daemon not running, nothing answers the hook and
+   every event is sent.
+
+Chauffeur answers the hook without depending on sourcefed. sourcefed puts its
+hook types in a small crate of their own, `sourcefed-hooks`, and Chauffeur
+depends on that crate alone.
+
+```toml
+# chauffeur's Cargo.toml
+[dependencies]
+sourcefed-hooks = "0.1"
+```
+
+The handler drops bot comments outright, then asks Chauffeur's judge, a model
+call, whether the event blocks the agent's work.
 
 ```rust
 async fn triage(hook: EventBefore, cx: Cx) -> Result<Verdict, Deny> {
@@ -1060,9 +1082,17 @@ async fn triage(hook: EventBefore, cx: Cx) -> Result<Verdict, Deny> {
 }
 ```
 
-sourcefed's `run` loop sends only what `.kept()` returns: nothing for a drop,
-and the annotated event for an annotate. With Chauffeur's daemon not running,
-`EventBefore` has no handler and every event is kept.
+On sourcefed's side, `.kept()` turns the combined verdict into the event to
+send, or none.
+
+```rust
+if let Some(kept) = cx.hook(EventBefore { monitor, event }).await?.kept() {
+    cx.send(session, kept).await?;
+}
+```
+
+To turn triage on, the user runs Chauffeur's daemon and grants it the judge's
+host.
 
 ```bash
 chauffeur daemon --service
