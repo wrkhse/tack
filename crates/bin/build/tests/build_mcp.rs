@@ -1,8 +1,13 @@
 //! `tack build <plugin> --target mcp`: the plugin becomes one binary with
 //! `tack-exec` beside it, and the built binary confines its writes.
+//!
+//! The `filesystem` build is `#[ignore]`d and runs in CI's e2e job: it
+//! compiles the plugin in release, which a mutant of any SDK crate would
+//! redo for every mutant. Small packages of their own prove the rest.
 
 #![cfg(test)]
 
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -71,7 +76,110 @@ fn with_first(folder: &Path) -> std::ffi::OsString {
     std::env::join_paths(folders).expect("a PATH")
 }
 
+/// A package at `dir` named `name` with `bins`, each printing its name.
+fn package(dir: &Path, name: &str, bins: &[&str]) {
+    let mut manifest = format!(
+        "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n"
+    );
+    fs::create_dir_all(dir.join("src/bin")).expect("package folders");
+    for bin in bins {
+        write!(
+            manifest,
+            "\n[[bin]]\nname = \"{bin}\"\npath = \"src/bin/{bin}.rs\"\n"
+        )
+        .expect("manifest text");
+        fs::write(
+            dir.join(format!("src/bin/{bin}.rs")),
+            format!("fn main() {{ println!(\"{bin}\"); }}\n"),
+        )
+        .expect("bin source");
+    }
+    fs::write(dir.join("Cargo.toml"), manifest).expect("manifest");
+}
+
+/// `tack build <dir> --target mcp` with a stand-in `tack-exec` beside `tack`.
+fn build_with_exec(scratch: &Scratch, dir: &Path) -> (Output, PathBuf) {
+    let tack = scratch.lone_tack();
+    fs::write(scratch.0.join("bin/tack-exec"), "exec").expect("tack-exec stand-in");
+    let dist = scratch.0.join("dist");
+
+    let out = Command::new(tack)
+        .arg("build")
+        .arg(dir)
+        .args(["--target", "mcp", "--out"])
+        .arg(&dist)
+        .env("CARGO", env!("CARGO"))
+        .env("CARGO_TARGET_DIR", scratch.0.join("target"))
+        .output()
+        .expect("run tack build");
+    (out, dist)
+}
+
 #[test]
+fn a_package_with_one_binary_is_copied_with_tack_exec_beside_it() {
+    let scratch = Scratch::new("one-bin");
+    let dir = scratch.0.join("plugin");
+    package(&dir, "plugin", &["probe"]);
+
+    let (out, dist) = build_with_exec(&scratch, &dir);
+
+    assert!(out.status.success(), "tack build failed: {}", all(&out));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .collect::<Vec<_>>(),
+        [
+            dist.join("probe").display().to_string(),
+            dist.join("tack-exec").display().to_string()
+        ]
+    );
+    assert_eq!(
+        fs::read_to_string(dist.join("tack-exec")).expect("copied"),
+        "exec"
+    );
+    let probe = Command::new(dist.join("probe"))
+        .output()
+        .expect("run probe");
+    assert_eq!(String::from_utf8_lossy(&probe.stdout), "probe\n");
+}
+
+#[test]
+fn a_package_with_two_binaries_is_refused_by_name() {
+    let scratch = Scratch::new("two-bins");
+    let dir = scratch.0.join("plugin");
+    package(&dir, "plugin", &["one", "two"]);
+
+    let (out, dist) = build_with_exec(&scratch, &dir);
+
+    assert_eq!(out.status.code(), Some(1), "{}", all(&out));
+    assert!(
+        all(&out).contains("plugin_binaries:the package has 2 binaries, not one"),
+        "{}",
+        all(&out)
+    );
+    assert!(!dist.exists());
+}
+
+#[test]
+fn a_package_that_does_not_compile_fails_with_cargo() {
+    let scratch = Scratch::new("broken");
+    let dir = scratch.0.join("plugin");
+    package(&dir, "plugin", &["probe"]);
+    fs::write(dir.join("src/bin/probe.rs"), "fn main() {").expect("broken source");
+
+    let (out, dist) = build_with_exec(&scratch, &dir);
+
+    assert_eq!(out.status.code(), Some(1), "{}", all(&out));
+    assert!(
+        all(&out).contains("tack: cargo:cargo build exit status"),
+        "{}",
+        all(&out)
+    );
+    assert!(!dist.exists());
+}
+
+#[test]
+#[ignore = "release-builds fixtures/filesystem; CI's e2e job runs it"]
 fn a_plugin_builds_into_one_binary_that_refuses_an_ungranted_write() {
     let scratch = Scratch::new("filesystem");
     let exec_dir = tack_exec(&scratch);
