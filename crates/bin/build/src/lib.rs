@@ -18,6 +18,10 @@ use tack_luau::{Capabilities, EngineError, Limits, Sandbox};
 use tack_protocol::wire::{DenyReason, PROTOCOL_VERSION, PluginManifest};
 use tack_protocol::{DEFAULT_DEADLINE_MS, DEFAULT_MEMORY_BYTES};
 
+mod mcp;
+
+pub use mcp::{TACK_EXEC, build_mcp, locate_exec};
+
 /// Wall-clock budget for one wrapper call in the default build.
 pub const CALL_TIMEOUT_MS: u64 = 2000;
 /// Wall-clock budget for the first daemon start in the default build.
@@ -49,6 +53,10 @@ pub enum BuildError {
     Io(std::io::Error),
     InvalidCapabilityEntry(String),
     CapabilityCount,
+    NotRustPlugin(PathBuf),
+    Cargo(String),
+    PluginBinaries(usize),
+    TackExecMissing(PathBuf),
 }
 
 impl fmt::Display for BuildError {
@@ -66,6 +74,21 @@ impl fmt::Display for BuildError {
                 write!(f, "invalid_capability_entry:{entry}")
             }
             Self::CapabilityCount => write!(f, "capability_count"),
+            Self::NotRustPlugin(dir) => {
+                write!(f, "not_a_rust_plugin:{} has no Cargo.toml", dir.display())
+            }
+            Self::Cargo(status) => write!(f, "cargo:cargo build {status}"),
+            Self::PluginBinaries(count) => {
+                write!(
+                    f,
+                    "plugin_binaries:the package has {count} binaries, not one"
+                )
+            }
+            Self::TackExecMissing(tack) => write!(
+                f,
+                "tack_exec_missing:{TACK_EXEC} is not beside {} or on PATH",
+                tack.display()
+            ),
         }
     }
 }
@@ -73,7 +96,13 @@ impl fmt::Display for BuildError {
 impl Error for BuildError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::NeedMissing(_) | Self::InvalidCapabilityEntry(_) | Self::CapabilityCount => None,
+            Self::NeedMissing(_)
+            | Self::InvalidCapabilityEntry(_)
+            | Self::CapabilityCount
+            | Self::NotRustPlugin(_)
+            | Self::Cargo(_)
+            | Self::PluginBinaries(_)
+            | Self::TackExecMissing(_) => None,
             Self::Sandbox(error) => Some(error),
             Self::Manifest(error) => Some(error),
             Self::Render(error) => Some(error),

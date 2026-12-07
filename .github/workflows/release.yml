@@ -43,7 +43,7 @@ jobs:
 
           cargo build --release --locked \
             --target "$TARGET" \
-            -p tack-cli -p tack_daemon -p tack-hook
+            -p tack-cli -p tack_daemon -p tack-hook -p tack-exec
       - name: Verify version matches tag
         shell: bash
         env:
@@ -72,7 +72,7 @@ jobs:
 
           tar -czf "$out/tack-$TAG-$TARGET.tar.gz" \
             -C "target/$TARGET/release" \
-            tack tack-daemon tack-hook
+            tack tack-daemon tack-hook tack-exec
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.22.3
