@@ -12,5 +12,8 @@ serde.workspace = true
 tack_core = { path = "../../core" }
 tokio = { version = "1", features = ["fs"] }
 
+[dev-dependencies]
+futures-core = "0.3"
+
 [lints]
 workspace = true

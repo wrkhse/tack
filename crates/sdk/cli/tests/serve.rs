@@ -1,0 +1,20 @@
+//! `serve` checks the definition before it reads any argument.
+
+use incur::Schema;
+use serde::Deserialize;
+use tack_core::{Content, Deny};
+use tack_plugin::{BuildError, Cx, plugin, tool};
+
+#[derive(Deserialize, Schema)]
+struct Noop {}
+
+async fn write_file(_: Noop, _: Cx) -> Result<Content, Deny> {
+    Ok(Content::text("ok"))
+}
+
+#[test]
+fn serve_refuses_a_duplicate_tool_by_name() {
+    let result = tack_plugin_cli::serve(plugin("p").tools([tool!(write_file), tool!(write_file)]));
+
+    assert_eq!(result, Err(BuildError::DuplicateTool("write_file")));
+}
