@@ -154,3 +154,89 @@ fn an_isolation_that_cannot_start_the_worker_is_named() {
     assert_eq!(output["code"], "tack_exec_missing", "{output}");
     assert_eq!(output["message"], "tack_exec_missing not here", "{output}");
 }
+
+#[derive(Deserialize, Schema)]
+struct Say {
+    text: String,
+}
+
+async fn say(args: Say, _: Cx) -> Result<Content, Deny> {
+    Ok(Content::text(args.text))
+}
+
+/// Calls `say` over `--mcp` with `text`, through a worker that replies
+/// with the length of the request line it read; returns the call's result.
+fn say_over_mcp(text: &str) -> Value {
+    let file = GrantsFile::locate("p", |key| {
+        (key == "HOME").then(|| "/nonexistent/tack-front-test".into())
+    })
+    .expect("an absolute home");
+    let worker = Script(r#"read -r request; printf '{"ok":{"text":"%s"}}\n' "${#request}""#);
+    let cli = tack_plugin_cli::cli(plugin("p").tools([tool!(say)]).register(worker), &file)
+        .expect("a valid plugin");
+    let requests = [
+        serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        }}),
+        serde_json::json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": {"name": "say", "arguments": {"text": text}}}),
+    ];
+    let mut stdin = NoInput(requests.iter().map(Value::to_string).collect());
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let mut io = incur::Io {
+        env: &|_| None,
+        stderr: &mut stderr,
+        stdin: &mut stdin,
+        stdout: &mut stdout,
+        tty: false,
+    };
+
+    cli.serve_with(&["--mcp".to_owned()], &mut io);
+
+    String::from_utf8_lossy(&stdout)
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|response| response["id"] == 2)
+        .map_or(Value::Null, |response| response["result"].clone())
+}
+
+/// The text that makes the request line, newline included, `len` bytes long.
+fn text_for_request_of(len: usize) -> String {
+    let empty = r#"{"tool":"say","args":{"text":""}}"#.len().saturating_add(1);
+    "a".repeat(len.saturating_sub(empty))
+}
+
+#[test]
+fn a_request_of_exactly_the_limit_is_sent() {
+    let max = tack_plugin_cli::MAX_MESSAGE;
+
+    let result = say_over_mcp(&text_for_request_of(max));
+
+    assert_ne!(result["isError"], true, "{result}");
+    // incur gives a command's output to MCP as JSON: here the tool's Content.
+    assert_eq!(
+        result["content"][0]["text"],
+        format!("{{\"text\":\"{}\"}}", max.saturating_sub(1)),
+        "{result}"
+    );
+}
+
+#[test]
+fn a_request_over_the_limit_is_worker_failed_without_a_worker() {
+    let max = tack_plugin_cli::MAX_MESSAGE;
+
+    let result = say_over_mcp(&text_for_request_of(max.saturating_add(1)));
+
+    assert_eq!(result["isError"], true, "{result}");
+    assert_eq!(
+        result["_meta"]["error"]["code"], "worker_failed",
+        "{result}"
+    );
+    assert_eq!(
+        result["content"][0]["text"],
+        format!("worker_failed request over {max} bytes"),
+        "{result}"
+    );
+}

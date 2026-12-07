@@ -121,15 +121,24 @@ impl Policy {
 /// `/etc` do. Seatbelt matches the path as the caller wrote it, and nono
 /// emits a rule for both the given path and its canonical form; a grant stored
 /// canonical would otherwise refuse `$TMPDIR` (`/var/folders/…`). Any other
-/// path is itself.
+/// path is itself, and so is every path where the sandbox is not Seatbelt.
 fn seatbelt_alias(path: &Path) -> PathBuf {
+    alias_for(path, cfg!(target_os = "macos"), |alias| {
+        alias.canonicalize().ok()
+    })
+}
+
+/// `seatbelt_alias` with the platform and the file system as arguments, so
+/// every platform's tests cover both branches.
+fn alias_for(path: &Path, seatbelt: bool, real: impl Fn(&Path) -> Option<PathBuf>) -> PathBuf {
+    if !seatbelt {
+        return path.to_path_buf();
+    }
     let alias = path
         .strip_prefix("/private")
         .ok()
         .map(|rest| Path::new("/").join(rest))
-        .filter(|alias| {
-            cfg!(target_os = "macos") && alias.canonicalize().is_ok_and(|real| real == path)
-        });
+        .filter(|alias| real(alias).as_deref() == Some(path));
 
     alias.unwrap_or_else(|| path.to_path_buf())
 }
@@ -324,6 +333,24 @@ mod tests {
         });
 
         assert_eq!(covered, Some([true, false, true]));
+    }
+
+    #[test]
+    fn under_seatbelt_a_private_path_is_named_by_the_root_alias_that_resolves_to_it() {
+        let real =
+            |alias: &Path| (alias == Path::new("/var/x")).then(|| PathBuf::from("/private/var/x"));
+        let alias = |path: &str, seatbelt| alias_for(Path::new(path), seatbelt, real);
+
+        assert_eq!(alias("/private/var/x", true), PathBuf::from("/var/x"));
+        assert_eq!(
+            alias("/private/var/x", false),
+            PathBuf::from("/private/var/x")
+        );
+        assert_eq!(
+            alias("/private/var/y", true),
+            PathBuf::from("/private/var/y")
+        );
+        assert_eq!(alias("/var/x", true), PathBuf::from("/var/x"));
     }
 
     #[cfg(target_os = "macos")]
