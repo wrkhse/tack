@@ -1439,8 +1439,9 @@ plugins (`opencode-anthropic-auth`, `opencode-antigravity-auth`) and
 `opencode-mobile-notifications` are third-party and outside the proof.
 
 Each rebuilt plugin replaces its OpenCode entry in `opencode.jsonc` through
-`<plugin> install opencode`, and the proof passes when a week of daily use
-needs none of the originals.
+`<plugin> install opencode`, in the slice the Slices table names. The proof
+passes at the end of S10, when a week of daily use needs none of the
+originals.
 
 ## Layout
 
@@ -1522,21 +1523,25 @@ official, and use the same interface as third-party ones.
 
 ## Slices
 
-Each slice ends in a behaviour that runs through its real boundary.
+Each slice ends in a behaviour that runs through its real boundary, proven
+by rebuilding a plugin that needs exactly what the slice adds. Small plugins
+land whole; sourcefed and Chauffeur start in S6 and S7 and are completed in
+slices of their own.
 
-| Slice                                                                                     | Status      |
-| ----------------------------------------------------------------------------------------- | ----------- |
-| OpenCode, Claude Code, Pi and Codex adapters                                              | Implemented |
-| [S1: filesystem over MCP, sandboxed](https://github.com/wrkhse/tack/issues/181)           | Planned     |
-| [S2: every adapter carries every hook](https://github.com/wrkhse/tack/issues/182)         | Planned     |
-| [S3: telemetry in every plugin](https://github.com/wrkhse/tack/issues/183)                | Planned     |
-| [S4: plugin daemons, hooks across plugins](https://github.com/wrkhse/tack/issues/184)     | Planned     |
-| [S5: store and secrets](https://github.com/wrkhse/tack/issues/185)                        | Planned     |
-| [S6: scripts, file layers and trust](https://github.com/wrkhse/tack/issues/186)           | Planned     |
-| [S7: the generated client](https://github.com/wrkhse/tack/issues/187)                     | Planned     |
-| [S8: ui, native in every harness](https://github.com/wrkhse/tack/issues/195)              | Planned     |
-| [S9: rebuilding the OpenCode plugins](https://github.com/wrkhse/tack/issues/188)          | Planned     |
-| [S10: transports, remote, js, python, signing](https://github.com/wrkhse/tack/issues/189) | Held        |
+| Slice                                                                                     | Proof plugin                                 | Status      |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------- | ----------- |
+| OpenCode, Claude Code, Pi and Codex adapters                                              |                                              | Implemented |
+| [S1: filesystem over MCP, sandboxed](https://github.com/wrkhse/tack/issues/181)           | filesystem                                   | Planned     |
+| [S2: every adapter carries every hook](https://github.com/wrkhse/tack/issues/182)         | codemode-only, openai-context-limit, pdf-ocr | Planned     |
+| [S3: telemetry in every plugin](https://github.com/wrkhse/tack/issues/183)                | todos                                        | Planned     |
+| [S4: plugin daemons, hooks across plugins](https://github.com/wrkhse/tack/issues/184)     | ntfy-notify, opencode-agents                 | Planned     |
+| [S5: store and secrets](https://github.com/wrkhse/tack/issues/185)                        | opencode-history, opencode-artifacts         | Planned     |
+| [S6: scripts, file layers and trust](https://github.com/wrkhse/tack/issues/186)           | Chauffeur's steering                         | Planned     |
+| [S7: the generated client](https://github.com/wrkhse/tack/issues/187)                     | sourcefed's monitors                         | Planned     |
+| [S8: ui, native in every harness](https://github.com/wrkhse/tack/issues/195)              | todos' panel, sourcefed's views              | Planned     |
+| [S9: sourcefed, rebuilt with full parity](https://github.com/wrkhse/tack/issues/188)      | sourcefed                                    | Planned     |
+| [S10: Chauffeur, rebuilt with full parity](https://github.com/wrkhse/tack/issues/197)     | Chauffeur, with bench                        | Planned     |
+| [S11: transports, remote, js, python, signing](https://github.com/wrkhse/tack/issues/189) |                                              | Held        |
 
 ## Verification
 
