@@ -1506,10 +1506,10 @@ Each slice ends in a behaviour that runs through its real boundary.
 | [S5: store and secrets](https://github.com/wrkhse/tack/issues/185)                            | Planned     |
 | [S6: scripts, file layers and trust](https://github.com/wrkhse/tack/issues/186)               | Planned     |
 | [S7: the generated client](https://github.com/wrkhse/tack/issues/187)                         | Planned     |
-| [S11: ui, native in every harness](https://github.com/wrkhse/tack/issues/195)                 | Planned     |
-| [S8: rebuilding the OpenCode plugins](https://github.com/wrkhse/tack/issues/188)              | Planned     |
-| [S9: transports, remote, js, python, signing](https://github.com/wrkhse/tack/issues/189)      | Held        |
-| [S10: bench, measuring a plugin in a real harness](https://github.com/wrkhse/tack/issues/193) | Planned     |
+| [S8: ui, native in every harness](https://github.com/wrkhse/tack/issues/195)                  | Planned     |
+| [S9: rebuilding the OpenCode plugins](https://github.com/wrkhse/tack/issues/188)              | Planned     |
+| [S10: transports, remote, js, python, signing](https://github.com/wrkhse/tack/issues/189)     | Held        |
+| [S11: bench, measuring a plugin in a real harness](https://github.com/wrkhse/tack/issues/193) | Planned     |
 
 ## Verification
 
