@@ -560,6 +560,34 @@ Each module's builder has its own methods.
 | `js()`      | `.limits(limits)`   | memory and time limits for each call          |
 | `python()`  | `.limits(limits)`   | memory and time limits for each process       |
 
+### `Extension`
+
+Every module implements one trait, `Extension`: `sdk`'s own parts (CLI, MCP,
+skills, telemetry) and every optional module alike. `.register` takes an
+`Extension`, and an extension adds its CLI commands through `Commands`, a
+seam owned by `sdk`, so no module imports incur.
+
+```rust
+impl Extension for Daemon {
+    fn commands(&self, cli: &mut Commands) {
+        cli.add("daemon", "runs the daemon", run_daemon)
+            .add("restart", "restarts once calls finish", restart);
+    }
+}
+```
+
+| `Commands` method      | What it does                                                    |
+| ---------------------- | --------------------------------------------------------------- |
+| `.add(name, about, f)` | a command; `f` takes typed arguments, returns a value or `Deny` |
+| `.group(name, about)`  | a nested group, such as `store export` and `store import`       |
+
+- Every tool is also a command named after it, running the same handler as
+  MCP, skills and the adapters.
+- A command whose name clashes with a tool or another extension's command
+  fails the build, naming both owners.
+- Extension commands are for people and scripts: `--mcp` and `skills add`
+  list only tools.
+
 ### What a missing module means
 
 | Registered                  | Result                                           |
@@ -1061,6 +1089,7 @@ Each slice ends in a behaviour that runs through its real boundary.
 | Telemetry         | always on; the plugin and user choose the sinks      |
 | Files             | shipped, user and trusted project layers             |
 | Sandbox           | `nono` behind `Launcher`, in its own binary          |
+| Extensions        | one `Extension` trait for sdk's parts and modules    |
 | CLI framework     | incur, inside `sdk` (spiked; dependency approved?)   |
 | MCP               | an adapter from S1; every tool listed by name        |
 | Skills            | generated from tools by `skills add`, in `sdk`       |
