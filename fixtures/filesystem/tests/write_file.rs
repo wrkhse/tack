@@ -90,9 +90,30 @@ fn refused_write_is_a_named_deny() {
 
     let all = format!("{}{}", text(&out.stdout), text(&out.stderr));
     assert!(!out.status.success(), "output: {all}");
+    assert!(all.contains("code: fs_denied"), "output: {all}");
     assert!(
         all.contains(&format!("fs_denied {}", target.display())),
         "output: {all}"
     );
     assert!(!target.exists());
+}
+
+#[test]
+fn help_names_the_plugin_and_its_tools() {
+    let out = Command::new(env!("CARGO_BIN_EXE_filesystem"))
+        .arg("--help")
+        .output()
+        .expect("run filesystem");
+
+    let stdout = text(&out.stdout);
+    assert!(out.status.success(), "stderr: {}", text(&out.stderr));
+    assert!(
+        stdout.starts_with("filesystem — File tools confined to granted folders\n"),
+        "stdout: {stdout}"
+    );
+    assert!(
+        stdout.contains("Usage: filesystem <command>"),
+        "stdout: {stdout}"
+    );
+    assert!(stdout.contains("  write-file"), "stdout: {stdout}");
 }
