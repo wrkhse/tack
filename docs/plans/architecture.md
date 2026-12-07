@@ -80,7 +80,7 @@ use tack::{hook, plugin, tool, Plugin};
 pub fn definition() -> Plugin {
     plugin("notes")
         .tools([tool!(read_note).needs([FsRead])])
-        .hooks([hook!(check_note).only(["write"])])
+        .hooks([hook!(check_note).only([ToolKind::Write])])
         .include(["rules/"])
 }
 ```
@@ -174,8 +174,8 @@ every tool.
 ```rust
 // Answers the hook named by steer's payload type.
 hook!(steer)
-    // For a tool hook, only these harness tools reach steer.
-    .only(["write", "edit"])
+    // For a tool hook, only these kinds of harness tool reach steer.
+    .only([ToolKind::Write, ToolKind::Edit])
     // The grants steer uses, as for a tool.
     .needs([Net])
     // Runs after the call; its verdict is ignored.
@@ -228,7 +228,7 @@ cx.send(session, message).await?;
 let text = cx.fs().read_to_string(&path).await?;
 
 // HTTP to granted hosts, with granted secrets.
-let pr = cx.http().get(url).secret("github").send().await?;
+let pr = cx.http().get(url).secret(GITHUB).send().await?;
 
 // A child span of the call's trace.
 let span = cx.span("poll");
@@ -318,6 +318,19 @@ pub enum Need {
 | `Net`     | hosts to reach                          | `--host api.github.com` |
 | `Secret`  | secrets to use, by name, never by value | `--secret github`       |
 | `Exec`    | programs to run                         | `--exec /usr/bin/git`   |
+
+A secret is named by a handle, never a string, so a misspelt name fails to
+compile. The handle holds the name only; the value never reaches the plugin's
+code, because the daemon adds it to the request.
+
+```rust
+const GITHUB: SecretName = secret!("github");
+
+plugin("sourcefed").secrets([GITHUB])
+```
+
+Scripts get the same handles as `secrets.github`, typed by `gen`'s
+declarations.
 
 Grants live in the plugin's home, written by its CLI.
 
@@ -834,8 +847,11 @@ use tack::store::store;
 use tack::Need::{Net, Secret};
 use tack::{plugin, tool, Grant, Plugin};
 
+const GITHUB: SecretName = secret!("github");
+
 pub fn definition() -> Plugin {
     plugin("sourcefed")
+        .secrets([GITHUB])
         .tools([
             tool!(monitor_create).needs([Net, Secret]),
             tool!(monitor_list),
@@ -843,7 +859,7 @@ pub fn definition() -> Plugin {
         ])
         .define::<EventBefore>()
         .include(["sources/"])
-        .suggest([Grant::host("api.github.com"), Grant::secret("github")])
+        .suggest([Grant::host("api.github.com"), Grant::secret(GITHUB)])
         .register(daemon().task(run))
         .register(sandbox())
         .register(store().documents::<Monitor>())
@@ -888,7 +904,7 @@ local sourcefed = require("@sourcefed")
 return sourcefed.source({
     name = "github-pr",
     poll = function(monitor, cx)
-        local pr = cx.http.get(monitor.input.url, { secret = "github" })
+        local pr = cx.http.get(monitor.input.url, { secret = secrets.github })
 
         return { events = sourcefed.diff(monitor.state, pr), state = pr }
     end,
@@ -1066,6 +1082,22 @@ Each hook in the registry maps to one harness event, or to none.
 
 `UserPrompt…` is `UserPromptSubmit` and `Permission…` is
 `PermissionRequest`.
+
+A hook's `.only` names harness tools by kind, and each adapter maps the kind
+to its harness's own tools. A tool that does two things, such as Codex's
+`apply_patch`, maps to both kinds, and the payload says which happened.
+
+| `ToolKind` | OpenCode   | Claude Code | Codex         | Pi      |
+| ---------- | ---------- | ----------- | ------------- | ------- |
+| `Read`     | `read`     | `Read`      | none          | `read`  |
+| `Write`    | `write`    | `Write`     | `apply_patch` | `write` |
+| `Edit`     | `edit`     | `Edit`      | `apply_patch` | `edit`  |
+| `Shell`    | `bash`     | `Bash`      | `shell`       | `bash`  |
+| `Fetch`    | `webfetch` | `WebFetch`  | none          | none    |
+| `Search`   | `grep`     | `Grep`      | none          | `grep`  |
+
+`ToolKind::Named("…")` matches one tool by its exact name, in harnesses that
+have it, such as an MCP tool. S2 checks every cell against each harness.
 
 `Message` carries the user's text from `Prompt`'s event and the agent's text
 from the end of its turn: Codex's `Stop` gives `last_assistant_message`, and
