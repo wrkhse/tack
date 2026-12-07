@@ -75,12 +75,12 @@ module adds goes through `register`.
 
 ```rust
 use tack::Need::FsRead;
-use tack::{on, plugin, tool, Plugin};
+use tack::{hook, plugin, tool, Plugin};
 
 pub fn definition() -> Plugin {
     plugin("notes")
         .tools([tool!(read_note).needs([FsRead])])
-        .handle(on(check_note).tools(["write"]))
+        .hooks([hook!(check_note).only(["write"])])
         .include(["rules/"])
 }
 ```
@@ -92,20 +92,32 @@ registering one fails the build with its name.
 
 ### `Plugin`
 
-| Method                  | What it does                                          |
-| ----------------------- | ----------------------------------------------------- |
-| `plugin(name)`          | starts a plugin; `name` names its binary and folders  |
-| `.describe(text)`       | the description harnesses and the CLI show            |
-| `.tools([tool, …])`     | the tools agents, programs and people can call        |
-| `.define::<H>()`        | declares hook `H`, which any plugin may handle        |
-| `.handle(f)`            | answers the hook named by `f`'s first parameter       |
-| `.agents([agent, …])`   | agent profiles, generated as each harness's own agent |
-| `.include([folder, …])` | project folders shipped with the plugin as files      |
-| `.home(path)`           | the user's folder; `~/.config/<name>/` by default     |
-| `.project(folder)`      | a project's folder; `.<name>/` by default             |
-| `.suggest([grant, …])`  | grants the CLI offers the user                        |
-| `.telemetry([sink, …])` | where spans and logs go; the log file by default      |
-| `.register(module)`     | adds a module, such as `daemon()` or `store()`        |
+```rust
+// Names the plugin's binary and its folders.
+plugin("sourcefed")
+    // Shown by harnesses and the CLI.
+    .describe("Watches issues, pull requests and threads")
+    // What agents, programs and people can call.
+    .tools([tool!(monitor_create), tool!(monitor_list)])
+    // Hooks this plugin answers.
+    .hooks([hook!(note_event)])
+    // A hook this plugin defines, which any plugin may answer.
+    .define::<EventBefore>()
+    // Profiles, generated as each harness's own agent.
+    .agents([triager])
+    // Folders shipped with the plugin as files.
+    .include(["rules/"])
+    // The user's folder; ~/.config/sourcefed/ when unset.
+    .home("~/.config/sourcefed")
+    // A project's folder; .sourcefed/ when unset.
+    .project(".sourcefed")
+    // Grants the CLI offers the user.
+    .suggest([Grant::host("api.github.com")])
+    // Where spans and logs go; the log file when unset.
+    .telemetry([sqlite("~/.local/state/sourcefed/traces.db")])
+    // An extension, such as a daemon or a store.
+    .register(daemon())
+```
 
 ### `Tool`
 
@@ -113,11 +125,14 @@ A tool is an async function that takes its arguments and `Cx`. `tool!` makes
 a `Tool` from it, named after the function. Every tool is the same type, so a
 plugin lists its tools in a plain array.
 
-| Method              | What it does                                         |
-| ------------------- | ---------------------------------------------------- |
-| `tool!(f)`          | a tool named `f` that calls `f(args, cx)`            |
-| `.needs([need, …])` | the grants it uses; listed only when all are granted |
-| `.describe(text)`   | replaces the description from the arguments type     |
+```rust
+// A tool named write_file that calls write_file(args, cx).
+tool!(write_file)
+    // The grants it uses; listed only when all are granted.
+    .needs([FsWrite])
+    // Replaces the description taken from the arguments type.
+    .describe("Create a file, or overwrite one")
+```
 
 The arguments type's doc comment is the tool's description, and each field's
 doc comment describes that field. A tool whose needs include no write is
@@ -142,11 +157,11 @@ Each tool reaches three audiences from one definition: an agent calls it as a
 tool, a program as a client method, and a person as a command of the plugin's
 CLI.
 
-### Hooks and `Handler`
+### Hooks
 
 A hook is an event with a payload, such as `ToolBefore`, `ToolAfter` or one a
 plugin defines by deriving `Hook`. A handler is an async function whose first
-parameter is the payload, and it returns a verdict. `.handle(steer)` answers
+parameter is the payload, and it returns a verdict. `hook!(steer)` answers
 `ToolAfter` when `steer` takes a `ToolAfter`.
 
 ```rust
@@ -154,16 +169,20 @@ async fn steer(call: ToolAfter, cx: Cx) -> Result<Verdict, Deny> { … }
 ```
 
 `ToolBefore` and `ToolAfter` fire once per tool call in the harness, for
-every tool. `on(f)` makes a handler that carries options.
+every tool.
 
-| Method              | What it does                                        |
-| ------------------- | --------------------------------------------------- |
-| `on(f)`             | a handler for the hook named by `f`'s payload       |
-| `.tools([name, …])` | for a tool hook, only these harness tools reach `f` |
-| `.needs([need, …])` | the grants `f` uses, as for a tool                  |
-| `.observe()`        | runs after the call; its verdict is ignored         |
+```rust
+// Answers the hook named by steer's payload type.
+hook!(steer)
+    // For a tool hook, only these harness tools reach steer.
+    .only(["write", "edit"])
+    // The grants steer uses, as for a tool.
+    .needs([Net])
+    // Runs after the call; its verdict is ignored.
+    .observe()
+```
 
-With `.tools`, the plugin is skipped for every other tool and costs nothing
+With `.only`, the plugin is skipped for every other tool and costs nothing
 there. With `.observe()`, the harness never waits for the handler, which suits
 hooks that only record, such as a history plugin's.
 
@@ -179,7 +198,7 @@ pub struct EventBefore {
 
 let sourcefed = plugin("sourcefed").define::<EventBefore>();
 
-let triage = plugin("triage").handle(triage_event);
+let triage = plugin("triage").hooks([hook!(triage_event)]);
 ```
 
 A failing handler of an event hook keeps the event and logs the failure; a
@@ -192,21 +211,30 @@ each call. It carries the call's run id, hop count, trace and project folder,
 the user's grants, the plugin's files merged for that project, and a handle to
 each registered module.
 
-| Method                | What it gives                                 | Feature |
-| --------------------- | --------------------------------------------- | ------- |
-| `cx.call()`           | run id, hop count, session and project folder | `sdk`   |
-| `cx.files()`          | the merged files; see Files                   | `sdk`   |
-| `cx.hook(payload)`    | runs a hook the plugin defines                | `sdk`   |
-| `cx.send(session, m)` | an action; see Actions                        | `sdk`   |
-| `cx.fs()`             | the file system, within the grants            | `sdk`   |
-| `cx.http()`           | HTTP to granted hosts, with granted secrets   | `sdk`   |
-| `cx.span(name)`       | a child span of the call's trace              | `sdk`   |
-| `cx.store::<T>()`     | documents of type `T`                         | `store` |
-
 ```rust
-let monitors = cx.store::<Monitor>().all().await?;
+// Run id, hop count, session and project folder.
+let call = cx.call();
 
+// The merged files; see Files.
 let rule: Rule = cx.files().get("rules/pnpm-only")?;
+
+// Runs a hook the plugin defines.
+cx.hook(EventBefore { monitor, event }).await?;
+
+// An action; see Actions.
+cx.send(session, message).await?;
+
+// The file system, within the grants.
+let text = cx.fs().read_to_string(&path).await?;
+
+// HTTP to granted hosts, with granted secrets.
+let pr = cx.http().get(url).secret("github").send().await?;
+
+// A child span of the call's trace.
+let span = cx.span("poll");
+
+// Documents of type Monitor; only with the store extension.
+let monitors = cx.store::<Monitor>().all().await?;
 ```
 
 A module's methods exist only with its Cargo feature, so a plugin without
@@ -242,12 +270,21 @@ its extension (`.json`, `.yaml` and `.toml` to `data`, `.luau` to `luau`,
 decides what each file is for. `grants.toml` in the home is the one reserved
 name, with `telemetry.toml`: tack writes both and hands neither to a runtime.
 
-| Method            | What it gives                                  |
-| ----------------- | ---------------------------------------------- |
-| `.list(folder)`   | the names of the merged files in `folder`      |
-| `.get::<T>(name)` | a data file's value as `T`                     |
-| `.code(name)`     | a script, called with `.call(function, input)` |
-| `.layer(name)`    | which layer the file came from                 |
+```rust
+let files = cx.files();
+
+// The names of the merged files in a folder.
+let names = files.list("rules/")?;
+
+// A data file's value as a type.
+let rule: Rule = files.get("rules/pnpm-only")?;
+
+// A script, called by function name with an input.
+let verdict = files.code("rules/steer.luau")?.call("check", &call).await?;
+
+// Which layer the file came from: shipped, user or project.
+let layer = files.layer("rules/pnpm-only")?;
+```
 
 The plugin's tack code reads the files and passes their contents to the
 sandboxed process, so the sandbox grants no access to the three folders, and
@@ -483,14 +520,22 @@ plugin("sourcefed").telemetry([
 ])
 ```
 
-| Sink             | Where it sends                                          |
-| ---------------- | ------------------------------------------------------- |
-| `log()`          | the plugin's log file; the default                      |
-| `file(path)`     | JSON lines, one span or log record each                 |
-| `sqlite(path)`   | a SQLite database, one table for spans and one for logs |
-| `otlp(url)`      | an OpenTelemetry collector, such as Grafana or Axiom's  |
-| `axiom(dataset)` | Axiom, with the token from the `axiom` secret           |
-| a `Sink` value   | anything the plugin implements                          |
+```rust
+plugin("sourcefed").telemetry([
+    // The plugin's log file; the default.
+    log(),
+    // JSON lines, one span or log record each.
+    file("~/traces.jsonl"),
+    // One table for spans and one for logs.
+    sqlite("~/.local/state/sourcefed/traces.db"),
+    // An OpenTelemetry collector, such as Grafana's or Axiom's.
+    otlp("https://otlp.example.com/v1/traces"),
+    // Axiom, with the token from the axiom secret.
+    axiom("sourcefed"),
+    // Anything the plugin implements as a Sink.
+    Box::new(MySink),
+])
+```
 
 The user can replace the plugin's choice from its CLI, and the choice lands in
 `telemetry.toml` in the plugin's home, the second reserved name beside
@@ -588,15 +633,21 @@ sourcefed.monitor_create(MonitorCreate { url, session }).await?;
 
 Each module's builder has its own methods.
 
-| Builder     | Method              | What it does                                  |
-| ----------- | ------------------- | --------------------------------------------- |
-| `daemon()`  | `.limits(limits)`   | memory, time and call limits for the process  |
-|             | `.task(f)`          | a long-running `f(cx)`, restarted if it fails |
-| `sandbox()` | `.unsandboxed()`    | runs without it, reported on every start      |
-| `store()`   | `.documents::<T>()` | keeps documents of type `T` across restarts   |
-| `luau()`    | `.limits(limits)`   | memory and time limits for each call          |
-| `js()`      | `.limits(limits)`   | memory and time limits for each call          |
-| `python()`  | `.limits(limits)`   | memory and time limits for each process       |
+```rust
+plugin("sourcefed")
+    // Memory, time and call limits for the process, and a long-running
+    // task, restarted if it fails.
+    .register(daemon().limits(limits).task(run))
+    // Runs without the sandbox, reported on every start.
+    .register(sandbox().unsandboxed())
+    // Keeps documents of type Monitor across restarts.
+    .register(store().documents::<Monitor>())
+    // Memory and time limits for each script call.
+    .register(luau().limits(limits))
+    .register(js().limits(limits))
+    // Memory and time limits for each Python process.
+    .register(python().limits(limits))
+```
 
 ### `Extension`
 
@@ -616,10 +667,15 @@ impl Extension for Daemon {
 }
 ```
 
-| `Commands` method      | What it does                                                    |
-| ---------------------- | --------------------------------------------------------------- |
-| `.add(name, about, f)` | a command; `f` takes typed arguments, returns a value or `Deny` |
-| `.group(name, about)`  | a nested group, such as `store export` and `store import`       |
+```rust
+// A command; the handler takes typed arguments and returns a value or a Deny.
+cli.add("restart", "restarts once calls finish", restart);
+
+// A nested group: store export and store import.
+cli.group("store", "the store's documents")
+    .add("export", "writes documents as JSON", export)
+    .add("import", "reads documents from JSON", import);
+```
 
 - Every tool is also a command named after it, running the same handler as
   MCP, skills and the adapters.
@@ -869,12 +925,11 @@ use tack::daemon::daemon;
 use tack::data::data;
 use tack::sandbox::sandbox;
 use tack::Need::Net;
-use tack::{on, plugin, Plugin};
+use tack::{hook, plugin, Plugin};
 
 pub fn definition() -> Plugin {
     plugin("chauffeur")
-        .handle(on(steer).needs([Net]))
-        .handle(on(triage).needs([Net]))
+        .hooks([hook!(steer).needs([Net]), hook!(triage).needs([Net])])
         .include(["rules/"])
         .register(daemon())
         .register(sandbox())
@@ -1074,7 +1129,7 @@ tack/
 │   │   ├─ telemetry/ spans and sinks
 │   │   ├─ friction/  rules, the friction sink, friction_log
 │   │   ├─ grants/    grants.toml, asks
-│   │   └─ macros/    tool! and derive(Hook)
+│   │   └─ macros/    tool!, hook! and derive(Hook)
 │   ├─ extensions/    one crate each: daemon, sandbox, store, bench…
 │   └─ bin/
 │       ├─ build/     tack build and tack dev
@@ -1176,7 +1231,7 @@ Each slice ends in a behaviour that runs through its real boundary.
 | Plugin definition | a Rust value; scripts hold logic only                         |
 | Tools             | `tool!(f)` values, named after the function                   |
 | Context           | one `Cx` per call; module methods behind features             |
-| Hooks             | the handler's payload type names its hook                     |
+| Hooks             | `hook!(f)` values; `f`'s payload type names the hook          |
 | Needs             | a `Need` enum; the user grants where                          |
 | Grants            | `~/.config/<plugin>/grants.toml`, written by the CLI          |
 | CLI               | each plugin's binary; tack's own CLI only builds              |
