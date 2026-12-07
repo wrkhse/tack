@@ -11,6 +11,8 @@
 
 ## Other plans
 
+- [Architecture: one plugin, every harness](architecture.md), the plan the
+  slices S1 to S9 build.
 - [Source SDK: a source stall behind tack's framed hook](source-sdk.md).
 
 [Release: v0.1.0-rc.2](https://github.com/wrkhse/tack/releases/tag/v0.1.0-rc.2).

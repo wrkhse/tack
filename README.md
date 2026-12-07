@@ -1,188 +1,137 @@
 # tack
 
-tack is a universal agent adapter: one plugin, every harness. Write a plugin
-once, build it for the agent you use, and the same verdicts apply in OpenCode,
-Claude Code, Pi and Codex. Four harness adapters ship in v0.1.0-rc.6.
+tack is a universal agent adapter: one plugin, every harness. Define a plugin
+once in Rust, build it for OpenCode, Claude Code, Pi, Codex or any MCP client,
+and the same verdicts apply wherever the agent runs.
 
-A plugin is Luau that runs in a barn stall and returns a verdict: allow, deny,
-rewrite, annotate or drop. tack's daemon holds no VM; barn runs the plugin and
-tack routes each call and its verdict between the harness and the stall.
+**Status:** v0.1.0-rc.6 ships the OpenCode, Claude Code, Pi and Codex
+adapters. The plugin SDK and modules below are planned, built in slices
+S1 to S9 ([plan](https://github.com/wrkhse/tack/issues/1)).
 
 ## A plugin
 
-This one denies `git push` and exposes one tool:
+This plugin gives agents file tools confined to the folders the user grants.
 
-```lua
---!strict
-local guardStatus = require("./guard-status")
+```rust
+use tack::sandbox::sandbox;
+use tack::Need::{FsRead, FsWrite};
+use tack::{plugin, tool, Plugin};
 
-return {
-  name = "safe-push",
-
-  toolBefore = function(payload, ctx)
-    if ctx.tool == "shell"
-      and string.find(payload.command, "^git push") then
-      return ctx.deny("push blocked")
-    end
-  end,
-
-  tools = { guard_status = guardStatus },
+pub fn definition() -> Plugin {
+    plugin("filesystem")
+        .tools([
+            tool!(read_text_file).needs([FsRead]),
+            tool!(write_file).needs([FsWrite]),
+        ])
+        .register(sandbox())
 }
 ```
 
-## Design
+```rust
+/// Create a file, or overwrite one.
+#[derive(Deserialize, JsonSchema)]
+struct WriteFile {
+    /// Where to write, inside a granted folder.
+    path: PathBuf,
+    /// The file's new content.
+    content: String,
+}
 
-tack has one core, extensions its compiler builds in, and connections that
-reach each supported harness.
+async fn write_file(args: WriteFile, cx: Cx) -> Result<Content, Deny> {
+    cx.fs().write(&args.path, &args.content).await?;
 
-```mermaid
-flowchart TB
-    subgraph Connections["Connections"]
-        OC["OpenCode adapter"]
-        CC["Claude Code adapter"]
-        PI["Pi adapter"]
-        CX["Codex adapter"]
-        MCP["MCP server"]
-        CLI["CLI"]
-        subgraph Extensions["Extensions"]
-            BARN["barn<br/>Luau stalls"]
-            MODS["modules from git<br/>skills, transports, client, sdk"]
-            subgraph Core["Core"]
-                ADAPT["universal agent adapter<br/>one plugin, every harness"]
-            end
-        end
-    end
-
-    OC -->|"hook events"| ADAPT
-    CC -->|"hook events"| ADAPT
-    PI -->|"hook events"| ADAPT
-    CX -->|"hook events"| ADAPT
-    MCP -->|"tool calls"| ADAPT
-    CLI -->|"build and run"| ADAPT
-    ADAPT -->|"plugin call, verdict back"| BARN
-    ADAPT -->|"loads"| MODS
+    Ok(Content::text(format!("wrote {}", args.path.display())))
+}
 ```
 
-The core is the adapter itself. A plugin is Luau that a barn stall runs, and
-it returns a verdict of allow, deny, rewrite, annotate or drop for one hook
-call. tack's daemon holds no VM, so a plugin's rules and tools read the same
-whichever harness sent the call.
-
-Extensions are modules its compiler builds in: barn for plugin stalls, plus
-skills, transports, the client and an opt-in SDK, and modules loaded from git.
-They carry a plugin's capabilities, so the core stays one adapter.
-
-Connections are harness adapters for OpenCode, Claude Code, Pi and Codex, an
-MCP server, and the CLI. Four adapters ship in v0.1.0-rc.6, so one plugin
-builds for any of them:
+Build it, connect it to a harness and grant it two folders:
 
 ```bash
-tack build fixtures/safe-push --out dist --target codex
+tack build filesystem --target claude --target mcp
+filesystem install claude
+filesystem grant --read ~/reference --write ~/work
 ```
+
+A write to `~/work/notes.md` succeeds. A write to `~/reference/notes.md` gets
+`Access denied`, refused by the operating system's sandbox.
+
+## How it works
+
+```mermaid
+flowchart LR
+    H["Harness"] -->|"hook or tool call"| A["tack adapter"]
+    A -->|"framed call"| P["plugin process<br/>sandboxed"]
+    P -->|"verdict or result"| A
+    A -->|"native result"| H
+```
+
+- **Adapters** turn each harness's events into one framed call and the
+  plugin's answer back into the harness's own result. A failure becomes a
+  named deny, never an implicit allow.
+- **Verdicts** are allow, deny, rewrite, annotate and drop. When several
+  plugins answer one hook, the strictest wins.
+- **Each plugin is its own program.** Its binary is its CLI, it keeps its own
+  grants in `~/.config/<plugin>/`, and it runs its own daemon only when it
+  needs one.
+
+## What a plugin gets
+
+Every plugin has the `sdk`: tools, hooks, a typed context per call, its own
+CLI, an MCP server, Agent Skills generated from its tools, and tracing.
+Everything else is an optional module, one Cargo feature
+each.
+
+| Module       | What it adds                                           |
+| ------------ | ------------------------------------------------------ |
+| `daemon`     | a long-running process, tasks and hooks across plugins |
+| `sandbox`    | the operating system confines the plugin to its grants |
+| `store`      | typed documents kept across restarts                   |
+| `secrets`    | secrets from Keychain, 1Password or the environment    |
+| `data`       | JSON, YAML and TOML files as values                    |
+| `luau`       | Luau scripts the user can edit while it runs           |
+| `js`         | JavaScript scripts                                     |
+| `python`     | Python scripts in their own sandboxed process          |
+| `gen`        | typed declarations for script authors                  |
+| `client`     | a generated client for other programs                  |
+| `transports` | HTTP and SSE, for remote daemons                       |
+
+Telemetry is always on: one trace follows a call through every plugin it
+touches, to a log file, SQLite or an OpenTelemetry backend.
+
+## Harnesses
+
+| Harness     | Adapter                              | Status       |
+| ----------- | ------------------------------------ | ------------ |
+| OpenCode    | a server plugin                      | Implemented  |
+| Claude Code | a plugin with a hooks module         | Implemented  |
+| Pi          | an extension                         | Implemented  |
+| Codex       | command hooks and a stdio MCP server | Implemented  |
+| MCP         | `<plugin> --mcp`, a stdio server     | Planned (S1) |
 
 ## Install
 
-### Release candidate (pre-release)
+### Release candidate
 
-The current build is published as a **pre-release** on the
-[releases page](https://github.com/wrkhse/tack/releases). Each release carries
-one tarball per target and a single `SHA256SUMS` covering all three. Download
-the tarball for your target, verify it, unpack it, and put its three binaries
-on your `PATH`:
+v0.1.0-rc.6 is a pre-release. Download the tarball for your target from the
+[releases page](https://github.com/wrkhse/tack/releases), verify it against
+`SHA256SUMS` and follow the release notes, which name everything it runs with.
 
 ```bash
 TAG=v0.1.0-rc.6
-TARGET=x86_64-apple-darwin
+TARGET=aarch64-apple-darwin
 base="https://github.com/wrkhse/tack/releases/download/$TAG"
 
 curl -fsSLO "$base/tack-$TAG-$TARGET.tar.gz"
 curl -fsSLO "$base/SHA256SUMS"
 
-# Linux (use `shasum -a 256 -c -` on macOS):
-grep "tack-$TAG-$TARGET.tar.gz" SHA256SUMS | sha256sum -c -
-
+grep "tack-$TAG-$TARGET.tar.gz" SHA256SUMS | shasum -a 256 -c -
 tar -xzf "tack-$TAG-$TARGET.tar.gz"
-export PATH="$PWD:$PATH"
 ```
 
-Valid targets are `aarch64-apple-darwin`, `x86_64-apple-darwin`, and
-`x86_64-unknown-linux-gnu`. The tarball contains three binaries: `tack`,
-`tack-daemon` and `tack-hook`. `SHA256SUMS` lists all three tarballs; the
-`grep` above checks the one you downloaded.
-
-A Claude mod build sends each guarded Bash call and each tack tool run to
-`tack-hook`. This command builds one and prints the paths it emits:
-
-```bash
-tack build fixtures/safe-push --out dist --target claude
-```
-
-A Pi mod build targets a pinned Pi session:
-
-```bash
-tack build fixtures/safe-push --out dist --target pi
-```
-
-It emits `dist/pi/extension.js` for the pinned Pi session.
-
-A Codex mod build emits the Codex hook and MCP files under `dist/codex/`:
-
-```bash
-tack build fixtures/safe-push --out dist --target codex
-```
-
-This is a pre-release for trying the current build, not a stable release.
-
-Plugin stalls are supervised by barn, a separate program installed beside
-tack's binaries as three binaries: `barn`, `barn-exec` and
-`barn-luau-stall`. tack finds `barn` beside its own executable, and
-`TACK_BARN_BIN` overrides that path. tack does not search `PATH`. When the
-binary is missing, a hook gets the named deny
-`tack: plugin unavailable: barn not found`.
-
-### Releases
-
-Each tack release notes the compatible barn release. Install both tarballs
-into the same folder and verify each with the `SHA256SUMS` published beside
-it:
-
-```bash
-TAG=v0.1.0-rc.6
-BARN_TAG=v0.1.0
-TARGET=aarch64-apple-darwin
-tack_base="https://github.com/wrkhse/tack/releases/download/$TAG"
-barn_base="https://github.com/wrkhse/barn/releases/download/$BARN_TAG"
-
-curl -fsSLO "$tack_base/tack-$TAG-$TARGET.tar.gz"
-curl -fsSL "$tack_base/SHA256SUMS" -o tack.SHA256SUMS
-curl -fsSLO "$barn_base/barn-$BARN_TAG-$TARGET.tar.gz"
-curl -fsSL "$barn_base/SHA256SUMS" -o barn.SHA256SUMS
-
-grep "tack-$TAG-$TARGET.tar.gz" tack.SHA256SUMS | shasum -a 256 -c -
-grep "barn-$BARN_TAG-$TARGET.tar.gz" barn.SHA256SUMS | shasum -a 256 -c -
-
-tar -xzf "tack-$TAG-$TARGET.tar.gz"
-tar -xzf "barn-$BARN_TAG-$TARGET.tar.gz"
-export PATH="$PWD:$PATH"
-```
-
-### Homebrew
-
-`brew install tack` pulls in the barn formula the way `brew install sourcefed`
-does. Because a formula may install behind a symlink into its Cellar, set
-`TACK_BARN_BIN` to the absolute path of that formula's barn binary. tack does
-not search `PATH`.
-
-### Release plan
-
-The release workflow publishes tack and barn separately. tack's release notes
-name the barn version the wiring was tested with. tack adds no new production
-dependency for this.
+Targets are `aarch64-apple-darwin`, `x86_64-apple-darwin` and
+`x86_64-unknown-linux-gnu`.
 
 ### From source
-
-Clone the repository and build the workspace with the pinned toolchain in
-`rust-toolchain.toml` (Rust 1.100):
 
 ```bash
 git clone https://github.com/wrkhse/tack.git
@@ -190,26 +139,23 @@ cd tack
 cargo build --release
 ```
 
-Build the example plugin with
-`target/release/tack build fixtures/safe-push --out dist`.
-
-## More
-
-[Plan index](docs/plans/README.md) ·
-[Source SDK](docs/plans/source-sdk.md) ·
-[Architecture](https://github.com/wrkhse/tack/issues/1) ·
-[Agent guide](AGENTS.md)
+The toolchain is pinned in `rust-toolchain.toml` (Rust 1.100).
 
 ## Roadmap
 
-- [ ] Source SDK poll hook ([plan](docs/plans/source-sdk.md),
-      [tack#148](https://github.com/wrkhse/tack/pull/148))
-- [ ] MCP server ([tack#1](https://github.com/wrkhse/tack/issues/1))
-- [ ] Move tack's Luau crate into barn
-      ([barn#23](https://github.com/wrkhse/barn/issues/23))
-- [ ] CLI split and clap adoption
-- [ ] Telemetry module ([tack#90](https://github.com/wrkhse/tack/issues/90))
-- [ ] Reload ([tack#99](https://github.com/wrkhse/tack/issues/99))
-- [ ] Skills ([tack#8](https://github.com/wrkhse/tack/issues/8))
-- [ ] Client ([tack#17](https://github.com/wrkhse/tack/issues/17))
-- [ ] Transports ([tack#22](https://github.com/wrkhse/tack/issues/22))
+- [ ] [S1: filesystem over MCP, sandboxed](https://github.com/wrkhse/tack/issues/181)
+- [ ] [S2: every adapter carries every hook](https://github.com/wrkhse/tack/issues/182)
+- [ ] [S3: telemetry in every plugin](https://github.com/wrkhse/tack/issues/183)
+- [ ] [S4: plugin daemons](https://github.com/wrkhse/tack/issues/184)
+- [ ] [S5: store, secrets and data](https://github.com/wrkhse/tack/issues/185)
+- [ ] [S6: scripts, file layers and trust](https://github.com/wrkhse/tack/issues/186)
+- [ ] [S7: the generated client](https://github.com/wrkhse/tack/issues/187)
+- [ ] [S8: rebuilding everyday OpenCode plugins](https://github.com/wrkhse/tack/issues/188)
+- [ ] [S9: transports, remote, js, python, signing](https://github.com/wrkhse/tack/issues/189)
+
+## More
+
+[Architecture plan](https://github.com/wrkhse/tack/issues/1) ·
+[Plan index](docs/plans/README.md) ·
+[Contributing](CONTRIBUTING.md) ·
+[Agent guide](AGENTS.md)

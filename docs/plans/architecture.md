@@ -1,0 +1,1218 @@
+# tack: one plugin, every harness
+
+**Status:** Planned. The OpenCode, Claude Code, Pi and Codex adapters are
+implemented at v0.1.0-rc.6. The SDK, the modules, plugin daemons and the `mcp`
+connection on this page are planned.
+
+tack is a universal agent adapter. A developer defines a plugin once in Rust
+and builds it for every supported harness, and the same verdict applies
+wherever a hook came from. Each plugin is its own program, with its own CLI,
+its own grants and, when it needs one, its own daemon. Optional modules add a
+sandbox, state, secrets and runtimes for logic in Luau, JavaScript or Python.
+
+## What a person can do
+
+A developer gives agents file tools confined to the folders the user chooses,
+in every harness, with one plugin.
+
+```bash
+tack build filesystem --target claude --target mcp
+```
+
+The user installs the plugin's binary, connects it to a harness and grants it
+two folders.
+
+```bash
+filesystem install claude
+filesystem grant --read ~/reference --write ~/work
+```
+
+The agent in Claude Code calls `write_file` on `~/work/notes.md` and it
+succeeds. On `~/reference/notes.md` it gets
+`Access denied: ~/reference/notes.md`. The same plugin behaves the same way in
+OpenCode, Pi, Codex and any MCP client.
+
+## The path of a call
+
+```mermaid
+sequenceDiagram
+    participant H as Harness
+    participant A as tack adapter
+    participant P as plugin process<br/>sandboxed
+    H->>A: tool call write_file
+    A->>P: framed call, run id, hop, traceparent
+    P-->>A: content "wrote notes.md"
+    A-->>H: harness-native result
+```
+
+The adapter turns the harness's call into one framed call and sends it to the
+plugin's process: the plugin's daemon when it has one, or a process the
+connection starts. The sandbox confines that process to the user's grants.
+The reply travels back unchanged, and the adapter turns it into the harness's
+own result. A failure anywhere on the path becomes a named deny; nothing
+becomes an implicit allow.
+
+## Core
+
+The core is the adapter and the contracts modules build against. It holds no
+state, no VM and no process.
+
+| Part      | What it holds                                    |
+| --------- | ------------------------------------------------ |
+| frame     | the framed call and reply, run id, hop and trace |
+| verdict   | allow, deny, rewrite, annotate and drop          |
+| hook      | the hook registry and each hook's payload        |
+| contracts | `Module`, `Launcher`, `Store` and `Runtime`      |
+
+When several plugins answer one hook, the strictest verdict wins: deny, then
+drop, rewrite, annotate and allow.
+
+## Defining a plugin
+
+A plugin is a value built in Rust with `plugin(name)`, from the `sdk` module.
+Its own methods cover tools, hooks, agents and files. Everything another
+module adds goes through `register`.
+
+```rust
+use tack::Need::FsRead;
+use tack::{on, plugin, tool, Plugin};
+
+pub fn definition() -> Plugin {
+    plugin("notes")
+        .tools([tool!(read_note).needs([FsRead])])
+        .handle(on(check_note).tools(["write"]))
+        .include(["rules/"])
+}
+```
+
+`tack build` calls `definition()` and checks the result. A duplicate tool
+name, a hook handled but never defined, a module registered twice, a module's
+feature enabled but never registered, or a plugin that needs a daemon without
+registering one fails the build with its name.
+
+### `Plugin`
+
+| Method                  | What it does                                          |
+| ----------------------- | ----------------------------------------------------- |
+| `plugin(name)`          | starts a plugin; `name` names its binary and folders  |
+| `.describe(text)`       | the description harnesses and the CLI show            |
+| `.tools([tool, …])`     | the tools agents, programs and people can call        |
+| `.define::<H>()`        | declares hook `H`, which any plugin may handle        |
+| `.handle(f)`            | answers the hook named by `f`'s first parameter       |
+| `.agents([agent, …])`   | agent profiles, generated as each harness's own agent |
+| `.include([folder, …])` | project folders shipped with the plugin as files      |
+| `.home(path)`           | the user's folder; `~/.config/<name>/` by default     |
+| `.project(folder)`      | a project's folder; `.<name>/` by default             |
+| `.suggest([grant, …])`  | grants the CLI offers the user                        |
+| `.telemetry([sink, …])` | where spans and logs go; the log file by default      |
+| `.register(module)`     | adds a module, such as `daemon()` or `store()`        |
+
+### `Tool`
+
+A tool is an async function that takes its arguments and `Cx`. `tool!` makes
+a `Tool` from it, named after the function. Every tool is the same type, so a
+plugin lists its tools in a plain array.
+
+| Method              | What it does                                         |
+| ------------------- | ---------------------------------------------------- |
+| `tool!(f)`          | a tool named `f` that calls `f(args, cx)`            |
+| `.needs([need, …])` | the grants it uses; listed only when all are granted |
+| `.describe(text)`   | replaces the description from the arguments type     |
+
+The arguments type's doc comment is the tool's description, and each field's
+doc comment describes that field. A tool whose needs include no write is
+marked read-only.
+
+```rust
+/// Read a file as UTF-8 text.
+#[derive(Deserialize, JsonSchema)]
+struct ReadText {
+    /// The file's path, inside a granted folder.
+    path: PathBuf,
+}
+
+async fn read_text_file(args: ReadText, cx: Cx) -> Result<Content, Deny> {
+    let text = cx.fs().read_to_string(&args.path).await?;
+
+    Ok(Content::text(text))
+}
+```
+
+Each tool reaches three audiences from one definition: an agent calls it as a
+tool, a program as a client method, and a person as a command of the plugin's
+CLI.
+
+### Hooks and `Handler`
+
+A hook is an event with a payload, such as `ToolBefore`, `ToolAfter` or one a
+plugin defines by deriving `Hook`. A handler is an async function whose first
+parameter is the payload, and it returns a verdict. `.handle(steer)` answers
+`ToolAfter` when `steer` takes a `ToolAfter`.
+
+```rust
+async fn steer(call: ToolAfter, cx: Cx) -> Result<Verdict, Deny> { … }
+```
+
+`ToolBefore` and `ToolAfter` fire once per tool call in the harness, for
+every tool. `on(f)` makes a handler that carries options.
+
+| Method              | What it does                                        |
+| ------------------- | --------------------------------------------------- |
+| `on(f)`             | a handler for the hook named by `f`'s payload       |
+| `.tools([name, …])` | for a tool hook, only these harness tools reach `f` |
+| `.needs([need, …])` | the grants `f` uses, as for a tool                  |
+| `.observe()`        | runs after the call; its verdict is ignored         |
+
+With `.tools`, the plugin is skipped for every other tool and costs nothing
+there. With `.observe()`, the harness never waits for the handler, which suits
+hooks that only record, such as a history plugin's.
+
+A plugin defines its own hook by deriving `Hook` on the payload, and any
+plugin may handle it.
+
+```rust
+#[derive(Hook, Serialize, Deserialize)]
+pub struct EventBefore {
+    pub monitor: MonitorId,
+    pub event: Event,
+}
+
+let sourcefed = plugin("sourcefed").define::<EventBefore>();
+
+let triage = plugin("triage").handle(triage_event);
+```
+
+A failing handler of an event hook keeps the event and logs the failure; a
+failing handler of a tool hook denies the call.
+
+### `Cx`
+
+`Cx` is the last parameter of every tool, handler and task, built fresh for
+each call. It carries the call's run id, hop count, trace and project folder,
+the user's grants, the plugin's files merged for that project, and a handle to
+each registered module.
+
+| Method                | What it gives                                 | Feature |
+| --------------------- | --------------------------------------------- | ------- |
+| `cx.call()`           | run id, hop count, session and project folder | `sdk`   |
+| `cx.files()`          | the merged files; see Files                   | `sdk`   |
+| `cx.hook(payload)`    | runs a hook the plugin defines                | `sdk`   |
+| `cx.send(session, m)` | an action; see Actions                        | `sdk`   |
+| `cx.fs()`             | the file system, within the grants            | `sdk`   |
+| `cx.http()`           | HTTP to granted hosts, with granted secrets   | `sdk`   |
+| `cx.span(name)`       | a child span of the call's trace              | `sdk`   |
+| `cx.store::<T>()`     | documents of type `T`                         | `store` |
+
+```rust
+let monitors = cx.store::<Monitor>().all().await?;
+
+let rule: Rule = cx.files().get("rules/pnpm-only")?;
+```
+
+A module's methods exist only with its Cargo feature, so a plugin without
+`store` cannot call `cx.store()`. Grants are checked on each use: a write from
+a tool that did not declare `FsWrite`, or one the user did not grant, returns
+a named deny, and the sandbox refuses it at the operating system.
+
+### Actions
+
+An action is something a plugin asks the harness to do: run a subagent,
+start a session, send to one, stop one or ask the user. Its replay policy
+says what happens when a call repeats after a restart: `Safe` runs it again,
+`Once` skips it and `Report` returns the first result.
+
+```rust
+cx.send(session, message).replay(Replay::Once).await?;
+```
+
+### Files
+
+A plugin's files come from three layers, merged by path. A later layer
+replaces a file with the same path and adds the rest.
+
+| Layer   | Where                                | Reloads on save       |
+| ------- | ------------------------------------ | --------------------- |
+| shipped | the `.include` folders, in the build | under `tack dev` only |
+| user    | the home, `~/.config/<name>/`        | yes                   |
+| project | `.<name>/` in the session's project  | yes, once trusted     |
+
+tack reads no file's meaning. It hands each file to the runtime registered for
+its extension (`.json`, `.yaml` and `.toml` to `data`, `.luau` to `luau`,
+`.js` to `js`, `.py` to `python`) and injects the result into `cx`. The plugin
+decides what each file is for. `grants.toml` in the home is the one reserved
+name, with `telemetry.toml`: tack writes both and hands neither to a runtime.
+
+| Method            | What it gives                                  |
+| ----------------- | ---------------------------------------------- |
+| `.list(folder)`   | the names of the merged files in `folder`      |
+| `.get::<T>(name)` | a data file's value as `T`                     |
+| `.code(name)`     | a script, called with `.call(function, input)` |
+| `.layer(name)`    | which layer the file came from                 |
+
+The plugin's tack code reads the files and passes their contents to the
+sandboxed process, so the sandbox grants no access to the three folders, and
+the process cannot change its own files or grants. A file that fails to load
+keeps its last loaded version and reports the error.
+
+A project's layer comes from a repository, so it loads only after the user
+trusts it with `<plugin> trust <folder>`; a changed file asks again. A plugin
+can use `.layer(name)` to limit what a project's files may do.
+
+### Needs and grants
+
+A plugin declares the kinds of access each tool or handler needs; the user
+grants where. A need is a `Need`.
+
+```rust
+#[non_exhaustive]
+pub enum Need {
+    FsRead,
+    FsWrite,
+    Net,
+    Secret,
+    Exec,
+}
+```
+
+| Need      | The user grants                         | Flag                    |
+| --------- | --------------------------------------- | ----------------------- |
+| `FsRead`  | folders to read                         | `--read ~/reference`    |
+| `FsWrite` | folders to write                        | `--write ~/work`        |
+| `Net`     | hosts to reach                          | `--host api.github.com` |
+| `Secret`  | secrets to use, by name, never by value | `--secret github`       |
+| `Exec`    | programs to run                         | `--exec /usr/bin/git`   |
+
+Grants live in the plugin's home, written by its CLI.
+
+```toml
+# ~/.config/sourcefed/grants.toml
+hosts = ["api.github.com"]
+secrets = ["github"]
+```
+
+| Grant changed        | Takes effect                                      |
+| -------------------- | ------------------------------------------------- |
+| hosts                | at once: the daemon's egress proxy holds the list |
+| secrets              | at once: the daemon adds them to each request     |
+| folders and programs | after the process restarts, once calls finish     |
+
+A sandboxed process reaches the network only through its daemon's egress
+proxy, so a plugin that declares `Net` has a daemon, and a host grant changes
+without a restart. Folders and programs are fixed in the sandbox when the
+process starts.
+
+#### Asking for a grant
+
+A plugin that declares `Net` may reach any host the user grants, so a new host
+needs no new build. When a sourcefed user saves a Linear source, its first
+poll asks for `api.linear.app`.
+
+```mermaid
+sequenceDiagram
+    participant S as linear.luau
+    participant D as sourcefed daemon
+    participant H as Harness
+    S->>D: http get api.linear.app
+    D->>H: ask "sourcefed wants api.linear.app"
+    H-->>D: yes, always
+    D->>D: add to grants.toml
+    D-->>S: response
+```
+
+- **With a session:** the daemon asks the user through the harness. "Always"
+  writes the grant; "once" allows that request only.
+- **Without one:** the request gets `host_not_granted: api.linear.app`, and
+  `sourcefed grant` lists it as asked until the user answers.
+
+## The plugin's CLI
+
+Every plugin builds into one binary named after it, and that binary is its
+CLI. tack generates the CLI from the definition: every plugin has the core
+commands, each registered module adds its own, and each tool is a command.
+`sdk` builds it on [incur](https://github.com/wevm/incur), so every command
+also gets `--format` (TOON by default for agents, JSON, YAML, Markdown,
+JSONL), `--json`, `--schema`, `--filter-output`, `--token-limit` and
+`--llms`, a manifest for agents.
+
+Every command follows one pattern. With no arguments it lists; with arguments
+it sets; `--remove` undoes what the same arguments set.
+
+| Command             | From     | What it does                                   |
+| ------------------- | -------- | ---------------------------------------------- |
+| `install [harness]` | `sdk`    | connects the plugin to a harness               |
+| `grant`             | `sdk`    | lists, gives or removes grants; answers asks   |
+| `trust [folder]`    | `sdk`    | lists, trusts or untrusts a project's files    |
+| `mcp`               | `sdk`    | serves the plugin over MCP on stdio            |
+| `skills add`        | `sdk`    | writes a skill per tool that runs the CLI      |
+| `logs`              | `sdk`    | the plugin's log and spans; `--follow`         |
+| `telemetry`         | `sdk`    | lists, adds or removes telemetry sinks         |
+| `daemon`            | `daemon` | runs the daemon; `--service`, `--listen <url>` |
+| `restart`           | `daemon` | restarts the process once its calls finish     |
+| `store export`      | `store`  | writes its documents as JSON; `import` reads   |
+| `<tool-name>`       | `sdk`    | calls a tool, with flags from its arguments    |
+
+```bash
+sourcefed grant
+```
+
+```text
+need     grant            state
+Net      api.github.com   granted
+Net      api.linear.app   asked 2m ago
+Secret   github           granted
+Secret   slack            suggested
+```
+
+```bash
+sourcefed grant --host api.linear.app
+sourcefed grant --host api.linear.app --remove
+sourcefed monitor-create --url https://github.com/wrkhse/tack/pull/183
+```
+
+Giving a grant that was asked answers the request, and removing one that was
+asked refuses it, so the plugin is not asked again. Suggested grants come from
+`.suggest` and wait for the user like asked ones.
+
+```bash
+sourcefed install
+```
+
+```text
+harness    state       path
+opencode   installed   ~/.config/opencode/plugin/sourcefed.js
+claude     -
+```
+
+MCP is an adapter from the first slice: every plugin serves its tools over
+stdio MCP, each tool listed by name with its full schema. `skills add` is the
+lighter connection: each tool becomes an Agent Skill that tells the agent to
+run `<plugin> <tool>` through its shell, so a harness loads a tool's schema
+only when it uses it. A denied call returns its named deny as the command's
+error code in both.
+
+The CLI runs as the user, outside the sandbox, so installing a plugin's binary
+trusts it as any installed program is trusted. The sandbox confines the
+plugin's handlers, which run in their own process.
+
+## Daemons
+
+A plugin needs a daemon only for what outlives one call: a task, `Net`, or
+hooks from other plugins. Each plugin with one runs its own; daemons never
+share a process.
+
+| Plugin                 | Its process                               | Example    |
+| ---------------------- | ----------------------------------------- | ---------- |
+| tools only             | the connection's, once per session        | filesystem |
+| a task, or `Net`       | its daemon's, shared by every session     | sourcefed  |
+| handles another's hook | its daemon's, so that plugin can reach it | Chauffeur  |
+
+A daemon is the plugin's binary in daemon mode: tack's supervisor, unsandboxed,
+which holds the grants, secrets and egress proxy, and starts the plugin's
+handlers as a sandboxed worker through the `Launcher`. A crash or upgrade of
+one plugin touches no other.
+
+```bash
+sourcefed daemon --service
+```
+
+`--service` installs the daemon as a launchd or systemd user service, and
+`--service --remove` uninstalls it.
+
+### Hooks across plugins
+
+Each running daemon registers its socket at
+`~/.local/state/tack/plugins/<name>.sock`. When sourcefed runs
+`cx.hook(EventBefore)`, its daemon calls every running plugin that handles
+`EventBefore` and combines their verdicts. A plugin that is not running is
+skipped, as one that is not installed.
+
+```mermaid
+sequenceDiagram
+    participant S as sourcefed daemon
+    participant R as ~/.local/state/tack/plugins
+    participant C as chauffeur daemon
+    S->>R: who handles EventBefore?
+    R-->>S: chauffeur.sock
+    S->>C: EventBefore, traceparent
+    C-->>S: verdict drop
+```
+
+### Remote daemons
+
+A daemon can listen on a URL, and other plugins and harness adapters reach it
+through `transports` as they reach a local socket.
+
+```bash
+sourcefed daemon --listen https://0.0.0.0:8443
+```
+
+```toml
+# ~/.config/chauffeur/peers.toml
+[sourcefed]
+url = "https://sourcefed.internal:8443"
+```
+
+The sandbox works the same on a Linux server, through Landlock. Two limits
+follow from distance:
+
+- **Latency.** A plugin that runs on every tool call, such as Chauffeur,
+  adds a network round trip each time, so steering plugins stay local.
+- **Project files.** A remote daemon has no project layer: it cannot read
+  `.chauffeur/` in the user's checkout.
+
+## Telemetry
+
+Every call is traced. The frame carries a W3C `traceparent`, so one trace
+follows a tool call from the harness through the adapter, the plugin, and any
+hook it runs in another plugin. Each call, hook and task is a span, and
+`cx.span(name)` adds a child span.
+
+A span records what ran: its hook or tool, timing, verdict, plugin and trace
+ids. It holds no message, payload or file content unless the plugin adds it
+with `cx.span(name).content(…)`, so a remote sink receives no transcripts.
+
+A plugin chooses where its spans and logs go with `.telemetry`. With none
+chosen, they go to the plugin's log file, read with `logs`.
+
+```rust
+use tack::telemetry::{otlp, sqlite};
+
+plugin("sourcefed").telemetry([
+    otlp("https://otlp.example.com/v1/traces"),
+    sqlite("~/.local/state/sourcefed/traces.db"),
+])
+```
+
+| Sink             | Where it sends                                          |
+| ---------------- | ------------------------------------------------------- |
+| `log()`          | the plugin's log file; the default                      |
+| `file(path)`     | JSON lines, one span or log record each                 |
+| `sqlite(path)`   | a SQLite database, one table for spans and one for logs |
+| `otlp(url)`      | an OpenTelemetry collector, such as Grafana or Axiom's  |
+| `axiom(dataset)` | Axiom, with the token from the `axiom` secret           |
+| a `Sink` value   | anything the plugin implements                          |
+
+The user can replace the plugin's choice from its CLI, and the choice lands in
+`telemetry.toml` in the plugin's home, the second reserved name beside
+`grants.toml`.
+
+```bash
+sourcefed telemetry --otlp https://otlp.grafana.net/otlp
+sourcefed telemetry --sqlite ~/traces.db --remove
+```
+
+Sinks run in the plugin's tack code, outside the sandbox, so a span's
+attributes could carry what a handler read. A sink that sends over the
+network therefore needs a `Net` grant for its host, as any request does.
+
+### Friction
+
+Friction is where a plugin is harder to use than it should be. Telemetry finds
+it with rules matched against spans as they finish, and records each match as
+an entry in [frog](https://github.com/wevm/frog)'s format. It only records:
+it never blocks, slows or stops a call.
+
+| Rule               | Matches                                                    |
+| ------------------ | ---------------------------------------------------------- |
+| plugin fault       | a panic, timeout, sandbox refusal or upstream error        |
+| recurring deny     | the same named deny again and again in one session         |
+| rejected arguments | arguments that fail the tool's schema                      |
+| repeated call      | the same calls in a cycle, within one trace or across them |
+| the plugin's own   | a condition the plugin adds with `.friction(rule)`         |
+
+```rust
+plugin("chauffeur").friction([Rule::repeated_calls(5).except("monitor_status")])
+```
+
+The agent reports what it notices with `friction_log`, a tool every plugin
+has. Both kinds go to the `friction` sink:
+
+- An entry belongs to the plugin, never the project being worked on, so it
+  goes to the plugin's state folder. frog publishes it to the plugin's repo
+  only where that repo has opted in.
+- Repeats are one entry with a count, keyed by plugin version, tool and
+  error code.
+- An entry holds no arguments or output unless the plugin includes them, and
+  secrets are always removed.
+- Rule matches also reach every other sink as span events.
+
+```bash
+chauffeur friction
+chauffeur friction 20261207-repeated-calls --remove
+```
+
+## Modules
+
+`sdk` is always present: it holds the plugin definition, `Cx`, the CLI, the
+MCP server, generated skills and telemetry. Inside `sdk` each of these is its
+own module with one job, built the same way as the optional ones. Every other
+module is one Cargo feature, re-exported as `tack::<module>`. Modules never
+import each other: each implements the core's contracts, and the plugin's
+definition assembles the ones it registers.
+
+```mermaid
+flowchart TB
+    Core["core<br/>frame, verdict, hook registry, contracts"]
+    Sdk["sdk<br/>plugin, Cx, CLI, MCP, skills, telemetry"] --> Core
+    Run["daemon, sandbox"] --> Core
+    State["store, secrets"] --> Core
+    Runtimes["data, luau, js, python"] --> Core
+    Reach["gen, client, transports"] --> Core
+    Measure["bench"] --> Core
+```
+
+| Module       | What it does                                                      | Always |
+| ------------ | ----------------------------------------------------------------- | ------ |
+| `sdk`        | `Plugin`, `tool!`, hooks, actions, `Cx`, CLI, MCP, skills, traces | yes    |
+| `daemon`     | the plugin's own long-running process                             |        |
+| `sandbox`    | starts the plugin's worker under its grants, via `nono`           |        |
+| `store`      | typed documents with migrations, kept across restarts             |        |
+| `secrets`    | secret values from Keychain, 1Password or environment             |        |
+| `data`       | `.json`, `.yaml` and `.toml` files as values                      |        |
+| `luau`       | Luau scripts: limits, scoped `require`, typed globals             |        |
+| `js`         | JavaScript scripts                                                |        |
+| `python`     | Python scripts, each in its own sandboxed process                 |        |
+| `gen`        | `.d.luau` and TypeScript declarations for scripts                 |        |
+| `client`     | a generated Rust and TypeScript client for programs               |        |
+| `transports` | HTTP and SSE, for remote daemons and clients                      |        |
+| `bench`      | runs a harness with and without the plugin's tools, and compares  |        |
+
+`client` is generated from a plugin's tools, so atelier creates a sourcefed
+monitor with the same `monitor_create` an agent uses.
+
+```rust
+let sourcefed = sourcefed_client::connect().await?;
+
+sourcefed.monitor_create(MonitorCreate { url, session }).await?;
+```
+
+Each module's builder has its own methods.
+
+| Builder     | Method              | What it does                                  |
+| ----------- | ------------------- | --------------------------------------------- |
+| `daemon()`  | `.limits(limits)`   | memory, time and call limits for the process  |
+|             | `.task(f)`          | a long-running `f(cx)`, restarted if it fails |
+| `sandbox()` | `.unsandboxed()`    | runs without it, reported on every start      |
+| `store()`   | `.documents::<T>()` | keeps documents of type `T` across restarts   |
+| `luau()`    | `.limits(limits)`   | memory and time limits for each call          |
+| `js()`      | `.limits(limits)`   | memory and time limits for each call          |
+| `python()`  | `.limits(limits)`   | memory and time limits for each process       |
+
+### `Extension`
+
+One trait, `Extension`, is implemented by `sdk`'s own parts and by every
+crate outside it. The names differ by where the code lives: inside `sdk`, the
+CLI, MCP, skills and telemetry are called modules; outside it, tack's optional
+crates (`daemon`, `store` and the rest) and third-party crates are called
+extensions. `.register` takes an `Extension`, and each adds its CLI commands
+through `Commands`, a seam owned by `sdk`, so none imports incur.
+
+```rust
+impl Extension for Daemon {
+    fn commands(&self, cli: &mut Commands) {
+        cli.add("daemon", "runs the daemon", run_daemon)
+            .add("restart", "restarts once calls finish", restart);
+    }
+}
+```
+
+| `Commands` method      | What it does                                                    |
+| ---------------------- | --------------------------------------------------------------- |
+| `.add(name, about, f)` | a command; `f` takes typed arguments, returns a value or `Deny` |
+| `.group(name, about)`  | a nested group, such as `store export` and `store import`       |
+
+- Every tool is also a command named after it, running the same handler as
+  MCP, skills and the adapters.
+- A command whose name clashes with a tool or another extension's command
+  fails the build, naming both owners.
+- Extension commands are for people and scripts: `--mcp` and `skills add`
+  list only tools.
+
+### What a missing module means
+
+| Registered                  | Result                                           |
+| --------------------------- | ------------------------------------------------ |
+| no `sandbox`                | the build fails unless `sandbox().unsandboxed()` |
+| a script, no runtime for it | the file reports a load error; others still load |
+| no `store`                  | state lives in a temporary folder                |
+| no `secrets`                | a `Secret` need cannot be granted                |
+| a need for a daemon, none   | the build fails and names the reason             |
+
+### The launch contract
+
+`Launcher` is the seam between running a process and confining it. The daemon
+describes what the worker needs and never builds a sandbox policy.
+
+```rust
+pub struct Needs {
+    pub executable: PathBuf,
+    pub connect_back: PathBuf,
+    pub state: PathBuf,
+    pub grants: Grants,
+}
+
+pub trait Launcher {
+    fn launch(&self, command: Command, needs: &Needs) -> Result<Child, Deny>;
+}
+```
+
+The core's plain launcher starts the process as it is. The sandbox module's
+launcher turns `Needs` into a `nono` capability set and starts the process
+through `tack-exec`, a separate binary, so `nono` stays out of the daemon's
+process.
+
+## tack's CLI
+
+tack's own CLI builds plugins and nothing else.
+
+| Command                        | What it does                                 |
+| ------------------------------ | -------------------------------------------- |
+| `tack build <plugin> --target` | builds the binary and each harness's adapter |
+| `tack dev <plugin>`            | runs it from its project, reloading on save  |
+
+```bash
+tack build filesystem --target mcp --target claude
+```
+
+```text
+built filesystem
+  target/release/filesystem
+  adapters: mcp, claude
+  needs: FsRead, FsWrite
+```
+
+`--target` is `opencode`, `claude`, `pi`, `codex` or `mcp`, and may repeat. A
+failed check names the plugin and the problem, such as
+`filesystem: tool write_file declared twice`.
+
+## Example: a filesystem MCP server
+
+Anthropic's `@modelcontextprotocol/server-filesystem` gives an agent file
+tools inside a set of allowed folders. As a tack plugin it is Rust handlers
+and one definition. It has no daemon: an MCP client starts `filesystem mcp` as
+its stdio server, and the sandbox confines that process.
+
+```toml
+[dependencies]
+tack = { version = "0.1", features = ["sandbox"] }
+```
+
+```rust
+use tack::sandbox::sandbox;
+use tack::Need::{FsRead, FsWrite};
+use tack::{plugin, tool, Plugin};
+
+pub fn definition() -> Plugin {
+    plugin("filesystem")
+        .tools([
+            tool!(read_text_file).needs([FsRead]),
+            tool!(list_directory).needs([FsRead]),
+            tool!(search_files).needs([FsRead]),
+            tool!(write_file).needs([FsWrite]),
+            tool!(edit_file).needs([FsRead, FsWrite]),
+            tool!(move_file).needs([FsWrite]),
+        ])
+        .register(sandbox())
+}
+```
+
+```rust
+/// Create a file, or overwrite one.
+#[derive(Deserialize, JsonSchema)]
+struct WriteFile {
+    /// Where to write, inside a granted folder.
+    path: PathBuf,
+    /// The file's new content.
+    content: String,
+}
+
+async fn write_file(args: WriteFile, cx: Cx) -> Result<Content, Deny> {
+    cx.fs().write(&args.path, &args.content).await?;
+
+    Ok(Content::text(format!("wrote {}", args.path.display())))
+}
+```
+
+With no `write` grant, `write_file`, `edit_file` and `move_file` are withheld,
+and the client lists only the three read tools.
+
+| Concern            | Reference server         | tack plugin                   |
+| ------------------ | ------------------------ | ----------------------------- |
+| allowed folders    | path checks in each tool | the grants, under `sandbox`   |
+| symlink escapes    | resolves and rechecks    | the sandbox's resolved paths  |
+| read-only folders  | `--read-only-dir`        | the `read` and `write` grants |
+| hiding write tools | `readOnlyHint` filter    | each tool's `needs`           |
+| MCP framing        | its own server code      | `filesystem mcp`              |
+
+The handlers hold only file logic, such as `edit_file`'s matching and diff.
+A hard link inside a granted folder still reaches the file it names, as it
+does for the reference server.
+
+## Example: sourcefed
+
+sourcefed watches pull requests, issues, threads and timers, and delivers each
+new event to the agent session that asked for it. Its Rust core keeps the
+clock, monitors and delivery, and its sources are Luau files a user can add
+and edit while it runs.
+
+```mermaid
+flowchart LR
+    Agent["agent session"] -->|"monitor_create"| Core["sourcefed task"]
+    Core -->|"poll when due"| Source["Luau source<br/>github-pr.luau"]
+    Source -->|"events"| Core
+    Core -->|"hook EventBefore"| Triage["chauffeur daemon"]
+    Triage -->|"verdict"| Core
+    Core -->|"send"| Agent
+```
+
+```toml
+[dependencies]
+tack = { version = "0.1", features = ["daemon", "sandbox", "store", "luau"] }
+```
+
+```rust
+use tack::daemon::daemon;
+use tack::luau::luau;
+use tack::sandbox::sandbox;
+use tack::store::store;
+use tack::Need::{Net, Secret};
+use tack::{plugin, tool, Grant, Plugin};
+
+pub fn definition() -> Plugin {
+    plugin("sourcefed")
+        .tools([
+            tool!(monitor_create).needs([Net, Secret]),
+            tool!(monitor_list),
+            tool!(monitor_stop),
+        ])
+        .define::<EventBefore>()
+        .include(["sources/"])
+        .suggest([Grant::host("api.github.com"), Grant::secret("github")])
+        .register(daemon().task(run))
+        .register(sandbox())
+        .register(store().documents::<Monitor>())
+        .register(luau())
+}
+```
+
+The task is sourcefed's core: one loop that waits for the next due monitor,
+polls its source, asks the `EventBefore` hook about each event and sends the
+ones it keeps.
+
+```rust
+async fn run(cx: Cx) -> Result<(), Deny> {
+    let monitors = cx.store::<Monitor>();
+    let mut clock = Clock::new(monitors.all().await?);
+
+    while let Some(monitor) = clock.next_due().await {
+        let source = cx.files().code(&monitor.source)?;
+        let polled: Poll = source.call("poll", &monitor).await?;
+
+        for event in polled.events {
+            let hook = EventBefore { monitor: monitor.id, event };
+
+            if let Some(kept) = cx.hook(hook).await?.kept() {
+                cx.send(monitor.session, kept).replay(Replay::Once).await?;
+            }
+        }
+
+        monitors.put(&monitor.after(polled.state)).await?;
+    }
+
+    Ok(())
+}
+```
+
+A source is Luau logic only. Its types come from the declarations `gen`
+writes for `@sourcefed`.
+
+```lua
+local sourcefed = require("@sourcefed")
+
+return sourcefed.source({
+    name = "github-pr",
+    poll = function(monitor, cx)
+        local pr = cx.http.get(monitor.input.url, { secret = "github" })
+
+        return { events = sourcefed.diff(monitor.state, pr), state = pr }
+    end,
+})
+```
+
+A user adds a source by saving `~/.config/sourcefed/sources/linear.luau`, and
+the next poll uses it. A file with a shipped source's name replaces that
+source. Its first request to `api.linear.app` asks for the host, as Asking
+for a grant shows.
+
+```bash
+sourcefed install opencode
+sourcefed daemon --service
+sourcefed grant --host api.github.com --secret github
+```
+
+## Example: Chauffeur
+
+Chauffeur steers an agent back on course after a tool call, and triages
+sourcefed's events before they reach the agent. Its rules are data files:
+shipped with Chauffeur, saved by the user in `~/.config/chauffeur/rules/`, or
+kept by a project in `.chauffeur/rules/`.
+
+```toml
+[dependencies]
+tack = { version = "0.1", features = ["daemon", "sandbox", "data"] }
+sourcefed-hooks = "0.1"
+```
+
+```rust
+use sourcefed_hooks::EventBefore;
+use tack::daemon::daemon;
+use tack::data::data;
+use tack::sandbox::sandbox;
+use tack::Need::Net;
+use tack::{on, plugin, Plugin};
+
+pub fn definition() -> Plugin {
+    plugin("chauffeur")
+        .handle(on(steer).needs([Net]))
+        .handle(on(triage).needs([Net]))
+        .include(["rules/"])
+        .register(daemon())
+        .register(sandbox())
+        .register(data())
+}
+```
+
+### Steering a tool call
+
+```mermaid
+sequenceDiagram
+    participant O as OpenCode<br/>in ~/code/titles
+    participant A as tack adapter
+    participant C as chauffeur daemon
+    participant J as Jev
+    O->>A: tool.after shell "npm install"
+    A->>C: ToolAfter, project ~/code/titles
+    C->>J: "Does this call run npm or npx?"
+    J-->>C: yes 0.92
+    C-->>A: annotate "This project uses pnpm"
+    A-->>O: steer message
+```
+
+`steer` takes a `ToolAfter`, so it runs after every tool call. It reads the
+rules merged for the call's project, asks the judge each rule names, and
+steers with the first rule that matches. A project's rule may steer or deny,
+never allow.
+
+```rust
+async fn steer(call: ToolAfter, cx: Cx) -> Result<Verdict, Deny> {
+    for name in cx.files().list("rules")? {
+        let rule: Rule = cx.files().get(&name)?;
+        let from_project = cx.files().layer(&name)? == Layer::Project;
+
+        if from_project && rule.allows() {
+            continue;
+        }
+
+        if let Some(verdict) = rule.check(&call, &cx).await? {
+            return Ok(verdict);
+        }
+    }
+
+    Ok(Verdict::Allow)
+}
+```
+
+A project rule is a JSON file in the repository, loaded once the user trusts
+the project.
+
+```json
+{
+  "on": "tool_result",
+  "when": { "tools": ["shell"] },
+  "steps": [{ "question": "Does this call run npm or npx?" }],
+  "then": { "delivery": "steer", "text": "This project uses pnpm." }
+}
+```
+
+```bash
+chauffeur trust ~/code/titles
+```
+
+### Triaging a sourcefed event
+
+sourcefed defines `EventBefore` in `sourcefed-hooks`, a crate holding only
+its hook types, so Chauffeur depends on the payload and not on sourcefed.
+`triage` takes an `EventBefore`, so sourcefed's daemon calls Chauffeur's for
+every event it polls.
+
+```mermaid
+sequenceDiagram
+    participant S as sourcefed daemon
+    participant C as chauffeur daemon
+    participant O as OpenCode session
+    S->>C: EventBefore, PR comment by dependabot
+    C-->>S: drop "bot comment"
+    S->>C: EventBefore, CI failed on main
+    C-->>S: annotate priority high
+    S->>O: send, priority high
+```
+
+```rust
+async fn triage(hook: EventBefore, cx: Cx) -> Result<Verdict, Deny> {
+    if hook.event.author.is_bot() {
+        return Ok(Verdict::drop("bot comment"));
+    }
+
+    let urgent = Judge::from(&cx)
+        .ask("Does this event block the agent's work?", &hook.event)
+        .await?;
+
+    if urgent.yes(0.7) {
+        return Ok(Verdict::annotate(json!({ "priority": "high" })));
+    }
+
+    Ok(Verdict::Allow)
+}
+```
+
+sourcefed's `run` loop sends only what `.kept()` returns: nothing for a drop,
+and the annotated event for an annotate. With Chauffeur's daemon not running,
+`EventBefore` has no handler and every event is kept.
+
+```bash
+chauffeur daemon --service
+chauffeur grant --host api.typesafe.ai
+```
+
+## Adapters
+
+Each adapter is generated by `tack build` and relays a harness's events to the
+plugin as framed calls, failing closed.
+
+| Harness     | What its adapter carries                                      |
+| ----------- | ------------------------------------------------------------- |
+| OpenCode    | `ToolBefore` for every tool; the plugin's tools               |
+| Claude Code | `ToolBefore` for `Bash`; the plugin's tools, on session start |
+| Pi          | `ToolBefore` for `bash`; the plugin's tools                   |
+| Codex       | `ToolBefore` for `Bash`; the plugin's tools, over stdio MCP   |
+
+Each hook in the registry maps to one harness event, or to none.
+
+| Hook         | OpenCode         | Claude Code   | Codex         | Pi              |
+| ------------ | ---------------- | ------------- | ------------- | --------------- |
+| `ToolBefore` | `execute.before` | `PreToolUse`  | `PreToolUse`  | `tool_call`     |
+| `ToolAfter`  | `execute.after`  | `PostToolUse` | `PostToolUse` | `tool_result`   |
+| `Prompt`     | `prompt`         | `UserPrompt…` | `UserPrompt…` | `input`         |
+| `Message`    | message events   | `Stop`        | `Stop`        | `message_end`   |
+| `Idle`       | `session.idle`   | `Stop`        | `Stop`        | `agent_settled` |
+| `Ask`        | form events      | `Permission…` | `Permission…` | none            |
+| `ToolList`   | `tool.transform` | none          | none          | none            |
+| `Models`     | model transform  | none          | none          | none            |
+
+`UserPrompt…` is `UserPromptSubmit` and `Permission…` is
+`PermissionRequest`.
+
+`Message` carries the user's text from `Prompt`'s event and the agent's text
+from the end of its turn: Codex's `Stop` gives `last_assistant_message`, and
+Claude Code's gives `transcript_path`, which the adapter reads. Claude Code
+writes its transcript asynchronously, so the adapter reads the last turn
+once the file holds it. A hook a harness lacks is reported by `tack build`,
+and a plugin that needs it builds for that harness without it.
+
+## Proof: rebuilding the OpenCode plugins
+
+tack is proven when it rebuilds every OpenCode plugin in daily use, each one
+built from a tack definition, with the same behaviour in OpenCode.
+
+| Plugin                 | What it does                  | tack needs             |
+| ---------------------- | ----------------------------- | ---------------------- |
+| `sourcefed`            | delivers source events        | a task, `EventBefore`  |
+| `chauffeur`            | steers, adds skills, approves | `ToolAfter`, `Prompt`  |
+| `todos`                | a todo tool, nudged if open   | a tool, `Idle`         |
+| `codemode-only`        | routes tools via Code Mode    | `ToolList`             |
+| `pdf-ocr`              | reads PDF text via `read`     | `ToolList`             |
+| `ntfy-notify`          | pushes idles and questions    | `Idle`, `Ask`, `Net`   |
+| `openai-context-limit` | restores context limits       | `Models`               |
+| `opencode-agents`      | spawns and messages peers     | tools, session actions |
+| `opencode-artifacts`   | publishes Markdown pages      | tools, `Net`           |
+| `opencode-history`     | searches earlier sessions     | `Message`, `store`     |
+
+Rebuilding them needs hooks beyond tool calls. Each is a hook in the core
+registry, and each adapter maps it to its harness's own event or says it has
+none.
+
+| Hook       | Fires when                                 | Verdicts          |
+| ---------- | ------------------------------------------ | ----------------- |
+| `ToolList` | the harness builds the tools an agent sees | rewrite           |
+| `Models`   | the harness builds its model catalog       | rewrite           |
+| `Prompt`   | a user message is about to be sent         | annotate, rewrite |
+| `Idle`     | a session finishes a turn                  | annotate          |
+| `Ask`      | the harness asks the user a question       | allow, deny       |
+| `Message`  | a user or agent message is complete        | none: observed    |
+
+`opencode-history` keeps its own store from the hooks every adapter carries.
+It handles `Message` for what was said and `ToolAfter` for what was done, and
+writes each to a SQLite full-text index with the call's trace id. Its search
+then covers every harness, and a hit links to the trace of that turn. The auth
+plugins (`opencode-anthropic-auth`, `opencode-antigravity-auth`) and
+`opencode-mobile-notifications` are third-party and outside the proof.
+
+Each rebuilt plugin replaces its OpenCode entry in `opencode.jsonc` through
+`<plugin> install opencode`, and the proof passes when a week of daily use
+needs none of the originals.
+
+## Layout
+
+```text
+tack/
+├─ crates/
+│   ├─ tack/          the facade: re-exports, one feature per extension
+│   ├─ core/          frame, verdict, hook registry, contracts
+│   ├─ sdk/           what every plugin has
+│   │   ├─ sdk/       plugin, Cx, commands; assembles the rest
+│   │   ├─ cli/       incur, with mcp and skills as modules
+│   │   ├─ telemetry/ spans and sinks
+│   │   ├─ friction/  rules, the friction sink, friction_log
+│   │   ├─ grants/    grants.toml, asks
+│   │   └─ macros/    tool! and derive(Hook)
+│   ├─ extensions/    one crate each: daemon, sandbox, store, bench…
+│   └─ bin/
+│       ├─ build/     tack build and tack dev
+│       └─ exec/      tack-exec, the sandbox binary
+└─ adapters/          opencode, claude, pi, codex, mcp
+```
+
+Each folder is one crate, named `tack-<folder>`, and the grouping folders
+(`sdk/`, `extensions/`, `bin/`) hold only crates. Crates enforce the one-way
+dependencies below: they cannot form a cycle, and each sees only another's
+public items. Plugin authors depend on `tack` alone and turn extensions on with
+its features.
+
+### Inside `sdk`
+
+Each part of `sdk` is its own crate, or a module inside one, with one job and
+a small interface. A part reaches another only through that interface and only
+in the direction below, so changing one touches no other.
+
+```mermaid
+flowchart TB
+    Plugin["plugin<br/>definition, Cx, tool!, hooks"]
+    Commands["commands<br/>the Commands seam"]
+    Cli["cli<br/>incur, global options"]
+    Mcp["mcp<br/>stdio server"]
+    Skills["skills<br/>skills add"]
+    Grants["grants<br/>grants.toml, asks"]
+    Telemetry["telemetry<br/>spans, sinks"]
+    Friction["friction<br/>rules, friction sink, friction_log"]
+    Cli --> Commands
+    Mcp --> Plugin
+    Skills --> Plugin
+    Commands --> Plugin
+    Grants --> Commands
+    Telemetry --> Commands
+    Friction --> Telemetry
+    Friction --> Commands
+```
+
+| Module      | Owns                                              | Exposes to others                   |
+| ----------- | ------------------------------------------------- | ----------------------------------- |
+| `plugin`    | the definition, `Cx`, tools and hooks             | the plugin's tools and hooks        |
+| `commands`  | the `Commands` seam every module adds commands to | `Commands`                          |
+| `cli`       | incur, parsing, output formats, `--llms`          | nothing; the binary's entry         |
+| `mcp`       | the stdio MCP server, every tool listed by name   | nothing; `--mcp`'s entry            |
+| `skills`    | generating skills from tools                      | nothing; `skills add`               |
+| `grants`    | `grants.toml`, asks and suggestions               | a read-only grant set               |
+| `telemetry` | spans, the sinks and `telemetry.toml`             | `Sink` and the finished-span stream |
+| `friction`  | rules, the `friction` sink and `friction_log`     | nothing; it reads span streams      |
+
+- Only `tack-cli` depends on incur, so an incur upgrade touches one crate;
+  `mcp` and `skills` are modules inside it that configure incur.
+- `friction` sees spans only as telemetry's finished-span stream, and could
+  be deleted without changing telemetry.
+- Each module has its own tests through its interface, and a `README.md`.
+
+`crates/` holds the core and the code that accepts modules and connections.
+Official adapters live in `adapters/`, each with a README marking it
+official, and use the same interface as third-party ones.
+
+## Slices
+
+Each slice ends in a behaviour that runs through its real boundary.
+
+| Slice                                                                                         | Status      |
+| --------------------------------------------------------------------------------------------- | ----------- |
+| OpenCode, Claude Code, Pi and Codex adapters                                                  | Implemented |
+| [S1: filesystem over MCP, sandboxed](https://github.com/wrkhse/tack/issues/181)               | Planned     |
+| [S2: every adapter carries every hook](https://github.com/wrkhse/tack/issues/182)             | Planned     |
+| [S3: telemetry in every plugin](https://github.com/wrkhse/tack/issues/183)                    | Planned     |
+| [S4: plugin daemons, hooks across plugins](https://github.com/wrkhse/tack/issues/184)         | Planned     |
+| [S5: store, secrets and data](https://github.com/wrkhse/tack/issues/185)                      | Planned     |
+| [S6: scripts, file layers and trust](https://github.com/wrkhse/tack/issues/186)               | Planned     |
+| [S7: the generated client](https://github.com/wrkhse/tack/issues/187)                         | Planned     |
+| [S8: rebuilding the OpenCode plugins](https://github.com/wrkhse/tack/issues/188)              | Planned     |
+| [S9: transports, remote, js, python, signing](https://github.com/wrkhse/tack/issues/189)      | Held        |
+| [S10: bench, measuring a plugin in a real harness](https://github.com/wrkhse/tack/issues/193) | Planned     |
+
+## Verification
+
+- Contract tests cover every verdict and framed exchange.
+- Adapter conformance runs the same call in each harness and checks the
+  harness-native result.
+- Each module builds and tests alone against the core, and a build of each
+  row in the missing-module table checks its result.
+- Sandbox tests prove an ungranted path, host or program is refused by the
+  operating system. They start processes, so they run in CI only.
+- A trace test follows one tool call through two plugins' daemons and checks
+  every span shares one trace id.
+- The filesystem, sourcefed and Chauffeur examples build and run end to end
+  in CI.
+- Each rebuilt OpenCode plugin passes its original plugin's tests, run
+  against the tack build.
+
+## Decided
+
+| Choice            | Decision                                                      |
+| ----------------- | ------------------------------------------------------------- |
+| Plugin definition | a Rust value; scripts hold logic only                         |
+| Tools             | `tool!(f)` values, named after the function                   |
+| Context           | one `Cx` per call; module methods behind features             |
+| Hooks             | the handler's payload type names its hook                     |
+| Needs             | a `Need` enum; the user grants where                          |
+| Grants            | `~/.config/<plugin>/grants.toml`, written by the CLI          |
+| CLI               | each plugin's binary; tack's own CLI only builds              |
+| CLI pattern       | no arguments lists, arguments set, `--remove` undoes          |
+| Daemons           | one per plugin that needs one, never shared                   |
+| Telemetry         | always on; the plugin and user choose the sinks               |
+| Files             | shipped, user and trusted project layers                      |
+| Sandbox           | `nono` behind `Launcher`, in its own binary                   |
+| Extensions        | one `Extension` trait; modules inside sdk, extensions outside |
+| CLI framework     | incur, inside `sdk`; dependency approved                      |
+| MCP               | an adapter from S1; every tool listed by name                 |
+| Skills            | generated from tools by `skills add`, in `sdk`                |
+| Missing sandbox   | the build fails unless `sandbox().unsandboxed()`              |
+
+## Open questions
+
+- Which secret stores `secrets` reads first: Keychain, 1Password or the
+  environment.
+- Whether `nono` limits the network to one local proxy port on both macOS
+  and Linux, which the egress proxy relies on.
+- How a remote daemon authenticates its callers: a token per peer, then mTLS.
+- Whether a remote daemon gets a project layer, sent by the local adapter with
+  each call.
+- Whether `store` also holds an action's replay record.
+- Signed plugins and their keys.
+- Whether tools derive incur's `Schema` instead of `schemars::JsonSchema`:
+  incur's commands take its own derive, so one plugin would otherwise carry
+  both.
+- Whether a plugin can ship hand-written skills beside the generated ones.
+- Which friction rules are on by default, and whether a recurring deny or
+  rejected arguments count as friction for every plugin.
+- Whether an automatic friction entry resolves itself once a newer plugin
+  version stops matching, or only when its issue closes.
+- Which frog version's entry format `friction` writes, read from frog's
+  source before S3 builds it.
+- How `cx.fs()` reports a path outside the grants: the operating system's
+  error, or a check before the call.
+- Whether every tool is a client method and a command, or a plugin also needs
+  methods only programs see.
