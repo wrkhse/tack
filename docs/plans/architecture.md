@@ -315,9 +315,9 @@ The user's and project's roots are always `~/.config/<plugin>/` and
 tack reads no file's meaning. It hands each file to the runtime registered for
 its extension (`.json`, `.yaml` and `.toml` to `sdk`'s `config`, `.luau` to `luau`,
 `.js` to `js`, `.py` to `python`) and injects the result into `cx`. The plugin
-decides what each file is for. In `~/.config/<plugin>/`, `grants.toml` and
-`telemetry.toml` are reserved: tack writes both and hands neither to a
-runtime.
+decides what each file is for. In `~/.config/<plugin>/`, `grants.toml`,
+`telemetry.toml` and `store.toml` are reserved: tack writes them and hands
+none to a runtime.
 
 ```rust
 let files = cx.files();
