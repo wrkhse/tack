@@ -611,6 +611,68 @@ The CLI runs as the user, outside the sandbox, so installing a plugin's binary
 trusts it as any installed program is trusted. The sandbox confines the
 plugin's handlers, which run in their own process.
 
+## UI
+
+The `ui` extension shows a plugin's state in the harness: a status line, a
+toast, a panel, a dialog or a card in the transcript. A plugin describes it
+once in templates, and each adapter renders it with its harness's own
+elements, so it looks native in every harness.
+
+```mermaid
+flowchart LR
+    T["ui/monitors.jinja"] -->|"render with data"| P["primitive tree"]
+    P -->|"framed reply"| A["adapter"]
+    A -->|"native elements"| H["harness UI"]
+    H -->|"button: monitor_stop"| Tool["plugin tool"]
+```
+
+Templates are [MiniJinja](https://github.com/mitsuhiko/minijinja) files in the
+plugin's `ui` folder, so they cascade, reload and need trust like any file.
+A custom component is a macro built from primitives and common components.
+
+```jinja
+{# ui/components.jinja #}
+{% macro pr_card(m) %}
+  <Row>
+    <Badge tone="{{ 'danger' if m.failing else 'ok' }}">{{ m.state }}</Badge>
+    <Link href="{{ m.url }}">{{ m.title }}</Link>
+    <Button tool="monitor_stop" id="{{ m.id }}">Stop</Button>
+  </Row>
+{% endmacro %}
+```
+
+```jinja
+{# ui/monitors.jinja #}
+{% from "components.jinja" import pr_card %}
+
+<Panel title="Monitors">
+  {% for m in monitors %}{{ pr_card(m) }}{% endfor %}
+</Panel>
+```
+
+```rust
+cx.ui().panel("monitors.jinja", &json!({ "monitors": monitors })).await?;
+```
+
+| Layer             | What it holds                                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------------ |
+| primitives        | `Box`, `Row`, `Column`, `Text`, `Code`, `Markdown`, `Link`, `Button`, `Input`, `Select`, `Image` |
+| common components | `Panel`, `Badge`, `Progress`, `Table`, `List`, `Toast`, `Confirm`, built from primitives         |
+| custom components | the plugin's own macros                                                                          |
+
+Looking good everywhere is part of the contract, not a fallback:
+
+- Each adapter maps every primitive and surface to its harness's closest
+  native element, following that harness's own style.
+- Where a harness has no such surface, the adapter uses a designed
+  equivalent: a panel becomes a transcript card, a dialog becomes an `Ask`,
+  and text-only harnesses (Codex, MCP) get compact Markdown, with a
+  `Button` as the command that runs its tool.
+- Each common component has a reference rendering per harness, and a
+  screenshot test per harness compares against it in CI.
+- Values are escaped; a template cannot run code or reach outside its data.
+- A button runs its tool through the normal path, with the tool's grants.
+
 ## Daemons
 
 A plugin needs a daemon only for what outlives one call: a task, `Net`, or
@@ -783,7 +845,7 @@ flowchart TB
     State["store, secrets"] --> Core
     Runtimes["luau, js, python"] --> Core
     Reach["gen, client, transports"] --> Core
-    Measure["bench"] --> Core
+    Measure["bench, ui"] --> Core
 ```
 
 | Module       | What it does                                                      | Always |
@@ -800,6 +862,7 @@ flowchart TB
 | `client`     | a generated Rust and TypeScript client for programs               |        |
 | `transports` | HTTP and SSE, for remote daemons and clients                      |        |
 | `bench`      | runs a harness with and without the plugin's tools, and compares  |        |
+| `ui`         | templates rendered as each harness's own UI                       |        |
 
 `client` is generated from a plugin's tools, so atelier creates a sourcefed
 monitor with the same `monitor_create` an agent uses.
@@ -1412,6 +1475,7 @@ Each slice ends in a behaviour that runs through its real boundary.
 | [S8: rebuilding the OpenCode plugins](https://github.com/wrkhse/tack/issues/188)              | Planned     |
 | [S9: transports, remote, js, python, signing](https://github.com/wrkhse/tack/issues/189)      | Held        |
 | [S10: bench, measuring a plugin in a real harness](https://github.com/wrkhse/tack/issues/193) | Planned     |
+| [S11: ui, native in every harness](https://github.com/wrkhse/tack/issues/195)                 | Planned     |
 
 ## Verification
 
@@ -1453,6 +1517,10 @@ Each slice ends in a behaviour that runs through its real boundary.
 | Missing sandbox   | the build fails unless `sandbox().unsandboxed()`              |
 
 ## Open questions
+
+- Whether `ui` components are XML-style tags, needing a small parser over
+  MiniJinja, or Jinja calls only.
+- MiniJinja as a production dependency of `ui`.
 
 - Which secret stores `secrets` reads first: Keychain, 1Password or the
   environment.
