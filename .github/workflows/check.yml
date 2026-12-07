@@ -140,6 +140,8 @@ jobs:
           TACK_BARN_BIN: ${{ github.workspace }}/target/debug/barn
         run: cargo test -p tack_daemon --features control-conformance --test control_conformance -- --nocapture
       - run: cargo run --locked -p tack-cli -- build fixtures/safe-push --out dist
+      - name: tack build --target mcp, sandboxed
+        run: cargo test --locked -p tack-cli --test build_mcp -- --ignored
       - run: node adapters/opencode/wrapper.test.mjs
       - run: node test/e2e/run.mjs
 
