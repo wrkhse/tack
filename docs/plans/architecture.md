@@ -522,6 +522,7 @@ flowchart TB
     State["store, secrets"] --> Core
     Runtimes["data, luau, js, python"] --> Core
     Reach["gen, client, transports"] --> Core
+    Measure["bench"] --> Core
 ```
 
 | Module       | What it does                                                      | Always |
@@ -538,6 +539,7 @@ flowchart TB
 | `gen`        | `.d.luau` and TypeScript declarations for scripts                 |        |
 | `client`     | a generated Rust and TypeScript client for programs               |        |
 | `transports` | HTTP and SSE, for remote daemons and clients                      |        |
+| `bench`      | runs a harness with and without the plugin's tools, and compares  |        |
 
 `client` is generated from a plugin's tools, so atelier creates a sourcefed
 monitor with the same `monitor_create` an agent uses.
