@@ -325,7 +325,9 @@ mod tests {
         Reply::Hook {
             id: 2,
             outcome: Outcome::Rewrite {
-                input: json!({"title": "Fix flaky test", "labels": ["bug", "p1"]}),
+                // Keys in sorted order: the encoding is the same whether or
+                // not the workspace enables serde_json's preserve_order.
+                input: json!({"labels": ["bug", "p1"], "title": "Fix flaky test"}),
             },
         }
     }

@@ -121,11 +121,13 @@ fn tool_spec(tool: &ToolDef) -> Result<Value, ModError> {
         Some(_) => return Err(ModError::ToolSchema(tool.name.clone())),
     }
 
+    // Inserted in key order, so the rendered spec is the same whether or not
+    // the workspace enables serde_json's preserve_order (incur does).
     let mut spec = Map::new();
-    spec.insert("name".into(), Value::from(tool.name.as_str()));
     spec.insert("description".into(), Value::from(tool.description.as_str()));
     spec.insert("inputSchema".into(), Value::Object(schema));
     spec.insert("isDeferred".into(), Value::Bool(false));
+    spec.insert("name".into(), Value::from(tool.name.as_str()));
 
     Ok(Value::Object(spec))
 }
