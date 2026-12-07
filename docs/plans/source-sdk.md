@@ -84,7 +84,7 @@ The cursor is bounded by sourcefed's `MAX_POSITION_LEN`.
 `ctx.emit` accepts one bounded event with `id`, `kind`, `subject`,
 `summary?`, `at`, `author?` and `body?`.
 
-Files: `crates/sdk/tack.d.luau`, `crates/sdk/src/lib.rs`;
+Files: `crates/sdk-old/tack.d.luau`, `crates/sdk-old/src/lib.rs`;
 sourcefed's `docs/source-plugins/p4-github-issues-source.md`.
 
 Source handler:
@@ -131,7 +131,7 @@ The SDK is a global module named `tack`. A plugin names each capability it
 calls as `tack.needs.<name>`, as in
 `needs = { tack.needs.sdk, tack.needs.http }`. The wire form carries the flat
 names (`sdk`, `http`). The build refuses a declared need the global SDK module
-does not export and names the offender. `crates/sdk/tack.d.luau` is the single
+does not export and names the offender. `crates/sdk-old/tack.d.luau` is the single
 authority for exported names; the CLI holds no hardcoded supported list.
 The module exports `sdk`, `sandbox`, `daemon` and `opencode`; part 3 adds
 `http` with its grants.
@@ -149,7 +149,7 @@ tack#125's declared-needs intersection with host grants to barn's
 plugin, never from a frame.
 
 Files: `crates/daemon/src/grants.rs`, `crates/daemon/src/control.rs`,
-`crates/sdk/tack.d.luau`.
+`crates/sdk-old/tack.d.luau`.
 
 Grant and call:
 
@@ -264,7 +264,7 @@ through tack, and the bump lands in its own PR.
 
 ## Files by repo
 
-- tack: `crates/protocol/src/wire.rs`, `crates/sdk/tack.d.luau`,
+- tack: `crates/protocol/src/wire.rs`, `crates/sdk-old/tack.d.luau`,
   `crates/daemon/src/stall.rs`, `crates/daemon/src/grants.rs`,
   `.github/workflows/check.yml`.
 - barn at the pinned revision: `crates/barn-luau/src/sandbox/*`,

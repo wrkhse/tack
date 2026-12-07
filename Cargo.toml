@@ -3,7 +3,7 @@ members = [
   "crates/protocol",
   "crates/luau",
   "crates/daemon",
-  "crates/sdk",
+  "crates/sdk-old",
   "adapters/opencode",
   "adapters/claude",
   "adapters/pi",

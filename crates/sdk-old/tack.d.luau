@@ -96,7 +96,7 @@ export type Plugin = {
 
 -- The tack SDK module. A plugin names each capability it uses as
 -- `tack.needs.<name>` (for example `tack.needs.sdk`); the wire form carries
--- the flat name. `crates/sdk/tack.d.luau` is the single authority for the
+-- the flat name. `crates/sdk-old/tack.d.luau` is the single authority for the
 -- exported names.
 declare tack: {
     needs: {
