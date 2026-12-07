@@ -5,6 +5,12 @@ test_workspace = true
 # nextest stops at the first failing test, which is what a mutant run wants.
 test_tool = 'nextest'
 
+# A shard's baseline can measure 0 s of tests (CI runs 47904596400 and
+# 47927687122), which sets the 20 s floor as the timeout, while a surviving
+# mutant runs the whole workspace suite, which takes minutes on a runner.
+# 300 s is cargo-mutants' own timeout when it has no baseline.
+minimum_test_timeout = 300
+
 exclude_re = [
   # Untested by Rust tests; covered by the e2e job.
   'crates/daemon/src/main\.rs.*replace main with \(\)',
