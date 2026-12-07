@@ -6,12 +6,13 @@ mod common;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use common::Scratch;
 
-fn write_file(path: &std::path::Path, content: &str) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_filesystem"))
+fn write_file(scratch: &Scratch, path: &std::path::Path, content: &str) -> Output {
+    scratch
+        .filesystem()
         .arg("write-file")
         .arg("--path")
         .arg(path)
@@ -28,9 +29,10 @@ fn text(bytes: &[u8]) -> String {
 #[test]
 fn write_file_creates_the_file() {
     let scratch = Scratch::new("write");
+    scratch.grant_write();
     let target = scratch.0.join("notes.md");
 
-    let out = write_file(&target, "hi");
+    let out = write_file(&scratch, &target, "hi");
 
     let stdout = text(&out.stdout);
     assert!(
@@ -49,10 +51,11 @@ fn write_file_creates_the_file() {
 #[test]
 fn write_file_overwrites_the_file() {
     let scratch = Scratch::new("overwrite");
+    scratch.grant_write();
     let target = scratch.0.join("notes.md");
     fs::write(&target, "old content").expect("seed");
 
-    let out = write_file(&target, "new");
+    let out = write_file(&scratch, &target, "new");
 
     assert!(out.status.success(), "stderr: {}", text(&out.stderr));
     let written = fs::read_to_string(&target).expect("read back");
@@ -62,10 +65,11 @@ fn write_file_overwrites_the_file() {
 #[test]
 fn refused_write_is_a_named_deny() {
     let scratch = Scratch::new("refused");
+    scratch.grant_write();
     fs::set_permissions(&scratch.0, fs::Permissions::from_mode(0o555)).expect("make read-only");
     let target = scratch.0.join("notes.md");
 
-    let out = write_file(&target, "hi");
+    let out = write_file(&scratch, &target, "hi");
 
     let all = format!("{}{}", text(&out.stdout), text(&out.stderr));
     assert!(!out.status.success(), "output: {all}");
@@ -79,7 +83,11 @@ fn refused_write_is_a_named_deny() {
 
 #[test]
 fn help_names_the_plugin_and_its_tools() {
-    let out = Command::new(env!("CARGO_BIN_EXE_filesystem"))
+    let scratch = Scratch::new("help");
+    scratch.grant_write();
+
+    let out = scratch
+        .filesystem()
         .arg("--help")
         .output()
         .expect("run filesystem");
@@ -87,7 +95,10 @@ fn help_names_the_plugin_and_its_tools() {
     let stdout = text(&out.stdout);
     assert!(out.status.success(), "stderr: {}", text(&out.stderr));
     assert!(
-        stdout.starts_with("filesystem — File tools confined to granted folders\n"),
+        stdout.starts_with(&format!(
+            "filesystem@{} — File tools confined to granted folders\n",
+            env!("CARGO_PKG_VERSION")
+        )),
         "stdout: {stdout}"
     );
     assert!(
@@ -95,7 +106,9 @@ fn help_names_the_plugin_and_its_tools() {
         "stdout: {stdout}"
     );
     assert!(
-        stdout.contains("  write-file  Create a file, or overwrite one\n"),
+        stdout.contains("  write-file  Create a file, or overwrite one\n")
+            && stdout
+                .contains("  grant       List granted folders; --read and --write grant more\n"),
         "stdout: {stdout}"
     );
 }

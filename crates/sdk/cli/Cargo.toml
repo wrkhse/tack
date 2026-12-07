@@ -8,13 +8,14 @@ publish.workspace = true
 
 [dependencies]
 incur = "0.11"
+serde.workspace = true
 tack_plugin = { path = "../sdk" }
+tack_plugin_grants = { path = "../grants" }
 
 [dev-dependencies]
 futures-core = "0.3"
-serde.workspace = true
-serde_json.workspace = true
 tack_core = { path = "../../core" }
+serde_json.workspace = true
 
 [lints]
 workspace = true
