@@ -940,7 +940,7 @@ sourcefed grant --host api.github.com --secret github
 
 Chauffeur steers an agent back on course after a tool call, and triages
 sourcefed's events before they reach the agent. Its rules are data files:
-shipped with Chauffeur, saved by the user in `~/.config/chauffeur/rules/`, or
+built into Chauffeur, saved by the user in `~/.config/chauffeur/rules/`, or
 kept by a project in `.chauffeur/rules/`.
 
 ```toml
@@ -1053,13 +1053,7 @@ sequenceDiagram
 
 Chauffeur answers the hook without depending on sourcefed. sourcefed puts its
 hook types in a small crate of their own, `sourcefed-hooks`, and Chauffeur
-depends on that crate alone.
-
-```toml
-# chauffeur's Cargo.toml
-[dependencies]
-sourcefed-hooks = "0.1"
-```
+depends on that crate alone, as its `Cargo.toml` above shows.
 
 The handler drops bot comments outright, then asks Chauffeur's judge, a model
 call, whether the event blocks the agent's work.
