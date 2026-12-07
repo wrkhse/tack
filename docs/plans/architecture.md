@@ -136,10 +136,10 @@ marked read-only.
 
 ```rust
 /// Read a file as UTF-8 text.
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, Schema)]
 struct ReadText {
     /// The file's path, inside a granted folder.
-    path: PathBuf,
+    path: tack::Path,
 }
 
 async fn read_text_file(args: ReadText, cx: Cx) -> Result<Content, Deny> {
@@ -1083,10 +1083,10 @@ pub fn definition() -> Plugin {
 
 ```rust
 /// Create a file, or overwrite one.
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, Schema)]
 struct WriteFile {
     /// Where to write, inside a granted folder.
-    path: PathBuf,
+    path: tack::Path,
     /// The file's new content.
     content: String,
 }
@@ -1594,38 +1594,38 @@ slices of their own.
 
 ## Decided
 
-| Choice            | Decision                                                      |
-| ----------------- | ------------------------------------------------------------- |
-| Plugin definition | a Rust value; scripts hold logic only                         |
-| Tools             | `tool!(f)` values, named after the function                   |
-| Context           | one `Cx` per call; module methods behind features             |
-| Hooks             | `hook!(f)` values; `f`'s payload type names the hook          |
-| Plugin hooks      | `<plugin>.<Hook>`, published with its schema; handled by name |
-| Needs             | a `Need` enum; the user grants where                          |
-| Grants            | `~/.config/<plugin>/grants.toml`, written by the CLI          |
-| CLI               | each plugin's binary; tack's own CLI only builds              |
-| CLI pattern       | no arguments lists, arguments set, `--remove` undoes          |
-| Daemons           | one per plugin that needs one, never shared                   |
-| Telemetry         | always on; the plugin and user choose the sinks               |
-| Files             | `.files([folder])`: crate, user and trusted project layers    |
-| Store backends    | OpenDAL, plus `libsql` and a JSONL log; SQLite by default     |
-| Sandbox           | `nono` behind `Launcher`, in its own binary                   |
-| Extensions        | one `Extension` trait; modules inside sdk, extensions outside |
-| CLI framework     | incur, inside `sdk`; dependency approved                      |
-| MCP               | an adapter from S1; every tool listed by name                 |
-| Skills            | generated from tools by `skills add`, in `sdk`                |
-| Missing sandbox   | the build fails unless `sandbox().unsandboxed()`              |
+| Choice              | Decision                                                         |
+| ------------------- | ---------------------------------------------------------------- |
+| Plugin definition   | a Rust value; scripts hold logic only                            |
+| Tools               | `tool!(f)` values, named after the function                      |
+| Context             | one `Cx` per call; module methods behind features                |
+| Hooks               | `hook!(f)` values; `f`'s payload type names the hook             |
+| Plugin hooks        | `<plugin>.<Hook>`, published with its schema; handled by name    |
+| Needs               | a `Need` enum; the user grants where                             |
+| Grants              | `~/.config/<plugin>/grants.toml`, written by the CLI             |
+| CLI                 | each plugin's binary; tack's own CLI only builds                 |
+| CLI pattern         | no arguments lists, arguments set, `--remove` undoes             |
+| Daemons             | one per plugin that needs one, never shared                      |
+| Telemetry           | always on; the plugin and user choose the sinks                  |
+| Files               | `.files([folder])`: crate, user and trusted project layers       |
+| Store backends      | OpenDAL, plus `libsql` and a JSONL log; SQLite by default        |
+| Tool arguments      | `derive(Schema)`, re-exported from incur; paths are `tack::Path` |
+| Refused file access | the OS refuses; `cx.fs()` returns the named deny `fs_denied`     |
+| Worker network      | `nono`'s `proxy_only(port)`, to the egress proxy                 |
+| Sandbox             | `nono` behind `Launcher`, in its own binary                      |
+| Extensions          | one `Extension` trait; modules inside sdk, extensions outside    |
+| CLI framework       | incur, inside `sdk`; dependency approved                         |
+| MCP                 | an adapter from S1; every tool listed by name                    |
+| Skills              | generated from tools by `skills add`, in `sdk`                   |
+| Missing sandbox     | the build fails unless `sandbox().unsandboxed()`                 |
 
 ## Open questions
 
 - Whether `ui` components are XML-style tags, needing a small parser over
   MiniJinja, or Jinja calls only.
 - MiniJinja as a production dependency of `ui`.
-
 - Which secret stores `secrets` reads first: Keychain, 1Password or the
   environment.
-- Whether `nono` limits the network to one local proxy port on both macOS
-  and Linux, which the egress proxy relies on.
 - How a remote daemon authenticates its callers: a token per peer, then mTLS.
 - Whether a remote daemon gets a project layer, sent by the local adapter with
   each call.
@@ -1637,9 +1637,6 @@ slices of their own.
 - How a plugin hosted on Workers meets the sandbox requirement: the isolate,
   with grants enforced on `fetch`.
 - Signed plugins and their keys.
-- Whether tools derive incur's `Schema` instead of `schemars::JsonSchema`:
-  incur's commands take its own derive, so one plugin would otherwise carry
-  both.
 - Whether a plugin can ship hand-written skills beside the generated ones.
 - Which friction rules are on by default, and whether a recurring deny or
   rejected arguments count as friction for every plugin.
@@ -1647,7 +1644,5 @@ slices of their own.
   version stops matching, or only when its issue closes.
 - Which frog version's entry format `friction` writes, read from frog's
   source before S3 builds it.
-- How `cx.fs()` reports a path outside the grants: the operating system's
-  error, or a check before the call.
 - Whether every tool is a client method and a command, or a plugin also needs
   methods only programs see.

@@ -29,10 +29,10 @@ pub fn definition() -> Plugin {
 
 ```rust
 /// Create a file, or overwrite one.
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, Schema)]
 struct WriteFile {
     /// Where to write, inside a granted folder.
-    path: PathBuf,
+    path: tack::Path,
     /// The file's new content.
     content: String,
 }
