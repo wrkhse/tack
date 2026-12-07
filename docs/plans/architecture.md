@@ -1067,14 +1067,56 @@ needs none of the originals.
 tack/
 ├─ crates/tack/src/
 │   ├─ core/        frame, verdict, hook registry, contracts
-│   ├─ sdk/         plugin, Cx, CLI, telemetry
-│   ├─ modules/     one folder per module in the Modules table
+│   ├─ sdk/         one folder per internal module, below
+│   ├─ modules/     one folder per extension in the Modules table
 │   └─ lib.rs       re-exports
 ├─ crates/exec/     tack-exec, the sandbox binary
 ├─ crates/build/    the tack CLI: build and dev
 ├─ crates/macros/   tool! and derive(Hook)
 └─ adapters/        opencode, claude, pi, codex, mcp
 ```
+
+### Inside `sdk`
+
+Each part of `sdk` is its own internal module with one job and a small
+interface. A module reaches another only through that interface, never its
+internals, and only in the direction below, so changing one touches no other.
+
+```mermaid
+flowchart TB
+    Plugin["plugin<br/>definition, Cx, tool!, hooks"]
+    Commands["commands<br/>the Commands seam"]
+    Cli["cli<br/>incur, global options"]
+    Mcp["mcp<br/>stdio server"]
+    Skills["skills<br/>skills add"]
+    Grants["grants<br/>grants.toml, asks"]
+    Telemetry["telemetry<br/>spans, sinks"]
+    Friction["friction<br/>rules, friction sink, friction_log"]
+    Cli --> Commands
+    Mcp --> Plugin
+    Skills --> Plugin
+    Commands --> Plugin
+    Grants --> Commands
+    Telemetry --> Commands
+    Friction --> Telemetry
+    Friction --> Commands
+```
+
+| Module      | Owns                                              | Exposes to others                   |
+| ----------- | ------------------------------------------------- | ----------------------------------- |
+| `plugin`    | the definition, `Cx`, tools and hooks             | the plugin's tools and hooks        |
+| `commands`  | the `Commands` seam every module adds commands to | `Commands`                          |
+| `cli`       | incur, parsing, output formats, `--llms`          | nothing; the binary's entry         |
+| `mcp`       | the stdio MCP server, every tool listed by name   | nothing; `--mcp`'s entry            |
+| `skills`    | generating skills from tools                      | nothing; `skills add`               |
+| `grants`    | `grants.toml`, asks and suggestions               | a read-only grant set               |
+| `telemetry` | spans, the sinks and `telemetry.toml`             | `Sink` and the finished-span stream |
+| `friction`  | rules, the `friction` sink and `friction_log`     | nothing; it reads span streams      |
+
+- Only `cli` imports incur, so an incur upgrade touches one module.
+- `friction` sees spans only as telemetry's finished-span stream, and could
+  be deleted without changing telemetry.
+- Each module has its own tests through its interface, and a `README.md`.
 
 `crates/` holds the core and the code that accepts modules and connections.
 Official adapters live in `adapters/`, each with a README marking it
