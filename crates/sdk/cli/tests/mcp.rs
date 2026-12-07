@@ -8,8 +8,9 @@ use futures_core::Stream;
 use incur::{Io, Schema};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tack_core::{Content, Deny};
+use tack_core::{Content, Deny, Need};
 use tack_plugin::{Cx, plugin, tool};
+use tack_plugin_grants::GrantsFile;
 
 /// Standard input as a fixed list of lines.
 struct Lines(VecDeque<String>);
@@ -29,10 +30,23 @@ async fn read_text_file(_: Noop, _: Cx) -> Result<Content, Deny> {
     Ok(Content::text("ok"))
 }
 
+async fn write_file(_: Noop, _: Cx) -> Result<Content, Deny> {
+    Ok(Content::text("ok"))
+}
+
 #[test]
-fn tools_list_names_each_tool_with_its_description() {
+fn tools_list_names_each_granted_tool_with_its_description() {
+    // A home that does not exist has no grants file, so nothing is granted.
+    let file = GrantsFile::locate("filesystem", |key| {
+        (key == "HOME").then(|| "/nonexistent/tack-mcp-test".into())
+    })
+    .expect("an absolute home");
     let cli = tack_plugin_cli::cli(
-        plugin("filesystem").tools([tool!(read_text_file).describe("Read a file as UTF-8 text")]),
+        plugin("filesystem").tools([
+            tool!(read_text_file).describe("Read a file as UTF-8 text"),
+            tool!(write_file).needs([Need::FsWrite]),
+        ]),
+        &file,
     )
     .expect("a valid plugin");
     let requests = [

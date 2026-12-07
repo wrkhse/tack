@@ -1,8 +1,15 @@
-//! A scratch folder for the integration tests, removed on drop.
+//! A scratch folder for the integration tests, removed on drop, with its own
+//! home so the plugin reads and writes no real grants.
+
+#![allow(dead_code, reason = "each test binary uses part of this module")]
 
 use std::fs;
+use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use std::process::{Command, Output, Stdio};
+
+use serde_json::{Value, json};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub struct Scratch(pub PathBuf);
@@ -16,9 +23,52 @@ impl Scratch {
             "tack-filesystem-{name}-{}-{nanos}",
             std::process::id()
         ));
-        fs::create_dir_all(&dir).expect("scratch folder");
+        fs::create_dir_all(dir.join("home")).expect("scratch home");
         Self(dir)
     }
+
+    pub fn home(&self) -> PathBuf {
+        self.0.join("home")
+    }
+
+    pub fn grants_toml(&self) -> PathBuf {
+        self.home().join(".config/filesystem/grants.toml")
+    }
+
+    /// The built `filesystem` binary, with this scratch folder's home.
+    pub fn filesystem(&self) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_filesystem"));
+        command
+            .env("HOME", self.home())
+            .env_remove("XDG_CONFIG_HOME");
+        command
+    }
+
+    /// Runs `filesystem grant` with `args` and checks that it succeeded.
+    pub fn grant(&self, args: &[&std::ffi::OsStr]) -> Output {
+        let out = self
+            .filesystem()
+            .arg("grant")
+            .args(args)
+            .output()
+            .expect("run grant");
+        assert!(out.status.success(), "grant failed: {}", all(&out));
+        out
+    }
+
+    /// Grants the scratch folder for writing.
+    pub fn grant_write(&self) {
+        self.grant(&["--write".as_ref(), self.0.as_os_str()]);
+    }
+}
+
+/// Standard output and error, as text.
+pub fn all(out: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    )
 }
 
 impl Drop for Scratch {
@@ -26,4 +76,46 @@ impl Drop for Scratch {
         let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+/// Sends `initialize`, `notifications/initialized` and `requests` (ids from 2),
+/// closes stdin, and returns every response by id order.
+pub fn session(scratch: &Scratch, requests: &[Value]) -> Vec<Value> {
+    let mut child = scratch
+        .filesystem()
+        .arg("--mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn filesystem --mcp");
+    let mut lines = vec![
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        }}),
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+    ];
+    lines.extend(requests.iter().cloned());
+    let mut stdin = child.stdin.take().expect("stdin");
+    for line in &lines {
+        writeln!(stdin, "{line}").expect("write request");
+    }
+    drop(stdin);
+    let out = child.wait_with_output().expect("wait for filesystem --mcp");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "stdout: {stdout}\nstderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let mut responses: Vec<Value> = stdout
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("a JSON-RPC line"))
+        .collect();
+    responses.sort_by_key(|response| response["id"].as_u64());
+    let expected = lines.iter().filter(|line| line.get("id").is_some()).count();
+    assert_eq!(responses.len(), expected, "stdout: {stdout}");
+    responses
 }

@@ -3,16 +3,18 @@
 The Rust SDK a tack plugin is written with. A plugin imports it through the
 `tack` facade (`crates/tack`).
 
-| Crate  | Package           | Role                                                           |
-| ------ | ----------------- | -------------------------------------------------------------- |
-| `sdk/` | `tack_plugin`     | `plugin()`, `tool!`, `Tool`, `Cx` with `cx.fs()`, `tack::Path` |
-| `cli/` | `tack_plugin_cli` | serves a `Plugin` as an incur CLI and `--mcp`, one per tool    |
+| Crate     | Package              | Role                                                                     |
+| --------- | -------------------- | ------------------------------------------------------------------------ |
+| `sdk/`    | `tack_plugin`        | `plugin()`, `tool!`, `Tool`, `Cx` with `cx.fs()`, `tack::Path`           |
+| `cli/`    | `tack_plugin_cli`    | serves a `Plugin` as an incur CLI and `--mcp`, one per tool              |
+| `grants/` | `tack_plugin_grants` | `grants.toml`: the folders a user granted, read with hostile-file checks |
 
 `Need`, `Deny` and `Content` live in `crates/core` (`tack_core`).
 
 ```mermaid
 flowchart LR
     D["definition()<br/>plugin + tool!"] -->|"into_tools: duplicate names fail"| C["tack_plugin_cli::cli<br/>incur Cli"]
+    G["grants.toml"] -->|"tools whose needs are granted"| C
     C -->|"write-file --path --content"| H["tool handler<br/>with Cx"]
     C -->|"--mcp: tools/call write-file"| H
     H -->|"cx.fs().write"| OS["operating system"]
@@ -22,13 +24,14 @@ flowchart LR
 ```rust,ignore
 pub fn definition() -> Plugin {
     plugin("filesystem")
+        .version(env!("CARGO_PKG_VERSION"))
         .describe("File tools confined to granted folders")
         .tools([tool!(write_file)
             .describe("Create a file, or overwrite one")
             .needs([FsWrite])])
 }
 
-fn main() -> Result<(), tack::BuildError> {
+fn main() -> Result<(), tack::ServeError> {
     tack::serve(definition())
 }
 ```
@@ -46,5 +49,12 @@ fn main() -> Result<(), tack::BuildError> {
 - Two tools with one name fail `into_tools` with
   `BuildError::DuplicateTool`, which names the tool, before anything is
   served.
+- `version` is what `--version` and MCP `initialize` report.
+- A tool is a command, and an MCP tool, only when the grants meet its needs:
+  `FsWrite` needs a write folder, `FsRead` any folder. Otherwise it is not
+  listed, and calling it fails as an unknown command or tool.
+- `grant` lists the grants; `grant --write ~/work --read ~/reference` adds
+  folders. It is not served over `--mcp`, so an agent cannot widen its own
+  grants. See [grants/README.md](grants/README.md).
 - `cx.fs()` does not check access itself: the operating system decides, and
   `PermissionDenied` becomes the deny `fs_denied <path>`.
