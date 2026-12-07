@@ -75,7 +75,7 @@ module adds goes through `register`.
 
 ```rust
 use tack::Need::FsRead;
-use tack::{hook, plugin, tool, Plugin};
+use tack::{hook, plugin, tool, Plugin, ToolKind};
 
 pub fn definition() -> Plugin {
     plugin("notes")
@@ -172,6 +172,9 @@ async fn steer(call: ToolAfter, cx: Cx) -> Result<Verdict, Deny> { … }
 every tool.
 
 ```rust
+use tack::Need::Net;
+use tack::{hook, ToolKind};
+
 // Answers the hook named by steer's payload type.
 hook!(steer)
     // For a tool hook, only these kinds of harness tool reach steer.
@@ -324,6 +327,8 @@ compile. The handle holds the name only; the value never reaches the plugin's
 code, because the daemon adds it to the request.
 
 ```rust
+use tack::{secret, SecretName};
+
 const GITHUB: SecretName = secret!("github");
 
 plugin("sourcefed").secrets([GITHUB])
@@ -845,7 +850,7 @@ use tack::luau::luau;
 use tack::sandbox::sandbox;
 use tack::store::store;
 use tack::Need::{Net, Secret};
-use tack::{plugin, tool, Grant, Plugin};
+use tack::{plugin, secret, tool, Grant, Plugin, SecretName};
 
 const GITHUB: SecretName = secret!("github");
 
