@@ -7,10 +7,17 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = ["plugin"]
+# The `Isolation` a plugin registers. Off in tack-exec, which needs only the policy.
+plugin = ["dep:tack_plugin", "dep:tack_plugin_grants"]
+
 [dependencies]
 nono.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tack_plugin = { path = "../../sdk/sdk", optional = true }
+tack_plugin_grants = { path = "../../sdk/grants", optional = true }
 
 [lints]
 workspace = true

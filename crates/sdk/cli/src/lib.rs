@@ -1,18 +1,25 @@
 //! Serves a plugin as an incur CLI: each granted tool is a command, beside
-//! `grant`.
+//! `grant`. The CLI is the front; each call runs in a worker, the plugin
+//! binary started again through the plugin's isolation.
 
 mod grant;
+mod worker;
 
 use std::fmt;
+use std::io;
 
 use incur::Cli;
 use incur::mcp::{Discovery, Mcp};
-use tack_plugin::{BuildError, Plugin};
+use tack_plugin::{BuildError, Built, Plugin};
 use tack_plugin_grants::{GrantError, GrantsFile};
+
+pub use worker::{CALL_TIMEOUT, MAX_MESSAGE, MAX_WORKERS, WORKER_FLAG};
 
 /// The plugin as a CLI, with `grant` and its granted tools.
 ///
-/// Each tool whose needs the grants in `file` meet is a command. `--mcp` serves the same tools over stdio MCP,
+/// Each tool whose needs the grants in `file` meet is a command. A call
+/// checks its arguments here, then runs in a worker the plugin's isolation
+/// confines to the grants. `--mcp` serves the same tools over stdio MCP,
 /// each listed by its command name with its full schema; `grant` is not
 /// served there, so an agent cannot widen its own grants.
 ///
@@ -30,26 +37,40 @@ pub fn cli(plugin: Plugin, file: &GrantsFile) -> Result<Cli, ServeError> {
         cli = cli.description(description);
     }
 
-    let tools = plugin.into_tools()?;
+    let Built { tools, isolation } = plugin.build()?;
     let grants = file.load()?;
-
-    for tool in tools
+    let tools: Vec<_> = tools
         .into_iter()
         .filter(|tool| grants.allows(tool.required()))
-    {
-        cli = cli.command(tool.command_name(), tool.into_command());
+        .collect();
+    let forward = worker::Front::forward(isolation, grants);
+
+    for tool in tools {
+        cli = cli.command(tool.command_name(), tool.into_command(forward.clone()));
     }
 
     Ok(cli.command("grant", grant::command(file.clone())))
 }
 
-/// Runs the plugin's CLI with the process arguments and the grants in its
-/// config folder, then exits with its code.
+/// Runs the plugin with the process arguments, then exits with its code.
+///
+/// Started with `WORKER_FLAG`, it is a worker: it runs one call from
+/// standard input and replies on standard output. Otherwise it is the CLI,
+/// with the grants in its config folder.
 ///
 /// # Errors
 ///
 /// The `ServeError`, before anything runs.
 pub fn serve(plugin: Plugin) -> Result<(), ServeError> {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == WORKER_FLAG)
+    {
+        let Built { tools, .. } = plugin.build()?;
+        return worker::serve(&tools, io::stdin().lock(), io::stdout().lock())
+            .map_err(|error| ServeError::Worker(error.to_string()));
+    }
+
     let file = GrantsFile::locate(plugin.name(), |key| std::env::var_os(key))?;
 
     cli(plugin, &file)?.serve();
@@ -63,6 +84,8 @@ pub enum ServeError {
     Build(BuildError),
     /// The grants file was refused.
     Grants(GrantError),
+    /// The worker could not reply.
+    Worker(String),
 }
 
 impl From<BuildError> for ServeError {
@@ -82,6 +105,7 @@ impl fmt::Display for ServeError {
         match self {
             Self::Build(error) => error.fmt(f),
             Self::Grants(error) => error.fmt(f),
+            Self::Worker(reason) => write!(f, "worker_failed {reason}"),
         }
     }
 }

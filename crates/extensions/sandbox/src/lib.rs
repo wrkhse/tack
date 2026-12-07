@@ -7,10 +7,14 @@
 //! A refused file access reaches the worker as `PermissionDenied`, which
 //! `tack_core::Deny::fs` names `fs_denied <path>`.
 
+#[cfg(feature = "plugin")]
+mod extension;
 mod launcher;
 #[cfg(target_os = "linux")]
 mod loader;
 mod policy;
 
+#[cfg(feature = "plugin")]
+pub use extension::{Sandbox, TACK_EXEC, locate, sandbox};
 pub use launcher::{LaunchError, Launcher};
 pub use policy::{Grants, Network, Policy, PolicyError};

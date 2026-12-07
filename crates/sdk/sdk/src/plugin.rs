@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use crate::Tool;
+use crate::{Isolation, Tool};
 
 /// Starts a plugin named `name`.
 #[must_use]
@@ -11,15 +11,18 @@ pub const fn plugin(name: &'static str) -> Plugin {
         version: None,
         description: None,
         tools: Vec::new(),
+        isolation: None,
     }
 }
 
-/// A plugin's definition: its name, description and tools.
+/// A plugin's definition: its name, description, tools and the isolation
+/// their code runs in.
 pub struct Plugin {
     name: &'static str,
     version: Option<&'static str>,
     description: Option<&'static str>,
     tools: Vec<Tool>,
+    isolation: Option<Box<dyn Isolation>>,
 }
 
 impl Plugin {
@@ -45,6 +48,13 @@ impl Plugin {
         self
     }
 
+    /// Registers where the tools' code runs: `.register(sandbox())`.
+    #[must_use]
+    pub fn register(mut self, isolation: impl Isolation + 'static) -> Self {
+        self.isolation = Some(Box::new(isolation));
+        self
+    }
+
     /// The plugin's name.
     #[must_use]
     pub const fn name(&self) -> &'static str {
@@ -63,18 +73,32 @@ impl Plugin {
         self.description
     }
 
-    /// Checks the definition and hands over its tools.
+    /// Checks the definition and hands over its tools and isolation.
     ///
     /// # Errors
     ///
-    /// `BuildError::DuplicateTool` names the first tool declared twice.
-    pub fn into_tools(self) -> Result<Vec<Tool>, BuildError> {
+    /// `BuildError::DuplicateTool` names the first tool declared twice, and
+    /// `BuildError::MissingSandbox` a plugin that registered no isolation.
+    pub fn build(self) -> Result<Built, BuildError> {
         let mut seen = HashSet::new();
         if let Some(tool) = self.tools.iter().find(|tool| !seen.insert(tool.name())) {
             return Err(BuildError::DuplicateTool(tool.name()));
         }
-        Ok(self.tools)
+        let isolation = self.isolation.ok_or(BuildError::MissingSandbox)?;
+
+        Ok(Built {
+            tools: self.tools,
+            isolation,
+        })
     }
+}
+
+/// A checked definition: its tools, and the isolation their code runs in.
+pub struct Built {
+    /// The tools, each with a distinct name.
+    pub tools: Vec<Tool>,
+    /// Where the tools' code runs.
+    pub isolation: Box<dyn Isolation>,
 }
 
 /// A plugin definition that cannot be built.
@@ -82,12 +106,15 @@ impl Plugin {
 pub enum BuildError {
     /// Two tools share a name.
     DuplicateTool(&'static str),
+    /// No isolation was registered, so tool code would run unconfined.
+    MissingSandbox,
 }
 
 impl fmt::Display for BuildError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::DuplicateTool(name) => write!(f, "duplicate tool `{name}`"),
+            Self::MissingSandbox => f.write_str("missing sandbox: add `.register(sandbox())`"),
         }
     }
 }
