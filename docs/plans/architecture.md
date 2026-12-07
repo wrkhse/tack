@@ -879,7 +879,7 @@ flowchart TB
     State["store, secrets"] --> Core
     Runtimes["luau, js, python"] --> Core
     Reach["gen, client, transports"] --> Core
-    Show["ui"] --> Core
+    Show["ui, bench"] --> Core
 ```
 
 | Module       | What it does                                                      | Always |
@@ -896,6 +896,7 @@ flowchart TB
 | `client`     | a generated Rust and TypeScript client for programs               |        |
 | `transports` | HTTP and SSE, for remote daemons and clients                      |        |
 | `ui`         | templates rendered as each harness's own UI                       |        |
+| `bench`      | runs a harness with and without the plugin, and compares          |        |
 
 `client` is generated from a plugin's tools, so atelier creates a sourcefed
 monitor with the same `monitor_create` an agent uses.
@@ -1324,9 +1325,10 @@ chauffeur grant --host api.typesafe.ai
 
 `chauffeur bench` measures whether Chauffeur helps: it runs the same coding
 tasks in a real harness with Chauffeur off, fully on, and with one capability
-left out, and compares pass rate, time, tool calls, tokens and cost. It is
-Chauffeur's own command, added through `Commands`, and its results come from
-Chauffeur's telemetry.
+left out, and compares pass rate, time, tool calls, tokens and cost. It comes
+from the `bench` extension, which any plugin can register to get the same
+command for itself; its results come from the plugin's telemetry. It is built
+in the slice that rebuilds Chauffeur.
 
 ```bash
 chauffeur bench verify
@@ -1455,7 +1457,7 @@ tack/
 │   │   ├─ grants/    grants.toml, asks
 │   │   ├─ config/    file layers, config files merged by key
 │   │   └─ macros/    tool!, hook! and derive(Hook)
-│   ├─ extensions/    one crate each: daemon, sandbox, store, ui…
+│   ├─ extensions/    one crate each: daemon, sandbox, store, ui, bench…
 │   └─ bin/
 │       ├─ build/     tack build and tack dev
 │       └─ exec/      tack-exec, the sandbox binary
