@@ -14,11 +14,20 @@ yanked = "deny"
 [licenses]
 # Only what the dependencies use. Add an entry with the dependency that needs
 # it, so an unused allowance never hides a licence nobody read.
-allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
+allow = [
+  "Apache-2.0",
+  "MIT",
+  "Unicode-3.0",
+  # foldhash, through serde_json's preserve_order, which incur enables.
+  "Zlib",
+]
 
 [bans]
 multiple-versions = "deny"
 wildcards = "deny"
+skip = [
+  { crate = "syn@2.0.119", reason = "incur-macros 0.11 is on syn 2; remove once incur moves to syn 3" },
+]
 allow-wildcard-paths = true
 
 [sources]
