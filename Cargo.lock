@@ -1546,6 +1546,7 @@ dependencies = [
 name = "tack_plugin"
 version = "0.1.0-rc.6"
 dependencies = [
+ "futures-core",
  "incur",
  "serde",
  "tack_core",
