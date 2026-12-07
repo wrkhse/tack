@@ -207,7 +207,7 @@ mod tests {
 
     fn fixture() -> String {
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../fixtures/safe-push")
+            .join("../../../fixtures/safe-push")
             .display()
             .to_string()
     }
@@ -514,7 +514,7 @@ mod tests {
     }
 
     fn assert_pi_extension_matches_template(script: &str, plugin_dir_literal: &str) {
-        let template = include_str!("../../../adapters/pi/register.js");
+        let template = include_str!("../../../../adapters/pi/register.js");
         let template_lines = template.split_inclusive('\n');
         let script_lines = script.split_inclusive('\n');
 

@@ -8,7 +8,7 @@ members = [
   "adapters/claude",
   "adapters/pi",
   "adapters/codex",
-  "crates/cli",
+  "crates/bin/build",
   "crates/hook",
   "crates/core",
   "crates/sdk/sdk",

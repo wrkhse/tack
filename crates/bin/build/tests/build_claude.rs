@@ -44,7 +44,7 @@ impl Drop for Scratch {
 }
 
 fn fixture() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/safe-push")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../fixtures/safe-push")
 }
 
 fn read(path: &Path) -> String {
