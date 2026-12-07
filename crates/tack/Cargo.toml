@@ -1,0 +1,16 @@
+[package]
+name = "tack"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+incur = "0.11"
+tack_core = { path = "../core" }
+tack_plugin = { path = "../sdk/sdk" }
+tack_plugin_cli = { path = "../sdk/cli" }
+
+[lints]
+workspace = true

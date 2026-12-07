@@ -10,6 +10,11 @@ members = [
   "adapters/codex",
   "crates/cli",
   "crates/hook",
+  "crates/core",
+  "crates/sdk/sdk",
+  "crates/sdk/cli",
+  "crates/tack",
+  "fixtures/filesystem",
 ]
 resolver = "3"
 
