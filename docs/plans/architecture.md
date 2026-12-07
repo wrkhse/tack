@@ -185,8 +185,20 @@ With `.only`, the plugin is skipped for every other tool and costs nothing
 there. With `.observe()`, the harness never waits for the handler, which suits
 hooks that only record, such as a history plugin's.
 
-A plugin defines its own hook by deriving `Hook` on the payload, and any
-plugin may handle it.
+A failing handler of an event hook keeps the event and logs the failure; a
+failing handler of a tool hook denies the call.
+
+### Plugin hooks
+
+Hooks come in two kinds, and any plugin may handle either.
+
+| Kind        | Defined by                          | Example                 |
+| ----------- | ----------------------------------- | ----------------------- |
+| core hook   | tack, the same in every harness     | `ToolBefore`, `Idle`    |
+| plugin hook | a plugin, at its own decision point | `sourcefed.EventBefore` |
+
+A plugin defines a hook by deriving `Hook` on its payload, declares it with
+`.define`, and runs it at its decision point with `cx.hook`.
 
 ```rust
 #[derive(Hook, Serialize, Deserialize)]
@@ -195,13 +207,38 @@ pub struct EventBefore {
     pub event: Event,
 }
 
-let sourcefed = plugin("sourcefed").define::<EventBefore>();
-
-let triage = plugin("triage").hooks([hook!(triage_event)]);
+plugin("sourcefed").define::<EventBefore>()
 ```
 
-A failing handler of an event hook keeps the event and logs the failure; a
-failing handler of a tool hook denies the call.
+```rust
+let verdict = cx.hook(EventBefore { monitor, event }).await?;
+```
+
+A plugin hook's full name is `<plugin>.<Hook>`. When the defining plugin's
+daemon starts, it publishes each hook's name and JSON schema to the plugin
+registry. Other plugins handle it by that name from a script, so they need no
+crate from the defining plugin, and `gen` types the payload from the
+published schema.
+
+```mermaid
+flowchart LR
+    S["sourcefed<br/>defines EventBefore"] -->|"name + schema"| R[("plugin registry")]
+    R -->|"typed declarations"| C["chauffeur<br/>rules/triage.luau"]
+    S -->|"cx.hook, the event"| C
+    C -->|"drop, annotate or allow"| S
+```
+
+| Concern                | Rule                                                         |
+| ---------------------- | ------------------------------------------------------------ |
+| Handling it            | a script names the hook; Scripts and data shows each runtime |
+| Changing a handler     | saving the script changes the handler at the next call       |
+| Defining plugin absent | the handler is never called; the handling plugin loads       |
+| Payload off-schema     | the handler gets a named error and the event is kept         |
+| Project scripts        | handle another plugin's hook only in a trusted project       |
+| Breaking change        | a new hook name; the old name keeps its schema               |
+
+A plugin handles its own hooks and core hooks with `hook!(f)` in Rust, or
+from a script.
 
 ### `Cx`
 
@@ -278,8 +315,9 @@ The user's and project's roots are always `~/.config/<plugin>/` and
 tack reads no file's meaning. It hands each file to the runtime registered for
 its extension (`.json`, `.yaml` and `.toml` to `data`, `.luau` to `luau`,
 `.js` to `js`, `.py` to `python`) and injects the result into `cx`. The plugin
-decides what each file is for. `grants.toml` in `~/.config/<plugin>/` is the one reserved
-name, with `telemetry.toml`: tack writes both and hands neither to a runtime.
+decides what each file is for. In `~/.config/<plugin>/`, `grants.toml` and
+`telemetry.toml` are reserved: tack writes both and hands neither to a
+runtime.
 
 ```rust
 let files = cx.files();
@@ -306,6 +344,121 @@ keeps its last loaded version and reports the error.
 A project's layer comes from a repository, so it loads only after the user
 trusts it with `<plugin> trust <folder>`; a changed file asks again. A plugin
 can use `.layer(name)` to limit what a project's files may do.
+
+### Scripts and data
+
+A file in a plugin's folders is either data or a script, by its extension.
+Data is a value the plugin's Rust reads; a script is code that runs in a
+runtime extension.
+
+| Extension                 | Runtime  | Runs in                                    |
+| ------------------------- | -------- | ------------------------------------------ |
+| `.toml`, `.yaml`, `.json` | `data`   | nothing runs; the plugin reads the value   |
+| `.luau`                   | `luau`   | the plugin's process, with limits per call |
+| `.js`                     | `js`     | the plugin's process, with limits per call |
+| `.py`                     | `python` | its own sandboxed process, one per script  |
+
+A script returns its hooks by name, and any other functions the plugin calls
+with `files.code(name).call(function, input)`. Its `cx` is the call's `Cx`:
+the same grants, files and trace, and nothing the plugin was not granted.
+`gen` writes declarations for each runtime (`.d.luau`, `.d.ts`, `.pyi`)
+from the plugin's types, the hooks in the registry and the plugin's own
+script modules, such as `@chauffeur`.
+
+The same rule, Chauffeur's triage of sourcefed events, in each form:
+
+**Data**, which Chauffeur's Rust interprets. The same keys work in YAML and
+JSON.
+
+```toml
+# ~/.config/chauffeur/rules/triage.toml
+on = "sourcefed.EventBefore"
+drop_bots = true
+question = "Does this event block the agent's work?"
+then = { annotate = { priority = "high" }, above = 0.7 }
+```
+
+**Luau**
+
+```lua
+-- ~/.config/chauffeur/rules/triage.luau
+local tack = require("@tack")
+local chauffeur = require("@chauffeur")
+
+return {
+    hooks = {
+        ["sourcefed.EventBefore"] = function(hook, cx)
+            if hook.event.author.bot then
+                return tack.verdict.drop("bot comment")
+            end
+
+            local question = "Does this event block the agent's work?"
+            local urgent = chauffeur.judge(cx, question, hook.event)
+
+            if urgent:yes(0.7) then
+                return tack.verdict.annotate({ priority = "high" })
+            end
+
+            return tack.verdict.allow()
+        end,
+    },
+}
+```
+
+**JavaScript**
+
+```js
+// ~/.config/chauffeur/rules/triage.js
+import { verdict } from "@tack";
+import { judge } from "@chauffeur";
+
+export const hooks = {
+  "sourcefed.EventBefore": async (hook, cx) => {
+    if (hook.event.author.bot) {
+      return verdict.drop("bot comment");
+    }
+
+    const urgent = await judge(
+      cx,
+      "Does this event block the agent's work?",
+      hook.event,
+    );
+
+    if (urgent.yes(0.7)) {
+      return verdict.annotate({ priority: "high" });
+    }
+
+    return verdict.allow();
+  },
+};
+```
+
+**Python**
+
+```python
+# ~/.config/chauffeur/rules/triage.py
+from tack import verdict
+from chauffeur import judge
+
+
+async def triage(hook, cx):
+    if hook.event.author.bot:
+        return verdict.drop("bot comment")
+
+    urgent = await judge(cx, "Does this event block the agent's work?", hook.event)
+
+    if urgent.yes(0.7):
+        return verdict.annotate({"priority": "high"})
+
+    return verdict.allow()
+
+
+hooks = {"sourcefed.EventBefore": triage}
+```
+
+Data suits rules a user tunes; a script suits logic. A runtime loads a file
+only when its extension is registered: without `python()`, a `.py` file
+reports a load error and the rest still load.
 
 ### Needs and grants
 
@@ -487,7 +640,7 @@ sourcefed daemon --service
 Each running daemon registers its socket at
 `~/.local/state/tack/plugins/<name>.sock`. When sourcefed runs
 `cx.hook(EventBefore)`, its daemon calls every running plugin that handles
-`EventBefore` and combines their verdicts. A plugin that is not running is
+`sourcefed.EventBefore` and combines their verdicts. A plugin that is not running is
 skipped, as one that is not installed.
 
 ```mermaid
@@ -495,7 +648,7 @@ sequenceDiagram
     participant S as sourcefed daemon
     participant R as ~/.local/state/tack/plugins
     participant C as chauffeur daemon
-    S->>R: who handles EventBefore?
+    S->>R: who handles sourcefed.EventBefore?
     R-->>S: chauffeur.sock
     S->>C: EventBefore, traceparent
     C-->>S: verdict drop
@@ -644,7 +797,7 @@ flowchart TB
 | `luau`       | Luau scripts: limits, scoped `require`, typed globals             |        |
 | `js`         | JavaScript scripts                                                |        |
 | `python`     | Python scripts, each in its own sandboxed process                 |        |
-| `gen`        | `.d.luau` and TypeScript declarations for scripts                 |        |
+| `gen`        | Luau, TypeScript and Python declarations for scripts              |        |
 | `client`     | a generated Rust and TypeScript client for programs               |        |
 | `transports` | HTTP and SSE, for remote daemons and clients                      |        |
 | `bench`      | runs a harness with and without the plugin's tools, and compares  |        |
@@ -945,25 +1098,25 @@ kept by a project in `.chauffeur/rules/`.
 
 ```toml
 [dependencies]
-tack = { version = "0.1", features = ["daemon", "sandbox", "data"] }
-sourcefed-hooks = "0.1"
+tack = { version = "0.1", features = ["daemon", "sandbox", "data", "luau"] }
 ```
 
 ```rust
-use sourcefed_hooks::EventBefore;
 use tack::daemon::daemon;
 use tack::data::data;
+use tack::luau::luau;
 use tack::sandbox::sandbox;
 use tack::Need::Net;
 use tack::{hook, plugin, Plugin};
 
 pub fn definition() -> Plugin {
     plugin("chauffeur")
-        .hooks([hook!(steer).needs([Net]), hook!(triage).needs([Net])])
+        .hooks([hook!(steer).needs([Net])])
         .files(["rules"])
         .register(daemon())
         .register(sandbox())
         .register(data())
+        .register(luau())
 }
 ```
 
@@ -1034,47 +1187,28 @@ sequenceDiagram
     participant S as sourcefed daemon
     participant C as chauffeur daemon
     participant O as OpenCode session
-    S->>C: EventBefore, PR comment by dependabot
+    S->>C: sourcefed.EventBefore, PR comment by dependabot
     C-->>S: drop "bot comment"
-    S->>C: EventBefore, CI failed on main
+    S->>C: sourcefed.EventBefore, CI failed on main
     C-->>S: annotate priority high
     S->>O: CI failed on main, priority high
 ```
 
 1. sourcefed polls a source and gets a new event.
-2. Before sending it, sourcefed runs its own hook, `EventBefore`, with
-   `cx.hook`. Its daemon calls every running plugin that answers that hook;
-   here, Chauffeur's daemon.
-3. Chauffeur's `triage` handler returns a verdict: `drop` with a reason,
-   `annotate` with fields to add, or `Allow`.
+2. Before sending it, sourcefed runs its own hook, `sourcefed.EventBefore`,
+   with `cx.hook`. Its daemon calls every running plugin that answers that
+   hook; here, Chauffeur's daemon.
+3. Chauffeur's `rules/triage.luau` returns a verdict: `drop` with a reason,
+   `annotate` with fields to add, or `allow`.
 4. sourcefed sends the event only if a verdict keeps it, with any annotation
    added. With Chauffeur's daemon not running, nothing answers the hook and
    every event is sent.
 
-Chauffeur answers the hook without depending on sourcefed. sourcefed puts its
-hook types in a small crate of their own, `sourcefed-hooks`, and Chauffeur
-depends on that crate alone, as its `Cargo.toml` above shows.
-
-The handler drops bot comments outright, then asks Chauffeur's judge, a model
-call, whether the event blocks the agent's work.
-
-```rust
-async fn triage(hook: EventBefore, cx: Cx) -> Result<Verdict, Deny> {
-    if hook.event.author.is_bot() {
-        return Ok(Verdict::drop("bot comment"));
-    }
-
-    let urgent = Judge::from(&cx)
-        .ask("Does this event block the agent's work?", &hook.event)
-        .await?;
-
-    if urgent.yes(0.7) {
-        return Ok(Verdict::annotate(json!({ "priority": "high" })));
-    }
-
-    Ok(Verdict::Allow)
-}
-```
+The handler is a script in Chauffeur's `rules` folder, so Chauffeur's build
+knows nothing of sourcefed, and a user changes triage by saving the file. It
+drops bot comments, then asks Chauffeur's judge, a model call, whether the
+event blocks the agent's work. Scripts and data shows it in Luau, JavaScript,
+Python and as a data rule.
 
 On sourcefed's side, `.kept()` turns the combined verdict into the event to
 send, or none.
@@ -1302,6 +1436,7 @@ Each slice ends in a behaviour that runs through its real boundary.
 | Tools             | `tool!(f)` values, named after the function                   |
 | Context           | one `Cx` per call; module methods behind features             |
 | Hooks             | `hook!(f)` values; `f`'s payload type names the hook          |
+| Plugin hooks      | `<plugin>.<Hook>`, published with its schema; handled by name |
 | Needs             | a `Need` enum; the user grants where                          |
 | Grants            | `~/.config/<plugin>/grants.toml`, written by the CLI          |
 | CLI               | each plugin's binary; tack's own CLI only builds              |
