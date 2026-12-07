@@ -77,7 +77,8 @@ flowchart LR
 ## What a plugin gets
 
 Every plugin has the `sdk`: tools, hooks, a typed context per call, its own
-CLI and tracing. Everything else is an optional module, one Cargo feature
+CLI, an MCP server, Agent Skills generated from its tools, and tracing.
+Everything else is an optional module, one Cargo feature
 each.
 
 | Module       | What it adds                                           |
@@ -91,7 +92,6 @@ each.
 | `js`         | JavaScript scripts                                     |
 | `python`     | Python scripts in their own sandboxed process          |
 | `gen`        | typed declarations for script authors                  |
-| `skills`     | Agent Skills shipped to every harness                  |
 | `client`     | a generated client for other programs                  |
 | `transports` | HTTP and SSE, for remote daemons                       |
 
@@ -100,13 +100,13 @@ touches, to a log file, SQLite or an OpenTelemetry backend.
 
 ## Harnesses
 
-| Harness     | Adapter                              | Status      |
-| ----------- | ------------------------------------ | ----------- |
-| OpenCode    | a server plugin                      | Implemented |
-| Claude Code | a plugin with a hooks module         | Implemented |
-| Pi          | an extension                         | Implemented |
-| Codex       | command hooks and a stdio MCP server | Implemented |
-| MCP         | `<plugin> mcp`, a stdio server       | Planned     |
+| Harness     | Adapter                              | Status       |
+| ----------- | ------------------------------------ | ------------ |
+| OpenCode    | a server plugin                      | Implemented  |
+| Claude Code | a plugin with a hooks module         | Implemented  |
+| Pi          | an extension                         | Implemented  |
+| Codex       | command hooks and a stdio MCP server | Implemented  |
+| MCP         | `<plugin> --mcp`, a stdio server     | Planned (S1) |
 
 ## Install
 
@@ -149,7 +149,7 @@ The toolchain is pinned in `rust-toolchain.toml` (Rust 1.100).
 - [ ] [S4: plugin daemons](https://github.com/wrkhse/tack/issues/184)
 - [ ] [S5: store, secrets and data](https://github.com/wrkhse/tack/issues/185)
 - [ ] [S6: scripts, file layers and trust](https://github.com/wrkhse/tack/issues/186)
-- [ ] [S7: client and skills](https://github.com/wrkhse/tack/issues/187)
+- [ ] [S7: the generated client](https://github.com/wrkhse/tack/issues/187)
 - [ ] [S8: rebuilding everyday OpenCode plugins](https://github.com/wrkhse/tack/issues/188)
 - [ ] [S9: transports, remote, js, python, signing](https://github.com/wrkhse/tack/issues/189)
 

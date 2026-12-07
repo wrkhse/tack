@@ -329,10 +329,13 @@ sequenceDiagram
 Every plugin builds into one binary named after it, and that binary is its
 CLI. tack generates the CLI from the definition: every plugin has the core
 commands, each registered module adds its own, and each tool is a command.
+`sdk` builds it on [incur](https://github.com/wevm/incur), so every command
+also gets `--format` (TOON by default for agents, JSON, YAML, Markdown,
+JSONL), `--json`, `--schema`, `--filter-output`, `--token-limit` and
+`--llms`, a manifest for agents.
 
 Every command follows one pattern. With no arguments it lists; with arguments
-it sets; `--remove` undoes what the same arguments set. Every command takes
-`--json`.
+it sets; `--remove` undoes what the same arguments set.
 
 | Command             | From     | What it does                                   |
 | ------------------- | -------- | ---------------------------------------------- |
@@ -340,11 +343,11 @@ it sets; `--remove` undoes what the same arguments set. Every command takes
 | `grant`             | `sdk`    | lists, gives or removes grants; answers asks   |
 | `trust [folder]`    | `sdk`    | lists, trusts or untrusts a project's files    |
 | `mcp`               | `sdk`    | serves the plugin over MCP on stdio            |
+| `skills add`        | `sdk`    | writes a skill per tool that runs the CLI      |
 | `logs`              | `sdk`    | the plugin's log and spans; `--follow`         |
 | `telemetry`         | `sdk`    | lists, adds or removes telemetry sinks         |
 | `daemon`            | `daemon` | runs the daemon; `--service`, `--listen <url>` |
 | `restart`           | `daemon` | restarts the process once its calls finish     |
-| `skills`            | `skills` | lists the skills it ships and where they are   |
 | `store export`      | `store`  | writes its documents as JSON; `import` reads   |
 | `<tool-name>`       | `sdk`    | calls a tool, with flags from its arguments    |
 
@@ -379,6 +382,13 @@ harness    state       path
 opencode   installed   ~/.config/opencode/plugin/sourcefed.js
 claude     -
 ```
+
+MCP is an adapter from the first slice: every plugin serves its tools over
+stdio MCP, each tool listed by name with its full schema. `skills add` is the
+lighter connection: each tool becomes an Agent Skill that tells the agent to
+run `<plugin> <tool>` through its shell, so a harness loads a tool's schema
+only when it uses it. A denied call returns its named deny as the command's
+error code in both.
 
 The CLI runs as the user, outside the sandbox, so installing a plugin's binary
 trusts it as any installed program is trusted. The sandbox confines the
@@ -497,36 +507,37 @@ network therefore needs a `Net` grant for its host, as any request does.
 
 ## Modules
 
-`sdk` is always present: it holds the plugin definition, `Cx`, the CLI and
-telemetry. Every other module is one Cargo feature, re-exported as
-`tack::<module>`. Modules never import each other: each implements the core's
-contracts, and the plugin's definition assembles the ones it registers.
+`sdk` is always present: it holds the plugin definition, `Cx`, the CLI, the
+MCP server, generated skills and telemetry. Inside `sdk` each of these is its
+own module with one job, built the same way as the optional ones. Every other
+module is one Cargo feature, re-exported as `tack::<module>`. Modules never
+import each other: each implements the core's contracts, and the plugin's
+definition assembles the ones it registers.
 
 ```mermaid
 flowchart TB
     Core["core<br/>frame, verdict, hook registry, contracts"]
-    Sdk["sdk<br/>plugin, Cx, CLI, telemetry"] --> Core
+    Sdk["sdk<br/>plugin, Cx, CLI, MCP, skills, telemetry"] --> Core
     Run["daemon, sandbox"] --> Core
     State["store, secrets"] --> Core
     Runtimes["data, luau, js, python"] --> Core
-    Reach["gen, skills, client, transports"] --> Core
+    Reach["gen, client, transports"] --> Core
 ```
 
-| Module       | What it does                                            | Always |
-| ------------ | ------------------------------------------------------- | ------ |
-| `sdk`        | `Plugin`, `tool!`, hooks, actions, `Cx`, CLI, traces    | yes    |
-| `daemon`     | the plugin's own long-running process                   |        |
-| `sandbox`    | starts the plugin's worker under its grants, via `nono` |        |
-| `store`      | typed documents with migrations, kept across restarts   |        |
-| `secrets`    | secret values from Keychain, 1Password or environment   |        |
-| `data`       | `.json`, `.yaml` and `.toml` files as values            |        |
-| `luau`       | Luau scripts: limits, scoped `require`, typed globals   |        |
-| `js`         | JavaScript scripts                                      |        |
-| `python`     | Python scripts, each in its own sandboxed process       |        |
-| `gen`        | `.d.luau` and TypeScript declarations for scripts       |        |
-| `skills`     | Agent Skills folders, served through `cx.skills()`      |        |
-| `client`     | a generated Rust and TypeScript client for programs     |        |
-| `transports` | HTTP and SSE, for remote daemons and clients            |        |
+| Module       | What it does                                                      | Always |
+| ------------ | ----------------------------------------------------------------- | ------ |
+| `sdk`        | `Plugin`, `tool!`, hooks, actions, `Cx`, CLI, MCP, skills, traces | yes    |
+| `daemon`     | the plugin's own long-running process                             |        |
+| `sandbox`    | starts the plugin's worker under its grants, via `nono`           |        |
+| `store`      | typed documents with migrations, kept across restarts             |        |
+| `secrets`    | secret values from Keychain, 1Password or environment             |        |
+| `data`       | `.json`, `.yaml` and `.toml` files as values                      |        |
+| `luau`       | Luau scripts: limits, scoped `require`, typed globals             |        |
+| `js`         | JavaScript scripts                                                |        |
+| `python`     | Python scripts, each in its own sandboxed process                 |        |
+| `gen`        | `.d.luau` and TypeScript declarations for scripts                 |        |
+| `client`     | a generated Rust and TypeScript client for programs               |        |
+| `transports` | HTTP and SSE, for remote daemons and clients                      |        |
 
 `client` is generated from a plugin's tools, so atelier creates a sourcefed
 monitor with the same `monitor_create` an agent uses.
@@ -548,7 +559,6 @@ Each module's builder has its own methods.
 | `luau()`    | `.limits(limits)`   | memory and time limits for each call          |
 | `js()`      | `.limits(limits)`   | memory and time limits for each call          |
 | `python()`  | `.limits(limits)`   | memory and time limits for each process       |
-| `skills()`  | `.include(folder)`  | the folder of skills to ship                  |
 
 ### What a missing module means
 
@@ -1015,7 +1025,7 @@ Each slice ends in a behaviour that runs through its real boundary.
 | [S4: plugin daemons, hooks across plugins](https://github.com/wrkhse/tack/issues/184)    | Planned     |
 | [S5: store, secrets and data](https://github.com/wrkhse/tack/issues/185)                 | Planned     |
 | [S6: scripts, file layers and trust](https://github.com/wrkhse/tack/issues/186)          | Planned     |
-| [S7: client and skills](https://github.com/wrkhse/tack/issues/187)                       | Planned     |
+| [S7: the generated client](https://github.com/wrkhse/tack/issues/187)                    | Planned     |
 | [S8: rebuilding the OpenCode plugins](https://github.com/wrkhse/tack/issues/188)         | Planned     |
 | [S9: transports, remote, js, python, signing](https://github.com/wrkhse/tack/issues/189) | Held        |
 
@@ -1051,6 +1061,9 @@ Each slice ends in a behaviour that runs through its real boundary.
 | Telemetry         | always on; the plugin and user choose the sinks      |
 | Files             | shipped, user and trusted project layers             |
 | Sandbox           | `nono` behind `Launcher`, in its own binary          |
+| CLI framework     | incur, inside `sdk` (spiked; dependency approved?)   |
+| MCP               | an adapter from S1; every tool listed by name        |
+| Skills            | generated from tools by `skills add`, in `sdk`       |
 | Missing sandbox   | the build fails unless `sandbox().unsandboxed()`     |
 
 ## Open questions
@@ -1064,6 +1077,10 @@ Each slice ends in a behaviour that runs through its real boundary.
   each call.
 - Whether `store` also holds an action's replay record.
 - Signed plugins and their keys.
+- Whether tools derive incur's `Schema` instead of `schemars::JsonSchema`:
+  incur's commands take its own derive, so one plugin would otherwise carry
+  both.
+- Whether a plugin can ship hand-written skills beside the generated ones.
 - How `cx.fs()` reports a path outside the grants: the operating system's
   error, or a check before the call.
 - Whether every tool is a client method and a command, or a plugin also needs
