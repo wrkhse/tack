@@ -9,10 +9,12 @@ use tack::{Content, Cx, Deny, Plugin, Schema, plugin, tool};
 pub fn definition() -> Plugin {
     plugin("filesystem")
         .describe("File tools confined to granted folders")
-        .tools([tool!(write_file).needs([FsWrite])])
+        .tools([tool!(write_file)
+            .describe("Create a file, or overwrite one")
+            .needs([FsWrite])])
 }
 
-/// Create a file, or overwrite one.
+/// The arguments of `write_file`.
 #[derive(Deserialize, Schema)]
 struct WriteFile {
     /// Where to write, inside a granted folder.

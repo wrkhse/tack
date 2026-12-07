@@ -11,5 +11,8 @@ incur = "0.11"
 serde.workspace = true
 tack = { path = "../../crates/tack" }
 
+[dev-dependencies]
+serde_json.workspace = true
+
 [lints]
 workspace = true

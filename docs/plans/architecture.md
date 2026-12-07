@@ -126,12 +126,13 @@ plugin lists its tools in a plain array.
 tool!(write_file)
     // The grants it uses; listed only when all are granted.
     .needs([FsWrite])
-    // Replaces the description taken from the arguments type.
+    // The description its help and MCP tools/list show.
     .describe("Create a file, or overwrite one")
 ```
 
-The arguments type's doc comment is the tool's description, and each field's
-doc comment describes that field. A tool whose needs include no write is
+`describe` sets the tool's description; incur's `Schema` derive keeps each
+field's doc comment but drops the arguments type's own, so that one is not
+the tool's description. Each field's doc comment describes that field. A tool whose needs include no write is
 marked read-only.
 
 ```rust

@@ -123,6 +123,7 @@ version = "0.1.0-rc.6"
 dependencies = [
  "incur",
  "serde",
+ "serde_json",
  "tack",
 ]
 

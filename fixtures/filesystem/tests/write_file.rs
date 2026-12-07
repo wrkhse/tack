@@ -94,5 +94,8 @@ fn help_names_the_plugin_and_its_tools() {
         stdout.contains("Usage: filesystem <command>"),
         "stdout: {stdout}"
     );
-    assert!(stdout.contains("  write-file"), "stdout: {stdout}");
+    assert!(
+        stdout.contains("  write-file  Create a file, or overwrite one\n"),
+        "stdout: {stdout}"
+    );
 }
