@@ -38,11 +38,11 @@ flowchart LR
 
 ## What it builds
 
-- **Build** — `crates/cli/src/lib.rs` is the public API of the build pipeline.
+- **Build** — `crates/bin/build/src/lib.rs` is the public API of the build pipeline.
   It decodes the engine's JSON manifest into the protocol's `PluginManifest`,
   checks the plugin's needs, renders the wrapper from
   `adapters/opencode/opencode.js`, and writes the wrapper and a tool manifest
-  into `dist/opencode`. `crates/cli/src/main.rs` parses the command line and
+  into `dist/opencode`. `crates/bin/build/src/main.rs` parses the command line and
   calls it. Verification: a fixture plugin builds; a missing need fails with a
   named error; the output holds no rule logic.
 

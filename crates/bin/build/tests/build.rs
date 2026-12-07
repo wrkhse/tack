@@ -15,7 +15,7 @@ use tack_sdk::TACK_D_LUAU;
 
 const TEMPLATE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../adapters/opencode/opencode.js"
+    "/../../../adapters/opencode/opencode.js"
 ));
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -56,7 +56,7 @@ impl Drop for Scratch {
 }
 
 fn fixture() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/safe-push")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../fixtures/safe-push")
 }
 
 /// A minimal plugin that opts in to the SDK module.
