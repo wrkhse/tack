@@ -70,30 +70,49 @@ impl Scratch {
     }
 }
 
-/// Builds `tack-exec` into the target folder that holds `filesystem`, once
-/// per test binary: the plugin finds it beside itself. `cargo test
-/// --workspace` has built it already; `cargo test -p filesystem` has not.
+/// Puts a current `tack-exec` beside `filesystem`, once per test process:
+/// the plugin finds it there. `cargo test --workspace` has built it already;
+/// `cargo test -p filesystem` has not.
+///
+/// Test processes run at once (nextest starts one per test), and cargo
+/// replaces an uplifted binary on every build, even a fresh one: building
+/// into `filesystem`'s own folder would make `tack-exec` vanish for a moment
+/// under another test's call. So it is built in a folder of its own and
+/// renamed into place, which no spawn can observe half done.
 pub fn tack_exec() {
     static BUILT: OnceLock<()> = OnceLock::new();
 
     BUILT.get_or_init(|| {
         let binary = PathBuf::from(env!("CARGO_BIN_EXE_filesystem"));
         let profile = binary.parent().expect("profile folder");
-        let target = profile.parent().expect("target folder");
+        let target = profile
+            .parent()
+            .expect("target folder")
+            .join("tack-exec-for-tests");
         let name = profile.file_name().expect("profile name");
-        let profile = if name == "debug" {
+        let cargo_profile = if name == "debug" {
             "dev".as_ref()
         } else {
             name
         };
         let out = Command::new(env!("CARGO"))
             .args(["build", "--quiet", "-p", "tack-exec", "--profile"])
-            .arg(profile)
+            .arg(cargo_profile)
             .arg("--target-dir")
-            .arg(target)
+            .arg(&target)
             .output()
             .expect("run cargo build");
         assert!(out.status.success(), "building tack-exec: {}", all(&out));
+
+        let staged = profile.join(format!(".tack-exec-{}", std::process::id()));
+        let copied = (0..50).any(|_| {
+            fs::copy(target.join(name).join("tack-exec"), &staged).is_ok() || {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                false
+            }
+        });
+        assert!(copied, "copying tack-exec");
+        fs::rename(&staged, profile.join("tack-exec")).expect("move tack-exec into place");
     });
 }
 
