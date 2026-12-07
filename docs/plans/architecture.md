@@ -1065,22 +1065,34 @@ needs none of the originals.
 
 ```text
 tack/
-├─ crates/tack/src/
-│   ├─ core/        frame, verdict, hook registry, contracts
-│   ├─ sdk/         one folder per internal module, below
-│   ├─ modules/     one folder per extension in the Modules table
-│   └─ lib.rs       re-exports
-├─ crates/exec/     tack-exec, the sandbox binary
-├─ crates/build/    the tack CLI: build and dev
-├─ crates/macros/   tool! and derive(Hook)
-└─ adapters/        opencode, claude, pi, codex, mcp
+├─ crates/
+│   ├─ tack/          the facade: re-exports, one feature per extension
+│   ├─ core/          frame, verdict, hook registry, contracts
+│   ├─ sdk/           what every plugin has
+│   │   ├─ sdk/       plugin, Cx, commands; assembles the rest
+│   │   ├─ cli/       incur, with mcp and skills as modules
+│   │   ├─ telemetry/ spans and sinks
+│   │   ├─ friction/  rules, the friction sink, friction_log
+│   │   ├─ grants/    grants.toml, asks
+│   │   └─ macros/    tool! and derive(Hook)
+│   ├─ extensions/    one crate each: daemon, sandbox, store, bench…
+│   └─ bin/
+│       ├─ build/     tack build and tack dev
+│       └─ exec/      tack-exec, the sandbox binary
+└─ adapters/          opencode, claude, pi, codex, mcp
 ```
+
+Each folder is one crate, named `tack-<folder>`, and the grouping folders
+(`sdk/`, `extensions/`, `bin/`) hold only crates. Crates enforce the one-way
+dependencies below: they cannot form a cycle, and each sees only another's
+public items. Plugin authors depend on `tack` alone and turn extensions on with
+its features.
 
 ### Inside `sdk`
 
-Each part of `sdk` is its own internal module with one job and a small
-interface. A module reaches another only through that interface, never its
-internals, and only in the direction below, so changing one touches no other.
+Each part of `sdk` is its own crate, or a module inside one, with one job and
+a small interface. A part reaches another only through that interface and only
+in the direction below, so changing one touches no other.
 
 ```mermaid
 flowchart TB
@@ -1113,7 +1125,8 @@ flowchart TB
 | `telemetry` | spans, the sinks and `telemetry.toml`             | `Sink` and the finished-span stream |
 | `friction`  | rules, the `friction` sink and `friction_log`     | nothing; it reads span streams      |
 
-- Only `cli` imports incur, so an incur upgrade touches one module.
+- Only `tack-cli` depends on incur, so an incur upgrade touches one crate;
+  `mcp` and `skills` are modules inside it that configure incur.
 - `friction` sees spans only as telemetry's finished-span stream, and could
   be deleted without changing telemetry.
 - Each module has its own tests through its interface, and a `README.md`.
