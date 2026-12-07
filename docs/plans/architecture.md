@@ -565,6 +565,7 @@ it sets; `--remove` undoes what the same arguments set.
 | `telemetry`         | `sdk`    | lists, adds or removes telemetry sinks         |
 | `daemon`            | `daemon` | runs the daemon; `--service`, `--listen <url>` |
 | `restart`           | `daemon` | restarts the process once its calls finish     |
+| `store`             | `store`  | lists or sets where documents are kept         |
 | `store export`      | `store`  | writes its documents as JSON; `import` reads   |
 | `<tool-name>`       | `sdk`    | calls a tool, with flags from its arguments    |
 
@@ -959,6 +960,38 @@ cli.group("store", "the store's documents")
   fails the build, naming both owners.
 - Extension commands are for people and scripts: `--mcp` and `skills add`
   list only tools.
+
+### Where `store` keeps documents
+
+`store` keeps typed documents in one backend, chosen like a telemetry sink:
+the plugin sets a default and the user overrides it from the plugin's CLI,
+in `store.toml` in the plugin's home. Documents are JSON values keyed by type
+and id, so every backend holds the same data and `store export` and
+`import` move it between them.
+
+```rust
+use tack::store::{sqlite, store};
+
+plugin("sourcefed").register(store().documents::<Monitor>().backend(sqlite()))
+```
+
+```bash
+sourcefed store --postgres postgres://localhost/sourcefed
+sourcefed store --jsonl ~/.local/state/sourcefed/monitors.jsonl
+```
+
+| Backend                   | Through                                                         |
+| ------------------------- | --------------------------------------------------------------- |
+| SQLite, the default       | [OpenDAL](https://github.com/apache/opendal)'s `sqlite` service |
+| Postgres, MySQL           | OpenDAL's `postgresql` and `mysql` services                     |
+| Cloudflare D1, Workers KV | OpenDAL's `d1` and `cloudflare-kv` services                     |
+| libSQL and Turso          | the `libsql` crate                                              |
+| JSONL                     | `store`'s own append log, one document a line                   |
+
+OpenDAL is a key-value interface, so `all()` lists a type's documents and a
+migration rewrites each one; `store` has no queries across documents and no
+transactions across them. A plugin that needs SQL, such as opencode-history's
+full-text search, keeps its own database.
 
 ### What a missing module means
 
@@ -1575,6 +1608,7 @@ slices of their own.
 | Daemons           | one per plugin that needs one, never shared                   |
 | Telemetry         | always on; the plugin and user choose the sinks               |
 | Files             | `.files([folder])`: crate, user and trusted project layers    |
+| Store backends    | OpenDAL, plus `libsql` and a JSONL log; SQLite by default     |
 | Sandbox           | `nono` behind `Launcher`, in its own binary                   |
 | Extensions        | one `Extension` trait; modules inside sdk, extensions outside |
 | CLI framework     | incur, inside `sdk`; dependency approved                      |
@@ -1596,6 +1630,12 @@ slices of their own.
 - Whether a remote daemon gets a project layer, sent by the local adapter with
   each call.
 - Whether `store` also holds an action's replay record.
+- Whether OpenDAL's `d1` service runs inside a Worker, or the Worker uses
+  workers-rs's own D1 binding.
+- Whether the Luau runtime compiles to `wasm32-unknown-unknown`, which a
+  plugin hosted on Cloudflare Workers needs.
+- How a plugin hosted on Workers meets the sandbox requirement: the isolate,
+  with grants enforced on `fetch`.
 - Signed plugins and their keys.
 - Whether tools derive incur's `Schema` instead of `schemars::JsonSchema`:
   incur's commands take its own derive, so one plugin would otherwise carry
