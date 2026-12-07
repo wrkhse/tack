@@ -51,7 +51,7 @@ fn call_write_file(command: std::process::Command, path: &Path) -> Value {
         command,
         &[
             json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
-                "name": "write-file",
+                "name": "write_file",
                 "arguments": {"path": path, "content": "hi"},
             }}),
         ],
@@ -167,5 +167,6 @@ fn listing_tools_starts_no_worker() {
         &[json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})],
     );
 
-    assert_eq!(responses[1]["result"]["tools"][0]["name"], "write-file");
+    let tools = responses[1]["result"]["tools"].as_array().map(Vec::len);
+    assert_eq!(tools, Some(6), "{}", responses[1]);
 }

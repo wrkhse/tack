@@ -1,0 +1,136 @@
+//! Codex reads plugins from marketplaces: the plugin's own local marketplace,
+//! in its config folder, added and installed with Codex's `plugin` commands so
+//! Codex keeps its own config and cache.
+
+use std::path::Path;
+use std::process::Stdio;
+use std::time::Duration;
+
+use serde_json::json;
+use tokio::process::Command;
+
+use super::{Plan, Row, failed, files, pretty};
+
+/// How long one `codex` command may run.
+const TIMEOUT: Duration = Duration::from_secs(60);
+
+pub async fn install(plan: &Plan<'_>) -> Result<Vec<Row>, incur::Error> {
+    let root = plan.folder();
+    let name = plan.manifest.name;
+    let plugin = root.join("plugins").join(name);
+    let mut rows = Vec::new();
+
+    rows.extend(files::write(
+        &root.join(".agents/plugins/marketplace.json"),
+        &pretty(&json!({
+            "name": marketplace(plan),
+            "interface": { "displayName": format!("tack: {name}") },
+            "plugins": [{
+                "name": name,
+                "source": { "source": "local", "path": format!("./plugins/{name}") },
+                "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+                "category": "Developer Tools",
+            }],
+        })),
+    )?);
+    rows.extend(files::write(
+        &plugin.join(".codex-plugin/plugin.json"),
+        &pretty(&json!({
+            "name": name,
+            "version": plan.version(),
+            "description": plan.description(),
+            "mcpServers": "./.mcp.json",
+            "interface": { "displayName": name, "shortDescription": plan.description() },
+        })),
+    )?);
+    // Codex starts MCP servers with a reduced environment: pass on what
+    // locates the grants, so the server sees the grants the user's shell does.
+    let mut servers = plan.servers();
+    if let Some(server) = servers.get_mut(name) {
+        server["env_vars"] = json!(["HOME", "XDG_CONFIG_HOME"]);
+    }
+    rows.extend(files::write(
+        &plugin.join(".mcp.json"),
+        &pretty(&json!({ "mcpServers": servers })),
+    )?);
+
+    // Codex caches a plugin by version: drop an earlier install first.
+    let _ = codex(plan, &["plugin", "remove", &id(plan)]).await;
+    let _ = codex(
+        plan,
+        &["plugin", "marketplace", "remove", &marketplace(plan)],
+    )
+    .await;
+    let root = root.display().to_string();
+    rows.push(
+        codex(plan, &["plugin", "marketplace", "add", &root])
+            .await
+            .map_err(|e| failed(&e))?,
+    );
+    rows.push(
+        codex(plan, &["plugin", "add", &id(plan)])
+            .await
+            .map_err(|e| failed(&e))?,
+    );
+
+    Ok(rows)
+}
+
+pub async fn uninstall(plan: &Plan<'_>) -> Result<Vec<Row>, incur::Error> {
+    let root = plan.folder();
+    let plugin = root.join("plugins").join(plan.manifest.name);
+    let mut rows = Vec::new();
+
+    // A plugin Codex no longer has is not an error: the files still go.
+    let (id, marketplace) = (id(plan), marketplace(plan));
+    let commands: [&[&str]; 2] = [
+        &["plugin", "remove", &id],
+        &["plugin", "marketplace", "remove", &marketplace],
+    ];
+    for args in commands {
+        rows.push(codex(plan, args).await.unwrap_or_else(|reason| Row {
+            action: "skipped",
+            path: reason,
+        }));
+    }
+    rows.extend(files::remove(&plugin.join(".mcp.json"), &root)?);
+    rows.extend(files::remove(
+        &plugin.join(".codex-plugin/plugin.json"),
+        &root,
+    )?);
+    rows.extend(files::remove(
+        &root.join(".agents/plugins/marketplace.json"),
+        &root,
+    )?);
+
+    Ok(rows)
+}
+
+fn marketplace(plan: &Plan<'_>) -> String {
+    format!("tack-{}", plan.manifest.name)
+}
+
+fn id(plan: &Plan<'_>) -> String {
+    format!("{}@{}", plan.manifest.name, marketplace(plan))
+}
+
+/// Runs `codex args` with the caller's environment, so `CODEX_HOME` chooses
+/// the Codex home.
+async fn codex(plan: &Plan<'_>, args: &[&str]) -> Result<Row, String> {
+    let line = format!("codex {}", args.join(" "));
+    let run = Command::new(plan.codex)
+        .args(args)
+        .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    let out = tokio::time::timeout(TIMEOUT, run)
+        .await
+        .map_err(|_| format!("{line}: no answer within {}s", TIMEOUT.as_secs()))?
+        .map_err(|error| format!("{line}: {error}"))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("{line}: {} {}", out.status, stderr.trim()));
+    }
+
+    Ok(Row::new("ran", Path::new(&line)))
+}

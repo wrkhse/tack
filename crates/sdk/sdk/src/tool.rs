@@ -30,6 +30,7 @@ pub struct Tool {
     name: &'static str,
     needs: Vec<Need>,
     description: Option<&'static str>,
+    schema: fn() -> Type,
     handler: Handler,
     front: Front,
 }
@@ -52,13 +53,17 @@ impl Tool {
             Err(error) => Box::pin(future::ready(Err(CallError::Args(error.to_string())))),
         });
         let front: Front = Box::new(move |forward| {
-            Command::new().run(move |c: Context<(), Raw<A>>| forward(name, c.options.value))
+            Command::new().run(move |c: Context<(), Raw<A>>| {
+                let call = forward(name, c.options.value);
+                async move { call.await.map(|content| content.as_text().to_owned()) }
+            })
         });
 
         Self {
             name,
             needs: Vec::new(),
             description: None,
+            schema: A::schema,
             handler,
             front,
         }
@@ -82,6 +87,18 @@ impl Tool {
     #[must_use]
     pub const fn name(&self) -> &'static str {
         self.name
+    }
+
+    /// The tool's description.
+    #[must_use]
+    pub const fn description(&self) -> Option<&'static str> {
+        self.description
+    }
+
+    /// The JSON Schema of the tool's arguments, as MCP `tools/list` gives it.
+    #[must_use]
+    pub fn input_schema(&self) -> Value {
+        incur::schema::json_schema(&(self.schema)())
     }
 
     /// What the tool needs.
@@ -109,9 +126,10 @@ impl Tool {
 
     /// The tool as an incur command whose calls go to `forward`. The command
     /// checks arguments against the tool's schema; the handler never runs here.
+    /// Over MCP it is named as the tool is, in snake case.
     #[must_use]
     pub fn into_command(self, forward: Forward) -> Command {
-        let command = (self.front)(forward);
+        let command = (self.front)(forward).mcp(incur::mcp::Tool::new().name(self.name));
         match self.description {
             Some(description) => command.description(description),
             None => command,

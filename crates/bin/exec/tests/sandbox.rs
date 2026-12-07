@@ -136,7 +136,7 @@ fn fs_outcome(target: &str, result: io::Result<()>) -> String {
         Ok(()) => "ok".to_owned(),
         Err(error) => match Deny::fs(target, &error) {
             deny @ Deny::FsDenied { .. } => deny.to_string(),
-            Deny::FsFailed { .. } => format!("error {error}"),
+            Deny::FsFailed { .. } | Deny::Invalid { .. } => format!("error {error}"),
         },
     }
 }

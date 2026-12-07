@@ -105,10 +105,27 @@ fn help_names_the_plugin_and_its_tools() {
         stdout.contains("Usage: filesystem <command>"),
         "stdout: {stdout}"
     );
-    assert!(
-        stdout.contains("  write-file  Create a file, or overwrite one\n")
-            && stdout
-                .contains("  grant       List granted folders; --read and --write grant more\n"),
-        "stdout: {stdout}"
-    );
+    let lists = |command: &str, description: &str| {
+        stdout
+            .lines()
+            .any(|line| line.trim_start().strip_prefix(command).map(str::trim) == Some(description))
+    };
+    for (command, description) in [
+        ("write-file", "Create a file, or overwrite one"),
+        (
+            "grant",
+            "List granted folders; --read and --write grant more",
+        ),
+        ("skills", "Agent skills for the plugin's tools"),
+        (
+            "install",
+            "Install the granted tools as a native plugin in opencode, claude, codex or pi",
+        ),
+        (
+            "uninstall",
+            "Remove the native plugin from opencode, claude, codex or pi",
+        ),
+    ] {
+        assert!(lists(command, description), "{command}: {stdout}");
+    }
 }

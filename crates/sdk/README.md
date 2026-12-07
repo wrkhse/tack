@@ -3,11 +3,11 @@
 The Rust SDK a tack plugin is written with. A plugin imports it through the
 `tack` facade (`crates/tack`).
 
-| Crate     | Package              | Role                                                                          |
-| --------- | -------------------- | ----------------------------------------------------------------------------- |
-| `sdk/`    | `tack_plugin`        | `plugin()`, `tool!`, `Tool`, `Cx` with `cx.fs()`, `tack::Path`, `Isolation`   |
-| `cli/`    | `tack_plugin_cli`    | serves a `Plugin` as an incur CLI and `--mcp`, and runs each call in a worker |
-| `grants/` | `tack_plugin_grants` | `grants.toml`: the folders a user granted, read with hostile-file checks      |
+| Crate     | Package              | Role                                                                                               |
+| --------- | -------------------- | -------------------------------------------------------------------------------------------------- |
+| `sdk/`    | `tack_plugin`        | `plugin()`, `tool!`, `Tool`, `Cx` with `cx.fs()`, `tack::Path`, `Isolation`                        |
+| `cli/`    | `tack_plugin_cli`    | serves a `Plugin` as an incur CLI and `--mcp`, runs each call in a worker; `skills add`, `install` |
+| `grants/` | `tack_plugin_grants` | `grants.toml`: the folders a user granted, read with hostile-file checks                           |
 
 `Need`, `Deny` and `Content` live in `crates/core` (`tack_core`). The sandbox a
 plugin registers lives in `crates/extensions/sandbox`.
@@ -49,9 +49,24 @@ fn main() -> Result<(), tack::ServeError> {
   the argument struct's own doc comment is not used (incur's `Schema` derive
   drops it), while each field's doc comment describes its flag.
 - `--mcp` serves every tool over stdio MCP with direct discovery: each is
-  listed by its command name with its full input schema. A result's text is
-  its `Content` as JSON (`{"text":"wrote …"}`), as incur serializes it; a deny is a
-  tool result with `isError` and `_meta.error.code` set to the deny's code.
+  listed by its tool name (`write_file`, as Anthropic's reference server
+  names it) with its full input schema. A result's text is the tool's text as
+  a JSON string (`"wrote …"`), since incur serializes every command's output
+  as JSON; a deny is a tool result with `isError` and `_meta.error.code` set
+  to the deny's code. On the CLI the text prints as is.
+- A camelCase argument (`#[serde(rename_all = "camelCase")]`) is a kebab-case
+  flag: `excludePatterns` is `--exclude-patterns`. A list of objects, such as
+  `edit_file`'s `edits`, cannot be given as flags; that tool is for MCP and
+  native plugins.
+- `skills add` writes one Agent Skill per granted tool,
+  `<plugin>-<command>/SKILL.md`, to `~/.agents/skills` (Codex, OpenCode, Pi)
+  and Claude Code's `skills` folder (`$CLAUDE_CONFIG_DIR` or `~/.claude`);
+  each names the binary by its absolute path. `skills add --remove` deletes
+  the folders whose `SKILL.md` it wrote.
+- `install <harness>` and `uninstall <harness>` make the granted tools
+  native in `opencode`, `claude`, `codex` or `pi`. See
+  [cli/src/install/README.md](cli/src/install/README.md).
+- `grant`, `skills`, `install` and `uninstall` are not served over `--mcp`.
 - Two tools with one name fail `build` with
   `BuildError::DuplicateTool`, which names the tool, before anything is
   served. A plugin that registered no sandbox fails with
