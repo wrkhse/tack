@@ -1,0 +1,190 @@
+//! `tack build <plugin> --target mcp`: the plugin becomes one binary with
+//! `tack-exec` beside it, and the built binary confines its writes.
+
+#![cfg(test)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let dir = std::env::temp_dir().join(format!(
+            "tack-build-mcp-{name}-{}-{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).expect("scratch folder");
+        Self(fs::canonicalize(&dir).expect("canonical scratch"))
+    }
+
+    /// A copy of `tack` alone in its own folder, so nothing sits beside it.
+    fn lone_tack(&self) -> PathBuf {
+        let bin = self.0.join("bin");
+        fs::create_dir_all(&bin).expect("bin folder");
+        let tack = bin.join("tack");
+        fs::copy(env!("CARGO_BIN_EXE_tack"), &tack).expect("copy tack");
+        tack
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn all(out: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    )
+}
+
+fn fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../fixtures/filesystem")
+}
+
+/// `tack-exec` built in a target folder of its own, so this test never
+/// races another for the workspace's uplifted binaries.
+fn tack_exec(scratch: &Scratch) -> PathBuf {
+    let target = scratch.0.join("exec-target");
+    let out = Command::new(env!("CARGO"))
+        .args(["build", "--quiet", "-p", "tack-exec", "--target-dir"])
+        .arg(&target)
+        .output()
+        .expect("run cargo build");
+    assert!(out.status.success(), "building tack-exec: {}", all(&out));
+    target.join("debug")
+}
+
+/// `PATH` with `folder` first, keeping the toolchain cargo needs.
+fn with_first(folder: &Path) -> std::ffi::OsString {
+    let rest = std::env::var_os("PATH").unwrap_or_default();
+    let folders = std::iter::once(folder.to_path_buf()).chain(std::env::split_paths(&rest));
+    std::env::join_paths(folders).expect("a PATH")
+}
+
+#[test]
+fn a_plugin_builds_into_one_binary_that_refuses_an_ungranted_write() {
+    let scratch = Scratch::new("filesystem");
+    let exec_dir = tack_exec(&scratch);
+    let dist = scratch.0.join("dist");
+
+    let out = Command::new(scratch.lone_tack())
+        .arg("build")
+        .arg(fixture())
+        .args(["--target", "mcp", "--out"])
+        .arg(&dist)
+        .env("PATH", with_first(&exec_dir))
+        .env("CARGO", env!("CARGO"))
+        .output()
+        .expect("run tack build");
+    assert!(out.status.success(), "tack build failed: {}", all(&out));
+
+    let printed = String::from_utf8_lossy(&out.stdout);
+    let filesystem = dist.join("filesystem");
+    assert_eq!(
+        printed.lines().collect::<Vec<_>>(),
+        [
+            filesystem.display().to_string(),
+            dist.join("tack-exec").display().to_string()
+        ]
+    );
+
+    let home = scratch.0.join("home");
+    let work = scratch.0.join("work");
+    let other = scratch.0.join("other");
+    for folder in [&home, &work, &other] {
+        fs::create_dir_all(folder).expect("folder");
+    }
+    let run = |args: &[&str]| {
+        Command::new(&filesystem)
+            .args(args)
+            .env("HOME", &home)
+            .env_remove("XDG_CONFIG_HOME")
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .expect("run filesystem")
+    };
+
+    let granted = run(&["grant", "--write", work.to_str().expect("utf-8")]);
+    assert!(granted.status.success(), "grant failed: {}", all(&granted));
+
+    let inside = work.join("a.md");
+    let wrote = run(&[
+        "write-file",
+        "--path",
+        inside.to_str().expect("utf-8"),
+        "--content",
+        "hi",
+    ]);
+    assert!(wrote.status.success(), "write failed: {}", all(&wrote));
+    assert_eq!(fs::read_to_string(&inside).expect("written"), "hi");
+
+    let outside = other.join("a.md");
+    let refused = run(&[
+        "write-file",
+        "--path",
+        outside.to_str().expect("utf-8"),
+        "--content",
+        "hi",
+    ]);
+    assert!(!refused.status.success(), "write outside succeeded");
+    assert!(
+        all(&refused).contains("fs_denied"),
+        "no fs_denied: {}",
+        all(&refused)
+    );
+    assert!(!outside.exists(), "the refused file exists");
+}
+
+#[test]
+fn without_tack_exec_the_build_fails_by_name_and_writes_nothing() {
+    let scratch = Scratch::new("no-exec");
+    let dist = scratch.0.join("dist");
+
+    let out = Command::new(scratch.lone_tack())
+        .arg("build")
+        .arg(fixture())
+        .args(["--target", "mcp", "--out"])
+        .arg(&dist)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run tack build");
+
+    assert_eq!(out.status.code(), Some(1), "{}", all(&out));
+    assert!(
+        all(&out).contains("tack_exec_missing:tack-exec is not beside"),
+        "{}",
+        all(&out)
+    );
+    assert!(!dist.exists());
+}
+
+#[test]
+fn a_folder_without_cargo_toml_is_refused_by_name() {
+    let scratch = Scratch::new("not-rust");
+    let tack = scratch.lone_tack();
+    fs::write(scratch.0.join("bin/tack-exec"), "").expect("tack-exec stand-in");
+    let dist = scratch.0.join("dist");
+
+    let out = Command::new(tack)
+        .arg("build")
+        .arg(scratch.0.join("bin"))
+        .args(["--target", "mcp", "--out"])
+        .arg(&dist)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run tack build");
+
+    assert_eq!(out.status.code(), Some(1), "{}", all(&out));
+    assert!(all(&out).contains("not_a_rust_plugin:"), "{}", all(&out));
+    assert!(!dist.exists());
+}

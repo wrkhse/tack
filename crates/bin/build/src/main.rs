@@ -3,7 +3,9 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use tack_cli::{BuildError, BuildOptions, build, build_claude, build_codex, build_pi};
+use tack_cli::{
+    BuildError, BuildOptions, build, build_claude, build_codex, build_mcp, build_pi, locate_exec,
+};
 
 const MAX_TIMEOUT_MS: u64 = 60_000;
 
@@ -19,6 +21,7 @@ enum Target {
     Claude,
     Pi,
     Codex,
+    Mcp,
 }
 
 struct BuildArgs<'a> {
@@ -33,6 +36,7 @@ fn parse_target(value: &str) -> Result<Target, CliError> {
         "claude" => Ok(Target::Claude),
         "pi" => Ok(Target::Pi),
         "codex" => Ok(Target::Codex),
+        "mcp" => Ok(Target::Mcp),
         _ => Err(CliError::Usage(format!("unknown target {value}"))),
     }
 }
@@ -118,6 +122,13 @@ fn run_build(
 
             build_codex(plugin_dir, out, &codex_home)
         }
+        Target::Mcp => {
+            let tack = std::env::current_exe().map_err(BuildError::Io)?;
+            let exec = locate_exec(&tack, env("PATH").as_deref())?;
+            let cargo = env("CARGO").unwrap_or_else(|| "cargo".into());
+
+            build_mcp(plugin_dir, out, &exec, &cargo)
+        }
     }
 }
 
@@ -155,7 +166,7 @@ fn main() {
                 eprintln!("tack: {message}");
                 eprintln!(
                     "usage: tack [--version | build <plugin-dir> --out <dist-dir> \
-                     [--target opencode|claude|pi|codex] \
+                     [--target opencode|claude|pi|codex|mcp] \
                      [--call-timeout-ms <n>] [--start-timeout-ms <n>]]"
                 );
                 std::process::exit(2);
@@ -340,6 +351,10 @@ mod tests {
         let (out, target, _) = parsed_with_target(&["--target", "claude", "--out", "/dist"]);
         assert_eq!(out, "/dist");
         assert_eq!(target, Target::Claude);
+        assert_eq!(
+            parsed_with_target(&["--out", "/dist", "--target", "mcp"]).1,
+            Target::Mcp
+        );
         assert_eq!(
             parsed_with_target(&["--out", "/dist", "--target", "pi"]).1,
             Target::Pi
