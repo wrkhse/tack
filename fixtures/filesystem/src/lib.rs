@@ -2,6 +2,7 @@
 
 use serde::Deserialize;
 use tack::Need::FsWrite;
+use tack::sandbox::sandbox;
 use tack::{Content, Cx, Deny, Plugin, Schema, plugin, tool};
 
 /// The filesystem plugin's definition.
@@ -13,6 +14,7 @@ pub fn definition() -> Plugin {
         .tools([tool!(write_file)
             .describe("Create a file, or overwrite one")
             .needs([FsWrite])])
+        .register(sandbox())
 }
 
 /// The arguments of `write_file`.

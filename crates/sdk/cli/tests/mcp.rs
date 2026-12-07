@@ -4,6 +4,8 @@ use std::collections::VecDeque;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
+mod support;
+
 use futures_core::Stream;
 use incur::{Io, Schema};
 use serde::Deserialize;
@@ -42,10 +44,12 @@ fn tools_list_names_each_granted_tool_with_its_description() {
     })
     .expect("an absolute home");
     let cli = tack_plugin_cli::cli(
-        plugin("filesystem").tools([
-            tool!(read_text_file).describe("Read a file as UTF-8 text"),
-            tool!(write_file).needs([Need::FsWrite]),
-        ]),
+        plugin("filesystem")
+            .tools([
+                tool!(read_text_file).describe("Read a file as UTF-8 text"),
+                tool!(write_file).needs([Need::FsWrite]),
+            ])
+            .register(support::Refuse),
         &file,
     )
     .expect("a valid plugin");

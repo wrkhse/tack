@@ -3,22 +3,25 @@
 The Rust SDK a tack plugin is written with. A plugin imports it through the
 `tack` facade (`crates/tack`).
 
-| Crate     | Package              | Role                                                                     |
-| --------- | -------------------- | ------------------------------------------------------------------------ |
-| `sdk/`    | `tack_plugin`        | `plugin()`, `tool!`, `Tool`, `Cx` with `cx.fs()`, `tack::Path`           |
-| `cli/`    | `tack_plugin_cli`    | serves a `Plugin` as an incur CLI and `--mcp`, one per tool              |
-| `grants/` | `tack_plugin_grants` | `grants.toml`: the folders a user granted, read with hostile-file checks |
+| Crate     | Package              | Role                                                                          |
+| --------- | -------------------- | ----------------------------------------------------------------------------- |
+| `sdk/`    | `tack_plugin`        | `plugin()`, `tool!`, `Tool`, `Cx` with `cx.fs()`, `tack::Path`, `Isolation`   |
+| `cli/`    | `tack_plugin_cli`    | serves a `Plugin` as an incur CLI and `--mcp`, and runs each call in a worker |
+| `grants/` | `tack_plugin_grants` | `grants.toml`: the folders a user granted, read with hostile-file checks      |
 
-`Need`, `Deny` and `Content` live in `crates/core` (`tack_core`).
+`Need`, `Deny` and `Content` live in `crates/core` (`tack_core`). The sandbox a
+plugin registers lives in `crates/extensions/sandbox`.
 
 ```mermaid
 flowchart LR
-    D["definition()<br/>plugin + tool!"] -->|"into_tools: duplicate names fail"| C["tack_plugin_cli::cli<br/>incur Cli"]
+    D["definition()<br/>plugin + tool! + register(sandbox())"] -->|"build: duplicate names<br/>or no sandbox fail"| C["front: tack_plugin_cli::cli<br/>incur Cli, unsandboxed"]
     G["grants.toml"] -->|"tools whose needs are granted"| C
-    C -->|"write-file --path --content"| H["tool handler<br/>with Cx"]
-    C -->|"--mcp: tools/call write-file"| H
-    H -->|"cx.fs().write"| OS["operating system"]
-    OS -->|"PermissionDenied → fs_denied path"| H
+    C -->|"write-file --path --content<br/>or --mcp tools/call"| C
+    C -->|"Isolation::command<br/>tack-exec policy filesystem --tack-worker"| W["worker<br/>tool handler with Cx"]
+    C -->|"one JSON request line"| W
+    W -->|"cx.fs().write"| OS["macOS Seatbelt<br/>Linux Landlock"]
+    OS -->|"PermissionDenied → fs_denied path"| W
+    W -->|"one JSON reply line"| C
 ```
 
 ```rust,ignore
@@ -29,7 +32,10 @@ pub fn definition() -> Plugin {
         .tools([tool!(write_file)
             .describe("Create a file, or overwrite one")
             .needs([FsWrite])])
+        .register(sandbox())
 }
+
+// with .register(sandbox()) on the plugin above
 
 fn main() -> Result<(), tack::ServeError> {
     tack::serve(definition())
@@ -46,9 +52,23 @@ fn main() -> Result<(), tack::ServeError> {
   listed by its command name with its full input schema. A result's text is
   its `Content` as JSON (`{"text":"wrote …"}`), as incur serializes it; a deny is a
   tool result with `isError` and `_meta.error.code` set to the deny's code.
-- Two tools with one name fail `into_tools` with
+- Two tools with one name fail `build` with
   `BuildError::DuplicateTool`, which names the tool, before anything is
-  served.
+  served. A plugin that registered no sandbox fails with
+  `BuildError::MissingSandbox`: `missing sandbox: add .register(sandbox())`.
+- The binary is two processes. The front (the CLI and `--mcp`) parses and
+  checks arguments against each tool's schema and holds the grants; it never
+  runs a handler. Each call starts the binary again as a worker,
+  `<binary> --tack-worker`, through the registered `Isolation` (for
+  `sandbox()`, under `tack-exec` with a policy built from `grants.toml`).
+- The worker reads one request line, `{"tool":"write_file","args":{…}}`, and
+  writes one reply line, `{"ok":{"text":…}}` or
+  `{"err":{"code":…,"message":…}}`. Each line is at most 16 MiB, at most four
+  workers run at once, and a call settles on the reply, on the worker exiting
+  without one (`worker_failed`), or after 60 seconds, which kills the worker.
+- A worker that cannot start is named: `tack_exec_missing` when `tack-exec`
+  is neither beside the binary nor on `PATH`, `sandbox_policy` when a granted
+  folder is refused, `worker_spawn` when the process cannot start.
 - `version` is what `--version` and MCP `initialize` report.
 - A tool is a command, and an MCP tool, only when the grants meet its needs:
   `FsWrite` needs a write folder, `FsRead` any folder. Otherwise it is not
@@ -57,4 +77,5 @@ fn main() -> Result<(), tack::ServeError> {
   folders. It is not served over `--mcp`, so an agent cannot widen its own
   grants. See [grants/README.md](grants/README.md).
 - `cx.fs()` does not check access itself: the operating system decides, and
-  `PermissionDenied` becomes the deny `fs_denied <path>`.
+  `PermissionDenied` becomes the deny `fs_denied <path>` (`Deny::fs`, the
+  one mapping, in `tack_core`).

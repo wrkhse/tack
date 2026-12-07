@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
 use serde_json::{Value, json};
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub struct Scratch(pub PathBuf);
@@ -37,7 +38,14 @@ impl Scratch {
 
     /// The built `filesystem` binary, with this scratch folder's home.
     pub fn filesystem(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_filesystem"));
+        self.run(env!("CARGO_BIN_EXE_filesystem").as_ref())
+    }
+
+    /// `binary` with this scratch folder's home, and `tack-exec` built
+    /// beside the workspace's `filesystem`.
+    pub fn run(&self, binary: &std::path::Path) -> Command {
+        tack_exec();
+        let mut command = Command::new(binary);
         command
             .env("HOME", self.home())
             .env_remove("XDG_CONFIG_HOME");
@@ -62,6 +70,33 @@ impl Scratch {
     }
 }
 
+/// Builds `tack-exec` into the target folder that holds `filesystem`, once
+/// per test binary: the plugin finds it beside itself. `cargo test
+/// --workspace` has built it already; `cargo test -p filesystem` has not.
+pub fn tack_exec() {
+    static BUILT: OnceLock<()> = OnceLock::new();
+
+    BUILT.get_or_init(|| {
+        let binary = PathBuf::from(env!("CARGO_BIN_EXE_filesystem"));
+        let profile = binary.parent().expect("profile folder");
+        let target = profile.parent().expect("target folder");
+        let name = profile.file_name().expect("profile name");
+        let profile = if name == "debug" {
+            "dev".as_ref()
+        } else {
+            name
+        };
+        let out = Command::new(env!("CARGO"))
+            .args(["build", "--quiet", "-p", "tack-exec", "--profile"])
+            .arg(profile)
+            .arg("--target-dir")
+            .arg(target)
+            .output()
+            .expect("run cargo build");
+        assert!(out.status.success(), "building tack-exec: {}", all(&out));
+    });
+}
+
 /// Standard output and error, as text.
 pub fn all(out: &Output) -> String {
     format!(
@@ -81,8 +116,12 @@ impl Drop for Scratch {
 /// Sends `initialize`, `notifications/initialized` and `requests` (ids from 2),
 /// closes stdin, and returns every response by id order.
 pub fn session(scratch: &Scratch, requests: &[Value]) -> Vec<Value> {
-    let mut child = scratch
-        .filesystem()
+    session_with(scratch.filesystem(), requests)
+}
+
+/// `session` with `command` as the plugin.
+pub fn session_with(mut command: Command, requests: &[Value]) -> Vec<Value> {
+    let mut child = command
         .arg("--mcp")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

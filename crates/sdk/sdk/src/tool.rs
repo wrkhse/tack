@@ -1,16 +1,37 @@
-use std::future::Future;
+use std::fmt;
+use std::future::{self, Future};
+use std::marker::PhantomData;
+use std::pin::Pin;
+use std::sync::Arc;
 
+use incur::schema::Type;
 use incur::{Command, Context, Schema};
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer};
+use serde_json::Value;
 use tack_core::{Content, Deny, Need};
 
 use crate::Cx;
+
+/// A boxed future that can move between threads.
+pub type Pending<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+
+/// Sends one call, the tool's name and its arguments as JSON, to where the
+/// tool's code runs, and returns its result.
+pub type Forward =
+    Arc<dyn Fn(&'static str, Value) -> Pending<Result<Content, incur::Error>> + Send + Sync>;
+
+type Handler = Box<dyn Fn(Value, Cx) -> Pending<Result<Content, CallError>> + Send + Sync>;
+
+type Front = Box<dyn FnOnce(Forward) -> Command + Send + Sync>;
 
 /// One tool of a plugin: its name, what it needs, and its handler.
 pub struct Tool {
     name: &'static str,
     needs: Vec<Need>,
-    command: Command,
+    description: Option<&'static str>,
+    handler: Handler,
+    front: Front,
 }
 
 impl Tool {
@@ -23,14 +44,23 @@ impl Tool {
         F: Fn(A, Cx) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<Content, Deny>> + Send + 'static,
     {
-        let command = Command::new().run(move |c: Context<(), A>| {
-            let call = handler(c.options, Cx::new());
-            async move { call.await.map_err(|deny| incur_error(&deny)) }
+        let handler: Handler = Box::new(move |args, cx| match serde_json::from_value::<A>(args) {
+            Ok(args) => {
+                let call = handler(args, cx);
+                Box::pin(async move { call.await.map_err(CallError::Deny) })
+            }
+            Err(error) => Box::pin(future::ready(Err(CallError::Args(error.to_string())))),
         });
+        let front: Front = Box::new(move |forward| {
+            Command::new().run(move |c: Context<(), Raw<A>>| forward(name, c.options.value))
+        });
+
         Self {
             name,
             needs: Vec::new(),
-            command,
+            description: None,
+            handler,
+            front,
         }
     }
 
@@ -43,8 +73,8 @@ impl Tool {
 
     /// Describes the tool for its help and its agents.
     #[must_use]
-    pub fn describe(mut self, description: &'static str) -> Self {
-        self.command = self.command.description(description);
+    pub const fn describe(mut self, description: &'static str) -> Self {
+        self.description = Some(description);
         self
     }
 
@@ -66,15 +96,80 @@ impl Tool {
         self.name.replace('_', "-")
     }
 
-    /// The tool as an incur command.
+    /// Runs the handler with `args` as JSON. Only a worker calls this: the
+    /// front sends calls through its command's `Forward`.
+    ///
+    /// # Errors
+    ///
+    /// `CallError::Args` when `args` do not fit the tool, and the handler's
+    /// deny.
+    pub fn call(&self, args: Value, cx: Cx) -> Pending<Result<Content, CallError>> {
+        (self.handler)(args, cx)
+    }
+
+    /// The tool as an incur command whose calls go to `forward`. The command
+    /// checks arguments against the tool's schema; the handler never runs here.
     #[must_use]
-    pub fn into_command(self) -> Command {
-        self.command
+    pub fn into_command(self, forward: Forward) -> Command {
+        let command = (self.front)(forward);
+        match self.description {
+            Some(description) => command.description(description),
+            None => command,
+        }
     }
 }
 
-fn incur_error(deny: &Deny) -> incur::Error {
-    incur::Error::new(deny.code(), deny.to_string())
+/// Why a worker's call did not return content.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CallError {
+    /// The arguments do not fit the tool.
+    Args(String),
+    /// The handler refused.
+    Deny(Deny),
+}
+
+impl CallError {
+    /// The machine-readable name of the error.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::Args(_) => "invalid_args",
+            Self::Deny(deny) => deny.code(),
+        }
+    }
+}
+
+impl fmt::Display for CallError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Args(reason) => write!(f, "invalid_args {reason}"),
+            Self::Deny(deny) => deny.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for CallError {}
+
+/// A tool's arguments kept as JSON, with the schema of `A`: the front checks
+/// them and forwards them untouched.
+struct Raw<A> {
+    value: Value,
+    args: PhantomData<fn() -> A>,
+}
+
+impl<A: Schema> Schema for Raw<A> {
+    fn schema() -> Type {
+        A::schema()
+    }
+}
+
+impl<'de, A> Deserialize<'de> for Raw<A> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self {
+            value: Value::deserialize(deserializer)?,
+            args: PhantomData,
+        })
+    }
 }
 
 /// A tool named after its handler function: `tool!(write_file)`.

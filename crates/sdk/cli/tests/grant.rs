@@ -9,6 +9,8 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
+mod support;
+
 use futures_core::Stream;
 use serde_json::{Value, json};
 use tack_plugin::{BuildError, plugin};
@@ -47,7 +49,8 @@ impl Home {
 
     /// Runs `p <args> --json`; returns its code and output.
     fn run(&self, args: &[&str]) -> (i32, String) {
-        let cli = tack_plugin_cli::cli(plugin("p"), &self.file()).expect("a valid plugin");
+        let cli = tack_plugin_cli::cli(plugin("p").register(support::Refuse), &self.file())
+            .expect("a valid plugin");
         let mut command_line: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
         command_line.push("--json".to_owned());
         let mut stdin = NoInput(VecDeque::new());
@@ -135,4 +138,6 @@ fn serve_errors_show_their_named_cause() {
     assert_eq!(format!("{build:?}"), "duplicate tool `write_file`");
     assert_eq!(grants.to_string(), "grant_owner");
     assert_eq!(format!("{grants:?}"), "grant_owner");
+    let worker = ServeError::Worker("broken pipe".to_owned());
+    assert_eq!(worker.to_string(), "worker_failed broken pipe");
 }
