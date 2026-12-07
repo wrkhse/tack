@@ -562,12 +562,12 @@ Each module's builder has its own methods.
 
 ### `Extension`
 
-Inside `sdk`, the CLI, MCP, skills and telemetry are modules: internal parts
-wired directly, with no trait between them. Anything outside the `sdk` crate
-is an extension: tack's optional crates (`daemon`, `store` and the rest) and
-third-party crates alike. `.register` takes an `Extension`, and an extension
-adds its CLI commands through `Commands`, a seam owned by `sdk`, so no
-extension imports incur.
+One trait, `Extension`, is implemented by `sdk`'s own parts and by every
+crate outside it. The names differ by where the code lives: inside `sdk`, the
+CLI, MCP, skills and telemetry are called modules; outside it, tack's optional
+crates (`daemon`, `store` and the rest) and third-party crates are called
+extensions. `.register` takes an `Extension`, and each adds its CLI commands
+through `Commands`, a seam owned by `sdk`, so none imports incur.
 
 ```rust
 impl Extension for Daemon {
@@ -1077,25 +1077,25 @@ Each slice ends in a behaviour that runs through its real boundary.
 
 ## Decided
 
-| Choice            | Decision                                                    |
-| ----------------- | ----------------------------------------------------------- |
-| Plugin definition | a Rust value; scripts hold logic only                       |
-| Tools             | `tool!(f)` values, named after the function                 |
-| Context           | one `Cx` per call; module methods behind features           |
-| Hooks             | the handler's payload type names its hook                   |
-| Needs             | a `Need` enum; the user grants where                        |
-| Grants            | `~/.config/<plugin>/grants.toml`, written by the CLI        |
-| CLI               | each plugin's binary; tack's own CLI only builds            |
-| CLI pattern       | no arguments lists, arguments set, `--remove` undoes        |
-| Daemons           | one per plugin that needs one, never shared                 |
-| Telemetry         | always on; the plugin and user choose the sinks             |
-| Files             | shipped, user and trusted project layers                    |
-| Sandbox           | `nono` behind `Launcher`, in its own binary                 |
-| Extensions        | `Extension` for crates outside sdk; sdk's parts are modules |
-| CLI framework     | incur, inside `sdk` (spiked; dependency approved?)          |
-| MCP               | an adapter from S1; every tool listed by name               |
-| Skills            | generated from tools by `skills add`, in `sdk`              |
-| Missing sandbox   | the build fails unless `sandbox().unsandboxed()`            |
+| Choice            | Decision                                                      |
+| ----------------- | ------------------------------------------------------------- |
+| Plugin definition | a Rust value; scripts hold logic only                         |
+| Tools             | `tool!(f)` values, named after the function                   |
+| Context           | one `Cx` per call; module methods behind features             |
+| Hooks             | the handler's payload type names its hook                     |
+| Needs             | a `Need` enum; the user grants where                          |
+| Grants            | `~/.config/<plugin>/grants.toml`, written by the CLI          |
+| CLI               | each plugin's binary; tack's own CLI only builds              |
+| CLI pattern       | no arguments lists, arguments set, `--remove` undoes          |
+| Daemons           | one per plugin that needs one, never shared                   |
+| Telemetry         | always on; the plugin and user choose the sinks               |
+| Files             | shipped, user and trusted project layers                      |
+| Sandbox           | `nono` behind `Launcher`, in its own binary                   |
+| Extensions        | one `Extension` trait; modules inside sdk, extensions outside |
+| CLI framework     | incur, inside `sdk` (spiked; dependency approved?)            |
+| MCP               | an adapter from S1; every tool listed by name                 |
+| Skills            | generated from tools by `skills add`, in `sdk`                |
+| Missing sandbox   | the build fails unless `sandbox().unsandboxed()`              |
 
 ## Open questions
 
