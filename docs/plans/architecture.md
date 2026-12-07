@@ -271,7 +271,7 @@ The user's and project's roots are always `~/.config/<plugin>/` and
   folder, so a user's `rules/my-check.luau` runs beside `rules/steer.luau`.
 - **Data files** with the same path merge by key: tables merge deeply, a list
   replaces the list below it, and a key set to `null` removes it. The crate's
-  `level = "warn"` from the crate under a user's `level = "deny"` reads as `"deny"`, and
+  `level = "warn"` under a user's `level = "deny"` reads as `"deny"`, and
   every other key keeps the crate's value. The `data` extension merges them;
   tack only orders the layers.
 
@@ -926,7 +926,7 @@ return sourcefed.source({
 ```
 
 A user adds a source by saving `~/.config/sourcefed/sources/linear.luau`, and
-the next poll uses it. A file with a shipped source's name replaces that
+the next poll uses it. A file with a built-in source's name replaces that
 source. Its first request to `api.linear.app` asks for the host, as Asking
 for a grant shows.
 
