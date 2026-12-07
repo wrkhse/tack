@@ -3,13 +3,18 @@ members = [
   "crates/protocol",
   "crates/luau",
   "crates/daemon",
-  "crates/sdk",
+  "crates/sdk-old",
   "adapters/opencode",
   "adapters/claude",
   "adapters/pi",
   "adapters/codex",
   "crates/cli",
   "crates/hook",
+  "crates/core",
+  "crates/sdk/sdk",
+  "crates/sdk/cli",
+  "crates/tack",
+  "fixtures/filesystem",
 ]
 resolver = "3"
 

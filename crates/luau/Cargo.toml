@@ -14,7 +14,7 @@ name = "tack_luau"
 mlua = { workspace = true, features = ["send"] }
 serde.workspace = true
 serde_json.workspace = true
-tack_sdk = { path = "../sdk" }
+tack_sdk = { path = "../sdk-old" }
 
 [lints]
 workspace = true

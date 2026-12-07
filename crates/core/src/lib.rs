@@ -1,0 +1,74 @@
+//! The frame every tack plugin shares: what a tool needs, how a call is
+//! refused, and what a call returns.
+
+use std::fmt;
+
+use serde::Serialize;
+
+/// A capability a tool needs before it may run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Need {
+    /// Reads files inside granted folders.
+    FsRead,
+    /// Writes files inside granted folders.
+    FsWrite,
+}
+
+/// A named refusal: why a call did not do what it was asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Deny {
+    /// The operating system refused access to the path.
+    FsDenied {
+        /// The path as the caller gave it.
+        path: String,
+    },
+    /// The file operation failed for a reason other than access.
+    FsFailed {
+        /// The path as the caller gave it.
+        path: String,
+        /// The operating system's description of the failure.
+        reason: String,
+    },
+}
+
+impl Deny {
+    /// The machine-readable name of the refusal.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::FsDenied { .. } => "fs_denied",
+            Self::FsFailed { .. } => "fs_failed",
+        }
+    }
+}
+
+impl fmt::Display for Deny {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::FsDenied { path } => write!(f, "fs_denied {path}"),
+            Self::FsFailed { path, reason } => write!(f, "fs_failed {path}: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for Deny {}
+
+/// What a successful call returns to its caller.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Content {
+    text: String,
+}
+
+impl Content {
+    /// Plain text content.
+    #[must_use]
+    pub fn text(text: impl Into<String>) -> Self {
+        Self { text: text.into() }
+    }
+
+    /// The text this content carries.
+    #[must_use]
+    pub fn as_text(&self) -> &str {
+        &self.text
+    }
+}

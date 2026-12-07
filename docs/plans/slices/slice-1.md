@@ -427,7 +427,7 @@ fn version_error(id: u64, version: u32) -> Reply;
 `toolBefore`. `state_dir_from` prefers `TACK_STATE_DIR`, then
 `XDG_STATE_HOME/tack`, then `HOME/.local/state/tack`.
 
-**SDK.** `crates/sdk/tack.d.luau` declares the table a plugin returns and
+**SDK.** `crates/sdk-old/tack.d.luau` declares the table a plugin returns and
 the helpers Rust passes to each hook and tool call:
 
 ```lua
@@ -482,7 +482,7 @@ return {
 }
 ```
 
-`crates/sdk/tack.d.luau` declares that shape under `--!strict`:
+`crates/sdk-old/tack.d.luau` declares that shape under `--!strict`:
 
 ```lua
 export type Content = { kind: string, text: string }
@@ -511,5 +511,5 @@ A passing build or a unit test alone is not the proof.
   Bounding the command text length and discouraging nested or unbounded
   patterns in plugin review is one mitigation.
 
-- `luau-analyze` over `crates/sdk/tack.d.luau` is not yet wired into CI because
+- `luau-analyze` over `crates/sdk-old/tack.d.luau` is not yet wired into CI because
   the tool is not installed in the pinned environment.
