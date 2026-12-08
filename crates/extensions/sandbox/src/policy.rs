@@ -302,15 +302,13 @@ mod tests {
         }
     }
 
-    fn temp() -> Option<PathBuf> {
-        env::temp_dir().canonicalize().ok()
+    fn temp() -> PathBuf {
+        env::temp_dir().canonicalize().expect("a temp folder")
     }
 
     #[test]
     fn a_read_grant_reads_and_a_write_grant_also_reads() {
-        let (Some(read), Some(write)) = (temp(), env::current_dir().ok()) else {
-            return;
-        };
+        let (read, write) = (temp(), env::current_dir().expect("a working folder"));
         let caps = policy(vec![read.clone()], vec![write.clone()], Network::Blocked)
             .to_capability_set()
             .ok();
@@ -346,7 +344,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn a_grant_under_private_also_names_its_root_alias_on_macos() {
-        let Some(real) = temp() else { return };
+        let real = temp();
         let alias = seatbelt_alias(&real);
         let caps = policy(Vec::new(), vec![real.clone()], Network::Blocked)
             .to_capability_set()
