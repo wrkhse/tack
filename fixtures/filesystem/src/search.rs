@@ -271,6 +271,24 @@ mod tests {
 
         assert_eq!(scratch.names(&below), ["a.md", "b.md"]);
         assert_eq!(below.skipped, 1);
+        let args = SearchFiles {
+            path: tack::Path::from(scratch.0.clone()),
+            pattern: "**/*.md".to_owned(),
+            exclude_patterns: None,
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime");
+        let reply = runtime
+            .block_on(search_files(args, Cx::new()))
+            .expect("search");
+        assert!(
+            reply
+                .as_text()
+                .ends_with("b.md\n(1 folders below could not be read)"),
+            "{}",
+            reply.as_text()
+        );
         assert!(
             matches!(root, Err(Deny::FsDenied { .. })),
             "{:?}",
