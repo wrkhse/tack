@@ -115,7 +115,7 @@ def formula(release, sums):
         "  end",
         "",
         "  def install",
-        '    bin.install "tack", "tack-daemon", "tack-hook"',
+        '    bin.install "tack", "tack-daemon", "tack-hook", "tack-exec"',
         "  end",
         "",
         "  test do",
