@@ -225,8 +225,16 @@ struct ElfHeader {
 /// ELF, is not ELF64, or declares no program headers.
 fn read_elf_header(file: &mut File, path: &Path) -> Result<Option<ElfHeader>, PolicyError> {
     let mut magic = [0_u8; 4];
-    if file.read_exact(&mut magic).is_err() {
-        return Ok(None);
+    match file.read_exact(&mut magic) {
+        Ok(()) => {}
+        // A file shorter than the magic is not ELF; any other failure is.
+        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
+        Err(source) => {
+            return Err(PolicyError::InterpreterIo {
+                path: path.to_path_buf(),
+                source,
+            });
+        }
     }
     if magic != ELF_MAGIC {
         return Ok(None);
