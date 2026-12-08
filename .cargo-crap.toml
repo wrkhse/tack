@@ -11,3 +11,11 @@ exclude = [
   "crates/sdk/cli/src/install/tests.rs",
   "crates/sdk/cli/src/testing.rs",
 ]
+
+# Structural signals (nesting, lines, bumps, bool-ops, stubs, panics). With
+# --baseline, --fail-regression fails when a gated signal (the default set:
+# nesting, bumps, bool-ops, stubs) rises on an existing function, and when a
+# new function has a stub or panic site. No [signals.limits]: cargo-crap
+# calibrates no Rust ceilings, so none are invented here.
+[signals]
+enabled = true
