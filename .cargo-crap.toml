@@ -1,0 +1,12 @@
+# cargo-crap's settings for `cargo crap --workspace`; see CONTRIBUTING.md.
+# The threshold is the default, 30.
+
+# These files are `#[cfg(test)]` modules declared from their parent file.
+# cargo-crap skips `#[cfg(test)]` code only when it sits in the same file,
+# and test code is not scored.
+exclude = [
+  "adapters/codex/src/home/tests.rs",
+  "crates/luau/src/sandbox/tests.rs",
+  "crates/sdk/cli/src/install/tests.rs",
+  "crates/sdk/cli/src/testing.rs",
+]

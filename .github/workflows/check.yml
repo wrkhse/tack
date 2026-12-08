@@ -93,6 +93,69 @@ jobs:
           -p tack_core -p tack_sandbox -p tack-exec -p tack_plugin
           -p tack_plugin_cli -p tack_plugin_grants -p filesystem
 
+  # Scores each function's complexity against its line coverage (CRAP) and
+  # compares the scores with crap-baseline.json. A score that rises, or a new
+  # function above the threshold of 30, fails the job. The report artifact is
+  # the next baseline; CONTRIBUTING.md says when and how to replace it.
+  crap:
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.100
+          components: llvm-tools
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: crap-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.3
+      # install-action verifies each release archive against its pinned SHA-256.
+      - uses: taiki-e/install-action@4a76afe23f9e08d2d9550fb56e556444e8611d21 # v2
+        with:
+          tool: cargo-llvm-cov@0.9.4,cargo-crap@0.11.0
+      # A sandboxed worker may not write its coverage profile, so a test that
+      # reads its stderr fails under instrumentation alone. The rust job gates
+      # the tests; this run keeps going and reports what was covered.
+      - run: >-
+          cargo llvm-cov --workspace --locked --ignore-run-fail
+          --lcov --output-path lcov.info
+        env:
+          TACK_REQUIRE_NODE: "1"
+      - name: Write the report
+        run: >-
+          cargo crap --workspace --lcov lcov.info
+          --format json --sort file --all-rows --output crap-report.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crap-report
+          path: crap-report.json
+          if-no-files-found: error
+      - name: Compare with the baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cargo crap --workspace --lcov lcov.info \
+            --baseline crap-baseline.json --fail-regression
+
+          cargo crap --workspace --lcov lcov.info --baseline crap-baseline.json \
+            --format json --output "$RUNNER_TEMP/crap-delta.json"
+          new=$(jq -r '.entries[] | select(.status == "new" and .crap > 30)
+            | "\(.crap) \(.function) \(.file):\(.line)"' "$RUNNER_TEMP/crap-delta.json")
+          if [ -n "$new" ]; then
+            echo "::error::new functions above CRAP 30"
+            echo "$new"
+            exit 1
+          fi
+
   # Runs each bounded-I/O transport test 50 times, one exact test per command,
   # when dispatched with stress_tests=bounded-io. Any failed run fails the job.
   stress-repros:
