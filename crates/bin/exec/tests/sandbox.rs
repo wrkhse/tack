@@ -16,7 +16,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use tack_core::Deny;
-use tack_sandbox::{Grants, LaunchError, Launcher, Network, Policy};
+use tack_core::Grants;
+use tack_sandbox::{LaunchError, Launcher, Network, Policy};
 
 const DEADLINE: Duration = Duration::from_secs(15);
 
@@ -256,10 +257,8 @@ impl Scratch {
 
     fn policy(&self) -> io::Result<Policy> {
         Ok(Policy {
-            grants: Grants {
-                read: vec![self.reference.clone()],
-                write: vec![self.work.clone()],
-            },
+            grants: Grants::new([self.reference.clone()].into(), [self.work.clone()].into())
+                .map_err(io::Error::other)?,
             network: Network::Blocked,
             executable: env::current_exe()?,
         })

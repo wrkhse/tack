@@ -1,6 +1,8 @@
 use std::fmt;
 use std::io::ErrorKind;
 
+use tack_core::GrantRule;
+
 /// Why grants could not be located, loaded, given or saved.
 ///
 /// `Display` starts with a stable name (`grant_symlink`, `grant_owner`,
@@ -16,12 +18,10 @@ pub enum GrantError {
     /// `grants.toml` or its folder is not owned by this user, or is writable
     /// by group or other.
     Owner,
-    /// A bound was exceeded.
-    Limit { cause: &'static str, limit: usize },
+    /// A grant breaks a folder rule or a bound.
+    Rule(GrantRule),
     /// `grants.toml` is not one well-formed grants document.
     Parse { reason: String },
-    /// A granted folder is not an absolute, plain path to a folder.
-    Folder { cause: &'static str, path: String },
     /// Reading or writing the file failed for another reason.
     Io { kind: ErrorKind },
 }
@@ -35,9 +35,8 @@ impl GrantError {
             Self::PluginName { .. } => "grant_plugin_name",
             Self::Symlink => "grant_symlink",
             Self::Owner => "grant_owner",
-            Self::Limit { .. } => "grant_limit",
+            Self::Rule(rule) => rule.code(),
             Self::Parse { .. } => "grant_parse",
-            Self::Folder { cause, .. } => cause,
             Self::Io { .. } => "grant_io",
         }
     }
@@ -50,15 +49,20 @@ impl fmt::Display for GrantError {
         match self {
             Self::NoHome | Self::Symlink | Self::Owner => f.write_str(code),
             Self::PluginName { name } => write!(f, "{code} {name:?}"),
-            Self::Limit { cause, limit } => write!(f, "{code} {cause} {limit}"),
+            Self::Rule(rule) => rule.fmt(f),
             Self::Parse { reason } => write!(f, "{code}: {reason}"),
-            Self::Folder { path, .. } => write!(f, "{code} {path}"),
             Self::Io { kind } => write!(f, "{code}:{kind:?}"),
         }
     }
 }
 
 impl std::error::Error for GrantError {}
+
+impl From<GrantRule> for GrantError {
+    fn from(rule: GrantRule) -> Self {
+        Self::Rule(rule)
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -77,10 +81,10 @@ mod tests {
             (GrantError::Symlink, "grant_symlink"),
             (GrantError::Owner, "grant_owner"),
             (
-                GrantError::Limit {
+                GrantError::Rule(GrantRule::Limit {
                     cause: "path",
                     limit: 9,
-                },
+                }),
                 "grant_limit path 9",
             ),
             (
@@ -90,10 +94,10 @@ mod tests {
                 "grant_parse: bad",
             ),
             (
-                GrantError::Folder {
-                    cause: "grant_missing",
-                    path: "/x".to_owned(),
-                },
+                GrantError::Rule(GrantRule::folder(
+                    "grant_missing",
+                    std::path::Path::new("/x"),
+                )),
                 "grant_missing /x",
             ),
             (

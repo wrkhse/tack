@@ -5,9 +5,9 @@ use std::process::Command;
 
 use incur::Schema;
 use serde::Deserialize;
+use tack_core::Grants;
 use tack_core::{Content, Deny, Need};
 use tack_plugin::{BuildError, Cx, Isolation, IsolationError, plugin, tool};
-use tack_plugin_grants::Grants;
 
 #[derive(Deserialize, Schema)]
 struct Noop {}

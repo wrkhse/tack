@@ -16,12 +16,12 @@ flowchart LR
     W -->|"EPERM / EACCES"| D["tack_core::Deny::fs<br/>fs_denied &lt;path&gt;"]
 ```
 
-| Module         | What it holds                                                                                            |
-| -------------- | -------------------------------------------------------------------------------------------------------- |
-| `policy.rs`    | `Grants` (`read`, `write`), `Network` (`Blocked` or `ProxyOnly(port)`), `Policy` and `to_capability_set` |
-| `extension.rs` | `sandbox()`, `Sandbox` (the SDK's `Isolation`) and `locate`, which finds `tack-exec`                     |
-| `launcher.rs`  | `Launcher`: checks a policy and builds the `tack-exec` command                                           |
-| `loader.rs`    | Linux only: the ELF dynamic loader and multiarch library folders a dynamically linked worker needs       |
+| Module         | What it holds                                                                                                    |
+| -------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `policy.rs`    | `tack_core::Grants` as the folders, `Network` (`Blocked` or `ProxyOnly(port)`), `Policy` and `to_capability_set` |
+| `extension.rs` | `sandbox()`, `Sandbox` (the core's `Isolation`) and `locate`, which finds `tack-exec`                            |
+| `launcher.rs`  | `Launcher`: checks a policy and builds the `tack-exec` command                                                   |
+| `loader.rs`    | Linux only: the ELF dynamic loader and multiarch library folders a dynamically linked worker needs               |
 
 - A write grant is read and write; a read grant is read only.
 - Every path must be absolute and exist; nono canonicalizes it. On macOS a grant under
@@ -29,17 +29,18 @@ flowchart LR
   or `/etc/…`, so Seatbelt allows both spellings: `$TMPDIR` is `/var/folders/…`.
 - `tack-exec` is found beside the plugin binary, else on `PATH`; otherwise a call fails
   with `tack_exec_missing`.
-- The `plugin` feature (default) holds `sandbox()`; `tack-exec` builds without it, so its
-  binary carries only the policy and nono.
+- The crate depends on `tack_core` and nono alone, never on an SDK crate: a plugin
+  registers `sandbox()` through the core's `Isolation` contract.
 - The worker may execute only `Policy::executable`; `tack-exec` refuses any other program.
 - `ProxyOnly` on a Linux kernel without Landlock network rules (ABI v4) is refused by `tack-exec`: the seccomp fallback needs a supervisor an exec'd worker does not have.
 
 ```rust
 use tack_core::Deny;
-use tack_sandbox::{Grants, Launcher, Network, Policy};
+use tack_core::Grants;
+use tack_sandbox::{Launcher, Network, Policy};
 
 let policy = Policy {
-    grants: Grants { read: vec!["/home/me/reference".into()], write: vec!["/home/me/work".into()] },
+    grants: Grants::new(["/home/me/reference".into()].into(), ["/home/me/work".into()].into())?,
     network: Network::Blocked,
     executable: "/usr/local/bin/filesystem-worker".into(),
 };

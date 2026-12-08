@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
@@ -5,8 +6,11 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use rustix::process::geteuid;
+use serde::Deserialize;
 
-use crate::{GrantError, Grants};
+use tack_core::{GrantRule, Grants};
+
+use crate::GrantError;
 
 /// Maximum bytes read from `grants.toml`, sized for the folder bounds.
 pub const MAX_FILE_BYTES: usize = 1024 * 1024;
@@ -129,7 +133,7 @@ impl GrantsFile {
     ///
     /// # Errors
     ///
-    /// Any error of `load` or `Grants::give`, and `grant_io` when the file
+    /// Any error of `load` or of resolving a folder, and `grant_io` when the file
     /// cannot be written.
     pub fn give(&self, read: &[String], write: &[String]) -> Result<Grants, GrantError> {
         DirBuilder::new()
@@ -138,8 +142,7 @@ impl GrantsFile {
             .create(&self.folder)
             .map_err(|error| io_error(&error))?;
 
-        let mut grants = self.load()?;
-        grants.give(&self.home, read, write)?;
+        let grants = crate::grants::give(&self.load()?, &self.home, read, write)?;
         self.save(&grants)?;
 
         Ok(grants)
@@ -180,10 +183,10 @@ fn owned(meta: &fs::Metadata) -> Result<(), GrantError> {
 }
 
 fn read_bounded(file: fs::File) -> Result<String, GrantError> {
-    let limit = GrantError::Limit {
+    let limit = GrantError::Rule(GrantRule::Limit {
         cause: "file_bytes",
         limit: MAX_FILE_BYTES,
-    };
+    });
     let cap = u64::try_from(MAX_FILE_BYTES.saturating_add(1)).map_err(|_| limit.clone())?;
     let mut bytes = Vec::new();
 
@@ -200,13 +203,22 @@ fn read_bounded(file: fs::File) -> Result<String, GrantError> {
     })
 }
 
+/// `grants.toml` as written, before its folders are checked.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Document {
+    #[serde(default)]
+    read: BTreeSet<PathBuf>,
+    #[serde(default)]
+    write: BTreeSet<PathBuf>,
+}
+
 fn parse(text: &str) -> Result<Grants, GrantError> {
-    let grants: Grants = toml::from_str(text).map_err(|error| GrantError::Parse {
+    let document: Document = toml::from_str(text).map_err(|error| GrantError::Parse {
         reason: error.message().to_owned(),
     })?;
 
-    grants.check()?;
-    Ok(grants)
+    Ok(Grants::new(document.read, document.write)?)
 }
 
 fn io_error(error: &io::Error) -> GrantError {
@@ -269,17 +281,17 @@ mod tests {
 
         assert_eq!(
             parse(&format!("read = [{}]", many.join(","))),
-            Err(GrantError::Limit {
+            Err(GrantError::Rule(GrantRule::Limit {
                 cause: "read",
                 limit: crate::MAX_FOLDERS
-            })
+            }))
         );
         assert_eq!(
             parse(&format!("write = [{}]", many.join(","))),
-            Err(GrantError::Limit {
+            Err(GrantError::Rule(GrantRule::Limit {
                 cause: "write",
                 limit: crate::MAX_FOLDERS
-            })
+            }))
         );
         assert!(
             parse(&format!(
@@ -290,10 +302,10 @@ mod tests {
         );
         assert_eq!(
             parse(&format!("read = [\"{long}\"]")),
-            Err(GrantError::Limit {
+            Err(GrantError::Rule(GrantRule::Limit {
                 cause: "path",
                 limit: crate::MAX_PATH_BYTES
-            })
+            }))
         );
         assert_eq!(MAX_FILE_BYTES, 1_048_576);
     }
@@ -355,10 +367,10 @@ mod tests {
         assert_eq!(at, Ok(Grants::default()));
         assert_eq!(
             over,
-            Err(GrantError::Limit {
+            Err(GrantError::Rule(GrantRule::Limit {
                 cause: "file_bytes",
                 limit: MAX_FILE_BYTES
-            })
+            }))
         );
     }
 

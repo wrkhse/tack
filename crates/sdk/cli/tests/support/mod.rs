@@ -6,8 +6,8 @@
 use std::path::Path;
 use std::process::Command;
 
+use tack_core::Grants;
 use tack_plugin::{Isolation, IsolationError};
-use tack_plugin_grants::Grants;
 
 /// A worker that is a shell script, so a test controls its reply.
 pub struct Script(pub &'static str);

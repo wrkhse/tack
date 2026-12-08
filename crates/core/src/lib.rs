@@ -1,9 +1,16 @@
-//! The frame every tack plugin shares: what a tool needs, how a call is
-//! refused, and what a call returns.
+//! The frame every tack plugin shares: what a tool needs, the folders a user
+//! grants, where a tool's code runs, how a call is refused, and what a call
+//! returns.
+
+mod grants;
+mod isolation;
 
 use std::{fmt, io};
 
 use serde::Serialize;
+
+pub use grants::{GrantRule, Grants, MAX_FOLDERS, MAX_PATH_BYTES};
+pub use isolation::{Isolation, IsolationError};
 
 /// A capability a tool needs before it may run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -1,7 +1,9 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use crate::{Isolation, Tool};
+use tack_core::Isolation;
+
+use crate::Tool;
 
 /// Starts a plugin named `name`.
 #[must_use]
