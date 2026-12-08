@@ -253,7 +253,7 @@ each registered module.
 let call = cx.call();
 
 // The merged files; see Files.
-let rule: Rule = cx.files().get("rules/pnpm-only")?;
+let models: Models = cx.files().get("models/tiers")?;
 
 // Runs a hook the plugin defines.
 cx.hook(EventBefore { monitor, event }).await?;
@@ -306,11 +306,12 @@ The user's and project's roots are always `~/.config/<plugin>/` and
 
 - **Scripts** are identified by their path in the folder. A later layer
   replaces a script only at the same path; scripts with other names add to the
-  folder, so a user's `rules/my-check.luau` runs beside `rules/steer.luau`.
+  folder, so a user's `rules/my-check.luau` runs beside `rules/pnpm.luau`.
 - **Config files** with the same path merge by key: tables merge deeply, a list
-  replaces the list below it, and a key set to `null` removes it. The crate's
-  `level = "warn"` under a user's `level = "deny"` reads as `"deny"`, and
-  every other key keeps the crate's value. `sdk`'s `config` module merges them;
+  replaces the list below it, and a key set to `null` removes it. In
+  Chauffeur's `models/tiers.toml`, the crate's `timeout_ms = 2000` under a
+  user's `timeout_ms = 5000` reads as `5000`, and every other key keeps the
+  crate's value. `sdk`'s `config` module merges them;
   tack only orders the layers.
 
 tack reads no file's meaning. It hands each file to the runtime registered for
@@ -327,14 +328,14 @@ let files = cx.files();
 let names = files.list("rules/")?;
 
 // A config file's value as a type.
-let rule: Rule = files.get("rules/pnpm-only")?;
+let models: Models = files.get("models/tiers")?;
 
 // A script, called by function name with an input.
-let verdict = files.code("rules/steer.luau")?.call("check", &call).await?;
+let verdict = files.code("rules/pnpm.luau")?.call("check", &call).await?;
 
 // Which layer a file, or a config file's key, came from: crate, user or project.
-let layer = files.layer("rules/pnpm-only")?;
-let level = files.layer_of("rules/pnpm-only", "level")?;
+let layer = files.layer("rules/pnpm.luau")?;
+let timeout = files.layer_of("models/tiers", "timeout_ms")?;
 ```
 
 The plugin's tack code reads the files and passes their contents to the
