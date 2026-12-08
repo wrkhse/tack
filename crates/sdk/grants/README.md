@@ -4,11 +4,11 @@ The folders a user granted a plugin, kept in its config folder and written by
 its `grant` command. The CLI serves only the tools these grants allow, and the
 sandbox (`crates/extensions/sandbox`) confines the worker to them.
 
-| Module      | Holds                                                                    |
-| ----------- | ------------------------------------------------------------------------ |
-| `grants.rs` | `give`: resolves `~` and symlinks, adds folders to `tack_core::Grants`   |
-| `file.rs`   | `GrantsFile`: where `grants.toml` is, `load` with hostile checks, `give` |
-| `error.rs`  | `GrantError`, each with a stable name such as `grant_symlink`            |
+| Module      | Holds                                                                            |
+| ----------- | -------------------------------------------------------------------------------- |
+| `grants.rs` | `give` and `take`: resolve `~` and symlinks, add or remove folders               |
+| `file.rs`   | `GrantsFile`: where `grants.toml` is, `load` with hostile checks, `give`, `take` |
+| `error.rs`  | `GrantError`, each with a stable name such as `grant_symlink`                    |
 
 ```mermaid
 flowchart LR
@@ -47,6 +47,8 @@ write = ["/Users/me/work"]
   `grant_parent`), at most 4096 bytes, and 64 per list. `give` expands a
   leading `~`, resolves symlinks, and requires an existing folder
   (`grant_missing`, `grant_not_folder`).
+- **Removing:** `grant --write ~/work --remove` takes away what the same
+  arguments gave. A folder that no longer exists is matched as written.
 - **Writing** creates the folder `0700`, writes `0600` beside the file and
   renames over it, so a reader never sees half a file.
 - **Takes effect** when the plugin next starts: tools are chosen as it loads.

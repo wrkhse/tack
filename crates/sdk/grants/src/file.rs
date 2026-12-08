@@ -157,6 +157,22 @@ impl GrantsFile {
         Ok(grants)
     }
 
+    /// Takes folders away from the grants and saves them, as
+    /// `grant --read --write --remove`.
+    ///
+    /// # Errors
+    ///
+    /// Any error of `load`, a folder rule the arguments break, and
+    /// `grant_io` when the file cannot be written.
+    pub fn take(&self, read: &[String], write: &[String]) -> Result<Grants, GrantError> {
+        let grants = crate::grants::take(&self.load()?, &self.home, read, write)?;
+        if self.path().exists() {
+            self.save(&grants)?;
+        }
+
+        Ok(grants)
+    }
+
     // Writes beside the file, then renames over it, so a reader sees the old
     // grants or the new ones and never a part.
     fn save(&self, grants: &Grants) -> Result<(), GrantError> {
