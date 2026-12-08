@@ -45,8 +45,17 @@ fn duplicate_tool_fails_the_build_by_name() {
     let Err(error) = result else {
         panic!("a duplicate tool must not build");
     };
-    assert_eq!(error, BuildError::DuplicateTool("write_file"));
-    assert_eq!(error.to_string(), "duplicate tool `write_file`");
+    assert_eq!(
+        error,
+        BuildError::DuplicateTool {
+            plugin: "filesystem",
+            tool: "write_file"
+        }
+    );
+    assert_eq!(
+        error.to_string(),
+        "filesystem: tool write_file declared twice"
+    );
 }
 
 #[test]
@@ -58,10 +67,15 @@ fn a_plugin_without_a_sandbox_fails_the_build_by_name() {
     let Err(error) = result else {
         panic!("a plugin without a sandbox must not build");
     };
-    assert_eq!(error, BuildError::MissingSandbox);
+    assert_eq!(
+        error,
+        BuildError::MissingSandbox {
+            plugin: "filesystem"
+        }
+    );
     assert_eq!(
         error.to_string(),
-        "missing sandbox: add `.register(sandbox())`"
+        "filesystem: missing sandbox: add `.register(sandbox())`"
     );
 }
 

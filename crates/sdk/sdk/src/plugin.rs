@@ -80,13 +80,20 @@ impl Plugin {
     /// # Errors
     ///
     /// `BuildError::DuplicateTool` names the first tool declared twice, and
-    /// `BuildError::MissingSandbox` a plugin that registered no isolation.
+    /// `BuildError::MissingSandbox` a plugin that registered no isolation;
+    /// each names the plugin.
     pub fn build(self) -> Result<Built, BuildError> {
+        let plugin = self.name;
         let mut seen = HashSet::new();
         if let Some(tool) = self.tools.iter().find(|tool| !seen.insert(tool.name())) {
-            return Err(BuildError::DuplicateTool(tool.name()));
+            return Err(BuildError::DuplicateTool {
+                plugin,
+                tool: tool.name(),
+            });
         }
-        let isolation = self.isolation.ok_or(BuildError::MissingSandbox)?;
+        let isolation = self
+            .isolation
+            .ok_or(BuildError::MissingSandbox { plugin })?;
 
         Ok(Built {
             tools: self.tools,
@@ -106,17 +113,24 @@ pub struct Built {
 /// A plugin definition that cannot be built.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BuildError {
-    /// Two tools share a name.
-    DuplicateTool(&'static str),
-    /// No isolation was registered, so tool code would run unconfined.
-    MissingSandbox,
+    /// Two tools of `plugin` share a name.
+    DuplicateTool {
+        plugin: &'static str,
+        tool: &'static str,
+    },
+    /// `plugin` registered no isolation, so tool code would run unconfined.
+    MissingSandbox { plugin: &'static str },
 }
 
 impl fmt::Display for BuildError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::DuplicateTool(name) => write!(f, "duplicate tool `{name}`"),
-            Self::MissingSandbox => f.write_str("missing sandbox: add `.register(sandbox())`"),
+            Self::DuplicateTool { plugin, tool } => {
+                write!(f, "{plugin}: tool {tool} declared twice")
+            }
+            Self::MissingSandbox { plugin } => {
+                write!(f, "{plugin}: missing sandbox: add `.register(sandbox())`")
+            }
         }
     }
 }

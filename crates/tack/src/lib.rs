@@ -6,7 +6,7 @@ pub use tack_plugin::{
     BuildError, Built, CallError, Cx, Entry, Fs, Isolation, IsolationError, Kind, Path, Plugin,
     Tool, plugin, tool,
 };
-pub use tack_plugin_cli::{ServeError, cli, serve};
+pub use tack_plugin_cli::{CHECK_FLAG, ServeError, cli, serve};
 pub use tack_plugin_grants::{GrantError, Grants, GrantsFile};
 
 /// The sandbox each call runs in: `.register(sandbox())`.

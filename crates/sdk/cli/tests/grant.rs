@@ -131,11 +131,14 @@ fn a_refused_grant_carries_its_code_and_message() {
 
 #[test]
 fn serve_errors_show_their_named_cause() {
-    let build = ServeError::Build(BuildError::DuplicateTool("write_file"));
+    let build = ServeError::Build(BuildError::DuplicateTool {
+        plugin: "p",
+        tool: "write_file",
+    });
     let grants = ServeError::Grants(GrantError::Owner);
 
-    assert_eq!(build.to_string(), "duplicate tool `write_file`");
-    assert_eq!(format!("{build:?}"), "duplicate tool `write_file`");
+    assert_eq!(build.to_string(), "p: tool write_file declared twice");
+    assert_eq!(format!("{build:?}"), "p: tool write_file declared twice");
     assert_eq!(grants.to_string(), "grant_owner");
     assert_eq!(format!("{grants:?}"), "grant_owner");
     let worker = ServeError::Worker("broken pipe".to_owned());

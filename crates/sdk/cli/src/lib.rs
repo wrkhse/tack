@@ -25,6 +25,10 @@ use manifest::{Homes, Manifest, ToolInfo};
 
 pub use worker::{CALL_TIMEOUT, MAX_MESSAGE, MAX_WORKERS, WORKER_FLAG};
 
+/// The argument that only checks the definition: `tack build` runs the
+/// built plugin with it, and a failed check exits 1 naming the problem.
+pub const CHECK_FLAG: &str = "--tack-check";
+
 /// The plugin as a CLI, with `grant`, `skills`, `install`, `uninstall` and
 /// its granted tools.
 ///
@@ -90,7 +94,8 @@ fn binary() -> Result<PathBuf, incur::Error> {
 
 /// Runs the plugin with the process arguments, then exits with its code.
 ///
-/// Started with `WORKER_FLAG`, it is a worker: it runs one call from
+/// Started with `CHECK_FLAG`, it checks the definition and exits. Started
+/// with `WORKER_FLAG`, it is a worker: it runs one call from
 /// standard input and replies on standard output. Otherwise it is the CLI,
 /// with the grants in its config folder.
 ///
@@ -98,10 +103,12 @@ fn binary() -> Result<PathBuf, incur::Error> {
 ///
 /// The `ServeError`, before anything runs.
 pub fn serve(plugin: Plugin) -> Result<(), ServeError> {
-    if std::env::args_os()
-        .nth(1)
-        .is_some_and(|arg| arg == WORKER_FLAG)
-    {
+    let first = std::env::args_os().nth(1);
+    if first.as_deref().is_some_and(|arg| arg == CHECK_FLAG) {
+        plugin.build()?;
+        return Ok(());
+    }
+    if first.is_some_and(|arg| arg == WORKER_FLAG) {
         let Built { tools, .. } = plugin.build()?;
         return worker::serve(&tools, io::stdin().lock(), io::stdout().lock())
             .map_err(|error| ServeError::Worker(error.to_string()));
