@@ -22,8 +22,12 @@ pub enum GrantError {
     Rule(GrantRule),
     /// `grants.toml` is not one well-formed grants document.
     Parse { reason: String },
-    /// Reading or writing the file failed for another reason.
-    Io { kind: ErrorKind },
+    /// Reading, writing or resolving `path` failed for another reason.
+    Io {
+        path: String,
+        kind: ErrorKind,
+        reason: String,
+    },
 }
 
 impl GrantError {
@@ -51,12 +55,24 @@ impl fmt::Display for GrantError {
             Self::PluginName { name } => write!(f, "{code} {name:?}"),
             Self::Rule(rule) => rule.fmt(f),
             Self::Parse { reason } => write!(f, "{code}: {reason}"),
-            Self::Io { kind } => write!(f, "{code}:{kind:?}"),
+            Self::Io { path, reason, .. } => write!(f, "{code} {path}: {reason}"),
         }
     }
 }
 
 impl std::error::Error for GrantError {}
+
+impl GrantError {
+    /// The I/O `error` met at `path`.
+    #[must_use]
+    pub fn io(path: &std::path::Path, error: &std::io::Error) -> Self {
+        Self::Io {
+            path: path.display().to_string(),
+            kind: error.kind(),
+            reason: error.to_string(),
+        }
+    }
+}
 
 impl From<GrantRule> for GrantError {
     fn from(rule: GrantRule) -> Self {
@@ -102,9 +118,11 @@ mod tests {
             ),
             (
                 GrantError::Io {
+                    path: "/x".to_owned(),
                     kind: ErrorKind::Other,
+                    reason: "broken".to_owned(),
                 },
-                "grant_io:Other",
+                "grant_io /x: broken",
             ),
         ];
 

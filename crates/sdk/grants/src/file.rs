@@ -104,7 +104,7 @@ impl GrantsFile {
         match fs::metadata(&self.folder) {
             Ok(meta) => owned(&meta)?,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Grants::default()),
-            Err(error) => return Err(io_error(&error)),
+            Err(error) => return Err(GrantError::io(&self.folder, &error)),
         }
 
         let file = match OpenOptions::new()
@@ -114,17 +114,19 @@ impl GrantsFile {
         {
             Ok(file) => file,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Grants::default()),
-            Err(error) => return Err(open_error(&error)),
+            Err(error) => return Err(open_error(&self.path(), &error)),
         };
 
-        let meta = file.metadata().map_err(|error| io_error(&error))?;
+        let meta = file
+            .metadata()
+            .map_err(|error| GrantError::io(&self.path(), &error))?;
 
         if !meta.file_type().is_file() {
             return Err(GrantError::Symlink);
         }
 
         owned(&meta)?;
-        parse(&read_bounded(file)?)
+        parse(&read_bounded(file, &self.path())?)
     }
 
     /// Adds folders to the grants and saves them, as `grant --read --write`.
@@ -138,7 +140,7 @@ impl GrantsFile {
             .recursive(true)
             .mode(0o700)
             .create(&self.folder)
-            .map_err(|error| io_error(&error))?;
+            .map_err(|error| GrantError::io(&self.folder, &error))?;
 
         let grants = crate::grants::give(&self.load()?, &self.home, read, write)?;
         self.save(&grants)?;
@@ -163,12 +165,12 @@ impl GrantsFile {
             .create_new(true)
             .mode(0o600)
             .open(&staged)
-            .map_err(|error| io_error(&error))?;
+            .map_err(|error| GrantError::io(&staged, &error))?;
 
         file.write_all(text.as_bytes())
             .and_then(|()| file.sync_all())
             .and_then(|()| fs::rename(&staged, self.path()))
-            .map_err(|error| io_error(&error))
+            .map_err(|error| GrantError::io(&self.path(), &error))
     }
 }
 
@@ -180,7 +182,7 @@ fn owned(meta: &fs::Metadata) -> Result<(), GrantError> {
     Ok(())
 }
 
-fn read_bounded(file: fs::File) -> Result<String, GrantError> {
+fn read_bounded(file: fs::File, path: &Path) -> Result<String, GrantError> {
     let limit = GrantError::Rule(GrantRule::Limit {
         cause: "file_bytes",
         limit: MAX_FILE_BYTES,
@@ -190,7 +192,7 @@ fn read_bounded(file: fs::File) -> Result<String, GrantError> {
 
     file.take(cap)
         .read_to_end(&mut bytes)
-        .map_err(|error| io_error(&error))?;
+        .map_err(|error| GrantError::io(path, &error))?;
 
     if bytes.len() > MAX_FILE_BYTES {
         return Err(limit);
@@ -219,19 +221,12 @@ fn parse(text: &str) -> Result<Grants, GrantError> {
     Ok(Grants::new(document.read, document.write)?)
 }
 
-fn io_error(error: &io::Error) -> GrantError {
-    match error.kind() {
-        ErrorKind::PermissionDenied => GrantError::Owner,
-        kind => GrantError::Io { kind },
-    }
-}
-
-fn open_error(error: &io::Error) -> GrantError {
+fn open_error(path: &Path, error: &io::Error) -> GrantError {
     if error.raw_os_error() == Some(Errno::LOOP.raw_os_error()) {
         return GrantError::Symlink;
     }
 
-    io_error(error)
+    GrantError::io(path, error)
 }
 
 #[cfg(test)]
@@ -423,6 +418,26 @@ mod tests {
         assert_eq!(loose_folder, Err(GrantError::Owner));
         assert_eq!(linked, Err(GrantError::Symlink));
         assert_eq!(folder_file, Err(GrantError::Symlink));
+    }
+
+    #[test]
+    fn an_unreadable_file_is_an_io_error_naming_it_not_an_owner_fault() {
+        let home = scratch_home("unreadable");
+        let file = file_in(&home);
+        file.give(&[], &[]).expect("make the folder");
+        fs::write(file.path(), "").expect("grants");
+        fs::set_permissions(file.path(), fs::Permissions::from_mode(0o000)).expect("chmod");
+
+        let loaded = file.load().map_err(|error| error.to_string());
+
+        fs::remove_dir_all(&home).expect("clean up");
+        let shown = format!("grant_io {}: ", file.path().display());
+        assert!(
+            loaded
+                .as_ref()
+                .is_err_and(|error| error.starts_with(&shown)),
+            "{loaded:?}"
+        );
     }
 
     #[test]
