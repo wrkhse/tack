@@ -64,7 +64,7 @@ harnesses with real models. The top pane is the harness; the bottom pane is
 `filesystem grant` and the two folders. The agent's write to `work/`, granted
 for writing, succeeds; its write to `reference/`, granted only for reading, is
 refused by the operating system with `fs_denied`, and `reference/` stays
-empty.
+empty. `scripts/record-s1.sh <harness>` records each one with `termctrl`.
 
 ![OpenCode writes work/notes.md, and its write to reference/notes.md is refused with fs_denied](docs/media/s1-opencode.gif)
 
