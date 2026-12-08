@@ -1,0 +1,5878 @@
+{
+  "$schema": "https://raw.githubusercontent.com/minikin/cargo-crap/main/schemas/report-v1.json",
+  "version": "0.11.0",
+  "entries": [
+    {
+      "file": "adapters/claude/src/lib.rs",
+      "function": "ModError::fmt",
+      "line": 70,
+      "cyclomatic": 7.0,
+      "coverage": 100.0,
+      "crap": 7.0,
+      "crate": "tack-adapter-claude"
+    },
+    {
+      "file": "adapters/claude/src/lib.rs",
+      "function": "fill",
+      "line": 135,
+      "cyclomatic": 5.0,
+      "coverage": 84.61538461538461,
+      "crap": 5.091033227127902,
+      "crate": "tack-adapter-claude",
+      "uncovered": [
+        {
+          "start": 140,
+          "end": 140
+        },
+        {
+          "start": 147,
+          "end": 147
+        }
+      ]
+    },
+    {
+      "file": "adapters/claude/src/lib.rs",
+      "function": "json_error",
+      "line": 84,
+      "cyclomatic": 1.0,
+      "coverage": 0.0,
+      "crap": 2.0,
+      "crate": "tack-adapter-claude",
+      "uncovered": [
+        {
+          "start": 84,
+          "end": 86
+        }
+      ]
+    },
+    {
+      "file": "adapters/claude/src/lib.rs",
+      "function": "pretty",
+      "line": 186,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack-adapter-claude"
+    },
+    {
+      "file": "adapters/claude/src/lib.rs",
+      "function": "register_js",
+      "line": 154,
+      "cyclomatic": 10.0,
+      "coverage": 100.0,
+      "crap": 10.0,
+      "crate": "tack-adapter-claude"
+    },
+    {
+      "file": "adapters/claude/src/lib.rs",
+      "function": "render",
+      "line": 203,
+      "cyclomatic": 12.0,
+      "coverage": 100.0,
+      "crap": 12.0,
+      "crate": "tack-adapter-claude"
+    },
+    {
+      "file": "adapters/claude/src/lib.rs",
+      "function": "tool_spec",
+      "line": 106,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack-adapter-claude"
+    },
+    {
+      "file": "adapters/claude/src/lib.rs",
+      "function": "valid_tool_name",
+      "line": 95,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack-adapter-claude"
+    },
+    {
+      "file": "adapters/claude/src/lib.rs",
+      "function": "validate",
+      "line": 88,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack-adapter-claude"
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "HookKeys::at",
+      "line": 513,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "HookKeys::read",
+      "line": 490,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "Planned::commit",
+      "line": 107,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "check_line",
+      "line": 618,
+      "cyclomatic": 9.0,
+      "coverage": 100.0,
+      "crap": 9.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "drops",
+      "line": 540,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "install",
+      "line": 129,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "is_hash",
+      "line": 203,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "is_tack_group",
+      "line": 328,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "merge_hooks",
+      "line": 350,
+      "cyclomatic": 14.0,
+      "coverage": 93.61702127659575,
+      "crap": 14.050971364726506,
+      "crate": "tack-adapter-codex",
+      "uncovered": [
+        {
+          "start": 356,
+          "end": 356
+        },
+        {
+          "start": 405,
+          "end": 405
+        },
+        {
+          "start": 411,
+          "end": 411
+        }
+      ]
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "merge_state",
+      "line": 653,
+      "cyclomatic": 11.0,
+      "coverage": 100.0,
+      "crap": 11.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "parse_hashes",
+      "line": 221,
+      "cyclomatic": 7.0,
+      "coverage": 100.0,
+      "crap": 7.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "plain_trusted_hash",
+      "line": 451,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "plan_home",
+      "line": 142,
+      "cyclomatic": 13.0,
+      "coverage": 100.0,
+      "crap": 13.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "read_hashes_file",
+      "line": 297,
+      "cyclomatic": 6.0,
+      "coverage": 94.11764705882352,
+      "crap": 6.007327498473438,
+      "crate": "tack-adapter-codex",
+      "uncovered": [
+        {
+          "start": 316,
+          "end": 316
+        }
+      ]
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "read_optional",
+      "line": 282,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "render_hashes",
+      "line": 250,
+      "cyclomatic": 4.0,
+      "coverage": 95.23809523809523,
+      "crap": 4.001727675197063,
+      "crate": "tack-adapter-codex",
+      "uncovered": [
+        {
+          "start": 265,
+          "end": 265
+        }
+      ]
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "resolve_home",
+      "line": 50,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "script_name",
+      "line": 319,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "source_state_hook",
+      "line": 593,
+      "cyclomatic": 6.0,
+      "coverage": 100.0,
+      "crap": 6.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "state_header",
+      "line": 548,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "state_key",
+      "line": 555,
+      "cyclomatic": 12.0,
+      "coverage": 100.0,
+      "crap": 12.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "tack_hashes",
+      "line": 420,
+      "cyclomatic": 5.0,
+      "coverage": 95.0,
+      "crap": 5.003125,
+      "crate": "tack-adapter-codex",
+      "uncovered": [
+        {
+          "start": 441,
+          "end": 441
+        }
+      ]
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "write_atomic",
+      "line": 725,
+      "cyclomatic": 3.0,
+      "coverage": 81.25,
+      "crap": 3.059326171875,
+      "crate": "tack-adapter-codex",
+      "uncovered": [
+        {
+          "start": 726,
+          "end": 726
+        },
+        {
+          "start": 730,
+          "end": 730
+        },
+        {
+          "start": 740,
+          "end": 740
+        }
+      ]
+    },
+    {
+      "file": "adapters/codex/src/home.rs",
+      "function": "write_new",
+      "line": 746,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/lib.rs",
+      "function": "CodexError::fmt",
+      "line": 64,
+      "cyclomatic": 8.0,
+      "coverage": 100.0,
+      "crap": 8.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/lib.rs",
+      "function": "client",
+      "line": 151,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/lib.rs",
+      "function": "config_toml",
+      "line": 203,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/lib.rs",
+      "function": "fill",
+      "line": 133,
+      "cyclomatic": 4.0,
+      "coverage": 83.33333333333334,
+      "crap": 4.0740740740740735,
+      "crate": "tack-adapter-codex",
+      "uncovered": [
+        {
+          "start": 138,
+          "end": 138
+        },
+        {
+          "start": 145,
+          "end": 145
+        }
+      ]
+    },
+    {
+      "file": "adapters/codex/src/lib.rs",
+      "function": "hooks_json",
+      "line": 183,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/lib.rs",
+      "function": "render",
+      "line": 234,
+      "cyclomatic": 12.0,
+      "coverage": 100.0,
+      "crap": 12.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/lib.rs",
+      "function": "safe_path",
+      "line": 117,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/lib.rs",
+      "function": "safe_text",
+      "line": 110,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/lib.rs",
+      "function": "shell_word",
+      "line": 129,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/lib.rs",
+      "function": "toml_string",
+      "line": 104,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/lib.rs",
+      "function": "with_client",
+      "line": 175,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/trust.rs",
+      "function": "Event::key_label",
+      "line": 43,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/trust.rs",
+      "function": "Event::name",
+      "line": 34,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/trust.rs",
+      "function": "Handler::command_object",
+      "line": 60,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/trust.rs",
+      "function": "Handler::group",
+      "line": 71,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/trust.rs",
+      "function": "Handler::trusted_hash",
+      "line": 86,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/trust.rs",
+      "function": "fingerprint",
+      "line": 157,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/trust.rs",
+      "function": "handler_hash",
+      "line": 98,
+      "cyclomatic": 16.0,
+      "coverage": 100.0,
+      "crap": 16.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/trust.rs",
+      "function": "hook_key",
+      "line": 173,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/codex/src/trust.rs",
+      "function": "identity_hash",
+      "line": 135,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack-adapter-codex"
+    },
+    {
+      "file": "adapters/opencode/src/lib.rs",
+      "function": "WrapperError::fmt",
+      "line": 41,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack-adapter-opencode"
+    },
+    {
+      "file": "adapters/opencode/src/lib.rs",
+      "function": "render",
+      "line": 69,
+      "cyclomatic": 14.0,
+      "coverage": 81.81818181818183,
+      "crap": 15.178061607813673,
+      "crate": "tack-adapter-opencode",
+      "uncovered": [
+        {
+          "start": 77,
+          "end": 77
+        },
+        {
+          "start": 85,
+          "end": 85
+        },
+        {
+          "start": 90,
+          "end": 90
+        },
+        {
+          "start": 95,
+          "end": 95
+        },
+        {
+          "start": 105,
+          "end": 105
+        },
+        {
+          "start": 112,
+          "end": 112
+        }
+      ]
+    },
+    {
+      "file": "adapters/opencode/src/lib.rs",
+      "function": "validate",
+      "line": 53,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack-adapter-opencode"
+    },
+    {
+      "file": "adapters/pi/src/lib.rs",
+      "function": "ExtensionError::fmt",
+      "line": 24,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack-adapter-pi"
+    },
+    {
+      "file": "adapters/pi/src/lib.rs",
+      "function": "render",
+      "line": 52,
+      "cyclomatic": 10.0,
+      "coverage": 96.875,
+      "crap": 10.0030517578125,
+      "crate": "tack-adapter-pi",
+      "uncovered": [
+        {
+          "start": 85,
+          "end": 85
+        }
+      ]
+    },
+    {
+      "file": "adapters/pi/src/lib.rs",
+      "function": "validate_value",
+      "line": 37,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack-adapter-pi"
+    },
+    {
+      "file": "crates/bin/build/src/lib.rs",
+      "function": "BuildError::fmt",
+      "line": 69,
+      "cyclomatic": 17.0,
+      "coverage": 72.72727272727273,
+      "crap": 22.86250939143501,
+      "crate": "tack-cli",
+      "uncovered": [
+        {
+          "start": 73,
+          "end": 74
+        },
+        {
+          "start": 76,
+          "end": 77
+        },
+        {
+          "start": 96,
+          "end": 97
+        }
+      ]
+    },
+    {
+      "file": "crates/bin/build/src/lib.rs",
+      "function": "BuildError::source",
+      "line": 104,
+      "cyclomatic": 11.0,
+      "coverage": 61.53846153846154,
+      "crap": 17.88438780154756,
+      "crate": "tack-cli",
+      "uncovered": [
+        {
+          "start": 113,
+          "end": 114
+        },
+        {
+          "start": 116,
+          "end": 116
+        },
+        {
+          "start": 119,
+          "end": 120
+        }
+      ]
+    },
+    {
+      "file": "crates/bin/build/src/lib.rs",
+      "function": "BuildOptions::default",
+      "line": 135,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-cli"
+    },
+    {
+      "file": "crates/bin/build/src/lib.rs",
+      "function": "build",
+      "line": 277,
+      "cyclomatic": 8.0,
+      "coverage": 93.33333333333333,
+      "crap": 8.018962962962963,
+      "crate": "tack-cli",
+      "uncovered": [
+        {
+          "start": 303,
+          "end": 304
+        }
+      ]
+    },
+    {
+      "file": "crates/bin/build/src/lib.rs",
+      "function": "build_claude",
+      "line": 325,
+      "cyclomatic": 9.0,
+      "coverage": 96.29629629629629,
+      "crap": 9.004115226337449,
+      "crate": "tack-cli",
+      "uncovered": [
+        {
+          "start": 347,
+          "end": 347
+        }
+      ]
+    },
+    {
+      "file": "crates/bin/build/src/lib.rs",
+      "function": "build_codex",
+      "line": 467,
+      "cyclomatic": 13.0,
+      "coverage": 91.42857142857143,
+      "crap": 13.106425655976677,
+      "crate": "tack-cli",
+      "uncovered": [
+        {
+          "start": 489,
+          "end": 491
+        }
+      ]
+    },
+    {
+      "file": "crates/bin/build/src/lib.rs",
+      "function": "build_pi",
+      "line": 368,
+      "cyclomatic": 6.0,
+      "coverage": 100.0,
+      "crap": 6.0,
+      "crate": "tack-cli"
+    },
+    {
+      "file": "crates/bin/build/src/lib.rs",
+      "function": "deny_reasons",
+      "line": 197,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-cli"
+    },
+    {
+      "file": "crates/bin/build/src/lib.rs",
+      "function": "emit_sdk",
+      "line": 213,
+      "cyclomatic": 11.0,
+      "coverage": 100.0,
+      "crap": 11.0,
+      "crate": "tack-cli"
+    },
+    {
+      "file": "crates/bin/build/src/lib.rs",
+      "function": "load",
+      "line": 168,
+      "cyclomatic": 10.0,
+      "coverage": 95.45454545454545,
+      "crap": 10.00939143501127,
+      "crate": "tack-cli",
+      "uncovered": [
+        {
+          "start": 182,
+          "end": 182
+        }
+      ]
+    },
+    {
+      "file": "crates/bin/build/src/lib.rs",
+      "function": "planned_dir",
+      "line": 387,
+      "cyclomatic": 13.0,
+      "coverage": 74.28571428571429,
+      "crap": 15.873492711370261,
+      "crate": "tack-cli",
+      "uncovered": [
+        {
+          "start": 401,
+          "end": 404
+        },
+        {
+          "start": 429,
+          "end": 434
+        }
+      ]
+    },
+    {
+      "file": "crates/bin/build/src/lib.rs",
+      "function": "validate_entry",
+      "line": 146,
+      "cyclomatic": 4.0,
+      "coverage": 91.66666666666666,
+      "crap": 4.0092592592592595,
+      "crate": "tack-cli",
+      "uncovered": [
+        {
+          "start": 148,
+          "end": 148
+        }
+      ]
+    },
+    {
+      "file": "crates/bin/build/src/main.rs",
+      "function": "dispatch",
+      "line": 136,
+      "cyclomatic": 8.0,
+      "coverage": 100.0,
+      "crap": 8.0,
+      "crate": "tack-cli"
+    },
+    {
+      "file": "crates/bin/build/src/main.rs",
+      "function": "main",
+      "line": 157,
+      "cyclomatic": 4.0,
+      "coverage": 60.0,
+      "crap": 5.024,
+      "crate": "tack-cli",
+      "uncovered": [
+        {
+          "start": 164,
+          "end": 170
+        }
+      ]
+    },
+    {
+      "file": "crates/bin/build/src/main.rs",
+      "function": "parse_build_args",
+      "line": 58,
+      "cyclomatic": 14.0,
+      "coverage": 100.0,
+      "crap": 14.0,
+      "crate": "tack-cli"
+    },
+    {
+      "file": "crates/bin/build/src/main.rs",
+      "function": "parse_target",
+      "line": 31,
+      "cyclomatic": 7.0,
+      "coverage": 100.0,
+      "crap": 7.0,
+      "crate": "tack-cli"
+    },
+    {
+      "file": "crates/bin/build/src/main.rs",
+      "function": "parse_timeout",
+      "line": 46,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack-cli"
+    },
+    {
+      "file": "crates/bin/build/src/main.rs",
+      "function": "run_build",
+      "line": 100,
+      "cyclomatic": 10.0,
+      "coverage": 100.0,
+      "crap": 10.0,
+      "crate": "tack-cli"
+    },
+    {
+      "file": "crates/bin/build/src/main.rs",
+      "function": "version",
+      "line": 42,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-cli"
+    },
+    {
+      "file": "crates/bin/build/src/mcp.rs",
+      "function": "binaries",
+      "line": 181,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-cli"
+    },
+    {
+      "file": "crates/bin/build/src/mcp.rs",
+      "function": "bounded",
+      "line": 126,
+      "cyclomatic": 5.0,
+      "coverage": 94.44444444444444,
+      "crap": 5.004286694101509,
+      "crate": "tack-cli",
+      "uncovered": [
+        {
+          "start": 135,
+          "end": 135
+        }
+      ]
+    },
+    {
+      "file": "crates/bin/build/src/mcp.rs",
+      "function": "build_mcp",
+      "line": 41,
+      "cyclomatic": 9.0,
+      "coverage": 100.0,
+      "crap": 9.0,
+      "crate": "tack-cli"
+    },
+    {
+      "file": "crates/bin/build/src/mcp.rs",
+      "function": "cargo_build",
+      "line": 83,
+      "cyclomatic": 3.0,
+      "coverage": 94.73684210526315,
+      "crap": 3.0013121446274966,
+      "crate": "tack-cli",
+      "uncovered": [
+        {
+          "start": 96,
+          "end": 96
+        }
+      ]
+    },
+    {
+      "file": "crates/bin/build/src/mcp.rs",
+      "function": "check_definition",
+      "line": 107,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack-cli"
+    },
+    {
+      "file": "crates/bin/build/src/mcp.rs",
+      "function": "copy",
+      "line": 72,
+      "cyclomatic": 1.0,
+      "coverage": 50.0,
+      "crap": 1.125,
+      "crate": "tack-cli",
+      "uncovered": [
+        {
+          "start": 76,
+          "end": 79
+        }
+      ]
+    },
+    {
+      "file": "crates/bin/build/src/mcp.rs",
+      "function": "field",
+      "line": 196,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-cli"
+    },
+    {
+      "file": "crates/bin/build/src/mcp.rs",
+      "function": "read_capped",
+      "line": 149,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-cli"
+    },
+    {
+      "file": "crates/bin/build/src/mcp.rs",
+      "function": "wait_until",
+      "line": 160,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack-cli"
+    },
+    {
+      "file": "crates/bin/exec/src/main.rs",
+      "function": "ExecError::fmt",
+      "line": 37,
+      "cyclomatic": 9.0,
+      "coverage": 54.54545454545454,
+      "crap": 16.607062359128477,
+      "crate": "tack-exec",
+      "uncovered": [
+        {
+          "start": 41,
+          "end": 42
+        },
+        {
+          "start": 44,
+          "end": 46
+        }
+      ]
+    },
+    {
+      "file": "crates/bin/exec/src/main.rs",
+      "function": "apply",
+      "line": 86,
+      "cyclomatic": 1.0,
+      "coverage": 0.0,
+      "crap": 2.0,
+      "crate": "tack-exec",
+      "uncovered": [
+        {
+          "start": 86,
+          "end": 92
+        }
+      ]
+    },
+    {
+      "file": "crates/bin/exec/src/main.rs",
+      "function": "decode_policy",
+      "line": 64,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack-exec"
+    },
+    {
+      "file": "crates/bin/exec/src/main.rs",
+      "function": "main",
+      "line": 94,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack-exec"
+    },
+    {
+      "file": "crates/bin/exec/src/main.rs",
+      "function": "parse_args",
+      "line": 53,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack-exec"
+    },
+    {
+      "file": "crates/bin/exec/src/main.rs",
+      "function": "run",
+      "line": 70,
+      "cyclomatic": 5.0,
+      "coverage": 45.45454545454545,
+      "crap": 9.057099924868519,
+      "crate": "tack-exec",
+      "uncovered": [
+        {
+          "start": 75,
+          "end": 83
+        }
+      ]
+    },
+    {
+      "file": "crates/core/src/grants.rs",
+      "function": "GrantRule::code",
+      "line": 173,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_core"
+    },
+    {
+      "file": "crates/core/src/grants.rs",
+      "function": "GrantRule::fmt",
+      "line": 182,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_core"
+    },
+    {
+      "file": "crates/core/src/grants.rs",
+      "function": "GrantRule::folder",
+      "line": 164,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_core"
+    },
+    {
+      "file": "crates/core/src/grants.rs",
+      "function": "Grants::allows",
+      "line": 119,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_core"
+    },
+    {
+      "file": "crates/core/src/grants.rs",
+      "function": "Grants::check_folder",
+      "line": 74,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack_core"
+    },
+    {
+      "file": "crates/core/src/grants.rs",
+      "function": "Grants::narrowed",
+      "line": 130,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_core"
+    },
+    {
+      "file": "crates/core/src/grants.rs",
+      "function": "Grants::new",
+      "line": 51,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack_core"
+    },
+    {
+      "file": "crates/core/src/grants.rs",
+      "function": "Grants::read",
+      "line": 106,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_core"
+    },
+    {
+      "file": "crates/core/src/grants.rs",
+      "function": "Grants::try_from",
+      "line": 40,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_core"
+    },
+    {
+      "file": "crates/core/src/grants.rs",
+      "function": "Grants::write",
+      "line": 112,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_core"
+    },
+    {
+      "file": "crates/core/src/isolation.rs",
+      "function": "IsolationError::code",
+      "line": 42,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_core"
+    },
+    {
+      "file": "crates/core/src/isolation.rs",
+      "function": "IsolationError::fmt",
+      "line": 48,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_core"
+    },
+    {
+      "file": "crates/core/src/isolation.rs",
+      "function": "IsolationError::new",
+      "line": 33,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_core"
+    },
+    {
+      "file": "crates/core/src/lib.rs",
+      "function": "Content::as_text",
+      "line": 103,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_core"
+    },
+    {
+      "file": "crates/core/src/lib.rs",
+      "function": "Content::text",
+      "line": 97,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_core"
+    },
+    {
+      "file": "crates/core/src/lib.rs",
+      "function": "Deny::code",
+      "line": 67,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack_core"
+    },
+    {
+      "file": "crates/core/src/lib.rs",
+      "function": "Deny::fmt",
+      "line": 77,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack_core"
+    },
+    {
+      "file": "crates/core/src/lib.rs",
+      "function": "Deny::fs",
+      "line": 54,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_core"
+    },
+    {
+      "file": "crates/daemon/src/control.rs",
+      "function": "ControlBroker::handle_control",
+      "line": 108,
+      "cyclomatic": 6.0,
+      "coverage": 96.15384615384616,
+      "crap": 6.002048247610378,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 120,
+          "end": 120
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/control.rs",
+      "function": "ControlBroker::harness_result",
+      "line": 149,
+      "cyclomatic": 7.0,
+      "coverage": 100.0,
+      "crap": 7.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/control.rs",
+      "function": "ControlBroker::is_control",
+      "line": 99,
+      "cyclomatic": 1.0,
+      "coverage": 80.0,
+      "crap": 1.008,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 101,
+          "end": 101
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/control.rs",
+      "function": "ControlBroker::is_control",
+      "line": 227,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/control.rs",
+      "function": "ControlBroker::new",
+      "line": 67,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/control.rs",
+      "function": "ControlBroker::try_handle",
+      "line": 85,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/control.rs",
+      "function": "ControlBroker::try_handle",
+      "line": 223,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/control.rs",
+      "function": "connect_bounded",
+      "line": 239,
+      "cyclomatic": 7.0,
+      "coverage": 81.81818181818183,
+      "crap": 7.294515401953419,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 244,
+          "end": 245
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/control.rs",
+      "function": "control_probe",
+      "line": 233,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/control.rs",
+      "function": "encode_reply",
+      "line": 276,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/control.rs",
+      "function": "error_line",
+      "line": 267,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/control.rs",
+      "function": "harness_exchange",
+      "line": 185,
+      "cyclomatic": 14.0,
+      "coverage": 82.14285714285714,
+      "crap": 15.116071428571429,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 197,
+          "end": 197
+        },
+        {
+          "start": 204,
+          "end": 204
+        },
+        {
+          "start": 209,
+          "end": 210
+        },
+        {
+          "start": 216,
+          "end": 216
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/control.rs",
+      "function": "remaining",
+      "line": 253,
+      "cyclomatic": 3.0,
+      "coverage": 88.88888888888889,
+      "crap": 3.0123456790123457,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 259,
+          "end": 259
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/frames.rs",
+      "function": "ConvertError::fmt",
+      "line": 33,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/frames.rs",
+      "function": "from_stall",
+      "line": 156,
+      "cyclomatic": 7.0,
+      "coverage": 100.0,
+      "crap": 7.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/frames.rs",
+      "function": "from_stall_request",
+      "line": 205,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/frames.rs",
+      "function": "outcome_name",
+      "line": 103,
+      "cyclomatic": 6.0,
+      "coverage": 100.0,
+      "crap": 6.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/frames.rs",
+      "function": "reply_id",
+      "line": 137,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/frames.rs",
+      "function": "stall_call",
+      "line": 44,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/frames.rs",
+      "function": "stall_error_name",
+      "line": 256,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/frames.rs",
+      "function": "stall_meta",
+      "line": 53,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/frames.rs",
+      "function": "stall_outcome",
+      "line": 240,
+      "cyclomatic": 6.0,
+      "coverage": 100.0,
+      "crap": 6.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/frames.rs",
+      "function": "to_stall",
+      "line": 70,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/frames.rs",
+      "function": "to_stall_reply",
+      "line": 274,
+      "cyclomatic": 6.0,
+      "coverage": 95.0,
+      "crap": 6.0045,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 302,
+          "end": 302
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/frames.rs",
+      "function": "wire_meta",
+      "line": 188,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/frames.rs",
+      "function": "wire_outcome",
+      "line": 113,
+      "cyclomatic": 8.0,
+      "coverage": 100.0,
+      "crap": 8.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/grants.rs",
+      "function": "CallObject::deserialize",
+      "line": 458,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/grants.rs",
+      "function": "Control::deserialize",
+      "line": 436,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/grants.rs",
+      "function": "Document::deserialize",
+      "line": 392,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/grants.rs",
+      "function": "GrantError::fmt",
+      "line": 62,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/grants.rs",
+      "function": "Grants::authorize",
+      "line": 166,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/grants.rs",
+      "function": "Grants::from_file",
+      "line": 94,
+      "cyclomatic": 13.0,
+      "coverage": 89.36170212765957,
+      "crap": 13.203471292488178,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 99,
+          "end": 99
+        },
+        {
+          "start": 131,
+          "end": 133
+        },
+        {
+          "start": 139,
+          "end": 139
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/grants.rs",
+      "function": "Grants::from_str",
+      "line": 194,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/grants.rs",
+      "function": "Names::deserialize",
+      "line": 478,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/grants.rs",
+      "function": "PluginMap::deserialize",
+      "line": 414,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/grants.rs",
+      "function": "cause_of",
+      "line": 236,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/grants.rs",
+      "function": "deserialize_object",
+      "line": 313,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/grants.rs",
+      "function": "file_error",
+      "line": 212,
+      "cyclomatic": 2.0,
+      "coverage": 83.33333333333334,
+      "crap": 2.0185185185185186,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 214,
+          "end": 214
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/grants.rs",
+      "function": "open_error",
+      "line": 223,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/grants.rs",
+      "function": "safe_open_flags",
+      "line": 39,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/grants.rs",
+      "function": "valid_name",
+      "line": 303,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/grants.rs",
+      "function": "validate",
+      "line": 256,
+      "cyclomatic": 9.0,
+      "coverage": 100.0,
+      "crap": 9.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "BufReader::set_read_timeout",
+      "line": 462,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "HostEndpoint::fmt",
+      "line": 38,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "HostEndpoint::new",
+      "line": 50,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "HostTransport::call",
+      "line": 264,
+      "cyclomatic": 6.0,
+      "coverage": 100.0,
+      "crap": 6.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "HostTransport::call_once",
+      "line": 137,
+      "cyclomatic": 17.0,
+      "coverage": 97.14285714285714,
+      "crap": 17.006740524781343,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 181,
+          "end": 181
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "HostTransport::connect",
+      "line": 120,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "HostTransport::handshake",
+      "line": 195,
+      "cyclomatic": 12.0,
+      "coverage": 90.9090909090909,
+      "crap": 12.108189331329827,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 208,
+          "end": 208
+        },
+        {
+          "start": 219,
+          "end": 219
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "HostTransport::new",
+      "line": 88,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "HostTransport::with_broker",
+      "line": 101,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "UnixStream::set_read_timeout",
+      "line": 308,
+      "cyclomatic": 1.0,
+      "coverage": 75.0,
+      "crap": 1.015625,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 310,
+          "end": 310
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "UnixStream::set_write_timeout",
+      "line": 313,
+      "cyclomatic": 1.0,
+      "coverage": 75.0,
+      "crap": 1.015625,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 315,
+          "end": 315
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "body_within_cap",
+      "line": 424,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "check_line_len",
+      "line": 413,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "connect_bounded",
+      "line": 231,
+      "cyclomatic": 6.0,
+      "coverage": 69.23076923076923,
+      "crap": 7.048702776513427,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 233,
+          "end": 233
+        },
+        {
+          "start": 240,
+          "end": 242
+        },
+        {
+          "start": 246,
+          "end": 246
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "denied",
+      "line": 399,
+      "cyclomatic": 3.0,
+      "coverage": 80.0,
+      "crap": 3.072,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 408,
+          "end": 408
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "host_error",
+      "line": 370,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "host_start_line",
+      "line": 327,
+      "cyclomatic": 2.0,
+      "coverage": 92.3076923076923,
+      "crap": 2.0018206645425582,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 334,
+          "end": 334
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "host_start_stall",
+      "line": 343,
+      "cyclomatic": 9.0,
+      "coverage": 94.11764705882352,
+      "crap": 9.016486871565235,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 347,
+          "end": 347
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "read_error",
+      "line": 516,
+      "cyclomatic": 4.0,
+      "coverage": 83.33333333333334,
+      "crap": 4.0740740740740735,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 522,
+          "end": 522
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "read_line",
+      "line": 470,
+      "cyclomatic": 12.0,
+      "coverage": 90.9090909090909,
+      "crap": 12.108189331329827,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 505,
+          "end": 507
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "refused_frame",
+      "line": 578,
+      "cyclomatic": 11.0,
+      "coverage": 96.7741935483871,
+      "crap": 11.004061629351146,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 591,
+          "end": 591
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "remaining",
+      "line": 289,
+      "cyclomatic": 3.0,
+      "coverage": 88.88888888888889,
+      "crap": 3.0123456790123457,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 295,
+          "end": 295
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "request_id",
+      "line": 566,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "serialized_len",
+      "line": 449,
+      "cyclomatic": 2.0,
+      "coverage": 80.0,
+      "crap": 2.032,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 451,
+          "end": 451
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "set_timeouts",
+      "line": 319,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "unknown_error",
+      "line": 385,
+      "cyclomatic": 1.0,
+      "coverage": 90.0,
+      "crap": 1.001,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 393,
+          "end": 393
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "write_error",
+      "line": 557,
+      "cyclomatic": 3.0,
+      "coverage": 80.0,
+      "crap": 3.072,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 560,
+          "end": 560
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/host_transport.rs",
+      "function": "write_line",
+      "line": 529,
+      "cyclomatic": 9.0,
+      "coverage": 95.0,
+      "crap": 9.010125,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 548,
+          "end": 548
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/lib.rs",
+      "function": "socket_in_state_dir",
+      "line": 68,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/lib.rs",
+      "function": "state_dir",
+      "line": 59,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/lib.rs",
+      "function": "state_dir_from",
+      "line": 34,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "BarnLaunch::command",
+      "line": 377,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "ChildStream::stdio",
+      "line": 358,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "Reaper::disarm",
+      "line": 221,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "Reaper::drop",
+      "line": 227,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "Stall::drop",
+      "line": 154,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "barn_launch",
+      "line": 392,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "barn_path",
+      "line": 313,
+      "cyclomatic": 1.0,
+      "coverage": 90.0,
+      "crap": 1.001,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 318,
+          "end": 318
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "daemon_error",
+      "line": 132,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "find_barn",
+      "line": 326,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "handle",
+      "line": 235,
+      "cyclomatic": 10.0,
+      "coverage": 42.857142857142854,
+      "crap": 28.65889212827988,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 245,
+          "end": 245
+        },
+        {
+          "start": 249,
+          "end": 249
+        },
+        {
+          "start": 253,
+          "end": 268
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "host_client",
+      "line": 410,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "kill_and_wait",
+      "line": 162,
+      "cyclomatic": 3.0,
+      "coverage": 83.33333333333334,
+      "crap": 3.0416666666666665,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 167,
+          "end": 167
+        },
+        {
+          "start": 176,
+          "end": 176
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "launch_from_child",
+      "line": 419,
+      "cyclomatic": 11.0,
+      "coverage": 97.61904761904762,
+      "crap": 11.001633192959723,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 462,
+          "end": 462
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "launch_name_ok",
+      "line": 123,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "launch_stall",
+      "line": 486,
+      "cyclomatic": 1.0,
+      "coverage": 0.0,
+      "crap": 2.0,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 486,
+          "end": 497
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "launch_stall_with",
+      "line": 500,
+      "cyclomatic": 9.0,
+      "coverage": 91.66666666666666,
+      "crap": 9.046875,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 512,
+          "end": 512
+        },
+        {
+          "start": 520,
+          "end": 520
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "log_safe",
+      "line": 273,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "main",
+      "line": 580,
+      "cyclomatic": 5.0,
+      "coverage": 63.63636363636363,
+      "crap": 6.202103681442525,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 584,
+          "end": 585
+        },
+        {
+          "start": 592,
+          "end": 593
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "parse_args",
+      "line": 52,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "parse_args_with",
+      "line": 61,
+      "cyclomatic": 22.0,
+      "coverage": 95.74468085106383,
+      "crap": 22.037294241160435,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 87,
+          "end": 87
+        },
+        {
+          "start": 101,
+          "end": 101
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "plugin_path",
+      "line": 337,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "reap_timed_out",
+      "line": 187,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "run",
+      "line": 531,
+      "cyclomatic": 8.0,
+      "coverage": 41.935483870967744,
+      "crap": 20.528884562451744,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 547,
+          "end": 576
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "unavailable",
+      "line": 34,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "verdict_line",
+      "line": 288,
+      "cyclomatic": 9.0,
+      "coverage": 64.28571428571429,
+      "crap": 12.689868804664721,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 294,
+          "end": 294
+        },
+        {
+          "start": 299,
+          "end": 301
+        },
+        {
+          "start": 308,
+          "end": 308
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/main.rs",
+      "function": "wait_bounded",
+      "line": 192,
+      "cyclomatic": 6.0,
+      "coverage": 87.5,
+      "crap": 6.0703125,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 200,
+          "end": 200
+        },
+        {
+          "start": 208,
+          "end": 208
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/pipe.rs",
+      "function": "PipeError::fmt",
+      "line": 65,
+      "cyclomatic": 11.0,
+      "coverage": 92.3076923076923,
+      "crap": 11.055075102412381,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 76,
+          "end": 76
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/pipe.rs",
+      "function": "before",
+      "line": 188,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/pipe.rs",
+      "function": "read_endpoint",
+      "line": 110,
+      "cyclomatic": 12.0,
+      "coverage": 95.45454545454545,
+      "crap": 12.013523666416228,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 134,
+          "end": 134
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/pipe.rs",
+      "function": "take_line",
+      "line": 146,
+      "cyclomatic": 12.0,
+      "coverage": 100.0,
+      "crap": 12.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/stall.rs",
+      "function": "StallClient::call",
+      "line": 110,
+      "cyclomatic": 12.0,
+      "coverage": 100.0,
+      "crap": 12.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/stall.rs",
+      "function": "StallClient::new",
+      "line": 85,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/stall.rs",
+      "function": "StallClient::transport_mut",
+      "line": 94,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/stall.rs",
+      "function": "StallError::fmt",
+      "line": 53,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/stall.rs",
+      "function": "SystemClock::deadline",
+      "line": 32,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/stall.rs",
+      "function": "SystemClock::now",
+      "line": 28,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "DeadlineReader::new",
+      "line": 378,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "DeadlineReader::read",
+      "line": 394,
+      "cyclomatic": 6.0,
+      "coverage": 82.6086956521739,
+      "crap": 6.189364674940413,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 407,
+          "end": 410
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "DeadlineReader::start_frame",
+      "line": 387,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "DeadlineWriter::flush",
+      "line": 467,
+      "cyclomatic": 1.0,
+      "coverage": 0.0,
+      "crap": 2.0,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 467,
+          "end": 469
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "DeadlineWriter::new",
+      "line": 437,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "DeadlineWriter::set_deadline",
+      "line": 445,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "DeadlineWriter::write",
+      "line": 451,
+      "cyclomatic": 3.0,
+      "coverage": 66.66666666666666,
+      "crap": 3.333333333333334,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 454,
+          "end": 457
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "Server::drop",
+      "line": 235,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "Server::serve",
+      "line": 254,
+      "cyclomatic": 11.0,
+      "coverage": 88.0,
+      "crap": 11.209088,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 271,
+          "end": 273
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "TransportError::fmt",
+      "line": 84,
+      "cyclomatic": 7.0,
+      "coverage": 100.0,
+      "crap": 7.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "acquire_lock",
+      "line": 104,
+      "cyclomatic": 7.0,
+      "coverage": 80.95238095238095,
+      "crap": 7.338624338624339,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 111,
+          "end": 111
+        },
+        {
+          "start": 117,
+          "end": 117
+        },
+        {
+          "start": 126,
+          "end": 126
+        },
+        {
+          "start": 128,
+          "end": 128
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "bind",
+      "line": 202,
+      "cyclomatic": 10.0,
+      "coverage": 80.76923076923077,
+      "crap": 10.711197086936732,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 206,
+          "end": 206
+        },
+        {
+          "start": 209,
+          "end": 209
+        },
+        {
+          "start": 211,
+          "end": 211
+        },
+        {
+          "start": 222,
+          "end": 222
+        },
+        {
+          "start": 225,
+          "end": 225
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "busy_reply",
+      "line": 325,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "drain_refused",
+      "line": 339,
+      "cyclomatic": 5.0,
+      "coverage": 93.75,
+      "crap": 5.006103515625,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 341,
+          "end": 341
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "ensure_state_dir",
+      "line": 135,
+      "cyclomatic": 5.0,
+      "coverage": 94.11764705882352,
+      "crap": 5.005088540606554,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 146,
+          "end": 146
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "error_reply",
+      "line": 306,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "frame_deadline",
+      "line": 52,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "has_drain_capacity",
+      "line": 302,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "lifetime_end",
+      "line": 60,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "prepare_socket",
+      "line": 171,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "run_connection",
+      "line": 472,
+      "cyclomatic": 9.0,
+      "coverage": 89.74358974358975,
+      "crap": 9.087391898042785,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 477,
+          "end": 477
+        },
+        {
+          "start": 481,
+          "end": 481
+        },
+        {
+          "start": 496,
+          "end": 496
+        },
+        {
+          "start": 537,
+          "end": 537
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "send_error",
+      "line": 315,
+      "cyclomatic": 2.0,
+      "coverage": 80.0,
+      "crap": 2.032,
+      "crate": "tack_daemon",
+      "uncovered": [
+        {
+          "start": 318,
+          "end": 318
+        }
+      ]
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "state_dir_is_safe",
+      "line": 156,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/daemon/src/transport.rs",
+      "function": "verify_state_dir",
+      "line": 162,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_daemon"
+    },
+    {
+      "file": "crates/extensions/sandbox/src/extension.rs",
+      "function": "ExecMissing::fmt",
+      "line": 74,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_sandbox"
+    },
+    {
+      "file": "crates/extensions/sandbox/src/extension.rs",
+      "function": "Sandbox::command",
+      "line": 29,
+      "cyclomatic": 2.0,
+      "coverage": 94.11764705882352,
+      "crap": 2.0008141664970487,
+      "crate": "tack_sandbox",
+      "uncovered": [
+        {
+          "start": 45,
+          "end": 45
+        }
+      ]
+    },
+    {
+      "file": "crates/extensions/sandbox/src/extension.rs",
+      "function": "beside",
+      "line": 56,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_sandbox"
+    },
+    {
+      "file": "crates/extensions/sandbox/src/extension.rs",
+      "function": "sandbox",
+      "line": 17,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_sandbox"
+    },
+    {
+      "file": "crates/extensions/sandbox/src/launcher.rs",
+      "function": "LaunchError::fmt",
+      "line": 67,
+      "cyclomatic": 3.0,
+      "coverage": 80.0,
+      "crap": 3.072,
+      "crate": "tack_sandbox",
+      "uncovered": [
+        {
+          "start": 70,
+          "end": 70
+        }
+      ]
+    },
+    {
+      "file": "crates/extensions/sandbox/src/launcher.rs",
+      "function": "LaunchError::from",
+      "line": 61,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_sandbox"
+    },
+    {
+      "file": "crates/extensions/sandbox/src/launcher.rs",
+      "function": "LaunchError::source",
+      "line": 76,
+      "cyclomatic": 3.0,
+      "coverage": 80.0,
+      "crap": 3.072,
+      "crate": "tack_sandbox",
+      "uncovered": [
+        {
+          "start": 79,
+          "end": 79
+        }
+      ]
+    },
+    {
+      "file": "crates/extensions/sandbox/src/launcher.rs",
+      "function": "Launcher::command",
+      "line": 36,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_sandbox"
+    },
+    {
+      "file": "crates/extensions/sandbox/src/launcher.rs",
+      "function": "Launcher::new",
+      "line": 21,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_sandbox"
+    },
+    {
+      "file": "crates/extensions/sandbox/src/loader.rs",
+      "function": "arch_lib_dirs",
+      "line": 459,
+      "cyclomatic": 4.0,
+      "coverage": 83.33333333333334,
+      "crap": 4.0740740740740735,
+      "crate": "tack_sandbox",
+      "uncovered": [
+        {
+          "start": 462,
+          "end": 462
+        }
+      ]
+    },
+    {
+      "file": "crates/extensions/sandbox/src/loader.rs",
+      "function": "grant_paths",
+      "line": 43,
+      "cyclomatic": 8.0,
+      "coverage": 77.77777777777779,
+      "crap": 8.70233196159122,
+      "crate": "tack_sandbox",
+      "uncovered": [
+        {
+          "start": 55,
+          "end": 57
+        },
+        {
+          "start": 63,
+          "end": 63
+        }
+      ]
+    },
+    {
+      "file": "crates/extensions/sandbox/src/loader.rs",
+      "function": "interp_path",
+      "line": 344,
+      "cyclomatic": 12.0,
+      "coverage": 83.33333333333334,
+      "crap": 12.666666666666664,
+      "crate": "tack_sandbox",
+      "uncovered": [
+        {
+          "start": 363,
+          "end": 365
+        },
+        {
+          "start": 369,
+          "end": 371
+        },
+        {
+          "start": 381,
+          "end": 381
+        },
+        {
+          "start": 392,
+          "end": 392
+        }
+      ]
+    },
+    {
+      "file": "crates/extensions/sandbox/src/loader.rs",
+      "function": "is_below_library_root",
+      "line": 72,
+      "cyclomatic": 7.0,
+      "coverage": 93.33333333333333,
+      "crap": 7.014518518518519,
+      "crate": "tack_sandbox",
+      "uncovered": [
+        {
+          "start": 79,
+          "end": 79
+        }
+      ]
+    },
+    {
+      "file": "crates/extensions/sandbox/src/loader.rs",
+      "function": "loader_dirs",
+      "line": 439,
+      "cyclomatic": 6.0,
+      "coverage": 100.0,
+      "crap": 6.0,
+      "crate": "tack_sandbox"
+    },
+    {
+      "file": "crates/extensions/sandbox/src/loader.rs",
+      "function": "malformed",
+      "line": 401,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_sandbox"
+    },
+    {
+      "file": "crates/extensions/sandbox/src/loader.rs",
+      "function": "open_elf",
+      "line": 189,
+      "cyclomatic": 2.0,
+      "coverage": 57.14285714285714,
+      "crap": 2.314868804664723,
+      "crate": "tack_sandbox",
+      "uncovered": [
+        {
+          "start": 195,
+          "end": 197
+        }
+      ]
+    },
+    {
+      "file": "crates/extensions/sandbox/src/loader.rs",
+      "function": "read_elf_header",
+      "line": 226,
+      "cyclomatic": 13.0,
+      "coverage": 85.45454545454545,
+      "crap": 13.520078136739293,
+      "crate": "tack_sandbox",
+      "uncovered": [
+        {
+          "start": 233,
+          "end": 236
+        },
+        {
+          "start": 261,
+          "end": 261
+        },
+        {
+          "start": 264,
+          "end": 264
+        },
+        {
+          "start": 267,
+          "end": 267
+        },
+        {
+          "start": 271,
+          "end": 271
+        }
+      ]
+    },
+    {
+      "file": "crates/extensions/sandbox/src/loader.rs",
+      "function": "read_interpreter",
+      "line": 178,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_sandbox"
+    },
+    {
+      "file": "crates/extensions/sandbox/src/loader.rs",
+      "function": "require_multiarch_layout",
+      "line": 146,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_sandbox"
+    },
+    {
+      "file": "crates/extensions/sandbox/src/loader.rs",
+      "function": "require_multiarch_layout_of",
+      "line": 154,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_sandbox"
+    },
+    {
+      "file": "crates/extensions/sandbox/src/loader.rs",
+      "function": "require_regular_file",
+      "line": 202,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack_sandbox"
+    },
+    {
+      "file": "crates/extensions/sandbox/src/loader.rs",
+      "function": "require_resolved_within_root",
+      "line": 114,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack_sandbox"
+    },
+    {
+      "file": "crates/extensions/sandbox/src/loader.rs",
+      "function": "require_system_loader",
+      "line": 100,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_sandbox"
+    },
+    {
+      "file": "crates/extensions/sandbox/src/loader.rs",
+      "function": "scan_program_headers",
+      "line": 297,
+      "cyclomatic": 8.0,
+      "coverage": 68.57142857142857,
+      "crap": 9.986798833819241,
+      "crate": "tack_sandbox",
+      "uncovered": [
+        {
+          "start": 305,
+          "end": 305
+        },
+        {
+          "start": 309,
+          "end": 309
+        },
+        {
+          "start": 312,
+          "end": 314
+        },
+        {
+          "start": 319,
+          "end": 321
+        },
+        {
+          "start": 323,
+          "end": 323
+        },
+        {
+          "start": 330,
+          "end": 330
+        },
+        {
+          "start": 333,
+          "end": 333
+        }
+      ]
+    },
+    {
+      "file": "crates/extensions/sandbox/src/loader.rs",
+      "function": "u16_at",
+      "line": 408,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack_sandbox"
+    },
+    {
+      "file": "crates/extensions/sandbox/src/loader.rs",
+      "function": "u32_at",
+      "line": 417,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack_sandbox"
+    },
+    {
+      "file": "crates/extensions/sandbox/src/loader.rs",
+      "function": "u64_at",
+      "line": 426,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack_sandbox"
+    },
+    {
+      "file": "crates/extensions/sandbox/src/policy.rs",
+      "function": "Policy::to_capability_set",
+      "line": 58,
+      "cyclomatic": 11.0,
+      "coverage": 75.0,
+      "crap": 12.890625,
+      "crate": "tack_sandbox",
+      "uncovered": [
+        {
+          "start": 65,
+          "end": 69
+        },
+        {
+          "start": 88,
+          "end": 90
+        }
+      ]
+    },
+    {
+      "file": "crates/extensions/sandbox/src/policy.rs",
+      "function": "PolicyError::fmt",
+      "line": 220,
+      "cyclomatic": 12.0,
+      "coverage": 38.095238095238095,
+      "crap": 46.161321671525755,
+      "crate": "tack_sandbox",
+      "uncovered": [
+        {
+          "start": 226,
+          "end": 237
+        },
+        {
+          "start": 247,
+          "end": 261
+        }
+      ]
+    },
+    {
+      "file": "crates/extensions/sandbox/src/policy.rs",
+      "function": "PolicyError::source",
+      "line": 268,
+      "cyclomatic": 4.0,
+      "coverage": 66.66666666666666,
+      "crap": 4.5925925925925934,
+      "crate": "tack_sandbox",
+      "uncovered": [
+        {
+          "start": 273,
+          "end": 280
+        }
+      ]
+    },
+    {
+      "file": "crates/extensions/sandbox/src/policy.rs",
+      "function": "alias_for",
+      "line": 119,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_sandbox"
+    },
+    {
+      "file": "crates/extensions/sandbox/src/policy.rs",
+      "function": "require_absolute",
+      "line": 134,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_sandbox"
+    },
+    {
+      "file": "crates/extensions/sandbox/src/policy.rs",
+      "function": "seatbelt_alias",
+      "line": 111,
+      "cyclomatic": 1.0,
+      "coverage": 60.0,
+      "crap": 1.064,
+      "crate": "tack_sandbox",
+      "uncovered": [
+        {
+          "start": 113,
+          "end": 114
+        }
+      ]
+    },
+    {
+      "file": "crates/hook/src/exchange.rs",
+      "function": "Attempt::connect_error",
+      "line": 23,
+      "cyclomatic": 2.0,
+      "coverage": 0.0,
+      "crap": 6.0,
+      "crate": "tack-hook",
+      "uncovered": [
+        {
+          "start": 23,
+          "end": 35
+        }
+      ]
+    },
+    {
+      "file": "crates/hook/src/exchange.rs",
+      "function": "Attempt::into_failure",
+      "line": 37,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/exchange.rs",
+      "function": "attempt",
+      "line": 62,
+      "cyclomatic": 4.0,
+      "coverage": 87.5,
+      "crap": 4.03125,
+      "crate": "tack-hook",
+      "uncovered": [
+        {
+          "start": 68,
+          "end": 68
+        },
+        {
+          "start": 73,
+          "end": 73
+        }
+      ]
+    },
+    {
+      "file": "crates/hook/src/exchange.rs",
+      "function": "check",
+      "line": 114,
+      "cyclomatic": 11.0,
+      "coverage": 88.23529411764706,
+      "crap": 11.197028292285772,
+      "crate": "tack-hook",
+      "uncovered": [
+        {
+          "start": 133,
+          "end": 136
+        }
+      ]
+    },
+    {
+      "file": "crates/hook/src/exchange.rs",
+      "function": "closed",
+      "line": 52,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/exchange.rs",
+      "function": "malformed",
+      "line": 56,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/exchange.rs",
+      "function": "read_reply",
+      "line": 83,
+      "cyclomatic": 5.0,
+      "coverage": 94.44444444444444,
+      "crap": 5.004286694101509,
+      "crate": "tack-hook",
+      "uncovered": [
+        {
+          "start": 90,
+          "end": 90
+        }
+      ]
+    },
+    {
+      "file": "crates/hook/src/failure.rs",
+      "function": "Failure::into_line",
+      "line": 27,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/failure.rs",
+      "function": "Failure::new",
+      "line": 18,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/failure.rs",
+      "function": "oversize_line",
+      "line": 41,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/lib.rs",
+      "function": "Budget::deadline",
+      "line": 66,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/lib.rs",
+      "function": "Budget::from_now",
+      "line": 56,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/lib.rs",
+      "function": "Budget::start_wait",
+      "line": 71,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/lib.rs",
+      "function": "Budget::timed_out",
+      "line": 79,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/lib.rs",
+      "function": "Call::id",
+      "line": 269,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/lib.rs",
+      "function": "Call::parse",
+      "line": 257,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/lib.rs",
+      "function": "forward",
+      "line": 286,
+      "cyclomatic": 7.0,
+      "coverage": 100.0,
+      "crap": 7.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/lib.rs",
+      "function": "frame_cap",
+      "line": 92,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/lib.rs",
+      "function": "parse_args",
+      "line": 124,
+      "cyclomatic": 14.0,
+      "coverage": 96.0,
+      "crap": 14.012544,
+      "crate": "tack-hook",
+      "uncovered": [
+        {
+          "start": 148,
+          "end": 148
+        },
+        {
+          "start": 160,
+          "end": 160
+        }
+      ]
+    },
+    {
+      "file": "crates/hook/src/lib.rs",
+      "function": "plugin_dir",
+      "line": 202,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/lib.rs",
+      "function": "read_request",
+      "line": 213,
+      "cyclomatic": 5.0,
+      "coverage": 76.0,
+      "crap": 5.3456,
+      "crate": "tack-hook",
+      "uncovered": [
+        {
+          "start": 219,
+          "end": 224
+        }
+      ]
+    },
+    {
+      "file": "crates/hook/src/lib.rs",
+      "function": "valid_identity",
+      "line": 185,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/locate.rs",
+      "function": "daemon_bin",
+      "line": 95,
+      "cyclomatic": 1.0,
+      "coverage": 0.0,
+      "crap": 2.0,
+      "crate": "tack-hook",
+      "uncovered": [
+        {
+          "start": 95,
+          "end": 103
+        }
+      ]
+    },
+    {
+      "file": "crates/hook/src/locate.rs",
+      "function": "daemon_bin_from",
+      "line": 61,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/locate.rs",
+      "function": "state_dir",
+      "line": 46,
+      "cyclomatic": 1.0,
+      "coverage": 0.0,
+      "crap": 2.0,
+      "crate": "tack-hook",
+      "uncovered": [
+        {
+          "start": 46,
+          "end": 52
+        }
+      ]
+    },
+    {
+      "file": "crates/hook/src/locate.rs",
+      "function": "state_dir_from",
+      "line": 17,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/main.rs",
+      "function": "handle",
+      "line": 65,
+      "cyclomatic": 5.0,
+      "coverage": 59.25925925925925,
+      "crap": 6.690545140476554,
+      "crate": "tack-hook",
+      "uncovered": [
+        {
+          "start": 87,
+          "end": 101
+        }
+      ]
+    },
+    {
+      "file": "crates/hook/src/main.rs",
+      "function": "main",
+      "line": 13,
+      "cyclomatic": 2.0,
+      "coverage": 0.0,
+      "crap": 6.0,
+      "crate": "tack-hook",
+      "uncovered": [
+        {
+          "start": 13,
+          "end": 28
+        }
+      ]
+    },
+    {
+      "file": "crates/hook/src/main.rs",
+      "function": "receive",
+      "line": 112,
+      "cyclomatic": 4.0,
+      "coverage": 69.23076923076923,
+      "crap": 4.466090122894856,
+      "crate": "tack-hook",
+      "uncovered": [
+        {
+          "start": 120,
+          "end": 123
+        }
+      ]
+    },
+    {
+      "file": "crates/hook/src/main.rs",
+      "function": "run",
+      "line": 32,
+      "cyclomatic": 5.0,
+      "coverage": 75.0,
+      "crap": 5.390625,
+      "crate": "tack-hook",
+      "uncovered": [
+        {
+          "start": 48,
+          "end": 53
+        }
+      ]
+    },
+    {
+      "file": "crates/hook/src/start.rs",
+      "function": "Launch::argv",
+      "line": 36,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/start.rs",
+      "function": "Launch::spawn",
+      "line": 65,
+      "cyclomatic": 5.0,
+      "coverage": 35.714285714285715,
+      "crap": 11.6417638483965,
+      "crate": "tack-hook",
+      "uncovered": [
+        {
+          "start": 76,
+          "end": 97
+        }
+      ]
+    },
+    {
+      "file": "crates/hook/src/start.rs",
+      "function": "Stamp::read",
+      "line": 111,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/start.rs",
+      "function": "cold_start",
+      "line": 130,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/trust.rs",
+      "function": "Stat::of",
+      "line": 54,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/trust.rs",
+      "function": "inspect",
+      "line": 106,
+      "cyclomatic": 4.0,
+      "coverage": 95.83333333333334,
+      "crap": 4.001157407407407,
+      "crate": "tack-hook",
+      "uncovered": [
+        {
+          "start": 129,
+          "end": 129
+        }
+      ]
+    },
+    {
+      "file": "crates/hook/src/trust.rs",
+      "function": "judge",
+      "line": 72,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/trust.rs",
+      "function": "untrusted",
+      "line": 139,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-hook"
+    },
+    {
+      "file": "crates/hook/src/trust.rs",
+      "function": "verify",
+      "line": 93,
+      "cyclomatic": 2.0,
+      "coverage": 88.88888888888889,
+      "crap": 2.0054869684499312,
+      "crate": "tack-hook",
+      "uncovered": [
+        {
+          "start": 98,
+          "end": 98
+        }
+      ]
+    },
+    {
+      "file": "crates/luau/src/require.rs",
+      "function": "RequireCause::fmt",
+      "line": 45,
+      "cyclomatic": 9.0,
+      "coverage": 100.0,
+      "crap": 9.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/require.rs",
+      "function": "RequireState::finish",
+      "line": 152,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/require.rs",
+      "function": "RequireState::locate",
+      "line": 123,
+      "cyclomatic": 6.0,
+      "coverage": 82.6086956521739,
+      "crap": 6.189364674940413,
+      "crate": "tack-luau",
+      "uncovered": [
+        {
+          "start": 129,
+          "end": 129
+        },
+        {
+          "start": 141,
+          "end": 143
+        }
+      ]
+    },
+    {
+      "file": "crates/luau/src/require.rs",
+      "function": "RequireState::new",
+      "line": 81,
+      "cyclomatic": 2.0,
+      "coverage": 88.88888888888889,
+      "crap": 2.0054869684499312,
+      "crate": "tack-luau",
+      "uncovered": [
+        {
+          "start": 83,
+          "end": 83
+        }
+      ]
+    },
+    {
+      "file": "crates/luau/src/require.rs",
+      "function": "RequireState::resolve",
+      "line": 91,
+      "cyclomatic": 7.0,
+      "coverage": 100.0,
+      "crap": 7.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/require.rs",
+      "function": "confine_global_require",
+      "line": 193,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/require.rs",
+      "function": "install",
+      "line": 184,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/require.rs",
+      "function": "module_env",
+      "line": 247,
+      "cyclomatic": 6.0,
+      "coverage": 100.0,
+      "crap": 6.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/require.rs",
+      "function": "read_source",
+      "line": 161,
+      "cyclomatic": 4.0,
+      "coverage": 52.63157894736842,
+      "crap": 5.700539437235749,
+      "crate": "tack-luau",
+      "uncovered": [
+        {
+          "start": 163,
+          "end": 165
+        },
+        {
+          "start": 170,
+          "end": 172
+        },
+        {
+          "start": 177,
+          "end": 179
+        }
+      ]
+    },
+    {
+      "file": "crates/luau/src/require.rs",
+      "function": "scoped_require",
+      "line": 200,
+      "cyclomatic": 1.0,
+      "coverage": 90.625,
+      "crap": 1.000823974609375,
+      "crate": "tack-luau",
+      "uncovered": [
+        {
+          "start": 208,
+          "end": 208
+        },
+        {
+          "start": 214,
+          "end": 214
+        },
+        {
+          "start": 239,
+          "end": 239
+        }
+      ]
+    },
+    {
+      "file": "crates/luau/src/sandbox/call.rs",
+      "function": "Sandbox::ctx",
+      "line": 9,
+      "cyclomatic": 13.0,
+      "coverage": 90.9090909090909,
+      "crap": 13.126972201352366,
+      "crate": "tack-luau",
+      "uncovered": [
+        {
+          "start": 26,
+          "end": 26
+        },
+        {
+          "start": 41,
+          "end": 41
+        },
+        {
+          "start": 45,
+          "end": 45
+        }
+      ]
+    },
+    {
+      "file": "crates/luau/src/sandbox/capabilities.rs",
+      "function": "Capabilities::fmt",
+      "line": 81,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/sandbox/capabilities.rs",
+      "function": "Capabilities::insert",
+      "line": 26,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/sandbox/capabilities.rs",
+      "function": "Capabilities::populate",
+      "line": 46,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/sandbox/capabilities.rs",
+      "function": "Capabilities::validate",
+      "line": 34,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/sandbox/capabilities.rs",
+      "function": "check_deadline",
+      "line": 88,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/sandbox/deadline.rs",
+      "function": "Deadline::begin",
+      "line": 19,
+      "cyclomatic": 1.0,
+      "coverage": 75.0,
+      "crap": 1.015625,
+      "crate": "tack-luau",
+      "uncovered": [
+        {
+          "start": 23,
+          "end": 24
+        }
+      ]
+    },
+    {
+      "file": "crates/luau/src/sandbox/deadline.rs",
+      "function": "Deadline::disarm",
+      "line": 32,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/sandbox/deadline.rs",
+      "function": "Deadline::expired",
+      "line": 36,
+      "cyclomatic": 2.0,
+      "coverage": 88.88888888888889,
+      "crap": 2.0054869684499312,
+      "crate": "tack-luau",
+      "uncovered": [
+        {
+          "start": 43,
+          "end": 43
+        }
+      ]
+    },
+    {
+      "file": "crates/luau/src/sandbox/deadline.rs",
+      "function": "Deadline::new",
+      "line": 12,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/sandbox/errors.rs",
+      "function": "EngineError::fmt",
+      "line": 76,
+      "cyclomatic": 7.0,
+      "coverage": 100.0,
+      "crap": 7.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/sandbox/errors.rs",
+      "function": "EngineError::from",
+      "line": 91,
+      "cyclomatic": 6.0,
+      "coverage": 100.0,
+      "crap": 6.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/sandbox/errors.rs",
+      "function": "LimitCause::fmt",
+      "line": 19,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/sandbox/errors.rs",
+      "function": "LoadCause::fmt",
+      "line": 42,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/sandbox/errors.rs",
+      "function": "NeedNotExported::fmt",
+      "line": 55,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/sandbox/loading.rs",
+      "function": "load_plugin",
+      "line": 5,
+      "cyclomatic": 4.0,
+      "coverage": 76.92307692307693,
+      "crap": 4.196631770596268,
+      "crate": "tack-luau",
+      "uncovered": [
+        {
+          "start": 15,
+          "end": 17
+        }
+      ]
+    },
+    {
+      "file": "crates/luau/src/sandbox/mod.rs",
+      "function": "Limits::new",
+      "line": 54,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/sandbox/mod.rs",
+      "function": "Sandbox::hook",
+      "line": 139,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/sandbox/mod.rs",
+      "function": "Sandbox::lock_call",
+      "line": 127,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/sandbox/mod.rs",
+      "function": "Sandbox::manifest",
+      "line": 172,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/sandbox/mod.rs",
+      "function": "Sandbox::new",
+      "line": 85,
+      "cyclomatic": 9.0,
+      "coverage": 96.7741935483871,
+      "crap": 9.002718941962337,
+      "crate": "tack-luau",
+      "uncovered": [
+        {
+          "start": 94,
+          "end": 94
+        }
+      ]
+    },
+    {
+      "file": "crates/luau/src/sandbox/mod.rs",
+      "function": "Sandbox::read_manifest",
+      "line": 213,
+      "cyclomatic": 3.0,
+      "coverage": 91.66666666666666,
+      "crap": 3.0052083333333335,
+      "crate": "tack-luau",
+      "uncovered": [
+        {
+          "start": 219,
+          "end": 219
+        }
+      ]
+    },
+    {
+      "file": "crates/luau/src/sandbox/mod.rs",
+      "function": "Sandbox::read_needs",
+      "line": 229,
+      "cyclomatic": 8.0,
+      "coverage": 66.66666666666666,
+      "crap": 10.370370370370374,
+      "crate": "tack-luau",
+      "uncovered": [
+        {
+          "start": 234,
+          "end": 234
+        },
+        {
+          "start": 239,
+          "end": 241
+        },
+        {
+          "start": 247,
+          "end": 249
+        }
+      ]
+    },
+    {
+      "file": "crates/luau/src/sandbox/mod.rs",
+      "function": "Sandbox::read_tools",
+      "line": 257,
+      "cyclomatic": 9.0,
+      "coverage": 82.14285714285714,
+      "crap": 9.46123360058309,
+      "crate": "tack-luau",
+      "uncovered": [
+        {
+          "start": 265,
+          "end": 267
+        },
+        {
+          "start": 272,
+          "end": 272
+        },
+        {
+          "start": 276,
+          "end": 276
+        }
+      ]
+    },
+    {
+      "file": "crates/luau/src/sandbox/mod.rs",
+      "function": "Sandbox::run",
+      "line": 156,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/sandbox/mod.rs",
+      "function": "Sandbox::run_hook",
+      "line": 180,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/sandbox/mod.rs",
+      "function": "Sandbox::run_runnable",
+      "line": 194,
+      "cyclomatic": 10.0,
+      "coverage": 80.0,
+      "crap": 10.799999999999999,
+      "crate": "tack-luau",
+      "uncovered": [
+        {
+          "start": 198,
+          "end": 198
+        },
+        {
+          "start": 201,
+          "end": 201
+        },
+        {
+          "start": 204,
+          "end": 204
+        }
+      ]
+    },
+    {
+      "file": "crates/luau/src/sandbox/mod.rs",
+      "function": "install_tack_global",
+      "line": 292,
+      "cyclomatic": 12.0,
+      "coverage": 86.36363636363636,
+      "crap": 12.365138993238167,
+      "crate": "tack-luau",
+      "uncovered": [
+        {
+          "start": 294,
+          "end": 294
+        },
+        {
+          "start": 304,
+          "end": 304
+        },
+        {
+          "start": 308,
+          "end": 308
+        }
+      ]
+    },
+    {
+      "file": "crates/luau/src/sandbox/outcome.rs",
+      "function": "decode_outcome",
+      "line": 8,
+      "cyclomatic": 7.0,
+      "coverage": 57.89473684210527,
+      "crap": 10.657676046070854,
+      "crate": "tack-luau",
+      "uncovered": [
+        {
+          "start": 10,
+          "end": 10
+        },
+        {
+          "start": 14,
+          "end": 16
+        },
+        {
+          "start": 27,
+          "end": 31
+        }
+      ]
+    },
+    {
+      "file": "crates/luau/src/sandbox/values.rs",
+      "function": "array_position",
+      "line": 66,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/sandbox/values.rs",
+      "function": "json_to_lua",
+      "line": 77,
+      "cyclomatic": 20.0,
+      "coverage": 84.21052631578947,
+      "crap": 21.574573552996064,
+      "crate": "tack-luau",
+      "uncovered": [
+        {
+          "start": 85,
+          "end": 90
+        }
+      ]
+    },
+    {
+      "file": "crates/luau/src/sandbox/values.rs",
+      "function": "lua_index",
+      "line": 61,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/sandbox/values.rs",
+      "function": "lua_key",
+      "line": 49,
+      "cyclomatic": 6.0,
+      "coverage": 100.0,
+      "crap": 6.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/sandbox/values.rs",
+      "function": "lua_table_to_json",
+      "line": 142,
+      "cyclomatic": 16.0,
+      "coverage": 94.44444444444444,
+      "crap": 16.04389574759945,
+      "crate": "tack-luau",
+      "uncovered": [
+        {
+          "start": 157,
+          "end": 157
+        },
+        {
+          "start": 166,
+          "end": 166
+        }
+      ]
+    },
+    {
+      "file": "crates/luau/src/sandbox/values.rs",
+      "function": "lua_to_json",
+      "line": 124,
+      "cyclomatic": 11.0,
+      "coverage": 100.0,
+      "crap": 11.0,
+      "crate": "tack-luau"
+    },
+    {
+      "file": "crates/luau/src/sandbox/values.rs",
+      "function": "read_tool",
+      "line": 6,
+      "cyclomatic": 10.0,
+      "coverage": 81.81818181818183,
+      "crap": 10.601051840721261,
+      "crate": "tack-luau",
+      "uncovered": [
+        {
+          "start": 17,
+          "end": 19
+        },
+        {
+          "start": 28,
+          "end": 30
+        }
+      ]
+    },
+    {
+      "file": "crates/protocol/src/wire.rs",
+      "function": "DenyReason::as_str",
+      "line": 231,
+      "cyclomatic": 15.0,
+      "coverage": 100.0,
+      "crap": 15.0,
+      "crate": "tack_protocol"
+    },
+    {
+      "file": "crates/protocol/src/wire.rs",
+      "function": "Request::id",
+      "line": 91,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_protocol"
+    },
+    {
+      "file": "crates/protocol/src/wire.rs",
+      "function": "Request::version",
+      "line": 98,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_protocol"
+    },
+    {
+      "file": "crates/protocol/src/wire.rs",
+      "function": "WireError::fmt",
+      "line": 260,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack_protocol"
+    },
+    {
+      "file": "crates/protocol/src/wire.rs",
+      "function": "encode_line",
+      "line": 279,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_protocol"
+    },
+    {
+      "file": "crates/protocol/src/wire.rs",
+      "function": "hook_kind",
+      "line": 30,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack_protocol"
+    },
+    {
+      "file": "crates/protocol/src/wire.rs",
+      "function": "read_line",
+      "line": 298,
+      "cyclomatic": 10.0,
+      "coverage": 95.65217391304348,
+      "crap": 10.0082189529054,
+      "crate": "tack_protocol",
+      "uncovered": [
+        {
+          "start": 311,
+          "end": 311
+        }
+      ]
+    },
+    {
+      "file": "crates/sdk-old/src/lib.rs",
+      "function": "ContractError::fmt",
+      "line": 84,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_sdk"
+    },
+    {
+      "file": "crates/sdk-old/src/lib.rs",
+      "function": "NestedNeed::fmt",
+      "line": 15,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_sdk"
+    },
+    {
+      "file": "crates/sdk-old/src/lib.rs",
+      "function": "check_contract_major",
+      "line": 102,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_sdk"
+    },
+    {
+      "file": "crates/sdk-old/src/lib.rs",
+      "function": "exported_needs",
+      "line": 32,
+      "cyclomatic": 7.0,
+      "coverage": 84.375,
+      "crap": 7.186920166015625,
+      "crate": "tack_sdk",
+      "uncovered": [
+        {
+          "start": 38,
+          "end": 38
+        },
+        {
+          "start": 41,
+          "end": 41
+        },
+        {
+          "start": 44,
+          "end": 44
+        },
+        {
+          "start": 47,
+          "end": 47
+        },
+        {
+          "start": 50,
+          "end": 50
+        }
+      ]
+    },
+    {
+      "file": "crates/sdk/cli/src/grant.rs",
+      "function": "command",
+      "line": 26,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/grant.rs",
+      "function": "incur_error",
+      "line": 63,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/grant.rs",
+      "function": "rows",
+      "line": 51,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/install/codex.rs",
+      "function": "codex",
+      "line": 119,
+      "cyclomatic": 4.0,
+      "coverage": 88.23529411764706,
+      "crap": 4.026053327905557,
+      "crate": "tack_plugin_cli",
+      "uncovered": [
+        {
+          "start": 128,
+          "end": 129
+        }
+      ]
+    },
+    {
+      "file": "crates/sdk/cli/src/install/codex.rs",
+      "function": "id",
+      "line": 113,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/install/codex.rs",
+      "function": "install",
+      "line": 17,
+      "cyclomatic": 11.0,
+      "coverage": 90.56603773584906,
+      "crap": 11.101593933246908,
+      "crate": "tack_plugin_cli",
+      "uncovered": [
+        {
+          "start": 35,
+          "end": 35
+        },
+        {
+          "start": 45,
+          "end": 45
+        },
+        {
+          "start": 51,
+          "end": 51
+        },
+        {
+          "start": 55,
+          "end": 55
+        },
+        {
+          "start": 73,
+          "end": 73
+        }
+      ]
+    },
+    {
+      "file": "crates/sdk/cli/src/install/codex.rs",
+      "function": "marketplace",
+      "line": 109,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/install/codex.rs",
+      "function": "uninstall",
+      "line": 79,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/install/files.rs",
+      "function": "remove",
+      "line": 24,
+      "cyclomatic": 6.0,
+      "coverage": 100.0,
+      "crap": 6.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/install/files.rs",
+      "function": "write",
+      "line": 10,
+      "cyclomatic": 2.0,
+      "coverage": 90.0,
+      "crap": 2.004,
+      "crate": "tack_plugin_cli",
+      "uncovered": [
+        {
+          "start": 14,
+          "end": 14
+        }
+      ]
+    },
+    {
+      "file": "crates/sdk/cli/src/install/mod.rs",
+      "function": "Plan::bin",
+      "line": 168,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/install/mod.rs",
+      "function": "Plan::description",
+      "line": 187,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/install/mod.rs",
+      "function": "Plan::file",
+      "line": 152,
+      "cyclomatic": 7.0,
+      "coverage": 91.66666666666666,
+      "crap": 7.028356481481482,
+      "crate": "tack_plugin_cli",
+      "uncovered": [
+        {
+          "start": 161,
+          "end": 161
+        }
+      ]
+    },
+    {
+      "file": "crates/sdk/cli/src/install/mod.rs",
+      "function": "Plan::file_path",
+      "line": 143,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/install/mod.rs",
+      "function": "Plan::folder",
+      "line": 131,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/install/mod.rs",
+      "function": "Plan::install",
+      "line": 110,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/install/mod.rs",
+      "function": "Plan::new",
+      "line": 96,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/install/mod.rs",
+      "function": "Plan::script",
+      "line": 193,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/install/mod.rs",
+      "function": "Plan::servers",
+      "line": 179,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/install/mod.rs",
+      "function": "Plan::uninstall",
+      "line": 120,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/install/mod.rs",
+      "function": "Plan::version",
+      "line": 183,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/install/mod.rs",
+      "function": "Row::new",
+      "line": 57,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/install/mod.rs",
+      "function": "command",
+      "line": 66,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/install/mod.rs",
+      "function": "failed",
+      "line": 218,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/install/mod.rs",
+      "function": "pretty",
+      "line": 212,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/lib.rs",
+      "function": "ServeError::fmt",
+      "line": 146,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/lib.rs",
+      "function": "ServeError::fmt",
+      "line": 158,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/lib.rs",
+      "function": "ServeError::from",
+      "line": 134,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/lib.rs",
+      "function": "ServeError::from",
+      "line": 140,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/lib.rs",
+      "function": "binary",
+      "line": 88,
+      "cyclomatic": 1.0,
+      "coverage": 80.0,
+      "crap": 1.008,
+      "crate": "tack_plugin_cli",
+      "uncovered": [
+        {
+          "start": 91,
+          "end": 91
+        }
+      ]
+    },
+    {
+      "file": "crates/sdk/cli/src/lib.rs",
+      "function": "cli",
+      "line": 46,
+      "cyclomatic": 7.0,
+      "coverage": 100.0,
+      "crap": 7.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/lib.rs",
+      "function": "serve",
+      "line": 104,
+      "cyclomatic": 7.0,
+      "coverage": 80.0,
+      "crap": 7.3919999999999995,
+      "crate": "tack_plugin_cli",
+      "uncovered": [
+        {
+          "start": 111,
+          "end": 113
+        }
+      ]
+    },
+    {
+      "file": "crates/sdk/cli/src/manifest.rs",
+      "function": "Homes::locate",
+      "line": 75,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/manifest.rs",
+      "function": "Manifest::granted",
+      "line": 25,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/manifest.rs",
+      "function": "ToolInfo::new",
+      "line": 46,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/skills.rs",
+      "function": "Failed::fmt",
+      "line": 71,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/skills.rs",
+      "function": "Failed::source",
+      "line": 77,
+      "cyclomatic": 1.0,
+      "coverage": 0.0,
+      "crap": 2.0,
+      "crate": "tack_plugin_cli",
+      "uncovered": [
+        {
+          "start": 77,
+          "end": 79
+        }
+      ]
+    },
+    {
+      "file": "crates/sdk/cli/src/skills.rs",
+      "function": "add",
+      "line": 89,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/skills.rs",
+      "function": "at",
+      "line": 82,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/skills.rs",
+      "function": "flags",
+      "line": 204,
+      "cyclomatic": 1.0,
+      "coverage": 95.65217391304348,
+      "crap": 1.000082189529054,
+      "crate": "tack_plugin_cli",
+      "uncovered": [
+        {
+          "start": 212,
+          "end": 212
+        }
+      ]
+    },
+    {
+      "file": "crates/sdk/cli/src/skills.rs",
+      "function": "folders",
+      "line": 56,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/skills.rs",
+      "function": "group",
+      "line": 35,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/skills.rs",
+      "function": "id",
+      "line": 141,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/skills.rs",
+      "function": "kebab",
+      "line": 234,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/skills.rs",
+      "function": "remove",
+      "line": 107,
+      "cyclomatic": 6.0,
+      "coverage": 100.0,
+      "crap": 6.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/skills.rs",
+      "function": "render",
+      "line": 147,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/skills.rs",
+      "function": "row",
+      "line": 133,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/skills.rs",
+      "function": "written_by_us",
+      "line": 126,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/worker.rs",
+      "function": "Front::call",
+      "line": 76,
+      "cyclomatic": 7.0,
+      "coverage": 100.0,
+      "crap": 7.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/worker.rs",
+      "function": "Front::forward",
+      "line": 59,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/worker.rs",
+      "function": "Front::run",
+      "line": 97,
+      "cyclomatic": 3.0,
+      "coverage": 87.5,
+      "crap": 3.017578125,
+      "crate": "tack_plugin_cli",
+      "uncovered": [
+        {
+          "start": 102,
+          "end": 102
+        }
+      ]
+    },
+    {
+      "file": "crates/sdk/cli/src/worker.rs",
+      "function": "Front::spawn",
+      "line": 107,
+      "cyclomatic": 4.0,
+      "coverage": 88.88888888888889,
+      "crap": 4.021947873799726,
+      "crate": "tack_plugin_cli",
+      "uncovered": [
+        {
+          "start": 111,
+          "end": 111
+        },
+        {
+          "start": 124,
+          "end": 124
+        }
+      ]
+    },
+    {
+      "file": "crates/sdk/cli/src/worker.rs",
+      "function": "exchange",
+      "line": 129,
+      "cyclomatic": 7.0,
+      "coverage": 86.95652173913044,
+      "crap": 7.10873674693844,
+      "crate": "tack_plugin_cli",
+      "uncovered": [
+        {
+          "start": 133,
+          "end": 133
+        },
+        {
+          "start": 142,
+          "end": 143
+        }
+      ]
+    },
+    {
+      "file": "crates/sdk/cli/src/worker.rs",
+      "function": "failed",
+      "line": 156,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/worker.rs",
+      "function": "read_request",
+      "line": 184,
+      "cyclomatic": 3.0,
+      "coverage": 91.66666666666666,
+      "crap": 3.0052083333333335,
+      "crate": "tack_plugin_cli",
+      "uncovered": [
+        {
+          "start": 190,
+          "end": 190
+        }
+      ]
+    },
+    {
+      "file": "crates/sdk/cli/src/worker.rs",
+      "function": "run",
+      "line": 198,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/cli/src/worker.rs",
+      "function": "serve",
+      "line": 166,
+      "cyclomatic": 6.0,
+      "coverage": 100.0,
+      "crap": 6.0,
+      "crate": "tack_plugin_cli"
+    },
+    {
+      "file": "crates/sdk/grants/src/error.rs",
+      "function": "GrantError::code",
+      "line": 36,
+      "cyclomatic": 8.0,
+      "coverage": 100.0,
+      "crap": 8.0,
+      "crate": "tack_plugin_grants"
+    },
+    {
+      "file": "crates/sdk/grants/src/error.rs",
+      "function": "GrantError::fmt",
+      "line": 50,
+      "cyclomatic": 6.0,
+      "coverage": 100.0,
+      "crap": 6.0,
+      "crate": "tack_plugin_grants"
+    },
+    {
+      "file": "crates/sdk/grants/src/error.rs",
+      "function": "GrantError::from",
+      "line": 78,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_grants"
+    },
+    {
+      "file": "crates/sdk/grants/src/error.rs",
+      "function": "GrantError::io",
+      "line": 68,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_grants"
+    },
+    {
+      "file": "crates/sdk/grants/src/file.rs",
+      "function": "GrantsFile::config",
+      "line": 88,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_grants"
+    },
+    {
+      "file": "crates/sdk/grants/src/file.rs",
+      "function": "GrantsFile::folder",
+      "line": 81,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_grants"
+    },
+    {
+      "file": "crates/sdk/grants/src/file.rs",
+      "function": "GrantsFile::give",
+      "line": 147,
+      "cyclomatic": 5.0,
+      "coverage": 90.0,
+      "crap": 5.025,
+      "crate": "tack_plugin_grants",
+      "uncovered": [
+        {
+          "start": 152,
+          "end": 152
+        }
+      ]
+    },
+    {
+      "file": "crates/sdk/grants/src/file.rs",
+      "function": "GrantsFile::home",
+      "line": 94,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_grants"
+    },
+    {
+      "file": "crates/sdk/grants/src/file.rs",
+      "function": "GrantsFile::load",
+      "line": 112,
+      "cyclomatic": 12.0,
+      "coverage": 95.23809523809523,
+      "crap": 12.015549076773567,
+      "crate": "tack_plugin_grants",
+      "uncovered": [
+        {
+          "start": 131,
+          "end": 131
+        }
+      ]
+    },
+    {
+      "file": "crates/sdk/grants/src/file.rs",
+      "function": "GrantsFile::locate",
+      "line": 48,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack_plugin_grants"
+    },
+    {
+      "file": "crates/sdk/grants/src/file.rs",
+      "function": "GrantsFile::path",
+      "line": 100,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_grants"
+    },
+    {
+      "file": "crates/sdk/grants/src/file.rs",
+      "function": "GrantsFile::save",
+      "line": 178,
+      "cyclomatic": 3.0,
+      "coverage": 76.47058823529412,
+      "crap": 3.1172399755750053,
+      "crate": "tack_plugin_grants",
+      "uncovered": [
+        {
+          "start": 180,
+          "end": 181
+        },
+        {
+          "start": 193,
+          "end": 193
+        },
+        {
+          "start": 198,
+          "end": 198
+        }
+      ]
+    },
+    {
+      "file": "crates/sdk/grants/src/file.rs",
+      "function": "GrantsFile::take",
+      "line": 167,
+      "cyclomatic": 5.0,
+      "coverage": 85.71428571428571,
+      "crap": 5.072886297376093,
+      "crate": "tack_plugin_grants",
+      "uncovered": [
+        {
+          "start": 171,
+          "end": 171
+        }
+      ]
+    },
+    {
+      "file": "crates/sdk/grants/src/file.rs",
+      "function": "open_error",
+      "line": 249,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_plugin_grants"
+    },
+    {
+      "file": "crates/sdk/grants/src/file.rs",
+      "function": "owned",
+      "line": 202,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_plugin_grants"
+    },
+    {
+      "file": "crates/sdk/grants/src/file.rs",
+      "function": "parse",
+      "line": 241,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_plugin_grants"
+    },
+    {
+      "file": "crates/sdk/grants/src/file.rs",
+      "function": "read_bounded",
+      "line": 210,
+      "cyclomatic": 4.0,
+      "coverage": 82.35294117647058,
+      "crap": 4.0879299816812535,
+      "crate": "tack_plugin_grants",
+      "uncovered": [
+        {
+          "start": 220,
+          "end": 220
+        },
+        {
+          "start": 227,
+          "end": 228
+        }
+      ]
+    },
+    {
+      "file": "crates/sdk/grants/src/file.rs",
+      "function": "safe_open_flags",
+      "line": 24,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_grants"
+    },
+    {
+      "file": "crates/sdk/grants/src/grants.rs",
+      "function": "expand",
+      "line": 66,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "tack_plugin_grants"
+    },
+    {
+      "file": "crates/sdk/grants/src/grants.rs",
+      "function": "give",
+      "line": 17,
+      "cyclomatic": 6.0,
+      "coverage": 100.0,
+      "crap": 6.0,
+      "crate": "tack_plugin_grants"
+    },
+    {
+      "file": "crates/sdk/grants/src/grants.rs",
+      "function": "resolve",
+      "line": 74,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack_plugin_grants"
+    },
+    {
+      "file": "crates/sdk/grants/src/grants.rs",
+      "function": "take",
+      "line": 43,
+      "cyclomatic": 6.0,
+      "coverage": 100.0,
+      "crap": 6.0,
+      "crate": "tack_plugin_grants"
+    },
+    {
+      "file": "crates/sdk/sdk/src/cx.rs",
+      "function": "Cx::fs",
+      "line": 28,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/cx.rs",
+      "function": "Cx::new",
+      "line": 22,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/cx.rs",
+      "function": "Fs::create_dir",
+      "line": 142,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/cx.rs",
+      "function": "Fs::list",
+      "line": 102,
+      "cyclomatic": 8.0,
+      "coverage": 89.28571428571429,
+      "crap": 8.07871720116618,
+      "crate": "tack_plugin",
+      "uncovered": [
+        {
+          "start": 110,
+          "end": 110
+        },
+        {
+          "start": 113,
+          "end": 113
+        },
+        {
+          "start": 118,
+          "end": 118
+        }
+      ]
+    },
+    {
+      "file": "crates/sdk/sdk/src/cx.rs",
+      "function": "Fs::read_to_string",
+      "line": 79,
+      "cyclomatic": 4.0,
+      "coverage": 92.85714285714286,
+      "crap": 4.005830903790088,
+      "crate": "tack_plugin",
+      "uncovered": [
+        {
+          "start": 87,
+          "end": 87
+        }
+      ]
+    },
+    {
+      "file": "crates/sdk/sdk/src/cx.rs",
+      "function": "Fs::write",
+      "line": 68,
+      "cyclomatic": 1.0,
+      "coverage": 0.0,
+      "crap": 2.0,
+      "crate": "tack_plugin",
+      "uncovered": [
+        {
+          "start": 68,
+          "end": 72
+        }
+      ]
+    },
+    {
+      "file": "crates/sdk/sdk/src/cx.rs",
+      "function": "failed",
+      "line": 149,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/path.rs",
+      "function": "Path::as_std",
+      "line": 15,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/path.rs",
+      "function": "Path::fmt",
+      "line": 39,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/path.rs",
+      "function": "Path::from",
+      "line": 27,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/path.rs",
+      "function": "Path::join",
+      "line": 21,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/path.rs",
+      "function": "Path::schema",
+      "line": 33,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/plugin.rs",
+      "function": "BuildError::fmt",
+      "line": 126,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/plugin.rs",
+      "function": "Plugin::build",
+      "line": 85,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/plugin.rs",
+      "function": "Plugin::describe",
+      "line": 33,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/plugin.rs",
+      "function": "Plugin::description",
+      "line": 74,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/plugin.rs",
+      "function": "Plugin::name",
+      "line": 62,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/plugin.rs",
+      "function": "Plugin::register",
+      "line": 55,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/plugin.rs",
+      "function": "Plugin::tools",
+      "line": 48,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/plugin.rs",
+      "function": "Plugin::version",
+      "line": 41,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/plugin.rs",
+      "function": "Plugin::version_number",
+      "line": 68,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/plugin.rs",
+      "function": "plugin",
+      "line": 10,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/tool.rs",
+      "function": "CallError::code",
+      "line": 161,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/tool.rs",
+      "function": "CallError::fmt",
+      "line": 170,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/tool.rs",
+      "function": "Raw::deserialize",
+      "line": 194,
+      "cyclomatic": 2.0,
+      "coverage": 100.0,
+      "crap": 2.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/tool.rs",
+      "function": "Raw::schema",
+      "line": 188,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/tool.rs",
+      "function": "Tool::call",
+      "line": 123,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/tool.rs",
+      "function": "Tool::command_name",
+      "line": 112,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/tool.rs",
+      "function": "Tool::describe",
+      "line": 81,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/tool.rs",
+      "function": "Tool::description",
+      "line": 94,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/tool.rs",
+      "function": "Tool::input_schema",
+      "line": 100,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/tool.rs",
+      "function": "Tool::into_command",
+      "line": 132,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/tool.rs",
+      "function": "Tool::name",
+      "line": 88,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/tool.rs",
+      "function": "Tool::needs",
+      "line": 74,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/tool.rs",
+      "function": "Tool::new",
+      "line": 42,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "crates/sdk/sdk/src/tool.rs",
+      "function": "Tool::required",
+      "line": 106,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin"
+    },
+    {
+      "file": "fixtures/filesystem/src/edit.rs",
+      "function": "apply",
+      "line": 53,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "filesystem"
+    },
+    {
+      "file": "fixtures/filesystem/src/edit.rs",
+      "function": "diff",
+      "line": 143,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "filesystem"
+    },
+    {
+      "file": "fixtures/filesystem/src/edit.rs",
+      "function": "edit_file",
+      "line": 29,
+      "cyclomatic": 5.0,
+      "coverage": 0.0,
+      "crap": 30.0,
+      "crate": "filesystem",
+      "uncovered": [
+        {
+          "start": 29,
+          "end": 50
+        }
+      ]
+    },
+    {
+      "file": "fixtures/filesystem/src/edit.rs",
+      "function": "find_trimmed",
+      "line": 89,
+      "cyclomatic": 4.0,
+      "coverage": 91.66666666666666,
+      "crap": 4.0092592592592595,
+      "crate": "filesystem",
+      "uncovered": [
+        {
+          "start": 91,
+          "end": 91
+        }
+      ]
+    },
+    {
+      "file": "fixtures/filesystem/src/edit.rs",
+      "function": "indentation",
+      "line": 118,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "filesystem"
+    },
+    {
+      "file": "fixtures/filesystem/src/edit.rs",
+      "function": "missed",
+      "line": 124,
+      "cyclomatic": 3.0,
+      "coverage": 100.0,
+      "crap": 3.0,
+      "crate": "filesystem"
+    },
+    {
+      "file": "fixtures/filesystem/src/edit.rs",
+      "function": "reindent",
+      "line": 105,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "filesystem"
+    },
+    {
+      "file": "fixtures/filesystem/src/lib.rs",
+      "function": "definition",
+      "line": 20,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "filesystem"
+    },
+    {
+      "file": "fixtures/filesystem/src/main.rs",
+      "function": "main",
+      "line": 1,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "filesystem"
+    },
+    {
+      "file": "fixtures/filesystem/src/read.rs",
+      "function": "Lines::keep",
+      "line": 41,
+      "cyclomatic": 4.0,
+      "coverage": 100.0,
+      "crap": 4.0,
+      "crate": "filesystem"
+    },
+    {
+      "file": "fixtures/filesystem/src/read.rs",
+      "function": "count",
+      "line": 54,
+      "cyclomatic": 1.0,
+      "coverage": 0.0,
+      "crap": 2.0,
+      "crate": "filesystem",
+      "uncovered": [
+        {
+          "start": 54,
+          "end": 56
+        }
+      ]
+    },
+    {
+      "file": "fixtures/filesystem/src/read.rs",
+      "function": "list_directory",
+      "line": 65,
+      "cyclomatic": 2.0,
+      "coverage": 0.0,
+      "crap": 6.0,
+      "crate": "filesystem",
+      "uncovered": [
+        {
+          "start": 65,
+          "end": 76
+        }
+      ]
+    },
+    {
+      "file": "fixtures/filesystem/src/read.rs",
+      "function": "read_text_file",
+      "line": 17,
+      "cyclomatic": 6.0,
+      "coverage": 0.0,
+      "crap": 42.0,
+      "crate": "filesystem",
+      "uncovered": [
+        {
+          "start": 17,
+          "end": 31
+        }
+      ]
+    },
+    {
+      "file": "fixtures/filesystem/src/search.rs",
+      "function": "glob",
+      "line": 132,
+      "cyclomatic": 1.0,
+      "coverage": 83.33333333333334,
+      "crap": 1.0046296296296295,
+      "crate": "filesystem",
+      "uncovered": [
+        {
+          "start": 136,
+          "end": 136
+        }
+      ]
+    },
+    {
+      "file": "fixtures/filesystem/src/search.rs",
+      "function": "invalid",
+      "line": 139,
+      "cyclomatic": 1.0,
+      "coverage": 0.0,
+      "crap": 2.0,
+      "crate": "filesystem",
+      "uncovered": [
+        {
+          "start": 139,
+          "end": 143
+        }
+      ]
+    },
+    {
+      "file": "fixtures/filesystem/src/search.rs",
+      "function": "search_files",
+      "line": 36,
+      "cyclomatic": 9.0,
+      "coverage": 0.0,
+      "crap": 90.0,
+      "crate": "filesystem",
+      "uncovered": [
+        {
+          "start": 36,
+          "end": 70
+        }
+      ]
+    },
+    {
+      "file": "fixtures/filesystem/src/search.rs",
+      "function": "walk",
+      "line": 87,
+      "cyclomatic": 13.0,
+      "coverage": 97.14285714285714,
+      "crap": 13.0039416909621,
+      "crate": "filesystem",
+      "uncovered": [
+        {
+          "start": 117,
+          "end": 117
+        }
+      ]
+    },
+    {
+      "file": "fixtures/filesystem/src/write.rs",
+      "function": "create_directory",
+      "line": 26,
+      "cyclomatic": 2.0,
+      "coverage": 0.0,
+      "crap": 6.0,
+      "crate": "filesystem",
+      "uncovered": [
+        {
+          "start": 26,
+          "end": 33
+        }
+      ]
+    },
+    {
+      "file": "fixtures/filesystem/src/write.rs",
+      "function": "write_file",
+      "line": 13,
+      "cyclomatic": 2.0,
+      "coverage": 0.0,
+      "crap": 6.0,
+      "crate": "filesystem",
+      "uncovered": [
+        {
+          "start": 13,
+          "end": 17
+        }
+      ]
+    }
+  ],
+  "diagnostics": {
+    "analyzed_files": 65,
+    "lcov_files": 66,
+    "matched_files": 65,
+    "source_only": {
+      "count": 0,
+      "examples": []
+    },
+    "lcov_only": {
+      "count": 1,
+      "examples": ["/home/runner/work/tack/tack/crates/sdk/cli/src/testing.rs"]
+    }
+  }
+}
