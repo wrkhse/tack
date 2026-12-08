@@ -15,7 +15,7 @@ tack = { path = "../../crates/tack" }
 
 [dev-dependencies]
 serde_json.workspace = true
-tokio = { version = "1", features = ["rt"] }
+tokio = { workspace = true, features = ["rt"] }
 
 # The Schema derive, re-exported by tack, expands to `::incur` paths, so the
 # crate must be a direct dependency though no source line names it.

@@ -13,13 +13,7 @@ serde_json.workspace = true
 tack_core = { path = "../../core" }
 tack_plugin = { path = "../sdk" }
 tack_plugin_grants = { path = "../grants" }
-tokio = { version = "1", features = [
-  "io-util",
-  "process",
-  "rt",
-  "sync",
-  "time",
-] }
+tokio = { workspace = true, features = ["process", "rt", "sync"] }
 
 [dev-dependencies]
 futures-core = "0.3"
