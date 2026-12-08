@@ -1,6 +1,6 @@
-export default function (pi) {
+export default async function (pi) {
   const mcp = client();
-  for (const tool of TOOLS) {
+  for (const tool of await mcp.tools()) {
     pi.registerTool({
       name: `${PLUGIN}_${tool.name}`,
       label: `${PLUGIN} ${tool.name}`,

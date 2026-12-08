@@ -2,9 +2,10 @@ export default {
   id: PLUGIN,
   async setup(ctx) {
     const mcp = client();
+    const tools = await mcp.tools();
     await ctx.tool.transform((editor) => {
       editor.namespace({ name: PLUGIN, description: DESCRIPTION });
-      for (const tool of TOOLS) {
+      for (const tool of tools) {
         editor.add({
           name: tool.name,
           description: tool.description,
