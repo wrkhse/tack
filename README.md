@@ -47,13 +47,14 @@ async fn write_file(args: WriteFile, cx: Cx) -> Result<Content, Deny> {
 Build it, connect it to a harness and grant it two folders:
 
 ```bash
-tack build filesystem --target claude --target mcp
-filesystem install claude
-filesystem grant --read ~/reference --write ~/work
+tack build fixtures/filesystem --target mcp --out dist
+dist/filesystem install claude
+dist/filesystem grant --read ~/reference --write ~/work
 ```
 
-A write to `~/work/notes.md` succeeds. A write to `~/reference/notes.md` gets
-`Access denied`, refused by the operating system's sandbox.
+A write to `~/work/notes.md` succeeds. The operating system's sandbox refuses
+a write to `~/reference/notes.md`, and the agent reads
+`fs_denied ~/reference/notes.md`.
 
 ## Recording
 
