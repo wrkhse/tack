@@ -49,3 +49,11 @@ run's `crap-report` artifact and commit its `crap-report.json` as
 gh run download <run-id> -n crap-report
 mv crap-report.json crap-baseline.json
 ```
+
+## Performance snapshots
+
+CI's `perf` job measures the `filesystem` plugin (instructions, heap, peak RSS,
+binary sizes, files written) and fails when a number leaves its tolerance. A change
+that moves one commits the updated file from the job's `perf-snapshots` artifact
+into `crates/perf/snapshots/`. [crates/perf/README.md](crates/perf/README.md) has
+the details and the local commands.
