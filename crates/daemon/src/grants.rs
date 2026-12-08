@@ -36,8 +36,10 @@ pub const MAX_FILE_BYTES: usize = 2 * 1024 * 1024;
 // on a FIFO) and O_CLOEXEC (no descriptor inherited by child processes), as
 // rustix defines them for the target, since their values differ by
 // architecture.
-fn safe_open_flags() -> i32 {
-    let flags = OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+const fn safe_open_flags() -> i32 {
+    let flags = OFlags::NOFOLLOW
+        .union(OFlags::NONBLOCK)
+        .union(OFlags::CLOEXEC);
 
     i32::from_ne_bytes(flags.bits().to_ne_bytes())
 }
