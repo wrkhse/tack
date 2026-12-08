@@ -366,18 +366,9 @@ the same grants, files and trace, and nothing the plugin was not granted.
 from the plugin's types, the hooks in the registry and the plugin's own
 script modules, such as `@chauffeur`.
 
-The same rule, Chauffeur's triage of sourcefed events, in each form:
-
-**Config**, which Chauffeur's Rust interprets. The same keys work in YAML and
-JSON.
-
-```toml
-# ~/.config/chauffeur/rules/triage.toml
-on = "sourcefed.EventBefore"
-drop_bots = true
-question = "Does this event block the agent's work?"
-then = { annotate = { priority = "high" }, above = 0.7 }
-```
+The same handler, Chauffeur's triage of sourcefed events, in each script
+runtime. Chauffeur's rules are Luau; the JavaScript and Python forms are the
+same hook in the `js` and `python` runtimes.
 
 **Luau**
 
@@ -394,7 +385,7 @@ return {
             end
 
             local question = "Does this event block the agent's work?"
-            local urgent = chauffeur.judge(cx, question, hook.event)
+            local urgent = chauffeur.noul(question, hook.event)
 
             if urgent:yes(0.7) then
                 return tack.verdict.annotate({ priority = "high" })
@@ -411,7 +402,7 @@ return {
 ```js
 // ~/.config/chauffeur/rules/triage.js
 import { verdict } from "@tack";
-import { judge } from "@chauffeur";
+import { noul } from "@chauffeur";
 
 export const hooks = {
   "sourcefed.EventBefore": async (hook, cx) => {
@@ -419,8 +410,7 @@ export const hooks = {
       return verdict.drop("bot comment");
     }
 
-    const urgent = await judge(
-      cx,
+    const urgent = await noul(
       "Does this event block the agent's work?",
       hook.event,
     );
@@ -439,14 +429,14 @@ export const hooks = {
 ```python
 # ~/.config/chauffeur/rules/triage.py
 from tack import verdict
-from chauffeur import judge
+from chauffeur import noul
 
 
 async def triage(hook, cx):
     if hook.event.author.bot:
         return verdict.drop("bot comment")
 
-    urgent = await judge(cx, "Does this event block the agent's work?", hook.event)
+    urgent = await noul("Does this event block the agent's work?", hook.event)
 
     if urgent.yes(0.7):
         return verdict.annotate({"priority": "high"})
@@ -457,7 +447,8 @@ async def triage(hook, cx):
 hooks = {"sourcefed.EventBefore": triage}
 ```
 
-Config suits rules a user tunes; a script suits logic. A runtime loads a file
+Config holds values a plugin reads, such as Chauffeur's models; a script
+holds logic. A runtime loads a file
 only when its extension is registered: without `python()`, a `.py` file
 reports a load error and the rest still load.
 
@@ -1121,6 +1112,10 @@ new event to the agent session that asked for it. Its Rust core keeps the
 clock, monitors and delivery, and its sources are Luau files a user can add
 and edit while it runs.
 
+It is ported from `wrkhse/sourcefed` at `9b51267`. Its Rust core's shape
+carries over: the `Source`, positions a poll resumes from, the bounded
+pending queue and `EventBefore`. Its providers become Luau sources.
+
 ```mermaid
 flowchart LR
     Agent["agent session"] -->|"monitor_create"| Core["sourcefed task"]
@@ -1165,8 +1160,8 @@ pub fn definition() -> Plugin {
 ```
 
 The task is sourcefed's core: one loop that waits for the next due monitor,
-polls its source, asks the `EventBefore` hook about each event and sends the
-ones it keeps.
+polls its source, asks the `EventBefore` hook about each event and queues
+the ones it keeps for delivery.
 
 ```rust
 async fn run(cx: Cx) -> Result<(), Deny> {
@@ -1176,16 +1171,19 @@ async fn run(cx: Cx) -> Result<(), Deny> {
     while let Some(monitor) = clock.next_due().await {
         let source = cx.files().code(&monitor.source)?;
         let polled: Poll = source.call("poll", &monitor).await?;
+        let mut kept = Vec::new();
 
         for event in polled.events {
             let hook = EventBefore { monitor: monitor.id, event };
 
-            if let Some(kept) = cx.hook(hook).await?.kept() {
-                cx.send(monitor.session, kept).replay(Replay::Once).await?;
+            if let Some(event) = cx.hook(hook).await?.kept() {
+                kept.push(event);
             }
         }
 
-        monitors.put(&monitor.after(polled.state)).await?;
+        let monitor = monitor.after(polled.state, kept);
+        monitors.put(&monitor).await?;
+        deliver(&monitor, &cx).await?;
     }
 
     Ok(())
@@ -1208,6 +1206,19 @@ return sourcefed.source({
 })
 ```
 
+Delivery is at least once, and the store holds every step of it:
+
+- A poll's new position and the events it kept commit together in the
+  monitor's document, so a restart neither loses a poll nor repeats one.
+- `deliver` sends each pending event to the session that created the
+  monitor. The event leaves the queue when the native plugin acks it, once the
+  session has taken it in.
+- An event without an ack is sent again with backoff, a bounded number of
+  times; then it is marked failed and `monitor_list` shows it.
+- When that session is closed, or gone after a restart, events wait in the
+  monitor's bounded queue for the next session. A full queue
+  drops its oldest event and counts the drop.
+
 A user adds a source by saving `~/.config/sourcefed/sources/linear.luau`, and
 the next poll uses it. A file with a built-in source's name replaces that
 source. Its first request to `api.linear.app` asks for the host, as Asking
@@ -1221,31 +1232,88 @@ sourcefed grant --host api.github.com --secret github
 
 ## Example: Chauffeur
 
-Chauffeur steers an agent back on course after a tool call, and triages
-sourcefed's events before they reach the agent. Its rules are config files:
-built into Chauffeur, saved by the user in `~/.config/chauffeur/rules/`, or
-kept by a project in `.chauffeur/rules/`.
+Chauffeur gives agents and rules judges: model calls that answer a question
+about evidence. A judge answers in one of three shapes.
+
+| Judgment | Answers                         | Result      |
+| -------- | ------------------------------- | ----------- |
+| `noul`   | yes or no, with a confidence    | `yes 0.92`  |
+| `choice` | one of the options it was given | `pnpm 0.88` |
+| `score`  | a number from 0 to 1            | `0.35`      |
+
+Rules are Luau scripts in Chauffeur's `rules` folder: built in, saved by the
+user in `~/.config/chauffeur/rules/`, or kept by a trusted project in
+`.chauffeur/rules/`. A rule handles tack hooks, and its code is the control
+flow: it reads the payload, asks judges and returns a verdict. tack's core
+has no judge; a rule reaches one through `@chauffeur`, a Luau module that
+Chauffeur exports.
+
+| Hook          | A rule returns                                            |
+| ------------- | --------------------------------------------------------- |
+| `ToolBefore`  | allow, deny, or rewrite the call                          |
+| `ToolAfter`   | allow, or annotate with text to append                    |
+| `Prompt`      | allow, or annotate with text to append                    |
+| a plugin hook | that hook's verdicts, as Triaging a sourcefed event shows |
 
 ```toml
 [dependencies]
-tack = { version = "0.1", features = ["daemon", "sandbox", "luau"] }
+tack = { version = "0.1", features = ["daemon", "sandbox", "luau", "bench"] }
 ```
 
 ```rust
+use tack::bench::bench;
 use tack::daemon::daemon;
 use tack::luau::luau;
 use tack::sandbox::sandbox;
-use tack::Need::Net;
-use tack::{hook, plugin, Plugin};
+use tack::Need::{Net, Secret};
+use tack::{plugin, tool, Plugin};
 
 pub fn definition() -> Plugin {
     plugin("chauffeur")
-        .hooks([hook!(steer).needs([Net])])
-        .files(["rules"])
+        .tools([tool!(judge).needs([Net, Secret])])
+        .files(["rules", "models"])
         .register(daemon())
         .register(sandbox())
-        .register(luau())
+        .register(luau().module("@chauffeur", judges))
+        .register(bench())
 }
+```
+
+`luau().module` exports a plugin's Rust functions to its scripts as one
+module, and `gen` writes the module's `.d.luau`. `models/` is config: the
+judge tiers and their models, merged by key across the layers.
+
+### Judges
+
+A judge redacts the evidence, sends it with the question to a model tier,
+and falls back through the tier's models in order, resting a failing model
+for 60 seconds. It runs with the hook's `Cx`, so it uses the same grants,
+deadline and trace.
+
+```lua
+local chauffeur = require("@chauffeur")
+
+local npm = chauffeur.noul("Does this command run npm or npx?", call.input)
+
+local manager = chauffeur.choice(
+    "Which package manager does this command use?",
+    { "npm", "pnpm", "yarn" },
+    call.input
+)
+
+local risk = chauffeur.score("How destructive is this command?", call.input)
+```
+
+The same judges answer from Chauffeur's CLI, so an agent reaches them as the
+`judge` MCP tool or skill.
+
+```bash
+chauffeur judge noul "Does this commit message follow Conventional Commits?" \
+    --evidence "fixed stuff"
+```
+
+```text
+no 0.94
 ```
 
 ### Steering a tool call
@@ -1254,55 +1322,78 @@ pub fn definition() -> Plugin {
 sequenceDiagram
     participant O as OpenCode<br/>in ~/code/titles
     participant A as native plugin
-    participant C as chauffeur daemon
+    participant C as chauffeur daemon<br/>rules/pnpm.luau
     participant J as Jev
     O->>A: tool.after shell "npm install"
     A->>C: ToolAfter, project ~/code/titles
-    C->>J: "Does this call run npm or npx?"
+    C->>J: noul "Does this call run npm or npx?"
     J-->>C: yes 0.92
-    C-->>A: annotate "This project uses pnpm"
+    C-->>A: annotate "This project uses pnpm."
     A-->>O: steer message
 ```
 
-`steer` takes a `ToolAfter`, so it runs after every tool call. It reads the
-rules merged for the call's project, asks the judge each rule names, and
-steers with the first rule that matches. A project's rule may steer or deny,
-never allow.
+A project keeps its rule in the repository, and it loads once the user
+trusts the project.
 
-```rust
-async fn steer(call: ToolAfter, cx: Cx) -> Result<Verdict, Deny> {
-    for name in cx.files().list("rules")? {
-        let rule: Rule = cx.files().get(&name)?;
-        let from_project = cx.files().layer(&name)? == Layer::Project;
+```lua
+-- ~/code/titles/.chauffeur/rules/pnpm.luau
+local tack = require("@tack")
+local chauffeur = require("@chauffeur")
 
-        if from_project && rule.allows() {
-            continue;
-        }
+return {
+    hooks = {
+        ToolAfter = function(call, cx)
+            if call.kind ~= "shell" then
+                return tack.verdict.allow()
+            end
 
-        if let Some(verdict) = rule.check(&call, &cx).await? {
-            return Ok(verdict);
-        }
-    }
+            local npm = chauffeur.noul("Does this call run npm or npx?", call.input)
 
-    Ok(Verdict::Allow)
-}
-```
+            if npm:yes(0.8) then
+                return tack.verdict.annotate({ text = "This project uses pnpm." })
+            end
 
-A project rule is a JSON file in the repository, loaded once the user trusts
-the project.
-
-```json
-{
-  "on": "tool_result",
-  "when": { "tools": ["shell"] },
-  "steps": [{ "question": "Does this call run npm or npx?" }],
-  "then": { "delivery": "steer", "text": "This project uses pnpm." }
+            return tack.verdict.allow()
+        end,
+    },
 }
 ```
 
 ```bash
 chauffeur trust ~/code/titles
 ```
+
+When several rules answer one hook, the strictest verdict wins, so a
+project's rule can steer or deny but cannot allow what a user's rule denies.
+Chauffeur keeps a cooldown per project, rule and session, and skips a rule
+while another run of it for that session is still in flight.
+
+### Denying a tool call
+
+A `ToolBefore` rule decides before the call runs.
+
+```lua
+-- ~/.config/chauffeur/rules/force-push.luau
+local tack = require("@tack")
+local chauffeur = require("@chauffeur")
+
+return {
+    hooks = {
+        ToolBefore = function(call, cx)
+            local question = "Does this command force-push to a shared branch?"
+
+            if chauffeur.noul(question, call.input):yes(0.9) then
+                return tack.verdict.deny("force push to a shared branch")
+            end
+
+            return tack.verdict.allow()
+        end,
+    },
+}
+```
+
+The agent's `git push --force origin main` gets
+`Denied: force push to a shared branch`, and the command never runs.
 
 ### Triaging a sourcefed event
 
@@ -1323,29 +1414,21 @@ sequenceDiagram
 ```
 
 1. sourcefed polls a source and gets a new event.
-2. Before sending it, sourcefed runs its own hook, `sourcefed.EventBefore`,
+2. Before queuing it, sourcefed runs its own hook, `sourcefed.EventBefore`,
    with `cx.hook`. Its daemon calls every running plugin that answers that
    hook; here, Chauffeur's daemon.
 3. Chauffeur's `rules/triage.luau` returns a verdict: `drop` with a reason,
    `annotate` with fields to add, or `allow`.
-4. sourcefed sends the event only if a verdict keeps it, with any annotation
-   added. With Chauffeur's daemon not running, nothing answers the hook and
-   every event is sent.
+4. sourcefed delivers the event only if a verdict keeps it, with any
+   annotation added. With Chauffeur's daemon not running, nothing answers the
+   hook and every event is delivered.
 
-The handler is a script in Chauffeur's `rules` folder, so Chauffeur's build
+The rule is a script in Chauffeur's `rules` folder, so Chauffeur's build
 knows nothing of sourcefed, and a user changes triage by saving the file. It
-drops bot comments, then asks Chauffeur's judge, a model call, whether the
-event blocks the agent's work. Scripts and config shows it in Luau, JavaScript,
-Python and as a config rule.
-
-On sourcefed's side, `.kept()` turns the combined verdict into the event to
-send, or none.
-
-```rust
-if let Some(kept) = cx.hook(EventBefore { monitor, event }).await?.kept() {
-    cx.send(session, kept).await?;
-}
-```
+drops bot comments, then asks a `noul` judge whether the event blocks the
+agent's work. Scripts and config shows it in Luau, JavaScript and Python. On
+sourcefed's side, `.kept()` in its task turns the combined verdict into the
+event to queue, or none.
 
 To turn triage on, the user runs Chauffeur's daemon and grants it the judge's
 host.
@@ -1355,14 +1438,60 @@ chauffeur daemon --service
 chauffeur grant --host api.typesafe.ai
 ```
 
+### Parity with v1
+
+Chauffeur on tack has every feature of Chauffeur v1 (`wrkhse/chauffeur`
+main), built differently. Its judges, redaction and cooldown are ported from
+Chauffeur v2 at `c03bad1`; every other v1 feature is a tack primitive or a
+rule.
+
+| v1 feature                         | On tack                                      |
+| ---------------------------------- | -------------------------------------------- |
+| steering after a tool call         | `ToolAfter` rules                            |
+| harm guard and permissions         | `ToolBefore` rules, and `Ask`                |
+| skills and tools offered each turn | rules on the skill list and `ToolList`       |
+| model switching and failover       | judge tiers, and rules on model events       |
+| context renewal and warming        | rules on the context lifecycle hooks         |
+| escalation to a stronger model     | judge tiers                                  |
+| monitor triage                     | `sourcefed.EventBefore` rules                |
+| daemon, socket, audit and projects | `daemon`, telemetry, file layers and `trust` |
+| bench                              | the `bench` extension                        |
+
 ### Benchmarking Chauffeur
 
 `chauffeur bench` measures whether Chauffeur helps: it runs the same coding
 tasks in a real harness with Chauffeur off, fully on, and with one capability
 left out, and compares pass rate, time, tool calls, tokens and cost. It comes
-from the `bench` extension, which any plugin can register to get the same
-command for itself; its results come from the plugin's telemetry. It is built
-in the slice that rebuilds Chauffeur.
+from the `bench` extension, which any plugin registers to get the same
+command for itself.
+
+```mermaid
+flowchart LR
+    B["chauffeur bench run"] -->|"tasks, variants"| H["Harbor"]
+    H -->|"one container per trial"| E["environment/"]
+    E --> Agent["claude-code<br/>configure() installs Chauffeur"]
+    Agent -->|"works on"| E
+    H -->|"tests/test.sh"| R["/logs/verifier/reward.txt"]
+    R -->|"rewards, telemetry"| Rep["chauffeur bench report"]
+```
+
+The bench runs [Harbor](https://harborframework.com) tasks. Harbor is a
+Python tool, installed with `uv tool install harbor`, that runs each trial in
+a Docker container; the bench calls it and reads its results with the
+plugin's telemetry. A task is a folder:
+
+| Path             | What it holds                                        |
+| ---------------- | ---------------------------------------------------- |
+| `instruction.md` | the prompt the agent gets                            |
+| `environment/`   | the container the agent works in                     |
+| `tests/test.sh`  | the hidden check; writes `/logs/verifier/reward.txt` |
+| `solution/`      | a reference solution                                 |
+
+Harbor's built-in agents, `claude-code`, `codex`, `opencode` and `pi`, run
+the `base` variant. Every other variant is a custom agent built on a
+built-in one whose `configure()` installs the plugin and that variant's
+config, so `full` and a handicap such as `no-rules` differ only in what is
+installed.
 
 ```bash
 chauffeur bench verify
@@ -1370,18 +1499,24 @@ chauffeur bench run --variants base,full,no-rules --repeats 3
 chauffeur bench report ~/.local/state/chauffeur/bench/suite-1
 ```
 
-| Part     | What it holds                                                          |
-| -------- | ---------------------------------------------------------------------- |
-| variants | `base` (no Chauffeur), `full`, and handicaps such as `no-rules`        |
-| tasks    | a prompt, a starting repo, a hidden check, stub programs and MCP stubs |
-| `verify` | each check fails on the starting repo and passes with its solution     |
-| `run`    | each trial in a fresh copy, with its own daemon and config folder      |
-| `report` | pass rate, time and cost per variant, with repeats and their spread    |
-| `prompt` | what each variant's first request to the model is made of              |
+| Part     | What it holds                                                                 |
+| -------- | ----------------------------------------------------------------------------- |
+| variants | `base` (no Chauffeur), `full`, and handicaps such as `no-rules`               |
+| tasks    | Harbor tasks, with stub programs and MCP stubs in `environment/`              |
+| `verify` | Harbor's `nop` agent scores 0 and its `oracle`, running `solution/`, scores 1 |
+| `run`    | each trial in a fresh container, with its own daemon and config folder        |
+| `report` | pass rate, time and cost per variant, with repeats and their spread           |
+| `prompt` | what each variant's first request to the model is made of                     |
 
-The rebuilt bench keeps every behaviour of the original
-(`wrkhse/chauffeur@eb0c238`, `bench/`), and runs in each harness tack
-supports, with the model pinned per harness.
+Harbor, not a bench of our own: its task format, container per trial and
+agents for all four harnesses come ready, and a task written for it runs in
+anyone's Harbor. A bench of our own would rebuild the runner, the isolation
+and the agent drivers that Harbor maintains. Harbor is a program the bench
+calls, not a crate the plugin links, so a user who benchmarks installs Harbor
+and Docker.
+
+The bench keeps every behaviour of v1's (`wrkhse/chauffeur@eb0c238`,
+`bench/`), with the model pinned per harness.
 
 ## Native plugins
 
@@ -1441,18 +1576,18 @@ and a plugin that needs it installs into that harness without it.
 tack is proven when it rebuilds every OpenCode plugin in daily use, each one
 built from a tack definition, with the same behaviour in OpenCode.
 
-| Plugin                 | What it does                                     | tack needs                      |
-| ---------------------- | ------------------------------------------------ | ------------------------------- |
-| `sourcefed`            | delivers source events                           | a task, `EventBefore`           |
-| `chauffeur`            | steers, adds skills, approves, benchmarks itself | `ToolAfter`, `Prompt`, commands |
-| `todos`                | a todo tool, nudged if open                      | a tool, `Idle`                  |
-| `codemode-only`        | routes tools via Code Mode                       | `ToolList`                      |
-| `pdf-ocr`              | reads PDF text via `read`                        | `ToolList`                      |
-| `ntfy-notify`          | pushes idles and questions                       | `Idle`, `Ask`, `Net`            |
-| `openai-context-limit` | restores context limits                          | `Models`                        |
-| `opencode-agents`      | spawns and messages peers                        | tools, session actions          |
-| `opencode-artifacts`   | publishes Markdown pages                         | tools, `Net`                    |
-| `opencode-history`     | searches earlier sessions                        | `Message`, `store`              |
+| Plugin                 | What it does                                | tack needs                          |
+| ---------------------- | ------------------------------------------- | ----------------------------------- |
+| `sourcefed`            | delivers source events                      | a task, `EventBefore`               |
+| `chauffeur`            | judges; steers, approves, benchmarks itself | `ToolBefore`, `ToolAfter`, `Prompt` |
+| `todos`                | a todo tool, nudged if open                 | a tool, `Idle`                      |
+| `codemode-only`        | routes tools via Code Mode                  | `ToolList`                          |
+| `pdf-ocr`              | reads PDF text via `read`                   | `ToolList`                          |
+| `ntfy-notify`          | pushes idles and questions                  | `Idle`, `Ask`, `Net`                |
+| `openai-context-limit` | restores context limits                     | `Models`                            |
+| `opencode-agents`      | spawns and messages peers                   | tools, session actions              |
+| `opencode-artifacts`   | publishes Markdown pages                    | tools, `Net`                        |
+| `opencode-history`     | searches earlier sessions                   | `Message`, `store`                  |
 
 Rebuilding them needs hooks beyond tool calls. Each is a hook in the core
 registry, and each native plugin maps it to its harness's own event or says
@@ -1571,7 +1706,7 @@ slices of their own.
 | [S3: telemetry in every plugin](https://github.com/wrkhse/tack/issues/183)                | todos                                        | Planned     |
 | [S4: plugin daemons, hooks across plugins](https://github.com/wrkhse/tack/issues/184)     | ntfy-notify, opencode-agents                 | Planned     |
 | [S5: store and secrets](https://github.com/wrkhse/tack/issues/185)                        | opencode-history, opencode-artifacts         | Planned     |
-| [S6: scripts, file layers and trust](https://github.com/wrkhse/tack/issues/186)           | Chauffeur's steering                         | Planned     |
+| [S6: scripts, file layers and trust](https://github.com/wrkhse/tack/issues/186)           | Chauffeur's rules and judges                 | Planned     |
 | [S7: the generated client](https://github.com/wrkhse/tack/issues/187)                     | sourcefed's monitors                         | Planned     |
 | [S8: ui, native in every harness](https://github.com/wrkhse/tack/issues/195)              | todos' panel, sourcefed's views              | Planned     |
 | [S9: sourcefed, rebuilt with full parity](https://github.com/wrkhse/tack/issues/188)      | sourcefed                                    | Planned     |
@@ -1583,6 +1718,43 @@ S2 also takes out the code the native plugins replace: `adapters/`,
 builds Luau again as an extension), `fixtures/safe-push` and `tack build`'s
 harness targets. The `test/*` harnesses and the claude, codex and pi
 conformance jobs then test the native plugins `install` writes.
+
+### What each slice adds
+
+Beyond its title, each slice carries what its proof plugins need from the
+ports of sourcefed and Chauffeur.
+
+- **S2:** `ToolAfter` carries the tool's input, its result text and whether
+  it failed. Hooks for system-prompt guidance, the todo list, model events
+  and switching, the skill list each turn, and parent and child sessions.
+  `ToolList` in every harness that can filter tools, and Code Mode
+  namespaces in OpenCode.
+- **S3:** past decisions are queryable: `<plugin> logs` filters spans by
+  hook, verdict, session and trace, and reads the sinks with no daemon
+  running.
+- **S4:** `Cx` carries the call's deadline and a cancel signal. Every hook
+  call has a deadline, and a handler past it counts as a failed handler. A
+  daemon limits calls per caller and refuses past the limit at once, with no
+  queue. A test `Cx` with an injectable clock drives a task
+  deterministically. A release candidate installs beside the stable release
+  under its own binary name, such as `chauffeur-next`, and its folders and
+  socket follow that name.
+- **S5:** secrets that refresh, such as OAuth credentials. `store import`
+  reads JSON state a plugin kept on its own, such as sourcefed's in
+  `~/.local/state/sourcefed`.
+- **S6:** Chauffeur's rules as Luau scripts, `@chauffeur` with `noul`,
+  `choice` and `score`, and `chauffeur judge`. Its proof: a Luau rule
+  denies a tool call through a Chauffeur judge, and `chauffeur judge`
+  answers from the CLI.
+- **S7:** sourcefed's at-least-once delivery, with acks and the session
+  routing its example describes. `cx.http` responses expose headers such as
+  `Retry-After` for rate limits, and recorded HTTP replays a source's
+  requests in tests. Commands stream: `monitor follow` and `logs --follow`
+  through the CLI and the client.
+- **S9:** incoming webhooks, checked by their HMAC signature, wake a monitor's
+  task. A source calls another MCP server, such as Yab's. A `Net` grant can
+  name a localhost port.
+- **S10:** Chauffeur's parity with v1, and its bench on Harbor.
 
 ## Verification
 
@@ -1626,6 +1798,10 @@ conformance jobs then test the native plugins `install` writes.
 | MCP                 | a connection from S1; every tool listed by name                  |
 | Skills              | generated from tools by `skills add`, in `sdk`                   |
 | Missing sandbox     | the build fails unless `sandbox().unsandboxed()`                 |
+| Chauffeur's rules   | Luau scripts handling tack hooks; judges through `@chauffeur`    |
+| Judges              | `noul`, `choice` and `score`, in Chauffeur; tack's core has none |
+| Bench runner        | Harbor, called as a program, with Docker                         |
+| sourcefed delivery  | at least once: acks and bounded redelivery, in the store         |
 
 ## Open questions
 
@@ -1654,3 +1830,15 @@ conformance jobs then test the native plugins `install` writes.
   source before S3 builds it.
 - Whether every tool is a client method and a command, or a plugin also needs
   methods only programs see.
+- Where steered text lands in each harness: in the running turn, or as a
+  separate message after it (S2).
+- Which harnesses expose the context lifecycle, compacting, warming the cache
+  and resuming, as hooks, and with what payloads (S2).
+- Whether handlers of one hook run in a priority order a plugin sets, beside
+  the strictest verdict winning (S4).
+- Whether `store` commits several documents in one transaction (S5).
+- How a plugin reaches another MCP server: a `Need` for it, and whether the
+  daemon or the worker holds the connection (S9).
+- Whether incoming webhooks are a route of `daemon` or of `transports` (S9).
+- Whether Chauffeur ships a browser playground, which needs its judges and
+  Luau rules built for wasm (S10).
