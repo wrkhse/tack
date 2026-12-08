@@ -1,13 +1,13 @@
 # tack: one plugin, every harness
 
-**Status:** Planned. The OpenCode, Claude Code, Pi and Codex adapters are
-implemented at v0.1.0-rc.6. The SDK, the modules, plugin daemons and the `mcp`
-connection on this page are planned.
+**Status:** Planned. S1, the filesystem plugin over MCP and native in each
+harness, is in progress; the rest of this page is planned.
 
-tack is a universal agent adapter. A developer defines a plugin once in Rust
-and builds it for every supported harness, and the same verdict applies
-wherever a hook came from. Each plugin is its own program, with its own CLI,
-its own grants and, when it needs one, its own daemon. Optional modules add a
+tack makes one agent plugin work in every harness. A developer defines a
+plugin once in Rust, builds one binary, and installs it into each harness,
+and the same verdict applies wherever a hook came from. Each plugin is its own
+program, with its own CLI, its own grants and, when it needs one, its own
+daemon. Optional modules add a
 sandbox, state, secrets and runtimes for logic in Luau, JavaScript or Python.
 
 ## What a person can do
@@ -16,7 +16,7 @@ A developer gives agents file tools confined to the folders the user chooses,
 in every harness, with one plugin.
 
 ```bash
-tack build filesystem --target claude --target mcp
+tack build filesystem --target mcp
 ```
 
 The user installs the plugin's binary, connects it to a harness and grants it
@@ -29,7 +29,7 @@ filesystem grant --read ~/reference --write ~/work
 
 The agent in Claude Code calls `write_file` on `~/work/notes.md` and it
 succeeds. On `~/reference/notes.md` it gets
-`Access denied: ~/reference/notes.md`. The same plugin behaves the same way in
+`fs_denied ~/reference/notes.md`. The same plugin behaves the same way in
 OpenCode, Pi, Codex and any MCP client.
 
 ## The path of a call
@@ -37,7 +37,7 @@ OpenCode, Pi, Codex and any MCP client.
 ```mermaid
 sequenceDiagram
     participant H as Harness
-    participant A as tack adapter
+    participant A as native plugin<br/>written by install
     participant P as plugin process<br/>sandboxed
     H->>A: tool call write_file
     A->>P: framed call, run id, hop, traceparent
@@ -45,16 +45,17 @@ sequenceDiagram
     A-->>H: harness-native result
 ```
 
-The adapter turns the harness's call into one framed call and sends it to the
+The native plugin, which `<plugin> install <harness>` writes, turns the
+harness's call into one framed call and sends it to the
 plugin's process: the plugin's daemon when it has one, or a process the
 connection starts. The sandbox confines that process to the user's grants.
-The reply travels back unchanged, and the adapter turns it into the harness's
-own result. A failure anywhere on the path becomes a named deny; nothing
+The reply travels back unchanged, and the native plugin turns it into the
+harness's own result. A failure anywhere on the path becomes a named deny; nothing
 becomes an implicit allow.
 
 ## Core
 
-The core is the adapter and the contracts modules build against. It holds no
+The core is the frame and the contracts modules build against. It holds no
 state, no VM and no process.
 
 | Part      | What it holds                                    |
@@ -117,32 +118,31 @@ plugin("sourcefed")
 
 ### `Tool`
 
-A tool is an async function that takes its arguments and `Cx`. `tool!` makes
-a `Tool` from it, named after the function. Every tool is the same type, so a
-plugin lists its tools in a plain array.
+A tool is an async function that takes its arguments and `Cx`, marked
+`#[handler]`. `tool!` makes a `Tool` from it, named after the function and
+described by its doc comment. Every tool is the same type, so a plugin lists
+its tools in a plain array.
 
 ```rust
 // A tool named write_file that calls write_file(args, cx).
 tool!(write_file)
     // The grants it uses; listed only when all are granted.
     .needs([FsWrite])
-    // The description its help and MCP tools/list show.
-    .describe("Create a file, or overwrite one")
 ```
 
-`describe` sets the tool's description; incur's `Schema` derive keeps each
-field's doc comment but drops the arguments type's own, so that one is not
-the tool's description. Each field's doc comment describes that field. A tool whose needs include no write is
-marked read-only.
+A handler without a doc comment does not compile, and `describe` replaces
+the description. Each field's doc comment describes that field. A tool whose
+needs include no write is marked read-only over MCP.
 
 ```rust
-/// Read a file as UTF-8 text.
 #[derive(Deserialize, Schema)]
 struct ReadText {
     /// The file's path, inside a granted folder.
     path: tack::Path,
 }
 
+/// Read a file as UTF-8 text
+#[handler]
 async fn read_text_file(args: ReadText, cx: Cx) -> Result<Content, Deny> {
     let text = cx.fs().read_to_string(&args.path).await?;
 
@@ -602,7 +602,7 @@ opencode   installed   ~/.config/opencode/plugin/sourcefed.js
 claude     -
 ```
 
-MCP is an adapter from the first slice: every plugin serves its tools over
+MCP is a connection from the first slice: every plugin serves its tools over
 stdio MCP, each tool listed by name with its full schema. `skills add` is the
 lighter connection: each tool becomes an Agent Skill that tells the agent to
 run `<plugin> <tool>` through its shell, so a harness loads a tool's schema
@@ -617,13 +617,13 @@ plugin's handlers, which run in their own process.
 
 The `ui` extension shows a plugin's state in the harness: a status line, a
 toast, a panel, a dialog or a card in the transcript. A plugin describes it
-once in templates, and each adapter renders it with its harness's own
+once in templates, and each native plugin renders it with its harness's own
 elements, so it looks native in every harness.
 
 ```mermaid
 flowchart LR
     T["ui/monitors.jinja"] -->|"render with data"| P["primitive tree"]
-    P -->|"framed reply"| A["adapter"]
+    P -->|"framed reply"| A["native plugin"]
     A -->|"native elements"| H["harness UI"]
     H -->|"button: monitor_stop"| Tool["plugin tool"]
 ```
@@ -698,9 +698,9 @@ it.
 
 Looking good everywhere is part of the contract, not a fallback:
 
-- Each adapter maps every primitive and surface to its harness's closest
+- Each native plugin maps every primitive and surface to its harness's closest
   native element, following that harness's own style.
-- Where a harness has no such surface, the adapter uses a designed
+- Where a harness has no such surface, the native plugin uses a designed
   equivalent: a panel becomes a transcript card, a dialog becomes an `Ask`,
   and text-only harnesses (Codex, MCP) get compact Markdown, with a
   `Button` as the command that runs its tool.
@@ -754,7 +754,7 @@ sequenceDiagram
 
 ### Remote daemons
 
-A daemon can listen on a URL, and other plugins and harness adapters reach it
+A daemon can listen on a URL, and other plugins and native plugins reach it
 through `transports` as they reach a local socket.
 
 ```bash
@@ -778,7 +778,7 @@ follow from distance:
 ## Telemetry
 
 Every call is traced. The frame carries a W3C `traceparent`, so one trace
-follows a tool call from the harness through the adapter, the plugin, and any
+follows a tool call from the harness through the native plugin, the plugin, and any
 hook it runs in another plugin. Each call, hook and task is a span, and
 `cx.span(name)` adds a child span.
 
@@ -956,7 +956,7 @@ cli.group("store", "the store's documents")
 ```
 
 - Every tool is also a command named after it, running the same handler as
-  MCP, skills and the adapters.
+  MCP, skills and the native plugins.
 - A command whose name clashes with a tool or another extension's command
   fails the build, naming both owners.
 - Extension commands are for people and scripts: `--mcp` and `skills add`
@@ -1031,25 +1031,24 @@ process.
 
 tack's own CLI builds plugins and nothing else.
 
-| Command                        | What it does                                 |
-| ------------------------------ | -------------------------------------------- |
-| `tack build <plugin> --target` | builds the binary and each harness's adapter |
-| `tack dev <plugin>`            | runs it from its project, reloading on save  |
+| Command                            | What it does                                 |
+| ---------------------------------- | -------------------------------------------- |
+| `tack build <plugin> --target mcp` | checks the plugin, builds it and `tack-exec` |
+| `tack dev <plugin>`                | runs it from its project, reloading on save  |
 
 ```bash
-tack build filesystem --target mcp --target claude
+tack build fixtures/filesystem --target mcp --out dist
 ```
 
 ```text
-built filesystem
-  target/release/filesystem
-  adapters: mcp, claude
-  needs: FsRead, FsWrite
+dist/filesystem
+dist/tack-exec
 ```
 
-`--target` is `opencode`, `claude`, `pi`, `codex` or `mcp`, and may repeat. A
+The built binary checks its own definition before anything is copied, and a
 failed check names the plugin and the problem, such as
-`filesystem: tool write_file declared twice`.
+`filesystem: tool write_file declared twice`. Each harness gets the plugin
+from the binary itself: `dist/filesystem install claude`.
 
 ## Example: a filesystem MCP server
 
@@ -1083,7 +1082,6 @@ pub fn definition() -> Plugin {
 ```
 
 ```rust
-/// Create a file, or overwrite one.
 #[derive(Deserialize, Schema)]
 struct WriteFile {
     /// Where to write, inside a granted folder.
@@ -1092,6 +1090,8 @@ struct WriteFile {
     content: String,
 }
 
+/// Create a file, or overwrite one
+#[tack::handler]
 async fn write_file(args: WriteFile, cx: Cx) -> Result<Content, Deny> {
     cx.fs().write(&args.path, &args.content).await?;
 
@@ -1253,7 +1253,7 @@ pub fn definition() -> Plugin {
 ```mermaid
 sequenceDiagram
     participant O as OpenCode<br/>in ~/code/titles
-    participant A as tack adapter
+    participant A as native plugin
     participant C as chauffeur daemon
     participant J as Jev
     O->>A: tool.after shell "npm install"
@@ -1383,12 +1383,13 @@ The rebuilt bench keeps every behaviour of the original
 (`wrkhse/chauffeur@eb0c238`, `bench/`), and runs in each harness tack
 supports, with the model pinned per harness.
 
-## Adapters
+## Native plugins
 
-Each adapter is generated by `tack build` and relays a harness's events to the
+`<plugin> install <harness>` writes the plugin into each harness in the
+harness's own form, and that native plugin relays the harness's events to the
 plugin as framed calls, failing closed.
 
-| Harness     | What its adapter carries                                      |
+| Harness     | What its native plugin carries                                |
 | ----------- | ------------------------------------------------------------- |
 | OpenCode    | `ToolBefore` for every tool; the plugin's tools               |
 | Claude Code | `ToolBefore` for `Bash`; the plugin's tools, on session start |
@@ -1411,7 +1412,8 @@ Each hook in the registry maps to one harness event, or to none.
 `UserPrompt…` is `UserPromptSubmit` and `Permission…` is
 `PermissionRequest`.
 
-A hook's `.only` names harness tools by kind, and each adapter maps the kind
+A hook's `.only` names harness tools by kind, and each native plugin maps the
+kind
 to its harness's own tools. A tool that does two things, such as Codex's
 `apply_patch`, maps to both kinds, and the payload says which happened.
 
@@ -1429,10 +1431,10 @@ have it, such as an MCP tool. S2 checks every cell against each harness.
 
 `Message` carries the user's text from `Prompt`'s event and the agent's text
 from the end of its turn: Codex's `Stop` gives `last_assistant_message`, and
-Claude Code's gives `transcript_path`, which the adapter reads. Claude Code
-writes its transcript asynchronously, so the adapter reads the last turn
-once the file holds it. A hook a harness lacks is reported by `tack build`,
-and a plugin that needs it builds for that harness without it.
+Claude Code's gives `transcript_path`, which the native plugin reads. Claude
+Code writes its transcript asynchronously, so the native plugin reads the last
+turn once the file holds it. A hook a harness lacks is reported by `install`,
+and a plugin that needs it installs into that harness without it.
 
 ## Proof: rebuilding the OpenCode plugins
 
@@ -1453,8 +1455,8 @@ built from a tack definition, with the same behaviour in OpenCode.
 | `opencode-history`     | searches earlier sessions                        | `Message`, `store`              |
 
 Rebuilding them needs hooks beyond tool calls. Each is a hook in the core
-registry, and each adapter maps it to its harness's own event or says it has
-none.
+registry, and each native plugin maps it to its harness's own event or says
+it has none.
 
 | Hook       | Fires when                                 | Verdicts          |
 | ---------- | ------------------------------------------ | ----------------- |
@@ -1465,7 +1467,7 @@ none.
 | `Ask`      | the harness asks the user a question       | allow, deny       |
 | `Message`  | a user or agent message is complete        | none: observed    |
 
-`opencode-history` keeps its own store from the hooks every adapter carries.
+`opencode-history` keeps its own store from the hooks every native plugin carries.
 It handles `Message` for what was said and `ToolAfter` for what was done, and
 writes each to a SQLite full-text index with the call's trace id. Its search
 then covers every harness, and a hit links to the trace of that turn. The auth
@@ -1491,12 +1493,13 @@ tack/
 │   │   ├─ friction/  rules, the friction sink, friction_log
 │   │   ├─ grants/    grants.toml, asks
 │   │   ├─ config/    file layers, config files merged by key
-│   │   └─ macros/    tool!, hook! and derive(Hook)
+│   │   └─ macros/    #[handler]: a doc comment as the tool's description
 │   ├─ extensions/    one crate each: daemon, sandbox, store, ui, bench…
 │   └─ bin/
 │       ├─ build/     tack build and tack dev
 │       └─ exec/      tack-exec, the sandbox binary
-└─ adapters/          opencode, claude, pi, codex, mcp
+└─ fixtures/
+    └─ filesystem/    the S1 proof plugin
 ```
 
 Each folder is one crate, named `tack-<folder>`, and the grouping folders
@@ -1552,8 +1555,7 @@ flowchart TB
 - Each module has its own tests through its interface, and a `README.md`.
 
 `crates/` holds the core and the code that accepts modules and connections.
-Official adapters live in `adapters/`, each with a README marking it
-official, and use the same interface as third-party ones.
+Each harness's native plugin is written by `install`, in `sdk`'s `cli`.
 
 ## Slices
 
@@ -1564,9 +1566,8 @@ slices of their own.
 
 | Slice                                                                                     | Proof plugin                                 | Status      |
 | ----------------------------------------------------------------------------------------- | -------------------------------------------- | ----------- |
-| OpenCode, Claude Code, Pi and Codex adapters                                              |                                              | Implemented |
-| [S1: filesystem over MCP, sandboxed](https://github.com/wrkhse/tack/issues/181)           | filesystem                                   | Planned     |
-| [S2: every adapter carries every hook](https://github.com/wrkhse/tack/issues/182)         | codemode-only, openai-context-limit, pdf-ocr | Planned     |
+| [S1: filesystem over MCP, sandboxed](https://github.com/wrkhse/tack/issues/181)           | filesystem                                   | In progress |
+| [S2: every native plugin carries every hook](https://github.com/wrkhse/tack/issues/182)   | codemode-only, openai-context-limit, pdf-ocr | Planned     |
 | [S3: telemetry in every plugin](https://github.com/wrkhse/tack/issues/183)                | todos                                        | Planned     |
 | [S4: plugin daemons, hooks across plugins](https://github.com/wrkhse/tack/issues/184)     | ntfy-notify, opencode-agents                 | Planned     |
 | [S5: store and secrets](https://github.com/wrkhse/tack/issues/185)                        | opencode-history, opencode-artifacts         | Planned     |
@@ -1577,11 +1578,17 @@ slices of their own.
 | [S10: Chauffeur, rebuilt with full parity](https://github.com/wrkhse/tack/issues/197)     | Chauffeur, with bench                        | Planned     |
 | [S11: transports, remote, js, python, signing](https://github.com/wrkhse/tack/issues/189) |                                              | Held        |
 
+S2 also takes out the code the native plugins replace: `adapters/`,
+`crates/hook`, `crates/protocol`, `crates/sdk-old`, `crates/luau` (S6
+builds Luau again as an extension), `fixtures/safe-push` and `tack build`'s
+harness targets. The `test/*` harnesses and the claude, codex and pi
+conformance jobs then test the native plugins `install` writes.
+
 ## Verification
 
 - Contract tests cover every verdict and framed exchange.
-- Adapter conformance runs the same call in each harness and checks the
-  harness-native result.
+- Native plugin conformance runs the same call in each harness and checks
+  the harness-native result.
 - Each module builds and tests alone against the core, and a build of each
   row in the missing-module table checks its result.
 - Sandbox tests prove an ungranted path, host or program is refused by the
@@ -1598,7 +1605,7 @@ slices of their own.
 | Choice              | Decision                                                         |
 | ------------------- | ---------------------------------------------------------------- |
 | Plugin definition   | a Rust value; scripts hold logic only                            |
-| Tools               | `tool!(f)` values, named after the function                      |
+| Tools               | `tool!(f)` on a `#[handler]`, named and described by `f`         |
 | Context             | one `Cx` per call; module methods behind features                |
 | Hooks               | `hook!(f)` values; `f`'s payload type names the hook             |
 | Plugin hooks        | `<plugin>.<Hook>`, published with its schema; handled by name    |
@@ -1616,7 +1623,7 @@ slices of their own.
 | Sandbox             | `nono` behind `Launcher`, in its own binary                      |
 | Extensions          | one `Extension` trait; modules inside sdk, extensions outside    |
 | CLI framework       | incur, inside `sdk`; dependency approved                         |
-| MCP                 | an adapter from S1; every tool listed by name                    |
+| MCP                 | a connection from S1; every tool listed by name                  |
 | Skills              | generated from tools by `skills add`, in `sdk`                   |
 | Missing sandbox     | the build fails unless `sandbox().unsandboxed()`                 |
 
@@ -1628,8 +1635,8 @@ slices of their own.
 - Which secret stores `secrets` reads first: Keychain, 1Password or the
   environment.
 - How a remote daemon authenticates its callers: a token per peer, then mTLS.
-- Whether a remote daemon gets a project layer, sent by the local adapter with
-  each call.
+- Whether a remote daemon gets a project layer, sent by the local native
+  plugin with each call.
 - Whether `store` also holds an action's replay record.
 - Whether OpenDAL's `d1` service runs inside a Worker, or the Worker uses
   workers-rs's own D1 binding.
