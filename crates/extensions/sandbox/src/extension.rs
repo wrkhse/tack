@@ -5,10 +5,9 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use tack_plugin::{Isolation, IsolationError};
-use tack_plugin_grants::Grants as Granted;
+use tack_core::{Grants, Isolation, IsolationError};
 
-use crate::{Grants, Launcher, Network, Policy};
+use crate::{Launcher, Network, Policy};
 
 /// The name of the binary that applies the sandbox.
 pub const TACK_EXEC: &str = "tack-exec";
@@ -29,16 +28,13 @@ pub struct Sandbox {
 impl Isolation for Sandbox {
     fn command(
         &self,
-        grants: &Granted,
+        grants: &Grants,
         worker: &Path,
         args: &[&str],
     ) -> Result<Command, IsolationError> {
         let exec = locate(worker, std::env::var_os("PATH").as_deref())?;
         let policy = Policy {
-            grants: Grants {
-                read: grants.read().iter().cloned().collect(),
-                write: grants.write().iter().cloned().collect(),
-            },
+            grants: grants.clone(),
             network: Network::Blocked,
             executable: worker.to_path_buf(),
         };
@@ -149,7 +145,7 @@ mod tests {
         let linked = bin.join("sh");
         let _ = std::os::unix::fs::symlink(&worker, &linked);
 
-        let command = sandbox().command(&Granted::default(), &linked, &["--tack-worker"]);
+        let command = sandbox().command(&Grants::default(), &linked, &["--tack-worker"]);
         let program = command.as_ref().map(|c| c.get_program().to_os_string());
         let last = command
             .as_ref()

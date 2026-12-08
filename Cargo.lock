@@ -1585,7 +1585,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tack_core",
- "tack_plugin_grants",
  "tokio",
 ]
 
@@ -1628,8 +1627,7 @@ dependencies = [
  "nono",
  "serde",
  "serde_json",
- "tack_plugin",
- "tack_plugin_grants",
+ "tack_core",
 ]
 
 [[package]]

@@ -5,7 +5,7 @@ The Rust SDK a tack plugin is written with. A plugin imports it through the
 
 | Crate     | Package              | Role                                                                                               |
 | --------- | -------------------- | -------------------------------------------------------------------------------------------------- |
-| `sdk/`    | `tack_plugin`        | `plugin()`, `tool!`, `Tool`, `Cx` with `cx.fs()`, `tack::Path`, `Isolation`                        |
+| `sdk/`    | `tack_plugin`        | `plugin()`, `tool!`, `Tool`, `Cx` with `cx.fs()`, `tack::Path`; re-exports the core's `Isolation`  |
 | `cli/`    | `tack_plugin_cli`    | serves a `Plugin` as an incur CLI and `--mcp`, runs each call in a worker; `skills add`, `install` |
 | `grants/` | `tack_plugin_grants` | `grants.toml`: the folders a user granted, read with hostile-file checks                           |
 

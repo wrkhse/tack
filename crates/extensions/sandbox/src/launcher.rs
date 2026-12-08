@@ -87,7 +87,9 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::{Grants, Network};
+    use tack_core::Grants;
+
+    use crate::Network;
 
     #[test]
     fn the_command_carries_the_policy_then_the_worker_and_its_args() {
@@ -116,12 +118,9 @@ mod tests {
     #[test]
     fn a_refused_grant_fails_before_any_command() {
         let policy = Policy {
-            grants: Grants {
-                read: vec![PathBuf::from("relative")],
-                write: Vec::new(),
-            },
+            grants: Grants::default(),
             network: Network::Blocked,
-            executable: PathBuf::from("/bin/sh"),
+            executable: PathBuf::from("relative"),
         };
         let error = Launcher::new(Path::new("/opt/tack-exec"))
             .command(&policy, [""; 0])

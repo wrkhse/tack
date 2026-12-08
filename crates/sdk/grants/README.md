@@ -6,7 +6,7 @@ sandbox (`crates/extensions/sandbox`) confines the worker to them.
 
 | Module      | Holds                                                                    |
 | ----------- | ------------------------------------------------------------------------ |
-| `grants.rs` | `Grants`: `read` and `write` folders, `allows(needs)`, `give`            |
+| `grants.rs` | `give`: resolves `~` and symlinks, adds folders to `tack_core::Grants`   |
 | `file.rs`   | `GrantsFile`: where `grants.toml` is, `load` with hostile checks, `give` |
 | `error.rs`  | `GrantError`, each with a stable name such as `grant_symlink`            |
 
@@ -41,6 +41,8 @@ write = ["/Users/me/work"]
   FIFO, and must be a regular file (`grant_symlink`); at most 1 MiB
   (`grant_limit`); TOML with only `read` and `write` (`grant_parse`). A
   missing folder or file grants nothing.
+- **One type:** `Grants` lives in `tack_core` with its folder rules and
+  `allows(needs)`; the sandbox's policy carries the same value.
 - **Folders** are absolute with no `.` or `..` (`grant_relative`,
   `grant_parent`), at most 4096 bytes, and 64 per list. `give` expands a
   leading `~`, resolves symlinks, and requires an existing folder

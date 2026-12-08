@@ -15,18 +15,7 @@ use std::path::{Path, PathBuf};
 
 use nono::{AccessMode, CapabilitySet, NonoError};
 use serde::{Deserialize, Serialize};
-
-/// The folders a worker may touch. An empty grant grants none.
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Grants {
-    /// Folders the worker may read.
-    #[serde(default)]
-    pub read: Vec<PathBuf>,
-    /// Folders the worker may read and write.
-    #[serde(default)]
-    pub write: Vec<PathBuf>,
-}
+use tack_core::Grants;
 
 /// The network a worker may reach.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -71,7 +60,7 @@ impl Policy {
     pub fn to_capability_set(&self) -> Result<CapabilitySet, PolicyError> {
         let mut caps = CapabilitySet::new();
 
-        for path in &self.grants.read {
+        for path in self.grants.read() {
             require_absolute(path)?;
             let path = &seatbelt_alias(path);
             caps = caps.allow_path(path, AccessMode::Read).map_err(|source| {
@@ -82,7 +71,7 @@ impl Policy {
             })?;
         }
 
-        for path in &self.grants.write {
+        for path in self.grants.write() {
             require_absolute(path)?;
             let path = &seatbelt_alias(path);
             caps = caps
@@ -306,7 +295,8 @@ mod tests {
 
     fn policy(read: Vec<PathBuf>, write: Vec<PathBuf>, network: Network) -> Policy {
         Policy {
-            grants: Grants { read, write },
+            grants: Grants::new(read.into_iter().collect(), write.into_iter().collect())
+                .expect("valid grants"),
             network,
             executable: PathBuf::from("/bin/sh"),
         }
@@ -408,16 +398,11 @@ mod tests {
 
     #[test]
     fn a_relative_or_missing_path_is_refused_by_name() {
-        let relative = policy(vec![PathBuf::from("work")], Vec::new(), Network::Blocked);
         let missing = PathBuf::from("/nonexistent/tack/work");
         let missing = policy(Vec::new(), vec![missing], Network::Blocked);
         let mut program = policy(Vec::new(), Vec::new(), Network::Blocked);
         program.executable = PathBuf::from("sh");
 
-        assert!(matches!(
-            relative.to_capability_set(),
-            Err(PolicyError::RelativePath { .. })
-        ));
         assert!(matches!(
             missing.to_capability_set(),
             Err(PolicyError::WritePath { .. })
@@ -439,16 +424,16 @@ mod tests {
         let json = r#"{"grants":{"read":["/r"],"write":["/w"]},"network":{"proxy_only":9},"executable":"/bin/sh"}"#;
         let decoded: Option<Policy> = serde_json::from_str(json).ok();
         let expected = Policy {
-            grants: Grants {
-                read: vec!["/r".into()],
-                write: vec!["/w".into()],
-            },
+            grants: Grants::new(["/r".into()].into(), ["/w".into()].into()).expect("valid grants"),
             network: Network::ProxyOnly(9),
             executable: "/bin/sh".into(),
         };
         let unknown = r#"{"grants":{"exec":[]},"network":"blocked","executable":"/bin/sh"}"#;
 
         assert_eq!(decoded, Some(expected));
+        let relative = r#"{"grants":{"read":["r"]},"network":"blocked","executable":"/bin/sh"}"#;
+
         assert!(serde_json::from_str::<Policy>(unknown).is_err());
+        assert!(serde_json::from_str::<Policy>(relative).is_err());
     }
 }

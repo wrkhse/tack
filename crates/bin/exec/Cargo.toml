@@ -14,10 +14,8 @@ path = "src/main.rs"
 [dependencies]
 nono.workspace = true
 serde_json.workspace = true
-tack_sandbox = { path = "../../extensions/sandbox", default-features = false }
-
-[dev-dependencies]
 tack_core = { path = "../../core" }
+tack_sandbox = { path = "../../extensions/sandbox" }
 
 [lints]
 workspace = true

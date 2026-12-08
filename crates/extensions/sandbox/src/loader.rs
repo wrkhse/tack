@@ -461,7 +461,9 @@ mod tests {
     use std::fs;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use crate::{Grants, Network, Policy};
+    use tack_core::Grants;
+
+    use crate::{Network, Policy};
 
     use super::*;
 

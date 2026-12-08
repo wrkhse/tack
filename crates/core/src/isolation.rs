@@ -2,7 +2,7 @@ use std::fmt;
 use std::path::Path;
 use std::process::Command;
 
-use tack_plugin_grants::Grants;
+use crate::Grants;
 
 /// Where a plugin's tool code runs: a worker process the operating system
 /// confines to the grants. A plugin registers one with `.register(sandbox())`.
