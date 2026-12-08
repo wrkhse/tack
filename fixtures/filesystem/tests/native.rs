@@ -1,5 +1,5 @@
 //! `skills add` and `install <harness>` write what each harness reads, naming
-//! the binary by its absolute path; `--remove` and `uninstall` take exactly
+//! the binary by its absolute path; `--remove` takes exactly
 //! that away.
 
 #![cfg(test)]
@@ -194,7 +194,7 @@ fn opencode_and_pi_get_a_script_that_lists_the_granted_tools_live() {
     }
 
     for (harness, path, _) in &files {
-        run(&scratch, &["uninstall", harness]);
+        run(&scratch, &["install", harness, "--remove"]);
         assert!(!path.exists());
         assert!(!path.parent().expect("plugin folder").exists());
         assert!(
@@ -222,7 +222,7 @@ fn claude_gets_a_skills_directory_plugin_bundling_the_mcp_server() {
         json!({"filesystem": {"command": binary(), "args": ["--mcp"]}})
     );
 
-    run(&scratch, &["uninstall", "claude"]);
+    run(&scratch, &["install", "claude", "--remove"]);
     assert!(!scratch.home().join(".claude/skills/filesystem").exists());
 }
 
@@ -270,7 +270,7 @@ fn codex_gets_a_local_marketplace_added_through_its_own_cli() {
         json!({"command": binary(), "args": ["--mcp"], "env_vars": ["HOME", "XDG_CONFIG_HOME"]})
     );
 
-    codex(&["uninstall", "codex"]);
+    codex(&["install", "codex", "--remove"]);
 
     let calls = fs::read_to_string(&log).expect("codex calls");
     assert_eq!(

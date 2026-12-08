@@ -223,7 +223,7 @@ fn grant_skills_and_install_are_not_served_over_mcp() {
 
     let names = names(&scratch);
 
-    for hidden in ["grant", "skills", "skills_add", "install", "uninstall"] {
+    for hidden in ["grant", "skills", "skills_add", "install"] {
         assert!(!names.contains(&json!(hidden)), "tools: {names:?}");
     }
 }

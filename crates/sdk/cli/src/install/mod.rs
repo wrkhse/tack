@@ -1,5 +1,5 @@
 //! `install <harness>` makes the plugin's tools native in a coding agent;
-//! `uninstall <harness>` removes exactly what it wrote.
+//! `install <harness> --remove` removes exactly what it wrote.
 //!
 //! `OpenCode` and Pi get a small generated JavaScript plugin that keeps one
 //! `<plugin> --mcp` process per session; Claude Code and Codex get a plugin
@@ -31,11 +31,19 @@ pub enum Harness {
     Pi,
 }
 
-/// The arguments of `install` and `uninstall`.
+/// The argument of `install`.
 #[derive(Deserialize, Schema)]
 struct Target {
     /// opencode, claude, codex or pi.
     harness: Harness,
+}
+
+/// The options of `install`.
+#[derive(Deserialize, Schema)]
+struct Options {
+    /// Remove what install wrote instead.
+    #[serde(default)]
+    remove: bool,
 }
 
 /// One file or folder written or removed, or a harness command run.
@@ -54,23 +62,19 @@ impl Row {
     }
 }
 
-/// `install`, or `uninstall` when `remove` is set.
-pub fn command(manifest: Arc<Manifest>, remove: bool) -> Command {
-    let description = if remove {
-        "Remove the native plugin from opencode, claude, codex or pi"
-    } else {
-        "Install the granted tools as a native plugin in opencode, claude, codex or pi"
-    };
-
+/// `install <harness>`, and `install <harness> --remove`.
+pub fn command(manifest: Arc<Manifest>) -> Command {
     Command::new()
-        .description(description)
+        .description(
+            "Install the tools as a native plugin in opencode, claude, codex or pi; --remove takes it away",
+        )
         .mcp(false)
-        .run(move |c: Context<Target, ()>| {
+        .run(move |c: Context<Target, Options>| {
             let manifest = Arc::clone(&manifest);
             async move {
                 let binary = crate::binary()?;
                 let plan = Plan::new(&manifest, &binary, c.args.harness, OsStr::new("codex"));
-                if remove {
+                if c.options.remove {
                     plan.uninstall().await
                 } else {
                     plan.install().await
