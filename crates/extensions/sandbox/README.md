@@ -16,12 +16,12 @@ flowchart LR
     W -->|"EPERM / EACCES"| D["tack_core::Deny::fs<br/>fs_denied &lt;path&gt;"]
 ```
 
-| Module         | What it holds                                                                                                    |
-| -------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `policy.rs`    | `tack_core::Grants` as the folders, `Network` (`Blocked` or `ProxyOnly(port)`), `Policy` and `to_capability_set` |
-| `extension.rs` | `sandbox()`, `Sandbox` (the core's `Isolation`) and `beside`, which finds `tack-exec`                            |
-| `launcher.rs`  | `Launcher`: checks a policy and builds the `tack-exec` command                                                   |
-| `loader.rs`    | Linux only: the ELF dynamic loader and multiarch library folders a dynamically linked worker needs               |
+| Module         | What it holds                                                                                      |
+| -------------- | -------------------------------------------------------------------------------------------------- |
+| `policy.rs`    | `tack_core::Grants` as the folders, `Network` (`Blocked`), `Policy` and `to_capability_set`        |
+| `extension.rs` | `sandbox()`, `Sandbox` (the core's `Isolation`) and `beside`, which finds `tack-exec`              |
+| `launcher.rs`  | `Launcher`: checks a policy and builds the `tack-exec` command                                     |
+| `loader.rs`    | Linux only: the ELF dynamic loader and multiarch library folders a dynamically linked worker needs |
 
 - A write grant is read and write; a read grant is read only.
 - Every path must be absolute and exist; nono canonicalizes it. On macOS a grant under
@@ -34,7 +34,8 @@ flowchart LR
 - The crate depends on `tack_core` and nono alone, never on an SDK crate: a plugin
   registers `sandbox()` through the core's `Isolation` contract.
 - The worker may execute only `Policy::executable`; `tack-exec` refuses any other program.
-- `ProxyOnly` on a Linux kernel without Landlock network rules (ABI v4) is refused by `tack-exec`: the seccomp fallback needs a supervisor an exec'd worker does not have.
+- The network is blocked. On a Linux kernel without Landlock network rules (ABI v4), nono
+  installs a seccomp filter in its place.
 
 ```rust
 use tack_core::Deny;
