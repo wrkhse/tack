@@ -9,6 +9,9 @@ struct Options {
     read: Option<Vec<String>>,
     /// A folder to grant for reading and writing; repeat for more.
     write: Option<Vec<String>>,
+    /// Take away the folders given with --read and --write.
+    #[serde(default)]
+    remove: bool,
 }
 
 /// One granted folder, as `grant` lists it.
@@ -18,10 +21,13 @@ struct Row {
     folder: String,
 }
 
-/// `grant` lists the grants; `--read` and `--write` add folders first.
+/// `grant` lists the grants; `--read` and `--write` add folders first, and
+/// with `--remove` take them away.
 pub fn command(file: GrantsFile) -> Command {
     Command::new()
-        .description("List granted folders; --read and --write grant more")
+        .description(
+            "List granted folders; --read and --write grant more, --remove takes them away",
+        )
         .mcp(false)
         .run(
             move |c: Context<(), Options>| -> Result<Vec<Row>, incur::Error> {
@@ -29,6 +35,8 @@ pub fn command(file: GrantsFile) -> Command {
                 let write = c.options.write.unwrap_or_default();
                 let grants = if read.is_empty() && write.is_empty() {
                     file.load()
+                } else if c.options.remove {
+                    file.take(&read, &write)
                 } else {
                     file.give(&read, &write)
                 };

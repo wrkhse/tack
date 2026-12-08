@@ -33,12 +33,46 @@ pub fn give(
     Ok(Grants::new(reads, writes)?)
 }
 
-fn resolve(home: &Path, raw: &str) -> Result<PathBuf, GrantError> {
-    let given = match raw.strip_prefix('~') {
+/// `grants` without the folders the same `grant --read` and `grant --write`
+/// arguments give. A folder that no longer exists is matched as written, and
+/// one not granted is no error.
+///
+/// # Errors
+///
+/// `grant_relative`, `grant_parent` or `grant_limit` naming the path.
+pub fn take(
+    grants: &Grants,
+    home: &Path,
+    read: &[String],
+    write: &[String],
+) -> Result<Grants, GrantError> {
+    let mut reads = grants.read().clone();
+    let mut writes = grants.write().clone();
+    for (raws, folders) in [(read, &mut reads), (write, &mut writes)] {
+        for raw in raws {
+            let given = expand(home, raw);
+            Grants::check_folder(&given)?;
+            if let Ok(real) = given.canonicalize() {
+                folders.remove(&real);
+            }
+            folders.remove(&given);
+        }
+    }
+
+    Ok(Grants::new(reads, writes)?)
+}
+
+/// `raw` with a leading `~` expanded to `home`.
+fn expand(home: &Path, raw: &str) -> PathBuf {
+    match raw.strip_prefix('~') {
         Some("") => home.to_path_buf(),
         Some(rest) if rest.starts_with('/') => home.join(rest.trim_start_matches('/')),
         _ => PathBuf::from(raw),
-    };
+    }
+}
+
+fn resolve(home: &Path, raw: &str) -> Result<PathBuf, GrantError> {
+    let given = expand(home, raw);
 
     Grants::check_folder(&given)?;
 

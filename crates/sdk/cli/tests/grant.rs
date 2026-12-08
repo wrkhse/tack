@@ -130,6 +130,38 @@ fn a_refused_grant_carries_its_code_and_message() {
 }
 
 #[test]
+fn remove_takes_away_what_the_same_arguments_gave() {
+    let home = Home::new("remove");
+    let work = home.work();
+    home.run(&["grant", "--read", &work, "--write", &work]);
+
+    let (code, write_gone) = home.run(&["grant", "--write", &work, "--remove"]);
+    let (_, read_gone) = home.run(&["grant", "--read", &work, "--remove"]);
+    let (_, again) = home.run(&["grant", "--read", &work, "--remove"]);
+
+    assert_eq!(code, 0, "{write_gone}");
+    assert_eq!(
+        rows(&write_gone),
+        json!([{"need": "FsRead", "folder": work}])
+    );
+    assert_eq!(rows(&read_gone), json!([]));
+    assert_eq!(rows(&again), json!([]));
+}
+
+#[test]
+fn remove_takes_away_a_folder_that_no_longer_exists() {
+    let home = Home::new("remove-gone");
+    let work = home.work();
+    home.run(&["grant", "--write", &work]);
+    fs::remove_dir(&work).expect("remove the folder");
+
+    let (code, gone) = home.run(&["grant", "--write", &work, "--remove"]);
+
+    assert_eq!(code, 0, "{gone}");
+    assert_eq!(rows(&gone), json!([]));
+}
+
+#[test]
 fn serve_errors_show_their_named_cause() {
     let build = ServeError::Build(BuildError::DuplicateTool {
         plugin: "p",
