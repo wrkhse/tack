@@ -32,6 +32,7 @@ fn safe_open_flags() -> i32 {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GrantsFile {
     home: PathBuf,
+    config: PathBuf,
     folder: PathBuf,
 }
 
@@ -70,6 +71,7 @@ impl GrantsFile {
 
         Ok(Self {
             folder: config.join(plugin),
+            config,
             home,
         })
     }
@@ -78,6 +80,13 @@ impl GrantsFile {
     #[must_use]
     pub fn folder(&self) -> &Path {
         &self.folder
+    }
+
+    /// The user's config folder: `$XDG_CONFIG_HOME` when absolute, else
+    /// `~/.config`.
+    #[must_use]
+    pub fn config(&self) -> &Path {
+        &self.config
     }
 
     /// The user's home folder.

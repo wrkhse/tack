@@ -81,7 +81,7 @@ impl Homes {
         };
 
         Self {
-            config: absolute("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config")),
+            config: file.config().to_path_buf(),
             claude: absolute("CLAUDE_CONFIG_DIR").unwrap_or_else(|| home.join(".claude")),
             pi: absolute("PI_CODING_AGENT_DIR").unwrap_or_else(|| home.join(".pi/agent")),
             plugin: file.folder().to_path_buf(),
@@ -96,19 +96,22 @@ mod tests {
 
     #[test]
     fn homes_follow_each_harness_override_when_absolute() {
-        let file =
-            GrantsFile::locate("p", |key| (key == "HOME").then(|| "/h".into())).expect("a home");
         let env = |key: &str| match key {
+            "HOME" => Some("/h".into()),
             "XDG_CONFIG_HOME" => Some("/x".into()),
             "CLAUDE_CONFIG_DIR" => Some("/c".into()),
             "PI_CODING_AGENT_DIR" => Some("relative".into()),
             _ => None,
         };
+        let file = GrantsFile::locate("p", env).expect("a home");
+        let bare =
+            GrantsFile::locate("p", |key| (key == "HOME").then(|| "/h".into())).expect("a home");
 
         let homes = Homes::locate(&file, env);
-        let plain = Homes::locate(&file, |_| None);
+        let plain = Homes::locate(&bare, |_| None);
 
         assert_eq!(homes.config, PathBuf::from("/x"));
+        assert_eq!(homes.plugin, PathBuf::from("/x/p"));
         assert_eq!(homes.claude, PathBuf::from("/c"));
         assert_eq!(homes.pi, PathBuf::from("/h/.pi/agent"));
         assert_eq!(plain.config, PathBuf::from("/h/.config"));
