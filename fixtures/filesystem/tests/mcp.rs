@@ -58,6 +58,18 @@ fn tools_list_has_write_file_with_its_description_and_schema() {
         schema["properties"]["content"]["description"],
         "The file's new content."
     );
+
+    let read_only: Vec<_> = tools
+        .iter()
+        .filter(|tool| tool["annotations"]["readOnlyHint"] == true)
+        .map(|tool| tool["name"].clone())
+        .collect();
+    assert_eq!(
+        read_only,
+        ["list_directory", "read_text_file", "search_files"],
+        "{tools:?}"
+    );
+    assert_eq!(tool["annotations"]["readOnlyHint"], Value::Null);
 }
 
 #[test]

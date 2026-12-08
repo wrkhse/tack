@@ -126,10 +126,19 @@ impl Tool {
 
     /// The tool as an incur command whose calls go to `forward`. The command
     /// checks arguments against the tool's schema; the handler never runs here.
-    /// Over MCP it is named as the tool is, in snake case.
+    /// Over MCP it is named as the tool is, in snake case, and a tool that
+    /// needs no write is marked `readOnlyHint`.
     #[must_use]
     pub fn into_command(self, forward: Forward) -> Command {
-        let command = (self.front)(forward).mcp(incur::mcp::Tool::new().name(self.name));
+        let read_only = !self.needs.contains(&Need::FsWrite);
+        let annotations = incur::mcp::Annotations {
+            read_only_hint: read_only.then_some(true),
+            ..incur::mcp::Annotations::default()
+        };
+        let tool = incur::mcp::Tool::new()
+            .name(self.name)
+            .annotations(annotations);
+        let command = (self.front)(forward).mcp(tool);
         match self.description {
             Some(description) => command.description(description),
             None => command,
