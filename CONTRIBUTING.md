@@ -34,7 +34,8 @@ rustup component add llvm-tools
 cargo install cargo-llvm-cov --version 0.9.4 --locked
 cargo install cargo-crap --version 0.11.0 --locked
 
-cargo llvm-cov --workspace --locked --ignore-run-fail --lcov --output-path lcov.info
+cargo llvm-cov --workspace --exclude filesystem --locked \
+  --lcov --output-path lcov.info
 cargo crap --workspace --lcov lcov.info --baseline crap-baseline.json
 ```
 

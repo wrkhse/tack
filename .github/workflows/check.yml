@@ -121,11 +121,9 @@ jobs:
       - uses: taiki-e/install-action@4a76afe23f9e08d2d9550fb56e556444e8611d21 # v2
         with:
           tool: cargo-llvm-cov@0.9.4,cargo-crap@0.11.0
-      # A sandboxed worker may not write its coverage profile, so a test that
-      # reads its stderr fails under instrumentation alone. The rust job gates
-      # the tests; this run keeps going and reports what was covered.
+      # fixtures/ holds demo plugins, proven by the smoke and e2e checks.
       - run: >-
-          cargo llvm-cov --workspace --locked --ignore-run-fail
+          cargo llvm-cov --workspace --exclude filesystem --locked
           --lcov --output-path lcov.info
         env:
           TACK_REQUIRE_NODE: "1"
