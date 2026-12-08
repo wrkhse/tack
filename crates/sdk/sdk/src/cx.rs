@@ -97,7 +97,8 @@ impl Fs {
     ///
     /// # Errors
     ///
-    /// The deny for the failure; `FsFailed` past `MAX_ENTRIES`.
+    /// The deny for the failure, also when an entry's type cannot be read;
+    /// `FsFailed` past `MAX_ENTRIES`.
     pub async fn list(self, path: &Path) -> Result<Vec<Entry>, Deny> {
         let mut dir = tokio::fs::read_dir(path.as_std())
             .await
@@ -111,10 +112,16 @@ impl Fs {
             if entries.len() == MAX_ENTRIES {
                 return Err(failed(path, format!("more than {MAX_ENTRIES} entries")));
             }
-            let kind = match entry.file_type().await {
-                Ok(kind) if kind.is_dir() => Kind::Dir,
-                Ok(kind) if kind.is_file() => Kind::File,
-                _ => Kind::Other,
+            let kind = entry
+                .file_type()
+                .await
+                .map_err(|error| Deny::fs(path.join(entry.file_name()), &error))?;
+            let kind = if kind.is_dir() {
+                Kind::Dir
+            } else if kind.is_file() {
+                Kind::File
+            } else {
+                Kind::Other
             };
             entries.push(Entry {
                 name: entry.file_name().to_string_lossy().into_owned(),
