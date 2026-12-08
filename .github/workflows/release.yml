@@ -128,7 +128,7 @@ jobs:
             --prerelease \
             --verify-tag \
             --title "tack $TAG" \
-            --notes "Rust-built tack CLI, daemon and hook for the three targets; checksums attached; release candidate." \
+            --notes "Rust-built tack CLI, daemon, hook and sandbox binary (tack-exec) for the three targets; checksums attached; release candidate." \
             "${tarballs[@]}" dist/SHA256SUMS
 
   tap:
