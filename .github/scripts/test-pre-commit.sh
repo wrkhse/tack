@@ -267,4 +267,11 @@ git restore --staged linked-parent/inside.md
 rm -f linked-parent
 rm -rf "$work/real-parent"
 
+# A binary file is committed as staged: tidy would refuse it as broken JSON.
+printf '\000\377\376{' > blob.json
+cp blob.json "$work/blob.json"
+git add blob.json
+git commit -qm 'fmt: staged binary'
+git show HEAD:blob.json | cmp -s - "$work/blob.json"
+
 echo 'pre-commit hook selftest: all cases passed'
