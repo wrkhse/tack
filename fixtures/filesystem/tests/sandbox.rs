@@ -129,7 +129,7 @@ fn a_missing_tack_exec_is_a_named_error() {
     fs::copy(env!("CARGO_BIN_EXE_filesystem"), &alone).expect("copy filesystem");
     let target = folders.work.join("notes.md");
     let expected = format!(
-        "tack_exec_missing tack-exec is not beside {} or on PATH",
+        "tack_exec_missing tack-exec is not beside {}",
         alone.display()
     );
 

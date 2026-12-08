@@ -20,7 +20,7 @@ use tack_protocol::{DEFAULT_DEADLINE_MS, DEFAULT_MEMORY_BYTES};
 
 mod mcp;
 
-pub use mcp::{TACK_EXEC, build_mcp, locate_exec};
+pub use mcp::{CARGO_DEADLINE, CHECK_DEADLINE, MAX_CARGO_OUTPUT, MAX_CHECK_OUTPUT, build_mcp};
 
 /// Wall-clock budget for one wrapper call in the default build.
 pub const CALL_TIMEOUT_MS: u64 = 2000;
@@ -56,7 +56,13 @@ pub enum BuildError {
     NotRustPlugin(PathBuf),
     Cargo(String),
     PluginBinaries(usize),
-    TackExecMissing(PathBuf),
+    TackExecMissing(tack_sandbox::ExecMissing),
+    Definition(String),
+    Copy {
+        from: PathBuf,
+        to: PathBuf,
+        source: std::io::Error,
+    },
 }
 
 impl fmt::Display for BuildError {
@@ -77,18 +83,19 @@ impl fmt::Display for BuildError {
             Self::NotRustPlugin(dir) => {
                 write!(f, "not_a_rust_plugin:{} has no Cargo.toml", dir.display())
             }
-            Self::Cargo(status) => write!(f, "cargo:cargo build {status}"),
+            Self::Cargo(reason) => write!(f, "cargo:{reason}"),
             Self::PluginBinaries(count) => {
                 write!(
                     f,
                     "plugin_binaries:the package has {count} binaries, not one"
                 )
             }
-            Self::TackExecMissing(tack) => write!(
-                f,
-                "tack_exec_missing:{TACK_EXEC} is not beside {} or on PATH",
-                tack.display()
-            ),
+            Self::TackExecMissing(missing) => write!(f, "tack_exec_missing:{missing}"),
+            Self::Definition(reason) => write!(f, "definition:{reason}"),
+            Self::Copy { from, to, source } => {
+                let (from, to) = (from.display(), to.display());
+                write!(f, "copy:{from} to {to}: {source}")
+            }
         }
     }
 }
@@ -102,7 +109,9 @@ impl Error for BuildError {
             | Self::NotRustPlugin(_)
             | Self::Cargo(_)
             | Self::PluginBinaries(_)
-            | Self::TackExecMissing(_) => None,
+            | Self::Definition(_) => None,
+            Self::TackExecMissing(error) => Some(error),
+            Self::Copy { source, .. } => Some(source),
             Self::Sandbox(error) => Some(error),
             Self::Manifest(error) => Some(error),
             Self::Render(error) => Some(error),

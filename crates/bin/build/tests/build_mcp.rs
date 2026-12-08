@@ -69,13 +69,6 @@ fn tack_exec(scratch: &Scratch) -> PathBuf {
     target.join("debug")
 }
 
-/// `PATH` with `folder` first, keeping the toolchain cargo needs.
-fn with_first(folder: &Path) -> std::ffi::OsString {
-    let rest = std::env::var_os("PATH").unwrap_or_default();
-    let folders = std::iter::once(folder.to_path_buf()).chain(std::env::split_paths(&rest));
-    std::env::join_paths(folders).expect("a PATH")
-}
-
 /// A package at `dir` named `name` with `bins`, each printing its name.
 fn package(dir: &Path, name: &str, bins: &[&str]) {
     let mut manifest = format!(
@@ -161,6 +154,61 @@ fn a_package_with_two_binaries_is_refused_by_name() {
 }
 
 #[test]
+fn a_definition_the_plugin_refuses_fails_the_build_by_name_before_copying() {
+    let scratch = Scratch::new("definition");
+    let dir = scratch.0.join("plugin");
+    package(&dir, "plugin", &["probe"]);
+    fs::write(
+        dir.join("src/bin/probe.rs"),
+        "fn main() {\n    if std::env::args().nth(1).as_deref() == Some(\"--tack-check\") {\n        \
+         eprintln!(\"Error: probe: tool write_file declared twice\");\n        \
+         std::process::exit(1);\n    }\n}\n",
+    )
+    .expect("refusing source");
+
+    let (out, dist) = build_with_exec(&scratch, &dir);
+
+    assert_eq!(out.status.code(), Some(1), "{}", all(&out));
+    assert!(
+        all(&out)
+            .contains("tack: definition:probe: tool write_file declared twice (exit status: 1)"),
+        "{}",
+        all(&out)
+    );
+    assert!(!dist.exists());
+}
+
+#[test]
+fn a_tack_exec_only_on_path_is_not_used() {
+    let scratch = Scratch::new("exec-on-path");
+    let dir = scratch.0.join("plugin");
+    package(&dir, "plugin", &["probe"]);
+    let tack = scratch.lone_tack();
+    let on_path = scratch.0.join("path");
+    fs::create_dir_all(&on_path).expect("path folder");
+    fs::write(on_path.join("tack-exec"), "exec").expect("tack-exec on PATH");
+    let rest = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::env::join_paths(std::iter::once(on_path).chain(std::env::split_paths(&rest)))
+        .expect("a PATH");
+
+    let out = Command::new(tack)
+        .arg("build")
+        .arg(&dir)
+        .args(["--target", "mcp", "--out"])
+        .arg(scratch.0.join("dist"))
+        .env("PATH", path)
+        .output()
+        .expect("run tack build");
+
+    assert_eq!(out.status.code(), Some(1), "{}", all(&out));
+    assert!(
+        all(&out).contains("tack_exec_missing:tack-exec is not beside"),
+        "{}",
+        all(&out)
+    );
+}
+
+#[test]
 fn a_package_that_does_not_compile_fails_with_cargo() {
     let scratch = Scratch::new("broken");
     let dir = scratch.0.join("plugin");
@@ -183,14 +231,15 @@ fn a_package_that_does_not_compile_fails_with_cargo() {
 fn a_plugin_builds_into_one_binary_that_refuses_an_ungranted_write() {
     let scratch = Scratch::new("filesystem");
     let exec_dir = tack_exec(&scratch);
+    let tack = scratch.lone_tack();
+    fs::copy(exec_dir.join("tack-exec"), scratch.0.join("bin/tack-exec")).expect("tack-exec");
     let dist = scratch.0.join("dist");
 
-    let out = Command::new(scratch.lone_tack())
+    let out = Command::new(tack)
         .arg("build")
         .arg(fixture())
         .args(["--target", "mcp", "--out"])
         .arg(&dist)
-        .env("PATH", with_first(&exec_dir))
         .env("CARGO", env!("CARGO"))
         .output()
         .expect("run tack build");

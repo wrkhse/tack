@@ -19,7 +19,7 @@ flowchart LR
 | Module         | What it holds                                                                                                    |
 | -------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `policy.rs`    | `tack_core::Grants` as the folders, `Network` (`Blocked` or `ProxyOnly(port)`), `Policy` and `to_capability_set` |
-| `extension.rs` | `sandbox()`, `Sandbox` (the core's `Isolation`) and `locate`, which finds `tack-exec`                            |
+| `extension.rs` | `sandbox()`, `Sandbox` (the core's `Isolation`) and `beside`, which finds `tack-exec`                            |
 | `launcher.rs`  | `Launcher`: checks a policy and builds the `tack-exec` command                                                   |
 | `loader.rs`    | Linux only: the ELF dynamic loader and multiarch library folders a dynamically linked worker needs               |
 
@@ -27,8 +27,10 @@ flowchart LR
 - Every path must be absolute and exist; nono canonicalizes it. On macOS a grant under
   `/private/var`, `/private/tmp` or `/private/etc` is given to nono as `/var/…`, `/tmp/…`
   or `/etc/…`, so Seatbelt allows both spellings: `$TMPDIR` is `/var/folders/…`.
-- `tack-exec` is found beside the plugin binary, else on `PATH`; otherwise a call fails
-  with `tack_exec_missing`.
+- `tack-exec` is found beside the plugin binary and nowhere else: `PATH` is not
+  searched, so the program that applies the sandbox is the one installed with the
+  plugin. Without it a call fails with `tack_exec_missing`. `tack build` uses the
+  same `beside` lookup for `tack`.
 - The crate depends on `tack_core` and nono alone, never on an SDK crate: a plugin
   registers `sandbox()` through the core's `Isolation` contract.
 - The worker may execute only `Policy::executable`; `tack-exec` refuses any other program.
