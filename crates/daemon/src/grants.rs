@@ -13,6 +13,8 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 use std::str::FromStr;
 
+use rustix::fs::OFlags;
+use rustix::io::Errno;
 use rustix::process::geteuid;
 use serde::Deserialize;
 use serde::de::{self, MapAccess, SeqAccess, Visitor};
@@ -30,21 +32,15 @@ pub const MAX_NAME_BYTES: usize = 128;
 /// other bounds allow.
 pub const MAX_FILE_BYTES: usize = 2 * 1024 * 1024;
 
-// open(2) bits for the one safe open, combined: O_NOFOLLOW (no final symlink),
-// O_NONBLOCK (no blocking on a FIFO) and O_CLOEXEC (no descriptor inherited by
-// child processes). Values are from asm-generic on Linux and sys/fcntl.h on
-// macOS.
-#[cfg(target_os = "linux")]
-const SAFE_OPEN_FLAGS: i32 = 0o2_404_000;
-#[cfg(target_os = "macos")]
-const SAFE_OPEN_FLAGS: i32 = 0x0100_0104;
+// The one safe open: O_NOFOLLOW (no final symlink), O_NONBLOCK (no blocking
+// on a FIFO) and O_CLOEXEC (no descriptor inherited by child processes), as
+// rustix defines them for the target, since their values differ by
+// architecture.
+fn safe_open_flags() -> i32 {
+    let flags = OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
 
-// ELOOP from the O_NOFOLLOW open, where the final component is a symlink.
-// Values are from errno.h on Linux and macOS.
-#[cfg(target_os = "linux")]
-const ELOOP: i32 = 40;
-#[cfg(target_os = "macos")]
-const ELOOP: i32 = 62;
+    i32::from_ne_bytes(flags.bits().to_ne_bytes())
+}
 
 /// Why a document failed to load or a pair was not authorized.
 ///
@@ -112,7 +108,7 @@ impl Grants {
 
         let file = OpenOptions::new()
             .read(true)
-            .custom_flags(SAFE_OPEN_FLAGS)
+            .custom_flags(safe_open_flags())
             .open(path)
             .map_err(|error| open_error(&error))?;
 
@@ -229,7 +225,7 @@ fn open_error(error: &std::io::Error) -> GrantError {
         ErrorKind::PermissionDenied | ErrorKind::NotFound => file_error(error),
         // O_NOFOLLOW makes a final symlink fail with ELOOP; other refusals
         // keep their kind so a non-symlink error is not mislabeled.
-        _ if error.raw_os_error() == Some(ELOOP) => GrantError::Shape {
+        _ if error.raw_os_error() == Some(Errno::LOOP.raw_os_error()) => GrantError::Shape {
             cause: "grant_symlink",
         },
         kind => GrantError::Open { kind },
@@ -522,6 +518,14 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn the_safe_open_flags_are_the_targets_own() {
+        assert_eq!(
+            safe_open_flags(),
+            libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC
+        );
+    }
 
     const ONE_GRANT: &str = r#"{"grants":{"github":{"control":{"calls":["navigate"]}}}}"#;
 
