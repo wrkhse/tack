@@ -1,6 +1,6 @@
 # Slice 1: one plugin, OpenCode, unsandboxed daemon
 
-**Status:** Implemented (v0.1.0-rc.2).
+**Status:** Implemented (v0.1.0-rc.2); superseded by the [architecture plan](../architecture.md).
 
 [Release: v0.1.0-rc.2](https://github.com/wrkhse/tack/releases/tag/v0.1.0-rc.2).
 

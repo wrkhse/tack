@@ -1,6 +1,6 @@
 # Slice 3: one plugin, Pi, native hook client
 
-**Status:** Implemented (v0.1.0-rc.4).
+**Status:** Implemented (v0.1.0-rc.4); superseded by the [architecture plan](../architecture.md).
 
 [Release: v0.1.0-rc.4](https://github.com/wrkhse/tack/releases/tag/v0.1.0-rc.4).
 

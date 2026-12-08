@@ -1,6 +1,6 @@
 # Slice 4: one tack plugin as a Codex adapter
 
-**Status:** Implemented (v0.1.0-rc.5).
+**Status:** Implemented (v0.1.0-rc.5); superseded by the [architecture plan](../architecture.md).
 
 [Release: v0.1.0-rc.5](https://github.com/wrkhse/tack/releases/tag/v0.1.0-rc.5).
 

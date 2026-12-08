@@ -1,6 +1,6 @@
 # Slice 2: one plugin, Claude Code, native hook client
 
-**Status:** Implemented (v0.1.0-rc.3).
+**Status:** Implemented (v0.1.0-rc.3); superseded by the [architecture plan](../architecture.md).
 
 [Release: v0.1.0-rc.3](https://github.com/wrkhse/tack/releases/tag/v0.1.0-rc.3).
 
