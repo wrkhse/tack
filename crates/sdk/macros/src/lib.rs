@@ -97,13 +97,13 @@ mod tests {
     #[test]
     fn a_handler_gets_its_description_and_a_bare_one_or_arguments_do_not_compile() {
         let described = expand(
-            quote!(),
+            &quote!(),
             quote! { /// Says hi
             fn hi() {} },
         );
         let bare = expand(&quote!(), quote! { fn bare() {} });
         let argued = expand(
-            quote!(name),
+            &quote!(name),
             quote! { /// Says hi
             fn hi() {} },
         );
