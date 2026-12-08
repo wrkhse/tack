@@ -69,14 +69,21 @@ pub fn build_mcp(
     Ok(vec![plugin, beside])
 }
 
+/// Copies beside `to`, then renames over it: macOS kills a signed binary
+/// whose file was rewritten in place, so a rebuild replaces the file.
 fn copy(from: &Path, to: &Path) -> Result<(), BuildError> {
-    std::fs::copy(from, to)
-        .map(drop)
-        .map_err(|source| BuildError::Copy {
-            from: from.to_path_buf(),
-            to: to.to_path_buf(),
-            source,
-        })
+    let name = to.file_name().unwrap_or_default().to_string_lossy();
+    let staged = to.with_file_name(format!(".{name}.tmp"));
+    let failed = |source| BuildError::Copy {
+        from: from.to_path_buf(),
+        to: to.to_path_buf(),
+        source,
+    };
+    std::fs::copy(from, &staged).map_err(failed)?;
+    std::fs::rename(&staged, to).map_err(|source| {
+        let _ = std::fs::remove_file(&staged);
+        failed(source)
+    })
 }
 
 /// Runs cargo and returns its JSON messages, read up to `MAX_CARGO_OUTPUT`.
@@ -200,6 +207,30 @@ fn field<'a>(message: &'a Value, name: &str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// macOS kills a signed binary rewritten in place, so a rebuild must
+    /// replace the file: the copy lands under a new inode.
+    #[test]
+    fn a_copy_replaces_the_destination_file() {
+        use std::os::unix::fs::MetadataExt;
+
+        let dir = std::env::temp_dir().join(format!("tack-copy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("scratch folder");
+        let (from, to) = (dir.join("from"), dir.join("to"));
+        std::fs::write(&from, "new").expect("source");
+        std::fs::write(&to, "old").expect("destination");
+        let before = std::fs::metadata(&to).expect("destination").ino();
+
+        let copied = copy(&from, &to);
+
+        let after = std::fs::metadata(&to).expect("destination");
+        let text = std::fs::read_to_string(&to).expect("destination");
+        std::fs::remove_dir_all(&dir).expect("clean up");
+        assert!(copied.is_ok());
+        assert_ne!(after.ino(), before);
+        assert_eq!(text, "new");
+        assert!(!dir.join(".to.tmp").exists());
+    }
 
     #[test]
     fn binaries_keeps_only_this_packages_executables() {
