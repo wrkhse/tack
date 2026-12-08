@@ -9,7 +9,15 @@
       "cyclomatic": 7.0,
       "coverage": 100.0,
       "crap": 7.0,
-      "crate": "tack-adapter-claude"
+      "crate": "tack-adapter-claude",
+      "signals": {
+        "nesting": 1,
+        "lines": 10,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/claude/src/lib.rs",
@@ -28,7 +36,15 @@
           "start": 147,
           "end": 147
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 18,
+        "bumps": 2,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/claude/src/lib.rs",
@@ -43,7 +59,15 @@
           "start": 84,
           "end": 86
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/claude/src/lib.rs",
@@ -52,7 +76,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack-adapter-claude"
+      "crate": "tack-adapter-claude",
+      "signals": {
+        "nesting": 1,
+        "lines": 5,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/claude/src/lib.rs",
@@ -61,7 +93,15 @@
       "cyclomatic": 10.0,
       "coverage": 100.0,
       "crap": 10.0,
-      "crate": "tack-adapter-claude"
+      "crate": "tack-adapter-claude",
+      "signals": {
+        "nesting": 2,
+        "lines": 31,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/claude/src/lib.rs",
@@ -70,7 +110,15 @@
       "cyclomatic": 12.0,
       "coverage": 100.0,
       "crap": 12.0,
-      "crate": "tack-adapter-claude"
+      "crate": "tack-adapter-claude",
+      "signals": {
+        "nesting": 1,
+        "lines": 34,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/claude/src/lib.rs",
@@ -79,7 +127,15 @@
       "cyclomatic": 5.0,
       "coverage": 100.0,
       "crap": 5.0,
-      "crate": "tack-adapter-claude"
+      "crate": "tack-adapter-claude",
+      "signals": {
+        "nesting": 1,
+        "lines": 28,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/claude/src/lib.rs",
@@ -88,7 +144,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack-adapter-claude"
+      "crate": "tack-adapter-claude",
+      "signals": {
+        "nesting": 1,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/claude/src/lib.rs",
@@ -97,7 +161,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack-adapter-claude"
+      "crate": "tack-adapter-claude",
+      "signals": {
+        "nesting": 1,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -106,7 +178,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 1,
+        "lines": 12,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -115,7 +195,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 2,
+        "lines": 22,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -124,7 +212,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 0,
+        "lines": 12,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -133,7 +229,15 @@
       "cyclomatic": 9.0,
       "coverage": 100.0,
       "crap": 9.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 1,
+        "lines": 29,
+        "bumps": 0,
+        "bool_ops": 3,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -142,7 +246,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 1,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -151,7 +263,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -160,7 +280,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 2,
+        "lines": 8,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -169,7 +297,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 1,
+        "lines": 19,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -192,7 +328,15 @@
           "start": 411,
           "end": 411
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 66,
+        "bumps": 2,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -201,7 +345,15 @@
       "cyclomatic": 11.0,
       "coverage": 100.0,
       "crap": 11.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 3,
+        "lines": 69,
+        "bumps": 2,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -210,7 +362,15 @@
       "cyclomatic": 7.0,
       "coverage": 100.0,
       "crap": 7.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 2,
+        "lines": 25,
+        "bumps": 1,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -219,7 +379,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 1,
+        "lines": 10,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -228,7 +396,15 @@
       "cyclomatic": 13.0,
       "coverage": 100.0,
       "crap": 13.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 2,
+        "lines": 58,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -243,7 +419,15 @@
           "start": 316,
           "end": 316
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 21,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -252,7 +436,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 1,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -267,7 +459,15 @@
           "start": 265,
           "end": 265
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 31,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -276,7 +476,15 @@
       "cyclomatic": 5.0,
       "coverage": 100.0,
       "crap": 5.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 2,
+        "lines": 28,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -285,7 +493,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 1,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -294,7 +510,15 @@
       "cyclomatic": 6.0,
       "coverage": 100.0,
       "crap": 6.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 1,
+        "lines": 21,
+        "bumps": 0,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -303,7 +527,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -312,7 +544,15 @@
       "cyclomatic": 12.0,
       "coverage": 100.0,
       "crap": 12.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 2,
+        "lines": 31,
+        "bumps": 1,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -327,7 +567,15 @@
           "start": 441,
           "end": 441
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 3,
+        "lines": 27,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -350,7 +598,15 @@
           "start": 740,
           "end": 740
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 20,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/home.rs",
@@ -359,7 +615,15 @@
       "cyclomatic": 5.0,
       "coverage": 100.0,
       "crap": 5.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 1,
+        "lines": 14,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/lib.rs",
@@ -368,7 +632,15 @@
       "cyclomatic": 8.0,
       "coverage": 100.0,
       "crap": 8.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 1,
+        "lines": 11,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/lib.rs",
@@ -377,7 +649,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 0,
+        "lines": 20,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/lib.rs",
@@ -386,7 +666,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 1,
+        "lines": 22,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/lib.rs",
@@ -405,7 +693,15 @@
           "start": 145,
           "end": 145
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 17,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/lib.rs",
@@ -414,7 +710,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 1,
+        "lines": 16,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/lib.rs",
@@ -423,7 +727,15 @@
       "cyclomatic": 12.0,
       "coverage": 100.0,
       "crap": 12.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 1,
+        "lines": 74,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/lib.rs",
@@ -432,7 +744,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 1,
+        "lines": 10,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/lib.rs",
@@ -441,7 +761,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 1,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/lib.rs",
@@ -450,7 +778,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/lib.rs",
@@ -459,7 +795,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/lib.rs",
@@ -468,7 +812,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 0,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/trust.rs",
@@ -477,7 +829,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 1,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/trust.rs",
@@ -486,7 +846,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 1,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/trust.rs",
@@ -495,7 +863,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 0,
+        "lines": 8,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/trust.rs",
@@ -504,7 +880,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 1,
+        "lines": 11,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/trust.rs",
@@ -513,7 +897,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/trust.rs",
@@ -522,7 +914,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 1,
+        "lines": 12,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/trust.rs",
@@ -531,7 +931,15 @@
       "cyclomatic": 16.0,
       "coverage": 100.0,
       "crap": 16.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 2,
+        "lines": 33,
+        "bumps": 1,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/trust.rs",
@@ -540,7 +948,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/codex/src/trust.rs",
@@ -549,7 +965,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack-adapter-codex"
+      "crate": "tack-adapter-codex",
+      "signals": {
+        "nesting": 1,
+        "lines": 18,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/opencode/src/lib.rs",
@@ -558,7 +982,15 @@
       "cyclomatic": 5.0,
       "coverage": 100.0,
       "crap": 5.0,
-      "crate": "tack-adapter-opencode"
+      "crate": "tack-adapter-opencode",
+      "signals": {
+        "nesting": 1,
+        "lines": 8,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/opencode/src/lib.rs",
@@ -593,7 +1025,15 @@
           "start": 112,
           "end": 112
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 48,
+        "bumps": 2,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/opencode/src/lib.rs",
@@ -602,7 +1042,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack-adapter-opencode"
+      "crate": "tack-adapter-opencode",
+      "signals": {
+        "nesting": 1,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/pi/src/lib.rs",
@@ -611,7 +1059,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack-adapter-pi"
+      "crate": "tack-adapter-pi",
+      "signals": {
+        "nesting": 1,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/pi/src/lib.rs",
@@ -626,7 +1082,15 @@
           "start": 85,
           "end": 85
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 41,
+        "bumps": 1,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "adapters/pi/src/lib.rs",
@@ -635,7 +1099,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack-adapter-pi"
+      "crate": "tack-adapter-pi",
+      "signals": {
+        "nesting": 1,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/lib.rs",
@@ -658,7 +1130,15 @@
           "start": 96,
           "end": 97
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 32,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/lib.rs",
@@ -681,7 +1161,15 @@
           "start": 119,
           "end": 120
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 20,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/lib.rs",
@@ -690,7 +1178,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-cli"
+      "crate": "tack-cli",
+      "signals": {
+        "nesting": 0,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/lib.rs",
@@ -705,7 +1201,15 @@
           "start": 303,
           "end": 304
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 33,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/lib.rs",
@@ -720,7 +1224,15 @@
           "start": 347,
           "end": 347
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 34,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/lib.rs",
@@ -735,7 +1247,15 @@
           "start": 489,
           "end": 491
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 46,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/lib.rs",
@@ -744,7 +1264,15 @@
       "cyclomatic": 6.0,
       "coverage": 100.0,
       "crap": 6.0,
-      "crate": "tack-cli"
+      "crate": "tack-cli",
+      "signals": {
+        "nesting": 0,
+        "lines": 13,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/lib.rs",
@@ -753,7 +1281,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-cli"
+      "crate": "tack-cli",
+      "signals": {
+        "nesting": 1,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/lib.rs",
@@ -762,7 +1298,15 @@
       "cyclomatic": 11.0,
       "coverage": 100.0,
       "crap": 11.0,
-      "crate": "tack-cli"
+      "crate": "tack-cli",
+      "signals": {
+        "nesting": 2,
+        "lines": 49,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/lib.rs",
@@ -777,7 +1321,15 @@
           "start": 182,
           "end": 182
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 28,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/lib.rs",
@@ -796,7 +1348,15 @@
           "start": 429,
           "end": 434
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 3,
+        "lines": 54,
+        "bumps": 2,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/lib.rs",
@@ -811,7 +1371,15 @@
           "start": 148,
           "end": 148
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 16,
+        "bumps": 0,
+        "bool_ops": 2,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/main.rs",
@@ -820,7 +1388,15 @@
       "cyclomatic": 8.0,
       "coverage": 100.0,
       "crap": 8.0,
-      "crate": "tack-cli"
+      "crate": "tack-cli",
+      "signals": {
+        "nesting": 2,
+        "lines": 20,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/main.rs",
@@ -835,7 +1411,15 @@
           "start": 164,
           "end": 170
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 22,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/main.rs",
@@ -844,7 +1428,15 @@
       "cyclomatic": 14.0,
       "coverage": 100.0,
       "crap": 14.0,
-      "crate": "tack-cli"
+      "crate": "tack-cli",
+      "signals": {
+        "nesting": 2,
+        "lines": 41,
+        "bumps": 1,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/main.rs",
@@ -853,7 +1445,15 @@
       "cyclomatic": 7.0,
       "coverage": 100.0,
       "crap": 7.0,
-      "crate": "tack-cli"
+      "crate": "tack-cli",
+      "signals": {
+        "nesting": 1,
+        "lines": 10,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/main.rs",
@@ -862,7 +1462,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack-cli"
+      "crate": "tack-cli",
+      "signals": {
+        "nesting": 1,
+        "lines": 11,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/main.rs",
@@ -871,7 +1479,15 @@
       "cyclomatic": 10.0,
       "coverage": 100.0,
       "crap": 10.0,
-      "crate": "tack-cli"
+      "crate": "tack-cli",
+      "signals": {
+        "nesting": 2,
+        "lines": 32,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/main.rs",
@@ -880,31 +1496,55 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-cli"
+      "crate": "tack-cli",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/mcp.rs",
       "function": "binaries",
-      "line": 181,
+      "line": 188,
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-cli"
+      "crate": "tack-cli",
+      "signals": {
+        "nesting": 3,
+        "lines": 14,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/mcp.rs",
       "function": "bounded",
-      "line": 126,
+      "line": 133,
       "cyclomatic": 5.0,
       "coverage": 94.44444444444444,
       "crap": 5.004286694101509,
       "crate": "tack-cli",
       "uncovered": [
         {
-          "start": 135,
-          "end": 135
+          "start": 142,
+          "end": 142
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 22,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/mcp.rs",
@@ -913,73 +1553,133 @@
       "cyclomatic": 9.0,
       "coverage": 100.0,
       "crap": 9.0,
-      "crate": "tack-cli"
+      "crate": "tack-cli",
+      "signals": {
+        "nesting": 1,
+        "lines": 30,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/mcp.rs",
       "function": "cargo_build",
-      "line": 83,
+      "line": 90,
       "cyclomatic": 3.0,
       "coverage": 94.73684210526315,
       "crap": 3.0013121446274966,
       "crate": "tack-cli",
       "uncovered": [
         {
-          "start": 96,
-          "end": 96
+          "start": 103,
+          "end": 103
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 21,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/mcp.rs",
       "function": "check_definition",
-      "line": 107,
+      "line": 114,
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack-cli"
+      "crate": "tack-cli",
+      "signals": {
+        "nesting": 1,
+        "lines": 15,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/mcp.rs",
       "function": "copy",
-      "line": 72,
-      "cyclomatic": 1.0,
-      "coverage": 50.0,
-      "crap": 1.125,
+      "line": 74,
+      "cyclomatic": 2.0,
+      "coverage": 46.15384615384615,
+      "crap": 2.6244879380974058,
       "crate": "tack-cli",
       "uncovered": [
         {
-          "start": 76,
-          "end": 79
+          "start": 78,
+          "end": 81
+        },
+        {
+          "start": 84,
+          "end": 86
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 14,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/mcp.rs",
       "function": "field",
-      "line": 196,
+      "line": 203,
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-cli"
+      "crate": "tack-cli",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/mcp.rs",
       "function": "read_capped",
-      "line": 149,
+      "line": 156,
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-cli"
+      "crate": "tack-cli",
+      "signals": {
+        "nesting": 1,
+        "lines": 10,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/build/src/mcp.rs",
       "function": "wait_until",
-      "line": 160,
+      "line": 167,
       "cyclomatic": 5.0,
       "coverage": 100.0,
       "crap": 5.0,
-      "crate": "tack-cli"
+      "crate": "tack-cli",
+      "signals": {
+        "nesting": 2,
+        "lines": 19,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/exec/src/main.rs",
@@ -998,7 +1698,15 @@
           "start": 44,
           "end": 46
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 12,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/exec/src/main.rs",
@@ -1013,7 +1721,15 @@
           "start": 86,
           "end": 92
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 0,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/exec/src/main.rs",
@@ -1022,7 +1738,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack-exec"
+      "crate": "tack-exec",
+      "signals": {
+        "nesting": 1,
+        "lines": 5,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/exec/src/main.rs",
@@ -1031,7 +1755,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack-exec"
+      "crate": "tack-exec",
+      "signals": {
+        "nesting": 2,
+        "lines": 9,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/exec/src/main.rs",
@@ -1040,7 +1772,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack-exec"
+      "crate": "tack-exec",
+      "signals": {
+        "nesting": 0,
+        "lines": 10,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/bin/exec/src/main.rs",
@@ -1055,7 +1795,15 @@
           "start": 75,
           "end": 83
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 15,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/core/src/grants.rs",
@@ -1064,7 +1812,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_core"
+      "crate": "tack_core",
+      "signals": {
+        "nesting": 1,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/core/src/grants.rs",
@@ -1073,7 +1829,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_core"
+      "crate": "tack_core",
+      "signals": {
+        "nesting": 1,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/core/src/grants.rs",
@@ -1082,7 +1846,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_core"
+      "crate": "tack_core",
+      "signals": {
+        "nesting": 0,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/core/src/grants.rs",
@@ -1091,7 +1863,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_core"
+      "crate": "tack_core",
+      "signals": {
+        "nesting": 2,
+        "lines": 6,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/core/src/grants.rs",
@@ -1100,7 +1880,15 @@
       "cyclomatic": 5.0,
       "coverage": 100.0,
       "crap": 5.0,
-      "crate": "tack_core"
+      "crate": "tack_core",
+      "signals": {
+        "nesting": 1,
+        "lines": 29,
+        "bumps": 0,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/core/src/grants.rs",
@@ -1109,7 +1897,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_core"
+      "crate": "tack_core",
+      "signals": {
+        "nesting": 2,
+        "lines": 20,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/core/src/grants.rs",
@@ -1118,7 +1914,15 @@
       "cyclomatic": 5.0,
       "coverage": 100.0,
       "crap": 5.0,
-      "crate": "tack_core"
+      "crate": "tack_core",
+      "signals": {
+        "nesting": 2,
+        "lines": 16,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/core/src/grants.rs",
@@ -1127,7 +1931,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_core"
+      "crate": "tack_core",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/core/src/grants.rs",
@@ -1136,7 +1948,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_core"
+      "crate": "tack_core",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/core/src/grants.rs",
@@ -1145,7 +1965,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_core"
+      "crate": "tack_core",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/core/src/isolation.rs",
@@ -1154,7 +1982,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_core"
+      "crate": "tack_core",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/core/src/isolation.rs",
@@ -1163,7 +1999,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_core"
+      "crate": "tack_core",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/core/src/isolation.rs",
@@ -1172,7 +2016,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_core"
+      "crate": "tack_core",
+      "signals": {
+        "nesting": 0,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/core/src/lib.rs",
@@ -1181,7 +2033,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_core"
+      "crate": "tack_core",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/core/src/lib.rs",
@@ -1190,7 +2050,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_core"
+      "crate": "tack_core",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/core/src/lib.rs",
@@ -1199,7 +2067,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack_core"
+      "crate": "tack_core",
+      "signals": {
+        "nesting": 1,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/core/src/lib.rs",
@@ -1208,7 +2084,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack_core"
+      "crate": "tack_core",
+      "signals": {
+        "nesting": 1,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/core/src/lib.rs",
@@ -1217,7 +2101,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_core"
+      "crate": "tack_core",
+      "signals": {
+        "nesting": 1,
+        "lines": 10,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/control.rs",
@@ -1232,7 +2124,15 @@
           "start": 120,
           "end": 120
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 39,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/control.rs",
@@ -1241,7 +2141,15 @@
       "cyclomatic": 7.0,
       "coverage": 100.0,
       "crap": 7.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 2,
+        "lines": 29,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/control.rs",
@@ -1256,7 +2164,15 @@
           "start": 101,
           "end": 101
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/control.rs",
@@ -1265,7 +2181,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/control.rs",
@@ -1274,7 +2198,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 11,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/control.rs",
@@ -1283,7 +2215,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 11,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/control.rs",
@@ -1292,7 +2232,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/control.rs",
@@ -1307,7 +2255,15 @@
           "start": 244,
           "end": 245
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 13,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/control.rs",
@@ -1316,7 +2272,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/control.rs",
@@ -1325,7 +2289,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/control.rs",
@@ -1334,7 +2306,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 8,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/control.rs",
@@ -1361,7 +2341,15 @@
           "start": 216,
           "end": 216
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 36,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/control.rs",
@@ -1376,7 +2364,15 @@
           "start": 259,
           "end": 259
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 11,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/frames.rs",
@@ -1385,7 +2381,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/frames.rs",
@@ -1394,7 +2398,15 @@
       "cyclomatic": 7.0,
       "coverage": 100.0,
       "crap": 7.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 31,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/frames.rs",
@@ -1403,7 +2415,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 2,
+        "lines": 34,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/frames.rs",
@@ -1412,7 +2432,15 @@
       "cyclomatic": 6.0,
       "coverage": 100.0,
       "crap": 6.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 9,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/frames.rs",
@@ -1421,7 +2449,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/frames.rs",
@@ -1430,7 +2466,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 8,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/frames.rs",
@@ -1439,7 +2483,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/frames.rs",
@@ -1448,7 +2500,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/frames.rs",
@@ -1457,7 +2517,15 @@
       "cyclomatic": 6.0,
       "coverage": 100.0,
       "crap": 6.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 15,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/frames.rs",
@@ -1466,7 +2534,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 32,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/frames.rs",
@@ -1481,7 +2557,15 @@
           "start": 302,
           "end": 302
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 31,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/frames.rs",
@@ -1490,7 +2574,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/frames.rs",
@@ -1499,144 +2591,256 @@
       "cyclomatic": 8.0,
       "coverage": 100.0,
       "crap": 8.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 23,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/grants.rs",
       "function": "CallObject::deserialize",
-      "line": 458,
+      "line": 460,
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 13,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/grants.rs",
       "function": "Control::deserialize",
-      "line": 436,
+      "line": 438,
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 15,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/grants.rs",
       "function": "Document::deserialize",
-      "line": 392,
+      "line": 394,
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 15,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/grants.rs",
       "function": "GrantError::fmt",
-      "line": 62,
+      "line": 64,
       "cyclomatic": 5.0,
       "coverage": 100.0,
       "crap": 5.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 8,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/grants.rs",
       "function": "Grants::authorize",
-      "line": 166,
+      "line": 168,
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 23,
+        "bumps": 0,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/grants.rs",
       "function": "Grants::from_file",
-      "line": 94,
+      "line": 96,
       "cyclomatic": 13.0,
       "coverage": 89.36170212765957,
       "crap": 13.203471292488178,
       "crate": "tack_daemon",
       "uncovered": [
         {
-          "start": 99,
-          "end": 99
+          "start": 101,
+          "end": 101
         },
         {
-          "start": 131,
-          "end": 133
+          "start": 133,
+          "end": 135
         },
         {
-          "start": 139,
-          "end": 139
+          "start": 141,
+          "end": 141
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 60,
+        "bumps": 0,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/grants.rs",
       "function": "Grants::from_str",
-      "line": 194,
+      "line": 196,
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 15,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/grants.rs",
       "function": "Names::deserialize",
-      "line": 478,
+      "line": 480,
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 31,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/grants.rs",
       "function": "PluginMap::deserialize",
-      "line": 414,
+      "line": 416,
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 13,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/grants.rs",
       "function": "cause_of",
-      "line": 236,
+      "line": 238,
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 2,
+        "lines": 18,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/grants.rs",
       "function": "deserialize_object",
-      "line": 313,
+      "line": 315,
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 71,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/grants.rs",
       "function": "file_error",
-      "line": 212,
+      "line": 214,
       "cyclomatic": 2.0,
       "coverage": 83.33333333333334,
       "crap": 2.0185185185185186,
       "crate": "tack_daemon",
       "uncovered": [
         {
-          "start": 214,
-          "end": 214
+          "start": 216,
+          "end": 216
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 9,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/grants.rs",
       "function": "open_error",
-      "line": 223,
+      "line": 225,
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 11,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/grants.rs",
@@ -1645,25 +2849,49 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/grants.rs",
       "function": "valid_name",
-      "line": 303,
+      "line": 305,
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/grants.rs",
       "function": "validate",
-      "line": 256,
+      "line": 258,
       "cyclomatic": 9.0,
       "coverage": 100.0,
       "crap": 9.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 3,
+        "lines": 45,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1672,7 +2900,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1681,7 +2917,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1690,7 +2934,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1699,7 +2951,15 @@
       "cyclomatic": 6.0,
       "coverage": 100.0,
       "crap": 6.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 22,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1714,7 +2974,15 @@
           "start": 181,
           "end": 181
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 52,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1723,7 +2991,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 15,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1742,7 +3018,15 @@
           "start": 219,
           "end": 219
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 31,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1751,7 +3035,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 10,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1760,7 +3052,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 10,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1775,7 +3075,15 @@
           "start": 310,
           "end": 310
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 4,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1790,7 +3098,15 @@
           "start": 315,
           "end": 315
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 4,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1799,7 +3115,15 @@
       "cyclomatic": 5.0,
       "coverage": 100.0,
       "crap": 5.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 2,
+        "lines": 23,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1808,7 +3132,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 9,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1831,7 +3163,15 @@
           "start": 246,
           "end": 246
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 19,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1846,7 +3186,15 @@
           "start": 408,
           "end": 408
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 12,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1855,7 +3203,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 2,
+        "lines": 13,
+        "bumps": 1,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1870,7 +3226,15 @@
           "start": 334,
           "end": 334
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 14,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1885,7 +3249,15 @@
           "start": 347,
           "end": 347
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 25,
+        "bumps": 0,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1900,7 +3272,15 @@
           "start": 522,
           "end": 522
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 9,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1915,7 +3295,15 @@
           "start": 505,
           "end": 507
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 45,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1930,7 +3318,15 @@
           "start": 591,
           "end": 591
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 44,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1945,7 +3341,15 @@
           "start": 295,
           "end": 295
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 11,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1954,7 +3358,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 8,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1969,7 +3381,15 @@
           "start": 451,
           "end": 451
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1978,7 +3398,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -1993,7 +3421,15 @@
           "start": 393,
           "end": 393
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 12,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -2008,7 +3444,15 @@
           "start": 560,
           "end": 560
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/host_transport.rs",
@@ -2023,7 +3467,15 @@
           "start": 548,
           "end": 548
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 27,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/lib.rs",
@@ -2032,7 +3484,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/lib.rs",
@@ -2041,7 +3501,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/lib.rs",
@@ -2050,7 +3518,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 18,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2059,7 +3535,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 12,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2068,7 +3552,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2077,7 +3569,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2086,7 +3586,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 5,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2095,7 +3603,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 5,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2104,7 +3620,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 16,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2119,7 +3643,15 @@
           "start": 318,
           "end": 318
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 11,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2128,7 +3660,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 12,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2137,7 +3677,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 9,
+        "bumps": 0,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2160,7 +3708,15 @@
           "start": 253,
           "end": 268
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 35,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2169,7 +3725,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2188,7 +3752,15 @@
           "start": 176,
           "end": 176
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 17,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2203,7 +3775,15 @@
           "start": 462,
           "end": 462
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 65,
+        "bumps": 1,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2212,7 +3792,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2227,7 +3815,15 @@
           "start": 486,
           "end": 497
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 0,
+        "lines": 12,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2246,7 +3842,15 @@
           "start": 520,
           "end": 520
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 28,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2255,7 +3859,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 2,
+        "lines": 13,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2274,7 +3886,15 @@
           "start": 592,
           "end": 593
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 19,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2283,7 +3903,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2302,7 +3930,15 @@
           "start": 101,
           "end": 101
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 3,
+        "lines": 60,
+        "bumps": 2,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2311,7 +3947,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 12,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2320,7 +3964,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2335,7 +3987,15 @@
           "start": 547,
           "end": 576
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 47,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2344,7 +4004,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2367,7 +4035,15 @@
           "start": 308,
           "end": 308
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 23,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/main.rs",
@@ -2386,7 +4062,15 @@
           "start": 208,
           "end": 208
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 21,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/pipe.rs",
@@ -2401,7 +4085,15 @@
           "start": 76,
           "end": 76
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 3,
+        "lines": 21,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/pipe.rs",
@@ -2410,7 +4102,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 11,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/pipe.rs",
@@ -2425,7 +4125,15 @@
           "start": 134,
           "end": 134
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 31,
+        "bumps": 1,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/pipe.rs",
@@ -2434,7 +4142,15 @@
       "cyclomatic": 12.0,
       "coverage": 100.0,
       "crap": 12.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 2,
+        "lines": 40,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/stall.rs",
@@ -2443,7 +4159,15 @@
       "cyclomatic": 12.0,
       "coverage": 100.0,
       "crap": 12.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 53,
+        "bumps": 0,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/stall.rs",
@@ -2452,7 +4176,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/stall.rs",
@@ -2461,7 +4193,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/stall.rs",
@@ -2470,7 +4210,15 @@
       "cyclomatic": 5.0,
       "coverage": 100.0,
       "crap": 5.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 8,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/stall.rs",
@@ -2479,7 +4227,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 5,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/stall.rs",
@@ -2488,7 +4244,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2497,7 +4261,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2512,7 +4284,15 @@
           "start": 407,
           "end": 410
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 32,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2521,7 +4301,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 4,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2536,7 +4324,15 @@
           "start": 467,
           "end": 469
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2545,7 +4341,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2554,7 +4358,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2569,7 +4381,15 @@
           "start": 454,
           "end": 457
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 14,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2578,7 +4398,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2593,7 +4421,15 @@
           "start": 271,
           "end": 273
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 3,
+        "lines": 44,
+        "bumps": 1,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2602,7 +4438,15 @@
       "cyclomatic": 7.0,
       "coverage": 100.0,
       "crap": 7.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 10,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2629,7 +4473,15 @@
           "start": 128,
           "end": 128
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 29,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2660,7 +4512,15 @@
           "start": 225,
           "end": 225
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 31,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2669,7 +4529,15 @@
       "cyclomatic": 5.0,
       "coverage": 100.0,
       "crap": 5.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 9,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2684,7 +4552,15 @@
           "start": 341,
           "end": 341
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 4,
+        "lines": 27,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2699,7 +4575,15 @@
           "start": 146,
           "end": 146
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 18,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2708,7 +4592,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 8,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2717,7 +4609,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 5,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2726,7 +4626,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2735,7 +4643,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 5,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2744,7 +4660,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 14,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2771,7 +4695,15 @@
           "start": 537,
           "end": 537
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 73,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2786,7 +4718,15 @@
           "start": 318,
           "end": 318
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 5,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2795,7 +4735,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/daemon/src/transport.rs",
@@ -2804,7 +4752,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_daemon"
+      "crate": "tack_daemon",
+      "signals": {
+        "nesting": 1,
+        "lines": 8,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/extension.rs",
@@ -2813,7 +4769,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_sandbox"
+      "crate": "tack_sandbox",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/extension.rs",
@@ -2828,7 +4792,15 @@
           "start": 45,
           "end": 45
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 18,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/extension.rs",
@@ -2837,7 +4809,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_sandbox"
+      "crate": "tack_sandbox",
+      "signals": {
+        "nesting": 1,
+        "lines": 9,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/extension.rs",
@@ -2846,7 +4826,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_sandbox"
+      "crate": "tack_sandbox",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/launcher.rs",
@@ -2861,7 +4849,15 @@
           "start": 70,
           "end": 70
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/launcher.rs",
@@ -2870,7 +4866,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_sandbox"
+      "crate": "tack_sandbox",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/launcher.rs",
@@ -2885,7 +4889,15 @@
           "start": 79,
           "end": 79
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/launcher.rs",
@@ -2894,7 +4906,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_sandbox"
+      "crate": "tack_sandbox",
+      "signals": {
+        "nesting": 0,
+        "lines": 12,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/launcher.rs",
@@ -2903,7 +4923,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_sandbox"
+      "crate": "tack_sandbox",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/loader.rs",
@@ -2918,7 +4946,15 @@
           "start": 462,
           "end": 462
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/loader.rs",
@@ -2937,7 +4973,15 @@
           "start": 63,
           "end": 63
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 25,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/loader.rs",
@@ -2964,7 +5008,15 @@
           "start": 392,
           "end": 392
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 56,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/loader.rs",
@@ -2979,7 +5031,15 @@
           "start": 79,
           "end": 79
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 21,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/loader.rs",
@@ -2988,7 +5048,15 @@
       "cyclomatic": 6.0,
       "coverage": 100.0,
       "crap": 6.0,
-      "crate": "tack_sandbox"
+      "crate": "tack_sandbox",
+      "signals": {
+        "nesting": 2,
+        "lines": 15,
+        "bumps": 1,
+        "bool_ops": 3,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/loader.rs",
@@ -2997,7 +5065,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_sandbox"
+      "crate": "tack_sandbox",
+      "signals": {
+        "nesting": 0,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/loader.rs",
@@ -3012,21 +5088,25 @@
           "start": 195,
           "end": 197
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 10,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/loader.rs",
       "function": "read_elf_header",
       "line": 226,
       "cyclomatic": 13.0,
-      "coverage": 85.45454545454545,
-      "crap": 13.520078136739293,
+      "coverage": 92.72727272727272,
+      "crap": 13.065009767092413,
       "crate": "tack_sandbox",
       "uncovered": [
-        {
-          "start": 233,
-          "end": 236
-        },
         {
           "start": 261,
           "end": 261
@@ -3043,7 +5123,15 @@
           "start": 271,
           "end": 271
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 69,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/loader.rs",
@@ -3052,7 +5140,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_sandbox"
+      "crate": "tack_sandbox",
+      "signals": {
+        "nesting": 1,
+        "lines": 9,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/loader.rs",
@@ -3061,7 +5157,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_sandbox"
+      "crate": "tack_sandbox",
+      "signals": {
+        "nesting": 0,
+        "lines": 4,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/loader.rs",
@@ -3070,7 +5174,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_sandbox"
+      "crate": "tack_sandbox",
+      "signals": {
+        "nesting": 1,
+        "lines": 19,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/loader.rs",
@@ -3079,7 +5191,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack_sandbox"
+      "crate": "tack_sandbox",
+      "signals": {
+        "nesting": 1,
+        "lines": 12,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/loader.rs",
@@ -3088,7 +5208,15 @@
       "cyclomatic": 5.0,
       "coverage": 100.0,
       "crap": 5.0,
-      "crate": "tack_sandbox"
+      "crate": "tack_sandbox",
+      "signals": {
+        "nesting": 1,
+        "lines": 23,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/loader.rs",
@@ -3097,7 +5225,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_sandbox"
+      "crate": "tack_sandbox",
+      "signals": {
+        "nesting": 1,
+        "lines": 9,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/loader.rs",
@@ -3136,7 +5272,15 @@
           "start": 333,
           "end": 333
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 45,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/loader.rs",
@@ -3145,7 +5289,15 @@
       "cyclomatic": 5.0,
       "coverage": 100.0,
       "crap": 5.0,
-      "crate": "tack_sandbox"
+      "crate": "tack_sandbox",
+      "signals": {
+        "nesting": 1,
+        "lines": 8,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/loader.rs",
@@ -3154,7 +5306,15 @@
       "cyclomatic": 5.0,
       "coverage": 100.0,
       "crap": 5.0,
-      "crate": "tack_sandbox"
+      "crate": "tack_sandbox",
+      "signals": {
+        "nesting": 1,
+        "lines": 8,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/loader.rs",
@@ -3163,7 +5323,15 @@
       "cyclomatic": 5.0,
       "coverage": 100.0,
       "crap": 5.0,
-      "crate": "tack_sandbox"
+      "crate": "tack_sandbox",
+      "signals": {
+        "nesting": 1,
+        "lines": 8,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/policy.rs",
@@ -3182,7 +5350,15 @@
           "start": 88,
           "end": 90
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 45,
+        "bumps": 2,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/policy.rs",
@@ -3201,7 +5377,15 @@
           "start": 247,
           "end": 261
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 45,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/policy.rs",
@@ -3216,7 +5400,15 @@
           "start": 273,
           "end": 280
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 15,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/policy.rs",
@@ -3225,7 +5417,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_sandbox"
+      "crate": "tack_sandbox",
+      "signals": {
+        "nesting": 1,
+        "lines": 12,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/policy.rs",
@@ -3234,7 +5434,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_sandbox"
+      "crate": "tack_sandbox",
+      "signals": {
+        "nesting": 1,
+        "lines": 9,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/extensions/sandbox/src/policy.rs",
@@ -3249,7 +5457,15 @@
           "start": 113,
           "end": 114
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 5,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/exchange.rs",
@@ -3264,7 +5480,15 @@
           "start": 23,
           "end": 35
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 13,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/exchange.rs",
@@ -3273,7 +5497,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 1,
+        "lines": 13,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/exchange.rs",
@@ -3292,7 +5524,15 @@
           "start": 73,
           "end": 73
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 20,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/exchange.rs",
@@ -3307,7 +5547,15 @@
           "start": 133,
           "end": 136
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 54,
+        "bumps": 0,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/exchange.rs",
@@ -3316,7 +5564,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/exchange.rs",
@@ -3325,7 +5581,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/exchange.rs",
@@ -3340,7 +5604,15 @@
           "start": 90,
           "end": 90
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 23,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/failure.rs",
@@ -3349,7 +5621,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 1,
+        "lines": 12,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/failure.rs",
@@ -3358,7 +5638,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 0,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/failure.rs",
@@ -3367,7 +5655,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 0,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/lib.rs",
@@ -3376,7 +5672,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/lib.rs",
@@ -3385,7 +5689,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 0,
+        "lines": 8,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/lib.rs",
@@ -3394,7 +5706,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 0,
+        "lines": 5,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/lib.rs",
@@ -3403,7 +5723,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 0,
+        "lines": 9,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/lib.rs",
@@ -3412,7 +5740,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/lib.rs",
@@ -3421,7 +5757,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 1,
+        "lines": 10,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/lib.rs",
@@ -3430,7 +5774,15 @@
       "cyclomatic": 7.0,
       "coverage": 100.0,
       "crap": 7.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 2,
+        "lines": 27,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/lib.rs",
@@ -3439,7 +5791,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 0,
+        "lines": 5,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/lib.rs",
@@ -3458,7 +5818,15 @@
           "start": 160,
           "end": 160
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 3,
+        "lines": 59,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/lib.rs",
@@ -3467,7 +5835,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/lib.rs",
@@ -3482,7 +5858,15 @@
           "start": 219,
           "end": 224
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 30,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/lib.rs",
@@ -3491,7 +5875,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 1,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/locate.rs",
@@ -3506,7 +5898,15 @@
           "start": 95,
           "end": 103
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 0,
+        "lines": 9,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/locate.rs",
@@ -3515,7 +5915,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 1,
+        "lines": 28,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/locate.rs",
@@ -3530,7 +5938,15 @@
           "start": 46,
           "end": 52
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 0,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/locate.rs",
@@ -3539,7 +5955,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 1,
+        "lines": 22,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/main.rs",
@@ -3554,7 +5978,15 @@
           "start": 87,
           "end": 101
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 3,
+        "lines": 45,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/main.rs",
@@ -3569,7 +6001,15 @@
           "start": 13,
           "end": 28
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 16,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/main.rs",
@@ -3584,7 +6024,15 @@
           "start": 120,
           "end": 123
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 15,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/main.rs",
@@ -3599,7 +6047,15 @@
           "start": 48,
           "end": 53
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 32,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/start.rs",
@@ -3608,7 +6064,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 2,
+        "lines": 20,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/start.rs",
@@ -3623,7 +6087,15 @@
           "start": 76,
           "end": 97
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 34,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/start.rs",
@@ -3632,7 +6104,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 0,
+        "lines": 10,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/start.rs",
@@ -3641,7 +6121,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 2,
+        "lines": 19,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/trust.rs",
@@ -3650,7 +6138,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 0,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/trust.rs",
@@ -3665,7 +6161,15 @@
           "start": 129,
           "end": 129
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 32,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/trust.rs",
@@ -3674,7 +6178,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 1,
+        "lines": 17,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/trust.rs",
@@ -3683,7 +6195,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-hook"
+      "crate": "tack-hook",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/hook/src/trust.rs",
@@ -3698,7 +6218,15 @@
           "start": 98,
           "end": 98
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 12,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/require.rs",
@@ -3707,7 +6235,15 @@
       "cyclomatic": 9.0,
       "coverage": 100.0,
       "crap": 9.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 1,
+        "lines": 16,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/require.rs",
@@ -3716,7 +6252,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 0,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/require.rs",
@@ -3735,7 +6279,15 @@
           "start": 141,
           "end": 143
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 28,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/require.rs",
@@ -3750,7 +6302,15 @@
           "start": 83,
           "end": 83
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 9,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/require.rs",
@@ -3759,7 +6319,15 @@
       "cyclomatic": 7.0,
       "coverage": 100.0,
       "crap": 7.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 1,
+        "lines": 30,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/require.rs",
@@ -3768,7 +6336,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 0,
+        "lines": 5,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/require.rs",
@@ -3777,7 +6353,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 0,
+        "lines": 5,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/require.rs",
@@ -3786,7 +6370,15 @@
       "cyclomatic": 6.0,
       "coverage": 100.0,
       "crap": 6.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 0,
+        "lines": 8,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/require.rs",
@@ -3809,7 +6401,15 @@
           "start": 177,
           "end": 179
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 20,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/require.rs",
@@ -3832,7 +6432,15 @@
           "start": 239,
           "end": 239
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 3,
+        "lines": 45,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/call.rs",
@@ -3855,7 +6463,15 @@
           "start": 45,
           "end": 45
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 42,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/capabilities.rs",
@@ -3864,7 +6480,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 0,
+        "lines": 5,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/capabilities.rs",
@@ -3873,7 +6497,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 0,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/capabilities.rs",
@@ -3882,7 +6514,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 3,
+        "lines": 32,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/capabilities.rs",
@@ -3891,7 +6531,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 2,
+        "lines": 11,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/capabilities.rs",
@@ -3900,7 +6548,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 1,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/deadline.rs",
@@ -3915,7 +6571,15 @@
           "start": 23,
           "end": 24
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 12,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/deadline.rs",
@@ -3924,7 +6588,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/deadline.rs",
@@ -3939,7 +6611,15 @@
           "start": 43,
           "end": 43
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 12,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/deadline.rs",
@@ -3948,7 +6628,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 0,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/errors.rs",
@@ -3957,7 +6645,15 @@
       "cyclomatic": 7.0,
       "coverage": 100.0,
       "crap": 7.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 1,
+        "lines": 10,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/errors.rs",
@@ -3966,7 +6662,15 @@
       "cyclomatic": 6.0,
       "coverage": 100.0,
       "crap": 6.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 1,
+        "lines": 26,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/errors.rs",
@@ -3975,7 +6679,15 @@
       "cyclomatic": 5.0,
       "coverage": 100.0,
       "crap": 5.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 1,
+        "lines": 10,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/errors.rs",
@@ -3984,7 +6696,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 1,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/errors.rs",
@@ -3993,7 +6713,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/loading.rs",
@@ -4008,7 +6736,15 @@
           "start": 15,
           "end": 17
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 15,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/mod.rs",
@@ -4017,7 +6753,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 1,
+        "lines": 10,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/mod.rs",
@@ -4026,7 +6770,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 0,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/mod.rs",
@@ -4035,7 +6787,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 1,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/mod.rs",
@@ -4044,7 +6804,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 0,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/mod.rs",
@@ -4059,7 +6827,15 @@
           "start": 94,
           "end": 94
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 40,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/mod.rs",
@@ -4074,7 +6850,15 @@
           "start": 219,
           "end": 219
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 15,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/mod.rs",
@@ -4097,7 +6881,15 @@
           "start": 247,
           "end": 249
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 27,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/mod.rs",
@@ -4120,7 +6912,15 @@
           "start": 276,
           "end": 276
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 31,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/mod.rs",
@@ -4129,7 +6929,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 0,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/mod.rs",
@@ -4138,7 +6946,15 @@
       "cyclomatic": 5.0,
       "coverage": 100.0,
       "crap": 5.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 1,
+        "lines": 13,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/mod.rs",
@@ -4161,7 +6977,15 @@
           "start": 204,
           "end": 204
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 16,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/mod.rs",
@@ -4184,7 +7008,15 @@
           "start": 308,
           "end": 308
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 24,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/outcome.rs",
@@ -4207,7 +7039,15 @@
           "start": 27,
           "end": 31
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 25,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/values.rs",
@@ -4216,7 +7056,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 1,
+        "lines": 10,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/values.rs",
@@ -4231,7 +7079,15 @@
           "start": 85,
           "end": 90
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 3,
+        "lines": 46,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/values.rs",
@@ -4240,7 +7096,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 1,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/values.rs",
@@ -4249,7 +7113,15 @@
       "cyclomatic": 6.0,
       "coverage": 100.0,
       "crap": 6.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 1,
+        "lines": 10,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/values.rs",
@@ -4268,7 +7140,15 @@
           "start": 166,
           "end": 166
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 3,
+        "lines": 49,
+        "bumps": 2,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/values.rs",
@@ -4277,7 +7157,15 @@
       "cyclomatic": 11.0,
       "coverage": 100.0,
       "crap": 11.0,
-      "crate": "tack-luau"
+      "crate": "tack-luau",
+      "signals": {
+        "nesting": 2,
+        "lines": 17,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/luau/src/sandbox/values.rs",
@@ -4296,7 +7184,15 @@
           "start": 28,
           "end": 30
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 42,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/protocol/src/wire.rs",
@@ -4305,7 +7201,15 @@
       "cyclomatic": 15.0,
       "coverage": 100.0,
       "crap": 15.0,
-      "crate": "tack_protocol"
+      "crate": "tack_protocol",
+      "signals": {
+        "nesting": 1,
+        "lines": 18,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/protocol/src/wire.rs",
@@ -4314,7 +7218,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_protocol"
+      "crate": "tack_protocol",
+      "signals": {
+        "nesting": 1,
+        "lines": 5,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/protocol/src/wire.rs",
@@ -4323,7 +7235,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_protocol"
+      "crate": "tack_protocol",
+      "signals": {
+        "nesting": 1,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/protocol/src/wire.rs",
@@ -4332,7 +7252,15 @@
       "cyclomatic": 5.0,
       "coverage": 100.0,
       "crap": 5.0,
-      "crate": "tack_protocol"
+      "crate": "tack_protocol",
+      "signals": {
+        "nesting": 1,
+        "lines": 9,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/protocol/src/wire.rs",
@@ -4341,7 +7269,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_protocol"
+      "crate": "tack_protocol",
+      "signals": {
+        "nesting": 1,
+        "lines": 8,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/protocol/src/wire.rs",
@@ -4350,7 +7286,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack_protocol"
+      "crate": "tack_protocol",
+      "signals": {
+        "nesting": 1,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/protocol/src/wire.rs",
@@ -4365,7 +7309,15 @@
           "start": 311,
           "end": 311
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 28,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk-old/src/lib.rs",
@@ -4374,7 +7326,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_sdk"
+      "crate": "tack_sdk",
+      "signals": {
+        "nesting": 1,
+        "lines": 8,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk-old/src/lib.rs",
@@ -4383,7 +7343,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_sdk"
+      "crate": "tack_sdk",
+      "signals": {
+        "nesting": 0,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk-old/src/lib.rs",
@@ -4392,7 +7360,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_sdk"
+      "crate": "tack_sdk",
+      "signals": {
+        "nesting": 1,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk-old/src/lib.rs",
@@ -4423,7 +7399,15 @@
           "start": 50,
           "end": 50
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 4,
+        "lines": 40,
+        "bumps": 1,
+        "bool_ops": 2,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/grant.rs",
@@ -4432,7 +7416,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 2,
+        "lines": 24,
+        "bumps": 1,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/grant.rs",
@@ -4441,7 +7433,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/grant.rs",
@@ -4450,7 +7450,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 1,
+        "lines": 11,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/install/codex.rs",
@@ -4465,7 +7473,15 @@
           "start": 128,
           "end": 129
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 18,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/install/codex.rs",
@@ -4474,7 +7490,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/install/codex.rs",
@@ -4505,7 +7529,15 @@
           "start": 73,
           "end": 73
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 61,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/install/codex.rs",
@@ -4514,7 +7546,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/install/codex.rs",
@@ -4523,7 +7563,15 @@
       "cyclomatic": 5.0,
       "coverage": 100.0,
       "crap": 5.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 2,
+        "lines": 29,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/install/files.rs",
@@ -4532,7 +7580,15 @@
       "cyclomatic": 6.0,
       "coverage": 100.0,
       "crap": 6.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 2,
+        "lines": 20,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/install/files.rs",
@@ -4547,7 +7603,15 @@
           "start": 14,
           "end": 14
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 11,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/install/mod.rs",
@@ -4556,7 +7620,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 1,
+        "lines": 9,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/install/mod.rs",
@@ -4565,7 +7637,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/install/mod.rs",
@@ -4580,7 +7660,15 @@
           "start": 161,
           "end": 161
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 14,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/install/mod.rs",
@@ -4589,7 +7677,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 1,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/install/mod.rs",
@@ -4598,7 +7694,15 @@
       "cyclomatic": 5.0,
       "coverage": 100.0,
       "crap": 5.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 1,
+        "lines": 10,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/install/mod.rs",
@@ -4607,7 +7711,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 1,
+        "lines": 9,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/install/mod.rs",
@@ -4616,7 +7728,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 0,
+        "lines": 13,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/install/mod.rs",
@@ -4625,7 +7745,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 0,
+        "lines": 13,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/install/mod.rs",
@@ -4634,7 +7762,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/install/mod.rs",
@@ -4643,7 +7779,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 1,
+        "lines": 9,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/install/mod.rs",
@@ -4652,7 +7796,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/install/mod.rs",
@@ -4661,7 +7813,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 0,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/install/mod.rs",
@@ -4676,7 +7836,15 @@
           "start": 72,
           "end": 83
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 3,
+        "lines": 19,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/install/mod.rs",
@@ -4685,7 +7853,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/install/mod.rs",
@@ -4694,7 +7870,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 1,
+        "lines": 5,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/lib.rs",
@@ -4703,7 +7887,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 1,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/lib.rs",
@@ -4712,7 +7904,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/lib.rs",
@@ -4721,7 +7921,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/lib.rs",
@@ -4736,7 +7944,15 @@
           "start": 140,
           "end": 142
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/lib.rs",
@@ -4751,7 +7967,15 @@
           "start": 91,
           "end": 91
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 5,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/lib.rs",
@@ -4770,7 +7994,15 @@
           "start": 57,
           "end": 57
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 39,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/lib.rs",
@@ -4793,7 +8025,15 @@
           "start": 119,
           "end": 119
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 17,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/manifest.rs",
@@ -4802,7 +8042,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 2,
+        "lines": 16,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/manifest.rs",
@@ -4811,7 +8059,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 1,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/manifest.rs",
@@ -4820,7 +8076,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 0,
+        "lines": 9,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/skills.rs",
@@ -4829,22 +8093,32 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/skills.rs",
       "function": "Failed::source",
       "line": 77,
       "cyclomatic": 1.0,
-      "coverage": 0.0,
-      "crap": 2.0,
+      "coverage": 100.0,
+      "crap": 1.0,
       "crate": "tack_plugin_cli",
-      "uncovered": [
-        {
-          "start": 77,
-          "end": 79
-        }
-      ]
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/skills.rs",
@@ -4853,7 +8127,15 @@
       "cyclomatic": 5.0,
       "coverage": 100.0,
       "crap": 5.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 2,
+        "lines": 15,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/skills.rs",
@@ -4862,7 +8144,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 1,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/skills.rs",
@@ -4877,7 +8167,15 @@
           "start": 212,
           "end": 212
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 28,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/skills.rs",
@@ -4886,7 +8184,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 0,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/skills.rs",
@@ -4901,7 +8207,15 @@
           "start": 40,
           "end": 48
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 20,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/skills.rs",
@@ -4910,7 +8224,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/skills.rs",
@@ -4919,7 +8241,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 2,
+        "lines": 12,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/skills.rs",
@@ -4928,7 +8258,15 @@
       "cyclomatic": 6.0,
       "coverage": 100.0,
       "crap": 6.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 3,
+        "lines": 18,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/skills.rs",
@@ -4937,7 +8275,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 1,
+        "lines": 46,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/skills.rs",
@@ -4946,7 +8292,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 0,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/skills.rs",
@@ -4955,7 +8309,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 1,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/worker.rs",
@@ -4964,7 +8326,15 @@
       "cyclomatic": 7.0,
       "coverage": 100.0,
       "crap": 7.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 1,
+        "lines": 20,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/worker.rs",
@@ -4973,7 +8343,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 2,
+        "lines": 16,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/worker.rs",
@@ -4988,7 +8366,15 @@
           "start": 102,
           "end": 102
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 9,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/worker.rs",
@@ -5007,7 +8393,15 @@
           "start": 124,
           "end": 124
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 19,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/worker.rs",
@@ -5026,7 +8420,15 @@
           "start": 142,
           "end": 143
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 26,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/worker.rs",
@@ -5035,7 +8437,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/worker.rs",
@@ -5050,7 +8460,15 @@
           "start": 190,
           "end": 190
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 13,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/worker.rs",
@@ -5059,7 +8477,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 1,
+        "lines": 17,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/cli/src/worker.rs",
@@ -5068,7 +8494,15 @@
       "cyclomatic": 6.0,
       "coverage": 100.0,
       "crap": 6.0,
-      "crate": "tack_plugin_cli"
+      "crate": "tack_plugin_cli",
+      "signals": {
+        "nesting": 1,
+        "lines": 17,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/grants/src/error.rs",
@@ -5077,7 +8511,15 @@
       "cyclomatic": 8.0,
       "coverage": 100.0,
       "crap": 8.0,
-      "crate": "tack_plugin_grants"
+      "crate": "tack_plugin_grants",
+      "signals": {
+        "nesting": 1,
+        "lines": 11,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/grants/src/error.rs",
@@ -5086,7 +8528,15 @@
       "cyclomatic": 6.0,
       "coverage": 100.0,
       "crap": 6.0,
-      "crate": "tack_plugin_grants"
+      "crate": "tack_plugin_grants",
+      "signals": {
+        "nesting": 1,
+        "lines": 11,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/grants/src/error.rs",
@@ -5095,7 +8545,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_grants"
+      "crate": "tack_plugin_grants",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/grants/src/error.rs",
@@ -5104,166 +8562,278 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_grants"
+      "crate": "tack_plugin_grants",
+      "signals": {
+        "nesting": 0,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/grants/src/file.rs",
       "function": "GrantsFile::config",
-      "line": 88,
+      "line": 90,
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_grants"
+      "crate": "tack_plugin_grants",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/grants/src/file.rs",
       "function": "GrantsFile::folder",
-      "line": 81,
+      "line": 83,
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_grants"
+      "crate": "tack_plugin_grants",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/grants/src/file.rs",
       "function": "GrantsFile::give",
-      "line": 147,
+      "line": 149,
       "cyclomatic": 5.0,
       "coverage": 90.0,
       "crap": 5.025,
       "crate": "tack_plugin_grants",
       "uncovered": [
         {
-          "start": 152,
-          "end": 152
+          "start": 154,
+          "end": 154
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 12,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/grants/src/file.rs",
       "function": "GrantsFile::home",
-      "line": 94,
+      "line": 96,
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_grants"
+      "crate": "tack_plugin_grants",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/grants/src/file.rs",
       "function": "GrantsFile::load",
-      "line": 112,
+      "line": 114,
       "cyclomatic": 12.0,
       "coverage": 95.23809523809523,
       "crap": 12.015549076773567,
       "crate": "tack_plugin_grants",
       "uncovered": [
         {
-          "start": 131,
-          "end": 131
+          "start": 133,
+          "end": 133
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 28,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/grants/src/file.rs",
       "function": "GrantsFile::locate",
-      "line": 48,
+      "line": 50,
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack_plugin_grants"
+      "crate": "tack_plugin_grants",
+      "signals": {
+        "nesting": 1,
+        "lines": 30,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/grants/src/file.rs",
       "function": "GrantsFile::path",
-      "line": 100,
+      "line": 102,
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_grants"
+      "crate": "tack_plugin_grants",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/grants/src/file.rs",
       "function": "GrantsFile::save",
-      "line": 178,
+      "line": 180,
       "cyclomatic": 3.0,
       "coverage": 76.47058823529412,
       "crap": 3.1172399755750053,
       "crate": "tack_plugin_grants",
       "uncovered": [
         {
-          "start": 180,
-          "end": 181
+          "start": 182,
+          "end": 183
         },
         {
-          "start": 193,
-          "end": 193
+          "start": 195,
+          "end": 195
         },
         {
-          "start": 198,
-          "end": 198
+          "start": 200,
+          "end": 200
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 22,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/grants/src/file.rs",
       "function": "GrantsFile::take",
-      "line": 167,
+      "line": 169,
       "cyclomatic": 5.0,
       "coverage": 85.71428571428571,
       "crap": 5.072886297376093,
       "crate": "tack_plugin_grants",
       "uncovered": [
         {
-          "start": 171,
-          "end": 171
+          "start": 173,
+          "end": 173
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 8,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/grants/src/file.rs",
       "function": "open_error",
-      "line": 249,
+      "line": 251,
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_plugin_grants"
+      "crate": "tack_plugin_grants",
+      "signals": {
+        "nesting": 1,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/grants/src/file.rs",
       "function": "owned",
-      "line": 202,
+      "line": 204,
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_plugin_grants"
+      "crate": "tack_plugin_grants",
+      "signals": {
+        "nesting": 1,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 1,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/grants/src/file.rs",
       "function": "parse",
-      "line": 241,
+      "line": 243,
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_plugin_grants"
+      "crate": "tack_plugin_grants",
+      "signals": {
+        "nesting": 1,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/grants/src/file.rs",
       "function": "read_bounded",
-      "line": 210,
+      "line": 212,
       "cyclomatic": 4.0,
       "coverage": 82.35294117647058,
       "crap": 4.0879299816812535,
       "crate": "tack_plugin_grants",
       "uncovered": [
         {
-          "start": 220,
-          "end": 220
+          "start": 222,
+          "end": 222
         },
         {
-          "start": 227,
-          "end": 228
+          "start": 229,
+          "end": 230
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 20,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/grants/src/file.rs",
@@ -5272,7 +8842,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin_grants"
+      "crate": "tack_plugin_grants",
+      "signals": {
+        "nesting": 0,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/grants/src/grants.rs",
@@ -5281,7 +8859,15 @@
       "cyclomatic": 4.0,
       "coverage": 100.0,
       "crap": 4.0,
-      "crate": "tack_plugin_grants"
+      "crate": "tack_plugin_grants",
+      "signals": {
+        "nesting": 1,
+        "lines": 7,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/grants/src/grants.rs",
@@ -5290,7 +8876,15 @@
       "cyclomatic": 6.0,
       "coverage": 100.0,
       "crap": 6.0,
-      "crate": "tack_plugin_grants"
+      "crate": "tack_plugin_grants",
+      "signals": {
+        "nesting": 1,
+        "lines": 18,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/grants/src/grants.rs",
@@ -5309,7 +8903,15 @@
           "start": 85,
           "end": 85
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 17,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/grants/src/grants.rs",
@@ -5318,7 +8920,89 @@
       "cyclomatic": 6.0,
       "coverage": 100.0,
       "crap": 6.0,
-      "crate": "tack_plugin_grants"
+      "crate": "tack_plugin_grants",
+      "signals": {
+        "nesting": 3,
+        "lines": 21,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
+    },
+    {
+      "file": "crates/sdk/macros/src/lib.rs",
+      "function": "doc",
+      "line": 66,
+      "cyclomatic": 1.0,
+      "coverage": 81.25,
+      "crap": 1.006591796875,
+      "crate": "tack_plugin_macros",
+      "uncovered": [
+        {
+          "start": 75,
+          "end": 79
+        }
+      ],
+      "signals": {
+        "nesting": 4,
+        "lines": 20,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
+    },
+    {
+      "file": "crates/sdk/macros/src/lib.rs",
+      "function": "error",
+      "line": 87,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_macros",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
+    },
+    {
+      "file": "crates/sdk/macros/src/lib.rs",
+      "function": "expand",
+      "line": 35,
+      "cyclomatic": 5.0,
+      "coverage": 100.0,
+      "crap": 5.0,
+      "crate": "tack_plugin_macros",
+      "signals": {
+        "nesting": 1,
+        "lines": 29,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
+    },
+    {
+      "file": "crates/sdk/macros/src/lib.rs",
+      "function": "handler",
+      "line": 26,
+      "cyclomatic": 1.0,
+      "coverage": 100.0,
+      "crap": 1.0,
+      "crate": "tack_plugin_macros",
+      "signals": {
+        "nesting": 0,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/cx.rs",
@@ -5327,7 +9011,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/cx.rs",
@@ -5336,7 +9028,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/cx.rs",
@@ -5345,7 +9045,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 1,
+        "lines": 5,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/cx.rs",
@@ -5368,7 +9076,15 @@
           "start": 118,
           "end": 118
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 2,
+        "lines": 33,
+        "bumps": 1,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/cx.rs",
@@ -5383,7 +9099,15 @@
           "start": 87,
           "end": 87
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 15,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/cx.rs",
@@ -5398,7 +9122,15 @@
           "start": 68,
           "end": 72
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 5,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/cx.rs",
@@ -5407,7 +9139,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/path.rs",
@@ -5416,7 +9156,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/path.rs",
@@ -5425,7 +9173,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/path.rs",
@@ -5434,7 +9190,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/path.rs",
@@ -5443,7 +9207,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/path.rs",
@@ -5458,7 +9230,15 @@
           "start": 33,
           "end": 35
         }
-      ]
+      ],
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/plugin.rs",
@@ -5467,7 +9247,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 1,
+        "lines": 10,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/plugin.rs",
@@ -5476,7 +9264,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 1,
+        "lines": 18,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/plugin.rs",
@@ -5485,7 +9281,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 4,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/plugin.rs",
@@ -5494,7 +9298,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/plugin.rs",
@@ -5503,7 +9315,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/plugin.rs",
@@ -5512,7 +9332,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 4,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/plugin.rs",
@@ -5521,7 +9349,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 4,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/plugin.rs",
@@ -5530,7 +9366,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 4,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/plugin.rs",
@@ -5539,7 +9383,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/plugin.rs",
@@ -5548,7 +9400,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 9,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/tool.rs",
@@ -5557,7 +9417,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 1,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/tool.rs",
@@ -5566,7 +9434,15 @@
       "cyclomatic": 3.0,
       "coverage": 100.0,
       "crap": 3.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 1,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/tool.rs",
@@ -5575,7 +9451,15 @@
       "cyclomatic": 2.0,
       "coverage": 100.0,
       "crap": 2.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 6,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/tool.rs",
@@ -5584,7 +9468,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/tool.rs",
@@ -5593,7 +9485,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/tool.rs",
@@ -5602,7 +9502,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/tool.rs",
@@ -5611,7 +9519,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 4,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/tool.rs",
@@ -5620,7 +9536,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/tool.rs",
@@ -5629,16 +9553,38 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/tool.rs",
       "function": "Tool::into_command",
       "line": 132,
       "cyclomatic": 3.0,
-      "coverage": 100.0,
-      "crap": 3.0,
-      "crate": "tack_plugin"
+      "coverage": 92.85714285714286,
+      "crap": 3.003279883381924,
+      "crate": "tack_plugin",
+      "uncovered": [
+        {
+          "start": 144,
+          "end": 144
+        }
+      ],
+      "signals": {
+        "nesting": 1,
+        "lines": 15,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/tool.rs",
@@ -5647,7 +9593,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/tool.rs",
@@ -5656,7 +9610,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 4,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/tool.rs",
@@ -5665,7 +9627,15 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 4,
+        "lines": 29,
+        "bumps": 2,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     },
     {
       "file": "crates/sdk/sdk/src/tool.rs",
@@ -5674,13 +9644,21 @@
       "cyclomatic": 1.0,
       "coverage": 100.0,
       "crap": 1.0,
-      "crate": "tack_plugin"
+      "crate": "tack_plugin",
+      "signals": {
+        "nesting": 0,
+        "lines": 3,
+        "bumps": 0,
+        "bool_ops": 0,
+        "stubs": 0,
+        "panics": 0
+      }
     }
   ],
   "diagnostics": {
-    "analyzed_files": 59,
-    "lcov_files": 60,
-    "matched_files": 59,
+    "analyzed_files": 60,
+    "lcov_files": 61,
+    "matched_files": 60,
     "source_only": {
       "count": 0,
       "examples": []

@@ -25,8 +25,9 @@ on demand. The hook is opt-in; it never runs unless you enable it as above.
 CI's crap job scores each function's cyclomatic complexity against its line
 coverage with [cargo-crap](https://github.com/minikin/cargo-crap) 0.11.0 and
 [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) 0.9.4, both dev
-tools. It fails when a score rises above `crap-baseline.json` or a new function
-scores above 30. `.cargo-crap.toml` holds the settings. To score the tree
+tools. It fails when a score rises above `crap-baseline.json`, a new function
+scores above 30, or a structural signal (nesting, bumps, boolean operators,
+stubs) rises on a function, or a new function has a stub or panic site. `.cargo-crap.toml` holds the settings. To score the tree
 locally:
 
 ```sh
