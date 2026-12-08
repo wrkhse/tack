@@ -1,0 +1,21 @@
+[package]
+name = "tack-exec"
+description = "Applies a worker's sandbox, then replaces itself with the worker."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "tack-exec"
+path = "src/main.rs"
+
+[dependencies]
+nono.workspace = true
+serde_json.workspace = true
+tack_core = { path = "../../core" }
+tack_sandbox = { path = "../../extensions/sandbox" }
+
+[lints]
+workspace = true

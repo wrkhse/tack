@@ -8,13 +8,15 @@ publish.workspace = true
 
 [dependencies]
 incur = "0.11"
-tack_plugin = { path = "../sdk" }
-
-[dev-dependencies]
-futures-core = "0.3"
 serde.workspace = true
 serde_json.workspace = true
 tack_core = { path = "../../core" }
+tack_plugin = { path = "../sdk" }
+tack_plugin_grants = { path = "../grants" }
+tokio = { workspace = true, features = ["process", "rt", "sync"] }
+
+[dev-dependencies]
+futures-core = "0.3"
 
 [lints]
 workspace = true

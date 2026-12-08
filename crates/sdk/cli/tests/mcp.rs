@@ -1,15 +1,18 @@
-//! `--mcp` lists each tool directly, by its command name, with its description.
+//! `--mcp` lists each tool directly, by its name, with its description.
 
 use std::collections::VecDeque;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
+mod support;
+
 use futures_core::Stream;
 use incur::{Io, Schema};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tack_core::{Content, Deny};
-use tack_plugin::{Cx, plugin, tool};
+use tack_core::{Content, Deny, Need};
+use tack_plugin::{Cx, handler, plugin, tool};
+use tack_plugin_grants::GrantsFile;
 
 /// Standard input as a fixed list of lines.
 struct Lines(VecDeque<String>);
@@ -25,14 +28,33 @@ impl Stream for Lines {
 #[derive(Deserialize, Schema)]
 struct Noop {}
 
+/// Read a file as UTF-8 text
+#[handler]
 async fn read_text_file(_: Noop, _: Cx) -> Result<Content, Deny> {
     Ok(Content::text("ok"))
 }
 
+/// Create a file, or overwrite one
+#[handler]
+async fn write_file(_: Noop, _: Cx) -> Result<Content, Deny> {
+    Ok(Content::text("ok"))
+}
+
 #[test]
-fn tools_list_names_each_tool_with_its_description() {
+fn tools_list_names_each_granted_tool_with_its_description() {
+    // A home that does not exist has no grants file, so nothing is granted.
+    let file = GrantsFile::locate("filesystem", |key| {
+        (key == "HOME").then(|| "/nonexistent/tack-mcp-test".into())
+    })
+    .expect("an absolute home");
     let cli = tack_plugin_cli::cli(
-        plugin("filesystem").tools([tool!(read_text_file).describe("Read a file as UTF-8 text")]),
+        plugin("filesystem")
+            .tools([
+                tool!(read_text_file),
+                tool!(write_file).needs([Need::FsWrite]),
+            ])
+            .register(support::Refuse),
+        &file,
     )
     .expect("a valid plugin");
     let requests = [
@@ -72,6 +94,6 @@ fn tools_list_names_each_tool_with_its_description() {
         .collect();
     assert_eq!(
         names,
-        [(json!("read-text-file"), json!("Read a file as UTF-8 text"))]
+        [(json!("read_text_file"), json!("Read a file as UTF-8 text"))]
     );
 }

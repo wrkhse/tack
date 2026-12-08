@@ -1,3 +1,3 @@
-fn main() -> Result<(), tack::BuildError> {
+fn main() -> Result<(), tack::ServeError> {
     tack::serve(filesystem::definition())
 }

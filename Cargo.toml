@@ -8,13 +8,17 @@ members = [
   "adapters/claude",
   "adapters/pi",
   "adapters/codex",
-  "crates/cli",
+  "crates/bin/build",
   "crates/hook",
   "crates/core",
   "crates/sdk/sdk",
   "crates/sdk/cli",
+  "crates/sdk/grants",
+  "crates/sdk/macros",
   "crates/tack",
   "fixtures/filesystem",
+  "crates/extensions/sandbox",
+  "crates/bin/exec",
 ]
 resolver = "3"
 
@@ -36,6 +40,7 @@ tokio = { version = "1", features = [
   "macros",
 ] }
 mlua = { version = "0.12", features = ["luau"] }
+nono = { version = "=0.82.0", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

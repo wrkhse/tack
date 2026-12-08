@@ -1,19 +1,38 @@
 //! A plugin definition is checked before it is served.
 
+use std::path::Path;
+use std::process::Command;
+
 use incur::Schema;
 use serde::Deserialize;
+use tack_core::Grants;
 use tack_core::{Content, Deny, Need};
-use tack_plugin::{BuildError, Cx, plugin, tool};
+use tack_plugin::{BuildError, Cx, Isolation, IsolationError, Tool, handler, plugin, tool};
 
 #[derive(Deserialize, Schema)]
 struct Noop {}
 
+/// Create a file, or overwrite one
+#[handler]
 async fn write_file(_: Noop, _: Cx) -> Result<Content, Deny> {
     Ok(Content::text("ok"))
 }
 
+/// Read a file as UTF-8 text
+#[handler]
 async fn read_text_file(_: Noop, _: Cx) -> Result<Content, Deny> {
     Ok(Content::text("ok"))
+}
+
+/// An isolation that starts the worker as is; the build only checks one is there.
+struct Unconfined;
+
+impl Isolation for Unconfined {
+    fn command(&self, _: &Grants, worker: &Path, args: &[&str]) -> Result<Command, IsolationError> {
+        let mut command = Command::new(worker);
+        command.args(args);
+        Ok(command)
+    }
 }
 
 #[test]
@@ -24,28 +43,82 @@ fn duplicate_tool_fails_the_build_by_name() {
             tool!(write_file).needs([Need::FsWrite]),
             tool!(write_file).needs([Need::FsWrite]),
         ])
-        .into_tools();
+        .register(Unconfined)
+        .build();
 
     let Err(error) = result else {
         panic!("a duplicate tool must not build");
     };
-    assert_eq!(error, BuildError::DuplicateTool("write_file"));
-    assert_eq!(error.to_string(), "duplicate tool `write_file`");
+    assert_eq!(
+        error,
+        BuildError::DuplicateTool {
+            plugin: "filesystem",
+            tool: "write_file"
+        }
+    );
+    assert_eq!(
+        error.to_string(),
+        "filesystem: tool write_file declared twice"
+    );
 }
 
 #[test]
-fn distinct_tools_build_with_their_needs() {
-    let tools = plugin("filesystem")
+fn a_plugin_without_a_sandbox_fails_the_build_by_name() {
+    let result = plugin("filesystem")
+        .tools([tool!(write_file).needs([Need::FsWrite])])
+        .build();
+
+    let Err(error) = result else {
+        panic!("a plugin without a sandbox must not build");
+    };
+    assert_eq!(
+        error,
+        BuildError::MissingSandbox {
+            plugin: "filesystem"
+        }
+    );
+    assert_eq!(
+        error.to_string(),
+        "filesystem: missing sandbox: add `.register(sandbox())`"
+    );
+}
+
+#[test]
+fn a_plugin_carries_its_name_version_and_description() {
+    let bare = plugin("filesystem");
+    let full = plugin("filesystem")
+        .version("1.2.3")
+        .describe("File tools confined to granted folders");
+
+    assert_eq!(
+        (bare.name(), bare.version_number(), bare.description()),
+        ("filesystem", None, None)
+    );
+    assert_eq!(
+        (full.name(), full.version_number(), full.description()),
+        (
+            "filesystem",
+            Some("1.2.3"),
+            Some("File tools confined to granted folders")
+        )
+    );
+}
+
+#[test]
+fn distinct_tools_build_with_their_needs_and_isolation() {
+    let built = plugin("filesystem")
         .tools([
             tool!(read_text_file).needs([Need::FsRead]),
             tool!(write_file).needs([Need::FsWrite]),
         ])
-        .into_tools();
+        .register(Unconfined)
+        .build();
 
-    let Ok(tools) = tools else {
+    let Ok(built) = built else {
         panic!("distinct tools must build");
     };
-    let names: Vec<_> = tools
+    let names: Vec<_> = built
+        .tools
         .iter()
         .map(|t| (t.command_name(), t.required().to_vec()))
         .collect();
@@ -56,4 +129,38 @@ fn distinct_tools_build_with_their_needs() {
             ("write-file".to_owned(), vec![Need::FsWrite]),
         ]
     );
+    let command = built
+        .isolation
+        .command(&Grants::default(), Path::new("/bin/worker"), &["--x"]);
+    assert_eq!(
+        command.map(|c| c.get_program().to_os_string()),
+        Ok("/bin/worker".into())
+    );
+}
+
+#[derive(Deserialize, Schema)]
+struct Described {
+    /// Where.
+    path: String,
+}
+
+/// Do it
+#[handler]
+async fn described(args: Described, _: Cx) -> Result<Content, Deny> {
+    Ok(Content::text(args.path))
+}
+
+#[test]
+fn a_tool_reports_its_description_and_input_schema() {
+    let tool = tool!(described);
+    let plain = Tool::new("write_file", write_file);
+    let overridden = tool!(write_file).describe("Write it");
+
+    assert_eq!(tool.description(), Some("Do it"));
+    assert_eq!(plain.description(), None);
+    assert_eq!(overridden.description(), Some("Write it"));
+    let schema = tool.input_schema();
+    assert_eq!(schema["type"], "object");
+    assert_eq!(schema["required"], serde_json::json!(["path"]));
+    assert_eq!(schema["properties"]["path"]["description"], "Where.");
 }

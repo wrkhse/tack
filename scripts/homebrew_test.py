@@ -76,10 +76,10 @@ class FormulaTests(unittest.TestCase):
         for rendered in ruby.splitlines():
             self.assertFalse(rendered.startswith("  version"))
 
-    def test_installs_all_three_binaries(self):
+    def test_installs_all_four_binaries(self):
         ruby = formula(RELEASE, parse_sums(good_sums()))
 
-        self.assertIn('bin.install "tack", "tack-daemon", "tack-hook"', ruby)
+        self.assertIn('bin.install "tack", "tack-daemon", "tack-hook", "tack-exec"', ruby)
 
     def test_rejects_missing_checksum(self):
         text = file(line(name, SUMS[i]) for i, name in enumerate(NAMES[:2]))

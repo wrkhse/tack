@@ -1,0 +1,17 @@
+[package]
+name = "tack_sandbox"
+description = "Folder grants turned into a nono sandbox, and the launcher that runs a worker under tack-exec."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tack_core = { path = "../../core" }
+
+[lints]
+workspace = true

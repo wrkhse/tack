@@ -1,6 +1,6 @@
 # Slice 3: one plugin, Pi, native hook client
 
-**Status:** Implemented (v0.1.0-rc.4).
+**Status:** Implemented (v0.1.0-rc.4); superseded by the [architecture plan](../architecture.md).
 
 [Release: v0.1.0-rc.4](https://github.com/wrkhse/tack/releases/tag/v0.1.0-rc.4).
 
@@ -111,7 +111,7 @@ options apply only to the OpenCode target. The Pi target uses the native
 hook client's socket trust checks and cold start described in
 [slice 2](slice-2.md#tack-hook).
 
-Files: `crates/cli/src/lib.rs`, `crates/cli/src/main.rs`,
+Files: `crates/bin/build/src/lib.rs`, `crates/bin/build/src/main.rs`,
 `crates/protocol/src/wire.rs` and the released `crates/hook/` binary.
 
 ```bash

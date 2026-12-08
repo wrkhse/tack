@@ -1,32 +1,175 @@
-//! Serves a plugin as an incur CLI: each tool is a command.
+//! Serves a plugin as an incur CLI: each granted tool is a command, beside
+//! `grant`, `skills add` and `install`. The CLI is the front;
+//! each call runs in a worker, the plugin binary started again through the
+//! plugin's isolation.
+
+mod grant;
+mod install;
+mod manifest;
+mod skills;
+#[cfg(test)]
+mod testing;
+mod worker;
+
+use std::fmt;
+use std::io;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use incur::Cli;
 use incur::mcp::{Discovery, Mcp};
-use tack_plugin::{BuildError, Plugin};
+use tack_plugin::{BuildError, Built, Plugin};
+use tack_plugin_grants::{GrantError, GrantsFile};
 
-/// The plugin as a CLI, one command per tool. `--mcp` serves the same tools over stdio MCP,
-/// each listed by its command name with its full schema.
+use manifest::{Homes, Manifest, ToolInfo};
+
+pub use worker::{CALL_TIMEOUT, MAX_MESSAGE, MAX_WORKERS, WORKER_FLAG};
+
+/// The argument that only checks the definition: `tack build` runs the
+/// built plugin with it, and a failed check exits 1 naming the problem.
+pub const CHECK_FLAG: &str = "--tack-check";
+
+/// The plugin as a CLI, with `grant`, `skills`, `install` and its granted
+/// tools.
+///
+/// Each tool whose needs the grants in `file` meet is a command. A call
+/// checks its arguments here, then runs in a worker the plugin's isolation
+/// confines to the grants. `--mcp` serves the same tools over stdio MCP,
+/// each listed by its command name with its full schema; `grant` is not
+/// served there, so an agent cannot widen its own grants, nor are `skills`
+/// and `install`.
 ///
 /// # Errors
 ///
-/// The plugin's `BuildError` when its definition is invalid.
-pub fn cli(plugin: Plugin) -> Result<Cli, BuildError> {
-    let mut cli = Cli::new(plugin.name()).mcp(Mcp::new().discovery(Discovery::Direct));
+/// `ServeError::Build` when the definition is invalid, and
+/// `ServeError::Grants` when the grants file is refused.
+pub fn cli(plugin: Plugin, file: &GrantsFile) -> Result<Cli, ServeError> {
+    let mut cli = Cli::new(plugin.name())
+        .mcp(Mcp::new().discovery(Discovery::Direct))
+        .sync(false);
+    let (name, version, description) =
+        (plugin.name(), plugin.version_number(), plugin.description());
+
+    if let Some(version) = plugin.version_number() {
+        cli = cli.version(version);
+    }
     if let Some(description) = plugin.description() {
         cli = cli.description(description);
     }
-    for tool in plugin.into_tools()? {
-        cli = cli.command(tool.command_name(), tool.into_command());
+
+    let Built { tools, isolation } = plugin.build()?;
+    let grants = file.load()?;
+    let manifest = Arc::new(Manifest {
+        name,
+        version,
+        description,
+        tools: tools
+            .iter()
+            .map(|tool| ToolInfo::new(tool, grants.allows(tool.required())))
+            .collect(),
+        homes: Homes::locate(file, |key| std::env::var_os(key)),
+    });
+    let forward = worker::Front::forward(isolation, &grants, &tools);
+
+    for (tool, info) in tools.into_iter().zip(&manifest.tools) {
+        if info.granted {
+            cli = cli.command(tool.command_name(), tool.into_command(forward.clone()));
+        }
     }
-    Ok(cli)
+
+    Ok(cli
+        .command("grant", grant::command(file.clone()))
+        .group(skills::group(Arc::clone(&manifest)))
+        .command("install", install::command(manifest)))
 }
 
-/// Runs the plugin's CLI with the process arguments, then exits with its code.
+/// The running plugin binary's absolute path, as skills and native plugins
+/// name it.
+fn binary() -> Result<PathBuf, incur::Error> {
+    std::env::current_exe()
+        .and_then(std::fs::canonicalize)
+        .map_err(|error| incur::Error::new("binary_unknown", format!("binary_unknown {error}")))
+}
+
+/// Runs the plugin with the process arguments, then exits with its code.
+///
+/// Started with `CHECK_FLAG`, it checks the definition and exits. Started
+/// with `WORKER_FLAG`, it is a worker: it runs one call from
+/// standard input and replies on standard output. Otherwise it is the CLI,
+/// with the grants in its config folder.
 ///
 /// # Errors
 ///
-/// The plugin's `BuildError`, before anything runs.
-pub fn serve(plugin: Plugin) -> Result<(), BuildError> {
-    cli(plugin)?.serve();
+/// The `ServeError`, before anything runs.
+pub fn serve(plugin: Plugin) -> Result<(), ServeError> {
+    let first = std::env::args_os().nth(1);
+    if first.as_deref().is_some_and(|arg| arg == CHECK_FLAG) {
+        plugin.build()?;
+        return Ok(());
+    }
+    if first.is_some_and(|arg| arg == WORKER_FLAG) {
+        let Built { tools, .. } = plugin.build()?;
+        return worker::serve(&tools, io::stdin().lock(), io::stdout().lock())
+            .map_err(|error| ServeError::Worker(error.to_string()));
+    }
+
+    let file = GrantsFile::locate(plugin.name(), |key| std::env::var_os(key))?;
+
+    cli(plugin, &file)?.serve();
     Ok(())
+}
+
+/// Why a plugin could not be served.
+#[derive(Clone, PartialEq, Eq)]
+pub enum ServeError {
+    /// The definition is invalid.
+    Build(BuildError),
+    /// The grants file was refused.
+    Grants(GrantError),
+    /// The worker could not reply.
+    Worker(String),
+}
+
+impl From<BuildError> for ServeError {
+    fn from(error: BuildError) -> Self {
+        Self::Build(error)
+    }
+}
+
+impl From<GrantError> for ServeError {
+    fn from(error: GrantError) -> Self {
+        Self::Grants(error)
+    }
+}
+
+impl fmt::Display for ServeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Build(error) => error.fmt(f),
+            Self::Grants(error) => error.fmt(f),
+            Self::Worker(reason) => write!(f, "worker_failed {reason}"),
+        }
+    }
+}
+
+// A plugin's main returns this error, and Rust prints a returned error with
+// Debug: show the user the named reason rather than the enum's structure.
+impl fmt::Debug for ServeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
+
+impl std::error::Error for ServeError {}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn binary_is_the_running_program_by_its_real_path() {
+        let found = super::binary().ok();
+        let expected = std::env::current_exe().and_then(std::fs::canonicalize).ok();
+
+        assert!(found.as_deref().is_some_and(std::path::Path::is_absolute));
+        assert_eq!(found, expected);
+    }
 }

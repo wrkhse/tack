@@ -18,6 +18,10 @@ use tack_luau::{Capabilities, EngineError, Limits, Sandbox};
 use tack_protocol::wire::{DenyReason, PROTOCOL_VERSION, PluginManifest};
 use tack_protocol::{DEFAULT_DEADLINE_MS, DEFAULT_MEMORY_BYTES};
 
+mod mcp;
+
+pub use mcp::{CARGO_DEADLINE, CHECK_DEADLINE, MAX_CARGO_OUTPUT, MAX_CHECK_OUTPUT, build_mcp};
+
 /// Wall-clock budget for one wrapper call in the default build.
 pub const CALL_TIMEOUT_MS: u64 = 2000;
 /// Wall-clock budget for the first daemon start in the default build.
@@ -49,6 +53,16 @@ pub enum BuildError {
     Io(std::io::Error),
     InvalidCapabilityEntry(String),
     CapabilityCount,
+    NotRustPlugin(PathBuf),
+    Cargo(String),
+    PluginBinaries(usize),
+    TackExecMissing(tack_sandbox::ExecMissing),
+    Definition(String),
+    Copy {
+        from: PathBuf,
+        to: PathBuf,
+        source: std::io::Error,
+    },
 }
 
 impl fmt::Display for BuildError {
@@ -66,6 +80,22 @@ impl fmt::Display for BuildError {
                 write!(f, "invalid_capability_entry:{entry}")
             }
             Self::CapabilityCount => write!(f, "capability_count"),
+            Self::NotRustPlugin(dir) => {
+                write!(f, "not_a_rust_plugin:{} has no Cargo.toml", dir.display())
+            }
+            Self::Cargo(reason) => write!(f, "cargo:{reason}"),
+            Self::PluginBinaries(count) => {
+                write!(
+                    f,
+                    "plugin_binaries:the package has {count} binaries, not one"
+                )
+            }
+            Self::TackExecMissing(missing) => write!(f, "tack_exec_missing:{missing}"),
+            Self::Definition(reason) => write!(f, "definition:{reason}"),
+            Self::Copy { from, to, source } => {
+                let (from, to) = (from.display(), to.display());
+                write!(f, "copy:{from} to {to}: {source}")
+            }
         }
     }
 }
@@ -73,7 +103,15 @@ impl fmt::Display for BuildError {
 impl Error for BuildError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::NeedMissing(_) | Self::InvalidCapabilityEntry(_) | Self::CapabilityCount => None,
+            Self::NeedMissing(_)
+            | Self::InvalidCapabilityEntry(_)
+            | Self::CapabilityCount
+            | Self::NotRustPlugin(_)
+            | Self::Cargo(_)
+            | Self::PluginBinaries(_)
+            | Self::Definition(_) => None,
+            Self::TackExecMissing(error) => Some(error),
+            Self::Copy { source, .. } => Some(source),
             Self::Sandbox(error) => Some(error),
             Self::Manifest(error) => Some(error),
             Self::Render(error) => Some(error),

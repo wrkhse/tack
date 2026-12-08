@@ -1,6 +1,6 @@
 # Slice 1: one plugin, OpenCode, unsandboxed daemon
 
-**Status:** Implemented (v0.1.0-rc.2).
+**Status:** Implemented (v0.1.0-rc.2); superseded by the [architecture plan](../architecture.md).
 
 [Release: v0.1.0-rc.2](https://github.com/wrkhse/tack/releases/tag/v0.1.0-rc.2).
 
@@ -38,11 +38,11 @@ flowchart LR
 
 ## What it builds
 
-- **Build** — `crates/cli/src/lib.rs` is the public API of the build pipeline.
+- **Build** — `crates/bin/build/src/lib.rs` is the public API of the build pipeline.
   It decodes the engine's JSON manifest into the protocol's `PluginManifest`,
   checks the plugin's needs, renders the wrapper from
   `adapters/opencode/opencode.js`, and writes the wrapper and a tool manifest
-  into `dist/opencode`. `crates/cli/src/main.rs` parses the command line and
+  into `dist/opencode`. `crates/bin/build/src/main.rs` parses the command line and
   calls it. Verification: a fixture plugin builds; a missing need fails with a
   named error; the output holds no rule logic.
 

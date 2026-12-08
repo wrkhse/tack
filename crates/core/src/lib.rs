@@ -1,9 +1,16 @@
-//! The frame every tack plugin shares: what a tool needs, how a call is
-//! refused, and what a call returns.
+//! The frame every tack plugin shares: what a tool needs, the folders a user
+//! grants, where a tool's code runs, how a call is refused, and what a call
+//! returns.
 
-use std::fmt;
+mod grants;
+mod isolation;
+
+use std::{fmt, io};
 
 use serde::Serialize;
+
+pub use grants::{GrantRule, Grants, MAX_FOLDERS, MAX_PATH_BYTES};
+pub use isolation::{Isolation, IsolationError};
 
 /// A capability a tool needs before it may run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -29,15 +36,39 @@ pub enum Deny {
         /// The operating system's description of the failure.
         reason: String,
     },
+    /// The arguments are well-formed but cannot be carried out as given.
+    Invalid {
+        /// Why, for the caller to correct the call.
+        reason: String,
+    },
 }
 
 impl Deny {
+    /// The deny for `error`, raised accessing `path`: `FsDenied` when the
+    /// operating system refused access, `FsFailed` for any other failure.
+    ///
+    /// Seatbelt reports `EPERM` and Landlock `EACCES`; both are
+    /// `PermissionDenied`. No check runs before the access: the operating
+    /// system is the authority.
+    #[must_use]
+    pub fn fs(path: impl fmt::Display, error: &io::Error) -> Self {
+        let path = path.to_string();
+        match error.kind() {
+            io::ErrorKind::PermissionDenied => Self::FsDenied { path },
+            _ => Self::FsFailed {
+                path,
+                reason: error.to_string(),
+            },
+        }
+    }
+
     /// The machine-readable name of the refusal.
     #[must_use]
     pub const fn code(&self) -> &'static str {
         match self {
             Self::FsDenied { .. } => "fs_denied",
             Self::FsFailed { .. } => "fs_failed",
+            Self::Invalid { .. } => "invalid_args",
         }
     }
 }
@@ -47,6 +78,7 @@ impl fmt::Display for Deny {
         match self {
             Self::FsDenied { path } => write!(f, "fs_denied {path}"),
             Self::FsFailed { path, reason } => write!(f, "fs_failed {path}: {reason}"),
+            Self::Invalid { reason } => write!(f, "invalid_args {reason}"),
         }
     }
 }

@@ -1,6 +1,6 @@
 # Slice 2: one plugin, Claude Code, native hook client
 
-**Status:** Implemented (v0.1.0-rc.3).
+**Status:** Implemented (v0.1.0-rc.3); superseded by the [architecture plan](../architecture.md).
 
 [Release: v0.1.0-rc.3](https://github.com/wrkhse/tack/releases/tag/v0.1.0-rc.3).
 
@@ -239,7 +239,7 @@ when the hook throws or overruns before the call runs. Each `tack-hook` run
 is bounded by a 9000 ms budget inside Claude Code's 10-second hook limit.
 
 Files: `adapters/claude/src/lib.rs`, `adapters/claude/register.js`,
-`crates/cli/src/lib.rs` and `crates/cli/src/main.rs`.
+`crates/bin/build/src/lib.rs` and `crates/bin/build/src/main.rs`.
 
 ```bash
 tack build fixtures/safe-push --out dist --target claude
@@ -364,7 +364,7 @@ handler a top-level function, and `tack-hook` run with a 9000 ms budget.
 `node adapters/claude/register.test.mjs` runs 47 fail-closed checks on the
 module rendered in memory with the same fixture values, under a scripted
 `$`, with no process run.
-`crates/cli/tests/build_claude.rs` checks the exact folder, the canonical
+`crates/bin/build/tests/build_claude.rs` checks the exact folder, the canonical
 plugin folder, no `git push` or `push blocked` in the output, and an unknown
 need failing as `need_missing:barn` with nothing written.
 

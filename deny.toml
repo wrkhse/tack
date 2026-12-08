@@ -20,6 +20,9 @@ allow = [
   "Unicode-3.0",
   # foldhash, through serde_json's preserve_order, which incur enables.
   "Zlib",
+  # rustls-webpki and untrusted, through nono 0.82's sigstore-verify, which is
+  # not feature-gated; remove once https://github.com/nolabs-ai/nono/issues/2029 lands.
+  "ISC",
 ]
 
 [bans]
@@ -27,6 +30,16 @@ multiple-versions = "deny"
 wildcards = "deny"
 skip = [
   { crate = "syn@2.0.119", reason = "incur-macros 0.11 is on syn 2; remove once incur moves to syn 3" },
+  { crate = "block-buffer@0.12.2", reason = "nono 0.82's sigstore-verify is not feature-gated; remove once https://github.com/nolabs-ai/nono/issues/2029 lands" },
+  { crate = "const-oid@0.9.6", reason = "nono 0.82's sigstore-verify is not feature-gated; remove once https://github.com/nolabs-ai/nono/issues/2029 lands" },
+  { crate = "cpufeatures@0.3.1", reason = "nono 0.82's sigstore-verify is not feature-gated; remove once https://github.com/nolabs-ai/nono/issues/2029 lands" },
+  { crate = "crypto-common@0.2.2", reason = "nono 0.82's sigstore-verify is not feature-gated; remove once https://github.com/nolabs-ai/nono/issues/2029 lands" },
+  { crate = "der@0.7.10", reason = "nono 0.82's sigstore-verify is not feature-gated; remove once https://github.com/nolabs-ai/nono/issues/2029 lands" },
+  { crate = "der_derive@0.7.3", reason = "nono 0.82's sigstore-verify is not feature-gated; remove once https://github.com/nolabs-ai/nono/issues/2029 lands" },
+  { crate = "digest@0.11.3", reason = "nono 0.82's sigstore-verify is not feature-gated; remove once https://github.com/nolabs-ai/nono/issues/2029 lands" },
+  { crate = "sha2@0.11.3", reason = "nono 0.82's sigstore-verify is not feature-gated; remove once https://github.com/nolabs-ai/nono/issues/2029 lands" },
+  { crate = "spki@0.7.3", reason = "nono 0.82's sigstore-verify is not feature-gated; remove once https://github.com/nolabs-ai/nono/issues/2029 lands" },
+  { crate = "x509-cert@0.2.5", reason = "nono 0.82's sigstore-verify is not feature-gated; remove once https://github.com/nolabs-ai/nono/issues/2029 lands" },
 ]
 allow-wildcard-paths = true
 
