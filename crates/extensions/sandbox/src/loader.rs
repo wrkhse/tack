@@ -509,9 +509,10 @@ mod tests {
 
         assert!(
             matches!(unreadable, Err(PolicyError::InterpreterIo { .. })),
-            "{unreadable:?}"
+            "{:?}",
+            unreadable.as_ref().err()
         );
-        assert!(matches!(not_elf, Ok(None)), "{not_elf:?}");
+        assert!(matches!(not_elf, Ok(None)), "{:?}", not_elf.as_ref().err());
     }
 
     fn word16(value: u16, little: bool) -> [u8; 2] {
