@@ -16,7 +16,7 @@ use incur::Schema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tack_core::{Content, Deny, Grants, Isolation, IsolationError, Need};
-use tack_plugin::{Cx, plugin, tool};
+use tack_plugin::{Cx, handler, plugin, tool};
 use tack_plugin_grants::GrantsFile;
 
 struct NoInput(VecDeque<String>);
@@ -45,10 +45,14 @@ impl Isolation for Echo {
 #[derive(Deserialize, Schema)]
 struct Noop {}
 
+/// Look at a folder
+#[handler]
 async fn look(_: Noop, _: Cx) -> Result<Content, Deny> {
     Ok(Content::text("unused"))
 }
 
+/// Change a folder
+#[handler]
 async fn change(_: Noop, _: Cx) -> Result<Content, Deny> {
     Ok(Content::text("unused"))
 }

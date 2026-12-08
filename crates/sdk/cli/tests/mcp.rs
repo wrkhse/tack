@@ -11,7 +11,7 @@ use incur::{Io, Schema};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tack_core::{Content, Deny, Need};
-use tack_plugin::{Cx, plugin, tool};
+use tack_plugin::{Cx, handler, plugin, tool};
 use tack_plugin_grants::GrantsFile;
 
 /// Standard input as a fixed list of lines.
@@ -28,10 +28,14 @@ impl Stream for Lines {
 #[derive(Deserialize, Schema)]
 struct Noop {}
 
+/// Read a file as UTF-8 text
+#[handler]
 async fn read_text_file(_: Noop, _: Cx) -> Result<Content, Deny> {
     Ok(Content::text("ok"))
 }
 
+/// Create a file, or overwrite one
+#[handler]
 async fn write_file(_: Noop, _: Cx) -> Result<Content, Deny> {
     Ok(Content::text("ok"))
 }
@@ -46,7 +50,7 @@ fn tools_list_names_each_granted_tool_with_its_description() {
     let cli = tack_plugin_cli::cli(
         plugin("filesystem")
             .tools([
-                tool!(read_text_file).describe("Read a file as UTF-8 text"),
+                tool!(read_text_file),
                 tool!(write_file).needs([Need::FsWrite]),
             ])
             .register(support::Refuse),

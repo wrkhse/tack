@@ -15,7 +15,7 @@ use incur::Schema;
 use serde::Deserialize;
 use serde_json::Value;
 use tack_core::{Content, Deny};
-use tack_plugin::{Cx, Isolation, plugin, tool};
+use tack_plugin::{Cx, Isolation, handler, plugin, tool};
 use tack_plugin_grants::GrantsFile;
 
 use support::{Refuse, Script};
@@ -33,6 +33,8 @@ impl Stream for NoInput {
 #[derive(Deserialize, Schema)]
 struct Noop {}
 
+/// Greets
+#[handler]
 async fn greet(_: Noop, _: Cx) -> Result<Content, Deny> {
     Ok(Content::text("ran in the front"))
 }
@@ -160,6 +162,8 @@ struct Say {
     text: String,
 }
 
+/// Says it
+#[handler]
 async fn say(args: Say, _: Cx) -> Result<Content, Deny> {
     Ok(Content::text(args.text))
 }

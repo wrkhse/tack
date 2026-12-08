@@ -7,15 +7,19 @@ use incur::Schema;
 use serde::Deserialize;
 use tack_core::Grants;
 use tack_core::{Content, Deny, Need};
-use tack_plugin::{BuildError, Cx, Isolation, IsolationError, plugin, tool};
+use tack_plugin::{BuildError, Cx, Isolation, IsolationError, Tool, handler, plugin, tool};
 
 #[derive(Deserialize, Schema)]
 struct Noop {}
 
+/// Create a file, or overwrite one
+#[handler]
 async fn write_file(_: Noop, _: Cx) -> Result<Content, Deny> {
     Ok(Content::text("ok"))
 }
 
+/// Read a file as UTF-8 text
+#[handler]
 async fn read_text_file(_: Noop, _: Cx) -> Result<Content, Deny> {
     Ok(Content::text("ok"))
 }
@@ -140,17 +144,21 @@ struct Described {
     path: String,
 }
 
+/// Do it
+#[handler]
 async fn described(args: Described, _: Cx) -> Result<Content, Deny> {
     Ok(Content::text(args.path))
 }
 
 #[test]
 fn a_tool_reports_its_description_and_input_schema() {
-    let tool = tool!(described).describe("Do it");
-    let plain = tool!(write_file);
+    let tool = tool!(described);
+    let plain = Tool::new("write_file", write_file);
+    let overridden = tool!(write_file).describe("Write it");
 
     assert_eq!(tool.description(), Some("Do it"));
     assert_eq!(plain.description(), None);
+    assert_eq!(overridden.description(), Some("Write it"));
     let schema = tool.input_schema();
     assert_eq!(schema["type"], "object");
     assert_eq!(schema["required"], serde_json::json!(["path"]));

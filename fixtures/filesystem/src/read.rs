@@ -14,6 +14,8 @@ pub struct ReadTextFile {
     tail: Option<u64>,
 }
 
+/// Read a file as UTF-8 text; head or tail keep its first or last lines
+#[tack::handler]
 pub async fn read_text_file(args: ReadTextFile, cx: Cx) -> Result<Content, Deny> {
     let lines = match (args.head, args.tail) {
         (Some(_), Some(_)) => {
@@ -62,6 +64,8 @@ pub struct ListDirectory {
     path: tack::Path,
 }
 
+/// List a folder: one [DIR] or [FILE] line per entry
+#[tack::handler]
 pub async fn list_directory(args: ListDirectory, cx: Cx) -> Result<Content, Deny> {
     let entries = cx.fs().list(&args.path).await?;
     let lines: Vec<_> = entries

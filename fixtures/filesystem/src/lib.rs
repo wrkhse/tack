@@ -22,24 +22,12 @@ pub fn definition() -> Plugin {
         .version(env!("CARGO_PKG_VERSION"))
         .describe("File tools confined to granted folders")
         .tools([
-            tool!(read_text_file)
-                .describe("Read a file as UTF-8 text; head or tail keep its first or last lines")
-                .needs([FsRead]),
-            tool!(list_directory)
-                .describe("List a folder: one [DIR] or [FILE] line per entry")
-                .needs([FsRead]),
-            tool!(search_files)
-                .describe("Find paths under a folder whose relative path matches a glob")
-                .needs([FsRead]),
-            tool!(write_file)
-                .describe("Create a file, or overwrite one")
-                .needs([FsWrite]),
-            tool!(edit_file)
-                .describe("Replace text in a file, edit by edit, and show the diff")
-                .needs([FsWrite]),
-            tool!(create_directory)
-                .describe("Create a folder and any missing parents")
-                .needs([FsWrite]),
+            tool!(read_text_file).needs([FsRead]),
+            tool!(list_directory).needs([FsRead]),
+            tool!(search_files).needs([FsRead]),
+            tool!(write_file).needs([FsWrite]),
+            tool!(edit_file).needs([FsWrite]),
+            tool!(create_directory).needs([FsWrite]),
         ])
         .register(sandbox())
 }

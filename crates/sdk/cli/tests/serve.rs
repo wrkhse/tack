@@ -3,12 +3,14 @@
 use incur::Schema;
 use serde::Deserialize;
 use tack_core::{Content, Deny};
-use tack_plugin::{BuildError, Cx, plugin, tool};
+use tack_plugin::{BuildError, Cx, handler, plugin, tool};
 use tack_plugin_cli::ServeError;
 
 #[derive(Deserialize, Schema)]
 struct Noop {}
 
+/// Create a file, or overwrite one
+#[handler]
 async fn write_file(_: Noop, _: Cx) -> Result<Content, Deny> {
     Ok(Content::text("ok"))
 }

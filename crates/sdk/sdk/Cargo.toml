@@ -11,6 +11,7 @@ incur = "0.11"
 serde.workspace = true
 serde_json.workspace = true
 tack_core = { path = "../../core" }
+tack_plugin_macros = { path = "../macros" }
 tokio = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
