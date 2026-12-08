@@ -1,3 +1,4 @@
+use std::io;
 use std::path::{Path, PathBuf};
 
 use tack_core::{GrantRule, Grants};
@@ -11,7 +12,8 @@ use crate::GrantError;
 /// # Errors
 ///
 /// `grant_relative`, `grant_parent`, `grant_missing` or
-/// `grant_not_folder` naming the path, and `grant_limit` past the bounds.
+/// `grant_not_folder` naming the path, `grant_io` when it cannot be resolved
+/// for another reason, and `grant_limit` past the bounds.
 pub fn give(
     grants: &Grants,
     home: &Path,
@@ -40,9 +42,10 @@ fn resolve(home: &Path, raw: &str) -> Result<PathBuf, GrantError> {
 
     Grants::check_folder(&given)?;
 
-    let folder = given
-        .canonicalize()
-        .map_err(|_| GrantRule::folder("grant_missing", &given))?;
+    let folder = given.canonicalize().map_err(|error| match error.kind() {
+        io::ErrorKind::NotFound => GrantRule::folder("grant_missing", &given).into(),
+        _ => GrantError::io(&given, &error),
+    })?;
 
     if !folder.is_dir() {
         return Err(GrantRule::folder("grant_not_folder", &folder).into());
@@ -87,5 +90,33 @@ mod tests {
         );
 
         fs::remove_dir_all(&home).expect("clean up");
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_resolved_is_an_io_error_not_missing() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let home = scratch("locked");
+        let locked = home.join("locked");
+        fs::create_dir_all(locked.join("inside")).expect("folders");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("chmod");
+        let inside = locked.join("inside");
+
+        let given = give(
+            &Grants::default(),
+            &home,
+            &[inside.display().to_string()],
+            &[],
+        );
+
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).expect("chmod");
+        fs::remove_dir_all(&home).expect("clean up");
+        let shown = format!("grant_io {}: ", inside.display());
+        assert!(
+            given
+                .as_ref()
+                .is_err_and(|error| error.to_string().starts_with(&shown)),
+            "{given:?}"
+        );
     }
 }
