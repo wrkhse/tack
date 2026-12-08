@@ -3,9 +3,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use tack_cli::{
-    BuildError, BuildOptions, build, build_claude, build_codex, build_mcp, build_pi, locate_exec,
-};
+use tack_cli::{BuildError, BuildOptions, build, build_claude, build_codex, build_mcp, build_pi};
 
 const MAX_TIMEOUT_MS: u64 = 60_000;
 
@@ -124,7 +122,7 @@ fn run_build(
         }
         Target::Mcp => {
             let tack = std::env::current_exe().map_err(BuildError::Io)?;
-            let exec = locate_exec(&tack, env("PATH").as_deref())?;
+            let exec = tack_sandbox::beside(&tack).map_err(BuildError::TackExecMissing)?;
             let cargo = env("CARGO").unwrap_or_else(|| "cargo".into());
 
             build_mcp(plugin_dir, out, &exec, &cargo)

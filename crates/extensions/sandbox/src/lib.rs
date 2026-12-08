@@ -13,6 +13,6 @@ mod launcher;
 mod loader;
 mod policy;
 
-pub use extension::{Sandbox, TACK_EXEC, locate, sandbox};
+pub use extension::{ExecMissing, Sandbox, TACK_EXEC, beside, sandbox};
 pub use launcher::{LaunchError, Launcher};
 pub use policy::{Network, Policy, PolicyError};

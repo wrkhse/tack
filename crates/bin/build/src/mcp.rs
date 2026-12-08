@@ -1,45 +1,43 @@
-//! `--target mcp`: a Rust plugin built into one binary, with `tack-exec`
-//! beside it so the plugin's sandbox finds it.
+//! `--target mcp`: a Rust plugin built into one binary, its definition
+//! checked, with `tack-exec` beside it so the plugin's sandbox finds it.
 
 use std::ffi::OsStr;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
+use tack_sandbox::TACK_EXEC;
 
 use crate::BuildError;
 
-/// The binary that applies a plugin's sandbox, found beside `tack`.
-pub const TACK_EXEC: &str = "tack-exec";
+/// How long `cargo build --release` may run.
+pub const CARGO_DEADLINE: Duration = Duration::from_mins(30);
 
-/// `tack-exec` beside `tack`, else the first in an absolute `PATH` folder.
-///
-/// # Errors
-///
-/// [`BuildError::TackExecMissing`] naming where it looked.
-pub fn locate_exec(tack: &Path, path: Option<&OsStr>) -> Result<PathBuf, BuildError> {
-    let beside = tack.parent().map(|folder| folder.join(TACK_EXEC));
-    let on_path = path
-        .iter()
-        .flat_map(std::env::split_paths)
-        .filter(|folder| folder.is_absolute())
-        .map(|folder| folder.join(TACK_EXEC));
+/// The most cargo JSON messages read, in bytes.
+pub const MAX_CARGO_OUTPUT: u64 = 64 * 1024 * 1024;
 
-    beside
-        .into_iter()
-        .chain(on_path)
-        .find(|candidate| candidate.is_file())
-        .ok_or_else(|| BuildError::TackExecMissing(tack.to_path_buf()))
-}
+/// How long the built plugin may take to check its definition.
+pub const CHECK_DEADLINE: Duration = Duration::from_secs(30);
 
-/// Builds the Rust package in `plugin_dir` with `cargo build --release` and
+/// The most of the check's output kept to explain a failure, in bytes.
+pub const MAX_CHECK_OUTPUT: u64 = 64 * 1024;
+
+/// The flag that makes a tack plugin check its definition and exit.
+const CHECK_FLAG: &str = "--tack-check";
+
+/// Builds the Rust package in `plugin_dir` with `cargo build --release`,
+/// checks the plugin's definition by running it with `--tack-check`, and
 /// copies its one binary and `exec` into `out`. Returns both paths.
 ///
 /// # Errors
 ///
 /// [`BuildError::NotRustPlugin`] without a `Cargo.toml`, [`BuildError::Cargo`]
-/// when the build fails, [`BuildError::PluginBinaries`] unless the package has
-/// exactly one binary, and [`BuildError::Io`] when a copy fails.
+/// when the build fails or passes its deadline, [`BuildError::PluginBinaries`]
+/// unless the package has exactly one binary, [`BuildError::Definition`] when
+/// the check fails, and [`BuildError::Copy`] naming a copy that fails.
 pub fn build_mcp(
     plugin_dir: &Path,
     out: &Path,
@@ -53,7 +51,38 @@ pub fn build_mcp(
     }
 
     let manifest = std::fs::canonicalize(&manifest).map_err(BuildError::Io)?;
-    let built = Command::new(cargo)
+    let messages = cargo_build(cargo, &manifest)?;
+    let binaries = binaries(&messages, &manifest);
+    let [binary] = binaries.as_slice() else {
+        return Err(BuildError::PluginBinaries(binaries.len()));
+    };
+    let name = binary.file_name().ok_or(BuildError::PluginBinaries(0))?;
+
+    check_definition(binary)?;
+    std::fs::create_dir_all(out).map_err(BuildError::Io)?;
+
+    let plugin = out.join(name);
+    let beside = out.join(TACK_EXEC);
+    copy(binary, &plugin)?;
+    copy(exec, &beside)?;
+
+    Ok(vec![plugin, beside])
+}
+
+fn copy(from: &Path, to: &Path) -> Result<(), BuildError> {
+    std::fs::copy(from, to)
+        .map(drop)
+        .map_err(|source| BuildError::Copy {
+            from: from.to_path_buf(),
+            to: to.to_path_buf(),
+            source,
+        })
+}
+
+/// Runs cargo and returns its JSON messages, read up to `MAX_CARGO_OUTPUT`.
+fn cargo_build(cargo: &OsStr, manifest: &Path) -> Result<String, BuildError> {
+    let mut command = Command::new(cargo);
+    command
         .args([
             "build",
             "--release",
@@ -61,30 +90,91 @@ pub fn build_mcp(
             "--message-format=json-render-diagnostics",
         ])
         .arg("--manifest-path")
-        .arg(&manifest)
-        .stdin(Stdio::null())
-        .stderr(Stdio::inherit())
-        .output()
-        .map_err(BuildError::Io)?;
+        .arg(manifest)
+        .stderr(Stdio::inherit());
+    let (status, stdout) = bounded(command, CARGO_DEADLINE, MAX_CARGO_OUTPUT)
+        .map_err(|why| BuildError::Cargo(format!("cargo build {why}")))?;
 
-    if !built.status.success() {
-        return Err(BuildError::Cargo(built.status.to_string()));
+    if !status.success() {
+        return Err(BuildError::Cargo(format!("cargo build {status}")));
     }
 
-    let binaries = binaries(&String::from_utf8_lossy(&built.stdout), &manifest);
-    let [binary] = binaries.as_slice() else {
-        return Err(BuildError::PluginBinaries(binaries.len()));
-    };
-    let name = binary.file_name().ok_or(BuildError::PluginBinaries(0))?;
+    Ok(String::from_utf8_lossy(&stdout).into_owned())
+}
 
-    std::fs::create_dir_all(out).map_err(BuildError::Io)?;
+/// Runs `binary --tack-check`: a definition the SDK refuses fails here, by
+/// the plugin's name, before anything is copied.
+fn check_definition(binary: &Path) -> Result<(), BuildError> {
+    let mut command = Command::new(binary);
+    command.arg(CHECK_FLAG).stderr(Stdio::piped());
+    let failed = |reason: String| BuildError::Definition(reason.trim().to_owned());
+    let (status, output) = bounded(command, CHECK_DEADLINE, MAX_CHECK_OUTPUT).map_err(failed)?;
 
-    let plugin = out.join(name);
-    let beside = out.join(TACK_EXEC);
-    std::fs::copy(binary, &plugin).map_err(BuildError::Io)?;
-    std::fs::copy(exec, &beside).map_err(BuildError::Io)?;
+    if status.success() {
+        return Ok(());
+    }
 
-    Ok(vec![plugin, beside])
+    let output = String::from_utf8_lossy(&output);
+    let output = output.trim();
+    let reason = output.strip_prefix("Error: ").unwrap_or(output);
+    Err(failed(format!("{reason} ({status})")))
+}
+
+/// Runs `command` with no input, reading its piped output up to `cap`
+/// bytes and killing it at `deadline`. Standard error is read too when the
+/// caller pipes it.
+fn bounded(
+    mut command: Command,
+    deadline: Duration,
+    cap: u64,
+) -> Result<(ExitStatus, Vec<u8>), String> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    let readers = [
+        child.stdout.take().map(|out| read_capped(out, cap)),
+        child.stderr.take().map(|err| read_capped(err, cap)),
+    ];
+    let status = wait_until(&mut child, Instant::now(), deadline)?;
+    let mut output = Vec::new();
+    for reader in readers.into_iter().flatten() {
+        output.extend(reader.join().map_err(|_| "its output reader failed")?);
+    }
+
+    Ok((status, output))
+}
+
+fn read_capped(stream: impl Read + Send + 'static, cap: u64) -> thread::JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut kept = Vec::new();
+        let mut stream = stream;
+        // Bytes past the cap are drained, so the child never blocks on a full pipe.
+        let _ = stream.by_ref().take(cap).read_to_end(&mut kept);
+        let _ = std::io::copy(&mut stream, &mut std::io::sink());
+        kept
+    })
+}
+
+fn wait_until(
+    child: &mut Child,
+    started: Instant,
+    deadline: Duration,
+) -> Result<ExitStatus, String> {
+    loop {
+        if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
+            return Ok(status);
+        }
+
+        if started.elapsed() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("passed its deadline and was stopped".to_owned());
+        }
+
+        thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// The executables cargo reported for the package at `manifest`.
@@ -125,6 +215,32 @@ mod tests {
         assert_eq!(
             binaries(&messages, Path::new("/p/Cargo.toml")),
             vec![PathBuf::from("/t/p")]
+        );
+    }
+
+    fn sh(script: &str) -> Command {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", script]);
+        command
+    }
+
+    #[test]
+    fn a_run_past_its_deadline_is_stopped() {
+        let started = Instant::now();
+
+        let ran = bounded(sh("sleep 30"), Duration::from_millis(200), 10);
+
+        assert_eq!(ran, Err("passed its deadline and was stopped".to_owned()));
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn output_past_the_cap_is_drained_not_kept() {
+        let ran = bounded(sh("head -c 100000 /dev/zero"), Duration::from_secs(30), 10);
+
+        assert_eq!(
+            ran.map(|(status, out)| (status.success(), out.len())),
+            Ok((true, 10))
         );
     }
 }

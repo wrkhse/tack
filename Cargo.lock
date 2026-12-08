@@ -1524,6 +1524,7 @@ dependencies = [
  "tack-adapter-pi",
  "tack-luau",
  "tack_protocol",
+ "tack_sandbox",
  "tack_sdk",
 ]
 
