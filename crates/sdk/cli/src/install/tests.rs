@@ -32,8 +32,12 @@ fn claude_gets_a_manifest_with_the_bundled_server() {
     let manifest = scratch.manifest(Some("1.2.3"), Some("File tools"));
     let bare = scratch.manifest(None, None);
 
-    let (path, text) = plan(&manifest, Harness::Claude, OsStr::new("codex")).file();
-    let (_, bare) = plan(&bare, Harness::Claude, OsStr::new("codex")).file();
+    let (path, text) = plan(&manifest, Harness::Claude, OsStr::new("codex"))
+        .file()
+        .expect("file");
+    let (_, bare) = plan(&bare, Harness::Claude, OsStr::new("codex"))
+        .file()
+        .expect("file");
 
     assert_eq!(
         path,
@@ -68,7 +72,9 @@ fn scripts_carry_the_binary_and_only_the_granted_tools() {
         (Harness::Opencode, "opencode", OPENCODE),
         (Harness::Pi, "pi", PI),
     ] {
-        let (path, script) = plan(&manifest, harness, OsStr::new("codex")).file();
+        let (path, script) = plan(&manifest, harness, OsStr::new("codex"))
+            .file()
+            .expect("file");
 
         assert_eq!(path.file_name(), Some(OsStr::new("index.js")));
         let header = format!(
@@ -202,4 +208,25 @@ fn a_failing_codex_install_names_the_command() {
         "{}",
         error.message
     );
+}
+
+#[test]
+fn a_binary_path_that_is_not_utf8_is_named_not_a_panic() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let scratch = Scratch::new("not-utf8");
+    let manifest = scratch.manifest(None, None);
+    let binary = Path::new(OsStr::from_bytes(b"/opt/\xff/fs"));
+
+    for harness in [Harness::Claude, Harness::Opencode] {
+        let plan = Plan::new(&manifest, binary, harness, OsStr::new("codex"));
+        let error = run(plan.install()).expect_err("not UTF-8");
+
+        assert_eq!(error.code, "install_binary_not_utf8");
+        assert!(
+            error.message.starts_with("install_binary_not_utf8 /opt/"),
+            "{}",
+            error.message
+        );
+    }
 }

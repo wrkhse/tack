@@ -31,7 +31,7 @@ pub async fn install(plan: &Plan<'_>) -> Result<Vec<Row>, incur::Error> {
                 "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
                 "category": "Developer Tools",
             }],
-        })),
+        }))?,
     )?);
     rows.extend(files::write(
         &plugin.join(".codex-plugin/plugin.json"),
@@ -41,17 +41,17 @@ pub async fn install(plan: &Plan<'_>) -> Result<Vec<Row>, incur::Error> {
             "description": plan.description(),
             "mcpServers": "./.mcp.json",
             "interface": { "displayName": name, "shortDescription": plan.description() },
-        })),
+        }))?,
     )?);
     // Codex starts MCP servers with a reduced environment: pass on what
     // locates the grants, so the server sees the grants the user's shell does.
-    let mut servers = plan.servers();
+    let mut servers = plan.servers()?;
     if let Some(server) = servers.get_mut(name) {
         server["env_vars"] = json!(["HOME", "XDG_CONFIG_HOME"]);
     }
     rows.extend(files::write(
         &plugin.join(".mcp.json"),
-        &pretty(&json!({ "mcpServers": servers })),
+        &pretty(&json!({ "mcpServers": servers }))?,
     )?);
 
     // Codex caches a plugin by version: drop an earlier install first.
