@@ -15,14 +15,14 @@ flowchart LR
     C & X -->|"bundled MCP server"| M
 ```
 
-| File          | Role                                                                                                                          |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `mod.rs`      | `install` and `uninstall` commands, `Harness`, where each harness reads, the generated script and manifests                   |
-| `files.rs`    | writes one file; removes it and the folders it leaves empty, up to the harness's plugin folder                                |
-| `codex.rs`    | the local marketplace, and `codex plugin …` run with the caller's `CODEX_HOME`, 60 s each                                     |
-| `client.js`   | the MCP client both scripts share: started on the first call, 75 s per request, one restart after an exit, stopped in cleanup |
-| `opencode.js` | registers each tool with `ctx.tool.transform` under the plugin's namespace; cleanup stops the client                          |
-| `pi.js`       | registers `<plugin>_<tool>` with `pi.registerTool`; `session_shutdown` stops the client                                       |
+| File          | Role                                                                                                                       |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `mod.rs`      | `install` and `uninstall` commands, `Harness`, where each harness reads, the generated script and manifests                |
+| `files.rs`    | writes one file; removes it and the folders it leaves empty, up to the harness's plugin folder                             |
+| `codex.rs`    | the local marketplace, and `codex plugin …` run with the caller's `CODEX_HOME`, 60 s each                                  |
+| `client.js`   | the MCP client both scripts share: `tools()` and `call()`, 75 s per request, one restart after an exit, stopped in cleanup |
+| `opencode.js` | lists the served tools, registers each with `ctx.tool.transform` under the plugin's namespace; cleanup stops the client    |
+| `pi.js`       | lists the served tools, registers `<plugin>_<tool>` with `pi.registerTool`; `session_shutdown` stops the client            |
 
 ```bash
 filesystem grant --write ~/work
@@ -30,13 +30,16 @@ filesystem install opencode    # or pi, claude, codex
 filesystem uninstall opencode
 ```
 
-- The scripts are generated: `mod.rs` writes the binary path, plugin name,
-  description and granted tools as JSON constants above `client.js` and the
-  harness's registration. No JavaScript is built.
+- The scripts are generated: `mod.rs` writes the binary path, plugin name
+  and description as JSON constants above `client.js` and the harness's
+  registration. No JavaScript is built.
+- `tests/js` holds a stand-in `--mcp` server and a driver; the unit tests run
+  the generated client under node to prove the deadline, the restart and the
+  line cap. CI sets `TACK_REQUIRE_NODE`, so a missing node fails there.
 - Folders follow each harness: `$XDG_CONFIG_HOME`, `$CLAUDE_CONFIG_DIR`,
   `$PI_CODING_AGENT_DIR`, `$CODEX_HOME` (read by `codex` itself).
-- The tools are those granted at install time: run `install` again after
-  `grant`. A tool whose grant was withdrawn is refused by the front.
+- The tools are listed from `<plugin> --mcp` when the harness loads the
+  script, so a `grant` shows in the next session without a new `install`.
 - Codex starts MCP servers with a reduced environment; the bundled server
   passes on `HOME` and `XDG_CONFIG_HOME` so it reads the same grants.
 - Codex caches a plugin by version, so `install codex` removes an earlier
