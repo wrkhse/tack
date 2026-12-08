@@ -274,4 +274,15 @@ mod tests {
             Ok((true, 10))
         );
     }
+
+    #[test]
+    fn the_caps_keep_64_mib_of_cargo_and_64_kib_of_the_check() {
+        for (cap, size) in [(MAX_CARGO_OUTPUT, 64 << 20), (MAX_CHECK_OUTPUT, 64 << 10)] {
+            let script = format!("head -c {} /dev/zero", size + 1);
+
+            let ran = bounded(sh(&script), Duration::from_secs(30), cap);
+
+            assert_eq!(ran.map(|(_, out)| out.len()), Ok(size));
+        }
+    }
 }
