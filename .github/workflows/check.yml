@@ -3,7 +3,11 @@ name: check
 on:
   push:
     branches: [main]
+  # Stacked pull requests run no CI; a pull request runs it once its base is
+  # main, including when GitHub retargets it there (edited).
   pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
     inputs:
       # Set to bounded-io to run stress-repros, which repeats the bounded-I/O
