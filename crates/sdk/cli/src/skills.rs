@@ -4,7 +4,7 @@
 //! Each skill is a `<plugin>-<command>/SKILL.md` folder in `~/.agents/skills`
 //! (Codex, `OpenCode`, Pi) and in Claude Code's `skills` folder.
 
-use std::fmt::Write;
+use std::fmt::{self, Write};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -60,15 +60,42 @@ fn folders(manifest: &Manifest) -> [PathBuf; 2] {
     ]
 }
 
-fn add(manifest: &Manifest, binary: &Path) -> io::Result<Vec<Row>> {
+/// An I/O failure and the path it happened at.
+#[derive(Debug)]
+struct Failed {
+    path: PathBuf,
+    source: io::Error,
+}
+
+impl fmt::Display for Failed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "skills_failed {}: {}", self.path.display(), self.source)
+    }
+}
+
+impl std::error::Error for Failed {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
+fn at(path: &Path) -> impl FnOnce(io::Error) -> Failed + '_ {
+    move |source| Failed {
+        path: path.to_path_buf(),
+        source,
+    }
+}
+
+fn add(manifest: &Manifest, binary: &Path) -> Result<Vec<Row>, Failed> {
     let mut rows = Vec::new();
     for tool in manifest.granted() {
         let id = id(manifest, tool);
         let text = render(manifest.name, binary, tool);
         for folder in folders(manifest) {
             let dir = folder.join(&id);
-            fs::create_dir_all(&dir)?;
-            fs::write(dir.join("SKILL.md"), &text)?;
+            let skill = dir.join("SKILL.md");
+            fs::create_dir_all(&dir).map_err(at(&dir))?;
+            fs::write(&skill, &text).map_err(at(&skill))?;
             rows.push(row(&id, &dir));
         }
     }
@@ -77,7 +104,7 @@ fn add(manifest: &Manifest, binary: &Path) -> io::Result<Vec<Row>> {
 
 /// Deletes each tool's skill folder this command wrote, granted or not: one
 /// whose `SKILL.md` names the skill. A folder holding anything else is kept.
-fn remove(manifest: &Manifest) -> io::Result<Vec<Row>> {
+fn remove(manifest: &Manifest) -> Result<Vec<Row>, Failed> {
     let mut rows = Vec::new();
     for tool in &manifest.tools {
         let id = id(manifest, tool);
@@ -87,7 +114,7 @@ fn remove(manifest: &Manifest) -> io::Result<Vec<Row>> {
             if !written_by_us(&skill, &id) {
                 continue;
             }
-            fs::remove_file(&skill)?;
+            fs::remove_file(&skill).map_err(at(&skill))?;
             if fs::remove_dir(&dir).is_ok() {
                 rows.push(row(&id, &dir));
             }
@@ -320,6 +347,20 @@ mod tests {
         assert!(ours("claude/skills").join("notes.md").is_file());
         assert!(!ours("claude/skills").join("SKILL.md").exists());
         assert!(foreign.join("SKILL.md").is_file(), "not ours");
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_written_is_named() {
+        let scratch = Scratch::new("skills-blocked");
+        let manifest = scratch.manifest(None, None);
+        let skills = scratch.0.join("home/.agents/skills");
+        fs::create_dir_all(skills.parent().expect("parent")).expect("home");
+        fs::write(&skills, "a file where the folder goes").expect("file");
+
+        let error = add(&manifest, Path::new("/bin/fs")).expect_err("blocked");
+
+        let shown = format!("skills_failed {}: ", skills.join("fs-read-file").display());
+        assert!(error.to_string().starts_with(&shown), "{error}");
     }
 
     #[test]
