@@ -69,7 +69,7 @@ pub fn cli(plugin: Plugin, file: &GrantsFile) -> Result<Cli, ServeError> {
             .collect(),
         homes: Homes::locate(file, |key| std::env::var_os(key)),
     });
-    let forward = worker::Front::forward(isolation, grants);
+    let forward = worker::Front::forward(isolation, &grants, &tools);
 
     for (tool, info) in tools.into_iter().zip(&manifest.tools) {
         if info.granted {
