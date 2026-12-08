@@ -58,6 +58,13 @@ pub async fn search_files(args: SearchFiles, cx: Cx) -> Result<Content, Deny> {
             LIMITS.results, LIMITS.visited
         );
     }
+    if found.skipped > 0 {
+        let _ = write!(
+            text,
+            "\n({} folders below could not be read)",
+            found.skipped
+        );
+    }
 
     Ok(Content::text(text))
 }
@@ -70,14 +77,18 @@ struct Filter {
 struct Found {
     paths: Vec<String>,
     truncated: bool,
+    /// Folders below the root that could not be listed.
+    skipped: usize,
 }
 
-/// Walks `root` depth first without following symbolic links. A folder the
-/// sandbox refuses below the root is skipped; the root itself must be readable.
+/// Walks `root` depth first without following symbolic links. A folder below
+/// the root that cannot be listed, as one the sandbox refuses, is skipped and
+/// counted; the root itself must be readable.
 async fn walk(cx: &Cx, root: &tack::Path, filter: &Filter, limits: Limits) -> Result<Found, Deny> {
     let mut found = Found {
         paths: Vec::new(),
         truncated: false,
+        skipped: 0,
     };
     let mut visited: usize = 0;
     let mut stack = vec![(root.clone(), String::new(), 0)];
@@ -86,7 +97,10 @@ async fn walk(cx: &Cx, root: &tack::Path, filter: &Filter, limits: Limits) -> Re
         let entries = match cx.fs().list(&folder).await {
             Ok(entries) => entries,
             Err(deny) if depth == 0 => return Err(deny),
-            Err(_) => continue,
+            Err(_) => {
+                found.skipped = found.skipped.saturating_add(1);
+                continue;
+            }
         };
         for entry in entries {
             visited = visited.saturating_add(1);
@@ -254,6 +268,7 @@ mod tests {
         let missing = scratch.walk("missing", WIDE);
 
         assert_eq!(scratch.names(&below), ["a.md", "b.md"]);
+        assert_eq!(below.skipped, 1);
         assert!(
             matches!(root, Err(Deny::FsDenied { .. })),
             "{:?}",
