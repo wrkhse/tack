@@ -1,0 +1,15 @@
+# Instructions per run under Callgrind; within 1%.
+# front: filesystem --mcp, without the worker; worker: the call's worker, unsandboxed.
+front.cold_start.instructions = 1824832
+front.create_directory.instructions = 1475654
+front.edit_file.instructions = 1530179
+front.list_directory.instructions = 1473131
+front.read_text_file.instructions = 1474128
+front.search_files.instructions = 1492075
+front.write_file.instructions = 1486076
+worker.create_directory.instructions = 520802
+worker.edit_file.instructions = 554623
+worker.list_directory.instructions = 525261
+worker.read_text_file.instructions = 526587
+worker.search_files.instructions = 723023
+worker.write_file.instructions = 521931

@@ -1,0 +1,15 @@
+# Release binary sizes, within 2%; entries each call creates or changes and their bytes, exact.
+create_directory.bytes_written = 0
+create_directory.files_written = 1
+edit_file.bytes_written = 17
+edit_file.files_written = 1
+filesystem.bytes = 7079912
+list_directory.bytes_written = 0
+list_directory.files_written = 0
+read_text_file.bytes_written = 0
+read_text_file.files_written = 0
+search_files.bytes_written = 0
+search_files.files_written = 0
+tack_exec.bytes = 1222272
+write_file.bytes_written = 6
+write_file.files_written = 1
