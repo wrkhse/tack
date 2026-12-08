@@ -6,6 +6,7 @@
 //! A call settles on the reply, on the worker closing its output, and on
 //! `CALL_TIMEOUT`, which kills the worker.
 
+use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -13,9 +14,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tack_core::Content;
+use tack_core::{Content, Grants};
 use tack_plugin::{Cx, Forward, Isolation, Tool};
-use tack_plugin_grants::Grants;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
 use tokio::runtime::Runtime;
@@ -46,15 +46,21 @@ enum Reply {
     Err { code: String, message: String },
 }
 
-/// The front's half: starts a confined worker for each call.
+/// The front's half: starts a worker for each call, confined to the part of
+/// the grants its tool's needs name.
 pub struct Front {
     isolation: Box<dyn Isolation>,
-    grants: Grants,
+    /// The grants each tool's worker gets, by tool name.
+    grants: HashMap<&'static str, Grants>,
     workers: Semaphore,
 }
 
 impl Front {
-    pub fn forward(isolation: Box<dyn Isolation>, grants: Grants) -> Forward {
+    pub fn forward(isolation: Box<dyn Isolation>, grants: &Grants, tools: &[Tool]) -> Forward {
+        let grants = tools
+            .iter()
+            .map(|tool| (tool.name(), grants.narrowed(tool.required())))
+            .collect();
         let front = Arc::new(Self {
             isolation,
             grants,
@@ -78,7 +84,7 @@ impl Front {
             return Err(failed(&format!("request over {MAX_MESSAGE} bytes")));
         }
 
-        let reply = tokio::time::timeout(CALL_TIMEOUT, self.run(&line))
+        let reply = tokio::time::timeout(CALL_TIMEOUT, self.run(tool, &line))
             .await
             .map_err(|_| failed(&format!("no reply within {}s", CALL_TIMEOUT.as_secs())))??;
 
@@ -88,21 +94,25 @@ impl Front {
         }
     }
 
-    async fn run(&self, line: &[u8]) -> Result<Reply, incur::Error> {
+    async fn run(&self, tool: &str, line: &[u8]) -> Result<Reply, incur::Error> {
         let _turn = self
             .workers
             .acquire()
             .await
             .map_err(|error| failed(&error))?;
 
-        exchange(self.spawn()?, line).await
+        exchange(self.spawn(tool)?, line).await
     }
 
-    fn spawn(&self) -> Result<Child, incur::Error> {
+    fn spawn(&self, tool: &str) -> Result<Child, incur::Error> {
+        let grants = self
+            .grants
+            .get(tool)
+            .ok_or_else(|| incur::Error::new("unknown_tool", format!("unknown_tool {tool}")))?;
         let worker = std::env::current_exe().map_err(|error| failed(&error))?;
         let command = self
             .isolation
-            .command(&self.grants, &worker, &[WORKER_FLAG])
+            .command(grants, &worker, &[WORKER_FLAG])
             .map_err(|error| incur::Error::new(error.code(), error.to_string()))?;
 
         Command::from(command)
