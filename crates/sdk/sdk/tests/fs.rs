@@ -68,18 +68,21 @@ fn read_returns_text_up_to_the_limit() {
     let fs = Cx::new().fs();
 
     assert_eq!(MAX_READ, 8 * 1024 * 1024);
-    assert_eq!(run(fs.read(&small)), Ok("hi".to_owned()));
-    assert_eq!(run(fs.read(&exact)).map(|text| text.len()), Ok(limit));
+    assert_eq!(run(fs.read_to_string(&small)), Ok("hi".to_owned()));
     assert_eq!(
-        run(fs.read(&over)),
+        run(fs.read_to_string(&exact)).map(|text| text.len()),
+        Ok(limit)
+    );
+    assert_eq!(
+        run(fs.read_to_string(&over)),
         Err(failed(&over, &format!("larger than {MAX_READ} bytes")))
     );
     assert_eq!(
-        run(fs.read(&binary)),
+        run(fs.read_to_string(&binary)),
         Err(failed(&binary, "not UTF-8 text"))
     );
     assert!(matches!(
-        run(fs.read(&scratch.path("missing"))),
+        run(fs.read_to_string(&scratch.path("missing"))),
         Err(Deny::FsFailed { .. })
     ));
 }
