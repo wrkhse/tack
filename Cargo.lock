@@ -1587,6 +1587,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tack_core",
+ "tack_plugin_macros",
  "tokio",
 ]
 
@@ -1613,6 +1614,15 @@ dependencies = [
  "serde",
  "tack_core",
  "toml",
+]
+
+[[package]]
+name = "tack_plugin_macros"
+version = "0.1.0-rc.6"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]

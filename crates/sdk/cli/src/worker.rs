@@ -217,7 +217,7 @@ fn run(tools: &[Tool], request: Request, runtime: &Runtime) -> Reply {
 mod tests {
     use incur::Schema;
     use tack_core::Deny;
-    use tack_plugin::tool;
+    use tack_plugin::{handler, tool};
 
     use super::*;
 
@@ -226,10 +226,14 @@ mod tests {
         name: String,
     }
 
+    /// Greets
+    #[handler]
     async fn greet(args: Greet, _: Cx) -> Result<Content, Deny> {
         Ok(Content::text(format!("hello {}", args.name)))
     }
 
+    /// Refuses
+    #[handler]
     async fn refuse(_: Greet, _: Cx) -> Result<Content, Deny> {
         Err(Deny::FsDenied {
             path: "/x".to_owned(),

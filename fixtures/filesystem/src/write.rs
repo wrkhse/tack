@@ -10,6 +10,8 @@ pub struct WriteFile {
     content: String,
 }
 
+/// Create a file, or overwrite one
+#[tack::handler]
 pub async fn write_file(args: WriteFile, cx: Cx) -> Result<Content, Deny> {
     cx.fs().write(&args.path, &args.content).await?;
 
@@ -23,6 +25,8 @@ pub struct CreateDirectory {
     path: tack::Path,
 }
 
+/// Create a folder and any missing parents
+#[tack::handler]
 pub async fn create_directory(args: CreateDirectory, cx: Cx) -> Result<Content, Deny> {
     cx.fs().create_dir(&args.path).await?;
 

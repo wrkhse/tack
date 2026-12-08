@@ -33,6 +33,8 @@ pub struct SearchFiles {
     exclude_patterns: Option<Vec<String>>,
 }
 
+/// Find paths under a folder whose relative path matches a glob
+#[tack::handler]
 pub async fn search_files(args: SearchFiles, cx: Cx) -> Result<Content, Deny> {
     let pattern = glob(&args.pattern)?.compile_matcher();
     let mut excludes = GlobSetBuilder::new();

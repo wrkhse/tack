@@ -11,7 +11,7 @@ use incur::{Cli, Io, Schema};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tack_core::{Content, Deny};
-use tack_plugin::{CallError, Cx, Forward, Tool, tool};
+use tack_plugin::{CallError, Cx, Forward, Tool, handler, tool};
 
 struct NoInput(VecDeque<String>);
 
@@ -29,10 +29,14 @@ struct Greet {
     name: String,
 }
 
+/// Greets
+#[handler]
 async fn greet(args: Greet, _: Cx) -> Result<Content, Deny> {
     Ok(Content::text(format!("hello {}", args.name)))
 }
 
+/// Refuses
+#[handler]
 async fn refuse(_: Greet, _: Cx) -> Result<Content, Deny> {
     Err(Deny::FsDenied {
         path: "/refused".to_owned(),
@@ -77,11 +81,7 @@ fn the_command_forwards_the_tool_name_and_its_arguments() {
         Box::pin(async { Ok(Content::text("forwarded")) })
     });
 
-    let (code, output) = run(
-        tool!(greet).describe("Greets"),
-        forward,
-        &["greet", "--name", "ada"],
-    );
+    let (code, output) = run(tool!(greet), forward, &["greet", "--name", "ada"]);
 
     assert_eq!(code, 0, "output: {output}");
     assert!(output.contains("forwarded"), "output: {output}");

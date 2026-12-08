@@ -8,6 +8,7 @@ The Rust SDK a tack plugin is written with. A plugin imports it through the
 | `sdk/`    | `tack_plugin`        | `plugin()`, `tool!`, `Tool`, `Cx` with `cx.fs()`, `tack::Path`; re-exports the core's `Isolation`  |
 | `cli/`    | `tack_plugin_cli`    | serves a `Plugin` as an incur CLI and `--mcp`, runs each call in a worker; `skills add`, `install` |
 | `grants/` | `tack_plugin_grants` | `grants.toml`: the folders a user granted, read with hostile-file checks                           |
+| `macros/` | `tack_plugin_macros` | `#[handler]`: a handler's doc comment becomes its tool's description                               |
 
 `Need`, `Deny` and `Content` live in `crates/core` (`tack_core`). The sandbox a
 plugin registers lives in `crates/extensions/sandbox`.
@@ -25,13 +26,15 @@ flowchart LR
 ```
 
 ```rust,ignore
+/// Create a file, or overwrite one
+#[tack::handler]
+pub async fn write_file(args: WriteFile, cx: Cx) -> Result<Content, Deny> { … }
+
 pub fn definition() -> Plugin {
     plugin("filesystem")
         .version(env!("CARGO_PKG_VERSION"))
         .describe("File tools confined to granted folders")
-        .tools([tool!(write_file)
-            .describe("Create a file, or overwrite one")
-            .needs([FsWrite])])
+        .tools([tool!(write_file).needs([FsWrite])])
         .register(sandbox())
 }
 
@@ -45,8 +48,10 @@ fn main() -> Result<(), tack::ServeError> {
 - A tool is named after its handler function; its command is that name in
   kebab case (`write_file` → `write-file`), and its flags are the fields of
   its argument struct, which derives `Schema`.
-- `describe` is the tool's description in `--help` and MCP `tools/list`;
-  the argument struct's own doc comment is not used (incur's `Schema` derive
+- The handler's doc comment, read by `#[handler]`, is the tool's description
+  in `--help` and MCP `tools/list`; `describe` replaces it. A handler without
+  one does not compile.
+  The argument struct's own doc comment is not used (incur's `Schema` derive
   drops it), while each field's doc comment describes its flag.
 - `--mcp` serves every tool over stdio MCP with direct discovery: each is
   listed by its tool name (`write_file`, as Anthropic's reference server

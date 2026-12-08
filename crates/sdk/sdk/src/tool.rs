@@ -199,10 +199,11 @@ impl<'de, A> Deserialize<'de> for Raw<A> {
     }
 }
 
-/// A tool named after its handler function: `tool!(write_file)`.
+/// A tool named after its handler function and described by its doc
+/// comment: `tool!(write_file)` on a `#[handler]` function.
 #[macro_export]
 macro_rules! tool {
     ($handler:ident) => {
-        $crate::Tool::new(::core::stringify!($handler), $handler)
+        $crate::Tool::new(::core::stringify!($handler), $handler).describe($handler::DESCRIPTION)
     };
 }

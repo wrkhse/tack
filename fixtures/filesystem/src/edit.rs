@@ -26,6 +26,8 @@ pub struct Edit {
     new_text: String,
 }
 
+/// Replace text in a file, edit by edit, and show the diff
+#[tack::handler]
 pub async fn edit_file(args: EditFile, cx: Cx) -> Result<Content, Deny> {
     let original = cx
         .fs()
