@@ -496,6 +496,24 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_failed_read_of_the_magic_is_an_error_and_a_short_file_is_not_elf() {
+        let scratch = Scratch::new().expect("scratch folder");
+        let short = scratch.0.join("short");
+        fs::write(&short, "#!").expect("short file");
+        let mut folder = File::open(&scratch.0).expect("open the folder");
+        let mut file = File::open(&short).expect("open the short file");
+
+        let unreadable = read_elf_header(&mut folder, &scratch.0);
+        let not_elf = read_elf_header(&mut file, &short);
+
+        assert!(
+            matches!(unreadable, Err(PolicyError::InterpreterIo { .. })),
+            "{unreadable:?}"
+        );
+        assert!(matches!(not_elf, Ok(None)), "{not_elf:?}");
+    }
+
     fn word16(value: u16, little: bool) -> [u8; 2] {
         if little {
             value.to_le_bytes()
