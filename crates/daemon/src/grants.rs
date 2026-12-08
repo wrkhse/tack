@@ -899,9 +899,15 @@ mod tests {
 
         assert!(status.success(), "mkfifo makes the FIFO");
 
-        let result = Grants::from_file(&path);
+        // A blocking open would wait for a writer forever; the load runs on its
+        // own thread so a regression fails here instead of hanging the suite.
+        let (sent, received) = std::sync::mpsc::channel();
+        let fifo = path.clone();
+        std::thread::spawn(move || sent.send(Grants::from_file(&fifo)));
+        let result = received.recv_timeout(std::time::Duration::from_secs(10));
 
         remove_file(&path);
+        let result = result.expect("the load returns without blocking");
 
         assert_eq!(
             result,
