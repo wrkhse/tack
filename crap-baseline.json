@@ -4668,9 +4668,15 @@
       "function": "command",
       "line": 66,
       "cyclomatic": 1.0,
-      "coverage": 100.0,
-      "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "coverage": 41.17647058823529,
+      "crap": 1.2035416242621617,
+      "crate": "tack_plugin_cli",
+      "uncovered": [
+        {
+          "start": 72,
+          "end": 83
+        }
+      ]
     },
     {
       "file": "crates/sdk/cli/src/install/mod.rs",
@@ -4722,9 +4728,15 @@
       "function": "ServeError::from",
       "line": 140,
       "cyclomatic": 1.0,
-      "coverage": 100.0,
-      "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "coverage": 0.0,
+      "crap": 2.0,
+      "crate": "tack_plugin_cli",
+      "uncovered": [
+        {
+          "start": 140,
+          "end": 142
+        }
+      ]
     },
     {
       "file": "crates/sdk/cli/src/lib.rs",
@@ -4746,22 +4758,40 @@
       "function": "cli",
       "line": 46,
       "cyclomatic": 7.0,
-      "coverage": 100.0,
-      "crap": 7.0,
-      "crate": "tack_plugin_cli"
+      "coverage": 93.54838709677419,
+      "crap": 7.013158336410325,
+      "crate": "tack_plugin_cli",
+      "uncovered": [
+        {
+          "start": 54,
+          "end": 54
+        },
+        {
+          "start": 57,
+          "end": 57
+        }
+      ]
     },
     {
       "file": "crates/sdk/cli/src/lib.rs",
       "function": "serve",
       "line": 104,
       "cyclomatic": 7.0,
-      "coverage": 80.0,
-      "crap": 7.3919999999999995,
+      "coverage": 60.0,
+      "crap": 10.136000000000001,
       "crate": "tack_plugin_cli",
       "uncovered": [
         {
+          "start": 107,
+          "end": 108
+        },
+        {
           "start": 111,
           "end": 113
+        },
+        {
+          "start": 119,
+          "end": 119
         }
       ]
     },
@@ -4863,9 +4893,15 @@
       "function": "group",
       "line": 35,
       "cyclomatic": 1.0,
-      "coverage": 100.0,
-      "crap": 1.0,
-      "crate": "tack_plugin_cli"
+      "coverage": 53.333333333333336,
+      "crap": 1.1016296296296297,
+      "crate": "tack_plugin_cli",
+      "uncovered": [
+        {
+          "start": 40,
+          "end": 48
+        }
+      ]
     },
     {
       "file": "crates/sdk/cli/src/skills.rs",
@@ -5261,9 +5297,19 @@
       "function": "resolve",
       "line": 74,
       "cyclomatic": 5.0,
-      "coverage": 100.0,
-      "crap": 5.0,
-      "crate": "tack_plugin_grants"
+      "coverage": 84.61538461538461,
+      "crap": 5.091033227127902,
+      "crate": "tack_plugin_grants",
+      "uncovered": [
+        {
+          "start": 80,
+          "end": 80
+        },
+        {
+          "start": 85,
+          "end": 85
+        }
+      ]
     },
     {
       "file": "crates/sdk/grants/src/grants.rs",
@@ -5404,9 +5450,15 @@
       "function": "Path::schema",
       "line": 33,
       "cyclomatic": 1.0,
-      "coverage": 100.0,
-      "crap": 1.0,
-      "crate": "tack_plugin"
+      "coverage": 0.0,
+      "crap": 2.0,
+      "crate": "tack_plugin",
+      "uncovered": [
+        {
+          "start": 33,
+          "end": 35
+        }
+      ]
     },
     {
       "file": "crates/sdk/sdk/src/plugin.rs",
@@ -5623,249 +5675,12 @@
       "coverage": 100.0,
       "crap": 1.0,
       "crate": "tack_plugin"
-    },
-    {
-      "file": "fixtures/filesystem/src/edit.rs",
-      "function": "apply",
-      "line": 53,
-      "cyclomatic": 3.0,
-      "coverage": 100.0,
-      "crap": 3.0,
-      "crate": "filesystem"
-    },
-    {
-      "file": "fixtures/filesystem/src/edit.rs",
-      "function": "diff",
-      "line": 143,
-      "cyclomatic": 1.0,
-      "coverage": 100.0,
-      "crap": 1.0,
-      "crate": "filesystem"
-    },
-    {
-      "file": "fixtures/filesystem/src/edit.rs",
-      "function": "edit_file",
-      "line": 29,
-      "cyclomatic": 5.0,
-      "coverage": 0.0,
-      "crap": 30.0,
-      "crate": "filesystem",
-      "uncovered": [
-        {
-          "start": 29,
-          "end": 50
-        }
-      ]
-    },
-    {
-      "file": "fixtures/filesystem/src/edit.rs",
-      "function": "find_trimmed",
-      "line": 89,
-      "cyclomatic": 4.0,
-      "coverage": 91.66666666666666,
-      "crap": 4.0092592592592595,
-      "crate": "filesystem",
-      "uncovered": [
-        {
-          "start": 91,
-          "end": 91
-        }
-      ]
-    },
-    {
-      "file": "fixtures/filesystem/src/edit.rs",
-      "function": "indentation",
-      "line": 118,
-      "cyclomatic": 1.0,
-      "coverage": 100.0,
-      "crap": 1.0,
-      "crate": "filesystem"
-    },
-    {
-      "file": "fixtures/filesystem/src/edit.rs",
-      "function": "missed",
-      "line": 124,
-      "cyclomatic": 3.0,
-      "coverage": 100.0,
-      "crap": 3.0,
-      "crate": "filesystem"
-    },
-    {
-      "file": "fixtures/filesystem/src/edit.rs",
-      "function": "reindent",
-      "line": 105,
-      "cyclomatic": 4.0,
-      "coverage": 100.0,
-      "crap": 4.0,
-      "crate": "filesystem"
-    },
-    {
-      "file": "fixtures/filesystem/src/lib.rs",
-      "function": "definition",
-      "line": 20,
-      "cyclomatic": 1.0,
-      "coverage": 100.0,
-      "crap": 1.0,
-      "crate": "filesystem"
-    },
-    {
-      "file": "fixtures/filesystem/src/main.rs",
-      "function": "main",
-      "line": 1,
-      "cyclomatic": 1.0,
-      "coverage": 100.0,
-      "crap": 1.0,
-      "crate": "filesystem"
-    },
-    {
-      "file": "fixtures/filesystem/src/read.rs",
-      "function": "Lines::keep",
-      "line": 41,
-      "cyclomatic": 4.0,
-      "coverage": 100.0,
-      "crap": 4.0,
-      "crate": "filesystem"
-    },
-    {
-      "file": "fixtures/filesystem/src/read.rs",
-      "function": "count",
-      "line": 54,
-      "cyclomatic": 1.0,
-      "coverage": 0.0,
-      "crap": 2.0,
-      "crate": "filesystem",
-      "uncovered": [
-        {
-          "start": 54,
-          "end": 56
-        }
-      ]
-    },
-    {
-      "file": "fixtures/filesystem/src/read.rs",
-      "function": "list_directory",
-      "line": 65,
-      "cyclomatic": 2.0,
-      "coverage": 0.0,
-      "crap": 6.0,
-      "crate": "filesystem",
-      "uncovered": [
-        {
-          "start": 65,
-          "end": 76
-        }
-      ]
-    },
-    {
-      "file": "fixtures/filesystem/src/read.rs",
-      "function": "read_text_file",
-      "line": 17,
-      "cyclomatic": 6.0,
-      "coverage": 0.0,
-      "crap": 42.0,
-      "crate": "filesystem",
-      "uncovered": [
-        {
-          "start": 17,
-          "end": 31
-        }
-      ]
-    },
-    {
-      "file": "fixtures/filesystem/src/search.rs",
-      "function": "glob",
-      "line": 132,
-      "cyclomatic": 1.0,
-      "coverage": 83.33333333333334,
-      "crap": 1.0046296296296295,
-      "crate": "filesystem",
-      "uncovered": [
-        {
-          "start": 136,
-          "end": 136
-        }
-      ]
-    },
-    {
-      "file": "fixtures/filesystem/src/search.rs",
-      "function": "invalid",
-      "line": 139,
-      "cyclomatic": 1.0,
-      "coverage": 0.0,
-      "crap": 2.0,
-      "crate": "filesystem",
-      "uncovered": [
-        {
-          "start": 139,
-          "end": 143
-        }
-      ]
-    },
-    {
-      "file": "fixtures/filesystem/src/search.rs",
-      "function": "search_files",
-      "line": 36,
-      "cyclomatic": 9.0,
-      "coverage": 0.0,
-      "crap": 90.0,
-      "crate": "filesystem",
-      "uncovered": [
-        {
-          "start": 36,
-          "end": 70
-        }
-      ]
-    },
-    {
-      "file": "fixtures/filesystem/src/search.rs",
-      "function": "walk",
-      "line": 87,
-      "cyclomatic": 13.0,
-      "coverage": 97.14285714285714,
-      "crap": 13.0039416909621,
-      "crate": "filesystem",
-      "uncovered": [
-        {
-          "start": 117,
-          "end": 117
-        }
-      ]
-    },
-    {
-      "file": "fixtures/filesystem/src/write.rs",
-      "function": "create_directory",
-      "line": 26,
-      "cyclomatic": 2.0,
-      "coverage": 0.0,
-      "crap": 6.0,
-      "crate": "filesystem",
-      "uncovered": [
-        {
-          "start": 26,
-          "end": 33
-        }
-      ]
-    },
-    {
-      "file": "fixtures/filesystem/src/write.rs",
-      "function": "write_file",
-      "line": 13,
-      "cyclomatic": 2.0,
-      "coverage": 0.0,
-      "crap": 6.0,
-      "crate": "filesystem",
-      "uncovered": [
-        {
-          "start": 13,
-          "end": 17
-        }
-      ]
     }
   ],
   "diagnostics": {
-    "analyzed_files": 65,
-    "lcov_files": 66,
-    "matched_files": 65,
+    "analyzed_files": 59,
+    "lcov_files": 60,
+    "matched_files": 59,
     "source_only": {
       "count": 0,
       "examples": []
