@@ -252,6 +252,19 @@ mod tests {
     use crate::testing::Scratch;
 
     #[test]
+    fn a_failure_names_its_path_and_keeps_its_cause() {
+        use std::error::Error as _;
+
+        let failed = at(Path::new("/s/SKILL.md"))(io::Error::other("disk full"));
+
+        assert_eq!(failed.to_string(), "skills_failed /s/SKILL.md: disk full");
+        assert_eq!(
+            failed.source().map(ToString::to_string).as_deref(),
+            Some("disk full")
+        );
+    }
+
+    #[test]
     fn camel_case_fields_are_kebab_flags() {
         assert_eq!(kebab("excludePatterns"), "exclude-patterns");
         assert_eq!(kebab("dryRun"), "dry-run");
