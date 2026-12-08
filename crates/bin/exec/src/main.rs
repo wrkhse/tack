@@ -30,8 +30,6 @@ enum ExecError {
     ProgramNotGranted,
     Policy(PolicyError),
     Apply(NonoError),
-    #[cfg(target_os = "linux")]
-    ProxyNeedsLandlockNetwork,
     Exec(io::Error),
 }
 
@@ -45,10 +43,6 @@ impl Display for ExecError {
             Self::ProgramNotGranted => f.write_str("target program is not the policy's executable"),
             Self::Policy(error) => write!(f, "building sandbox policy: {error}"),
             Self::Apply(error) => write!(f, "applying worker sandbox: {error}"),
-            #[cfg(target_os = "linux")]
-            Self::ProxyNeedsLandlockNetwork => f.write_str(
-                "a proxy-only network needs Landlock network rules (ABI v4) on this kernel",
-            ),
             Self::Exec(error) => write!(f, "executing worker: {error}"),
         }
     }
@@ -90,24 +84,11 @@ fn run(invocation: Invocation) -> ExecResult<Infallible> {
 }
 
 fn apply(caps: &nono::CapabilitySet) -> ExecResult<()> {
-    let applied = Sandbox::apply_auto(caps).map_err(ExecError::Apply);
-    #[cfg(target_os = "linux")]
-    let applied = applied.and_then(|fallback| refuse_proxy_fallback(&fallback));
-
-    applied
-}
-
-/// A kernel without Landlock network rules gets a seccomp fallback. Blocking
-/// all network is installed inline; proxy-only needs a supervisor polling a
-/// notify fd, which an exec'd worker has none of, so it is refused.
-#[cfg(target_os = "linux")]
-const fn refuse_proxy_fallback(fallback: &nono::sandbox::SeccompNetFallback) -> ExecResult<()> {
-    use nono::sandbox::SeccompNetFallback;
-
-    match fallback {
-        SeccompNetFallback::None | SeccompNetFallback::BlockAll => Ok(()),
-        SeccompNetFallback::ProxyOnly { .. } => Err(ExecError::ProxyNeedsLandlockNetwork),
-    }
+    // With the network blocked, a kernel without Landlock network rules gets
+    // a seccomp filter installed inline: nothing is left to supervise.
+    Sandbox::apply_auto(caps)
+        .map(drop)
+        .map_err(ExecError::Apply)
 }
 
 fn main() -> ExitCode {
@@ -174,26 +155,5 @@ mod tests {
             Err(ExecError::Decode(_))
         ));
         assert!(matches!(run(ungranted), Err(ExecError::ProgramNotGranted)));
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_proxy_only_seccomp_fallback_is_refused_by_name() {
-        use nono::sandbox::SeccompNetFallback;
-
-        let proxy = SeccompNetFallback::ProxyOnly {
-            proxy_port: 8080,
-            bind_ports: Vec::new(),
-        };
-
-        assert!(refuse_proxy_fallback(&SeccompNetFallback::None).is_ok());
-        assert!(refuse_proxy_fallback(&SeccompNetFallback::BlockAll).is_ok());
-        assert_eq!(
-            refuse_proxy_fallback(&proxy)
-                .err()
-                .map(|error| error.to_string())
-                .as_deref(),
-            Some("a proxy-only network needs Landlock network rules (ABI v4) on this kernel")
-        );
     }
 }

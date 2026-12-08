@@ -24,8 +24,6 @@ pub enum Network {
     /// No network at all.
     #[default]
     Blocked,
-    /// Only localhost TCP to this proxy port.
-    ProxyOnly(u16),
 }
 
 /// Everything `tack-exec` needs to sandbox a worker.
@@ -46,7 +44,7 @@ impl Policy {
     /// Every path must be absolute. A write grant is read and write: a folder
     /// a worker may change is one it may read. The executable is granted read,
     /// which nono's backends turn into execute. The macOS DNS resolver is
-    /// always blocked; a proxy port is reached by address.
+    /// always blocked.
     ///
     /// On Linux, an ELF64 executable's `PT_INTERP` names a dynamic loader; it
     /// and its Debian-style multiarch library folders are granted read (see
@@ -98,7 +96,6 @@ impl Policy {
 
         let caps = match self.network {
             Network::Blocked => caps.block_network(),
-            Network::ProxyOnly(port) => caps.proxy_only(port),
         };
 
         Ok(caps.block_dns())
@@ -376,22 +373,13 @@ mod tests {
     }
 
     #[test]
-    fn the_network_is_blocked_or_one_proxy_port() {
-        let modes = [Network::Blocked, Network::ProxyOnly(8080)].map(|network| {
-            policy(Vec::new(), Vec::new(), network)
-                .to_capability_set()
-                .ok()
-                .map(|caps| (caps.network_mode().clone(), caps.dns_enabled()))
-        });
-        let proxy = NetworkMode::ProxyOnly {
-            port: 8080,
-            bind_ports: Vec::new(),
-        };
+    fn the_network_and_dns_are_blocked() {
+        let mode = policy(Vec::new(), Vec::new(), Network::Blocked)
+            .to_capability_set()
+            .ok()
+            .map(|caps| (caps.network_mode().clone(), caps.dns_enabled()));
 
-        assert_eq!(
-            modes,
-            [Some((NetworkMode::Blocked, false)), Some((proxy, false))]
-        );
+        assert_eq!(mode, Some((NetworkMode::Blocked, false)));
     }
 
     #[test]
@@ -419,11 +407,11 @@ mod tests {
 
     #[test]
     fn the_wire_form_names_folders_and_network() {
-        let json = r#"{"grants":{"read":["/r"],"write":["/w"]},"network":{"proxy_only":9},"executable":"/bin/sh"}"#;
+        let json = r#"{"grants":{"read":["/r"],"write":["/w"]},"network":"blocked","executable":"/bin/sh"}"#;
         let decoded: Option<Policy> = serde_json::from_str(json).ok();
         let expected = Policy {
             grants: Grants::new(["/r".into()].into(), ["/w".into()].into()).expect("valid grants"),
-            network: Network::ProxyOnly(9),
+            network: Network::Blocked,
             executable: "/bin/sh".into(),
         };
         let unknown = r#"{"grants":{"exec":[]},"network":"blocked","executable":"/bin/sh"}"#;
