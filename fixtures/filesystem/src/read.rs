@@ -25,7 +25,7 @@ pub async fn read_text_file(args: ReadTextFile, cx: Cx) -> Result<Content, Deny>
         (None, Some(tail)) => Lines::Tail(count(tail)),
         (None, None) => Lines::All,
     };
-    let text = cx.fs().read(&args.path).await?;
+    let text = cx.fs().read_to_string(&args.path).await?;
 
     Ok(Content::text(lines.keep(&text)))
 }

@@ -27,7 +27,11 @@ pub struct Edit {
 }
 
 pub async fn edit_file(args: EditFile, cx: Cx) -> Result<Content, Deny> {
-    let original = cx.fs().read(&args.path).await?.replace("\r\n", "\n");
+    let original = cx
+        .fs()
+        .read_to_string(&args.path)
+        .await?
+        .replace("\r\n", "\n");
     let edited = args
         .edits
         .iter()

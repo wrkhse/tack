@@ -3,7 +3,7 @@ use tokio::io::AsyncReadExt;
 
 use crate::Path;
 
-/// The largest file `Fs::read` returns, in bytes: a reply must fit in one
+/// The largest file `Fs::read_to_string` returns, in bytes: a reply must fit in one
 /// worker message.
 pub const MAX_READ: u64 = 8 * 1024 * 1024;
 
@@ -76,7 +76,7 @@ impl Fs {
     /// # Errors
     ///
     /// The deny for the failure; `FsFailed` for a larger or non-UTF-8 file.
-    pub async fn read(self, path: &Path) -> Result<String, Deny> {
+    pub async fn read_to_string(self, path: &Path) -> Result<String, Deny> {
         let file = tokio::fs::File::open(path.as_std())
             .await
             .map_err(|error| Deny::fs(path, &error))?;
