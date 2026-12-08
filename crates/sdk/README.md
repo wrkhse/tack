@@ -63,10 +63,10 @@ fn main() -> Result<(), tack::ServeError> {
   and Claude Code's `skills` folder (`$CLAUDE_CONFIG_DIR` or `~/.claude`);
   each names the binary by its absolute path. `skills add --remove` deletes
   the folders whose `SKILL.md` it wrote.
-- `install <harness>` and `uninstall <harness>` make the granted tools
+- `install <harness>` and `install <harness> --remove` make the granted tools
   native in `opencode`, `claude`, `codex` or `pi`. See
   [cli/src/install/README.md](cli/src/install/README.md).
-- `grant`, `skills`, `install` and `uninstall` are not served over `--mcp`.
+- `grant`, `skills` and `install` are not served over `--mcp`.
 - Two tools with one name fail `build` with
   `BuildError::DuplicateTool`, which names the tool, before anything is
   served. A plugin that registered no sandbox fails with

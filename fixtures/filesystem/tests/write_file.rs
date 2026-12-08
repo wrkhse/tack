@@ -114,16 +114,12 @@ fn help_names_the_plugin_and_its_tools() {
         ("write-file", "Create a file, or overwrite one"),
         (
             "grant",
-            "List granted folders; --read and --write grant more",
+            "List granted folders; --read and --write grant more, --remove takes them away",
         ),
         ("skills", "Agent skills for the plugin's tools"),
         (
             "install",
-            "Install the granted tools as a native plugin in opencode, claude, codex or pi",
-        ),
-        (
-            "uninstall",
-            "Remove the native plugin from opencode, claude, codex or pi",
+            "Install the tools as a native plugin in opencode, claude, codex or pi; --remove takes it away",
         ),
     ] {
         assert!(lists(command, description), "{command}: {stdout}");

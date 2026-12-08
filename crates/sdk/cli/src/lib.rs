@@ -1,5 +1,5 @@
 //! Serves a plugin as an incur CLI: each granted tool is a command, beside
-//! `grant`, `skills add`, `install` and `uninstall`. The CLI is the front;
+//! `grant`, `skills add` and `install`. The CLI is the front;
 //! each call runs in a worker, the plugin binary started again through the
 //! plugin's isolation.
 
@@ -29,15 +29,15 @@ pub use worker::{CALL_TIMEOUT, MAX_MESSAGE, MAX_WORKERS, WORKER_FLAG};
 /// built plugin with it, and a failed check exits 1 naming the problem.
 pub const CHECK_FLAG: &str = "--tack-check";
 
-/// The plugin as a CLI, with `grant`, `skills`, `install`, `uninstall` and
-/// its granted tools.
+/// The plugin as a CLI, with `grant`, `skills`, `install` and its granted
+/// tools.
 ///
 /// Each tool whose needs the grants in `file` meet is a command. A call
 /// checks its arguments here, then runs in a worker the plugin's isolation
 /// confines to the grants. `--mcp` serves the same tools over stdio MCP,
 /// each listed by its command name with its full schema; `grant` is not
-/// served there, so an agent cannot widen its own grants, nor are `skills`,
-/// `install` and `uninstall`.
+/// served there, so an agent cannot widen its own grants, nor are `skills`
+/// and `install`.
 ///
 /// # Errors
 ///
@@ -80,8 +80,7 @@ pub fn cli(plugin: Plugin, file: &GrantsFile) -> Result<Cli, ServeError> {
     Ok(cli
         .command("grant", grant::command(file.clone()))
         .group(skills::group(Arc::clone(&manifest)))
-        .command("install", install::command(Arc::clone(&manifest), false))
-        .command("uninstall", install::command(manifest, true)))
+        .command("install", install::command(manifest)))
 }
 
 /// The running plugin binary's absolute path, as skills and native plugins

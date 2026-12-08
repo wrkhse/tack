@@ -1,7 +1,8 @@
 # install
 
 `<plugin> install <harness>` makes the plugin's granted tools native in a
-coding agent; `<plugin> uninstall <harness>` removes exactly what it wrote.
+coding agent; `<plugin> install <harness> --remove` removes exactly what it
+wrote.
 Every file names the installed binary by its absolute path, and every call
 reaches the same `<plugin> --mcp` front, so it runs in the sandboxed worker.
 
@@ -17,7 +18,7 @@ flowchart LR
 
 | File          | Role                                                                                                                       |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `mod.rs`      | `install` and `uninstall` commands, `Harness`, where each harness reads, the generated script and manifests                |
+| `mod.rs`      | `install` and its `--remove`, `Harness`, where each harness reads, the generated script and manifests                      |
 | `files.rs`    | writes one file; removes it and the folders it leaves empty, up to the harness's plugin folder                             |
 | `codex.rs`    | the local marketplace, and `codex plugin …` run with the caller's `CODEX_HOME`, 60 s each                                  |
 | `client.js`   | the MCP client both scripts share: `tools()` and `call()`, 75 s per request, one restart after an exit, stopped in cleanup |
@@ -27,7 +28,7 @@ flowchart LR
 ```bash
 filesystem grant --write ~/work
 filesystem install opencode    # or pi, claude, codex
-filesystem uninstall opencode
+filesystem install opencode --remove
 ```
 
 - The scripts are generated: `mod.rs` writes the binary path, plugin name
@@ -43,5 +44,5 @@ filesystem uninstall opencode
 - Codex starts MCP servers with a reduced environment; the bundled server
   passes on `HOME` and `XDG_CONFIG_HOME` so it reads the same grants.
 - Codex caches a plugin by version, so `install codex` removes an earlier
-  install first. `uninstall codex` still removes the files when Codex no
+  install first. `install codex --remove` still removes the files when Codex no
   longer has the plugin.
