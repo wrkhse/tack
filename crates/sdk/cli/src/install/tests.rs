@@ -324,3 +324,77 @@ fn a_reply_past_the_line_cap_stops_the_server() {
         json!({"err": "fs --mcp exited (SIGTERM)"})
     );
 }
+
+#[test]
+fn claude_gets_one_quoted_command_hook_per_hook() {
+    let scratch = Scratch::new("claude-hooks");
+    let mut manifest = scratch.manifest(None, None);
+    manifest.hooks = vec![HookInfo {
+        hook: HookName::ToolBefore,
+    }];
+    let odd = Path::new("/opt/it's/fs");
+
+    let (_, text) = plan(&manifest, Harness::Claude, OsStr::new("codex"))
+        .file()
+        .expect("file");
+    let value: Value = serde_json::from_str(&text).expect("JSON");
+    let quoted = Plan::new(&manifest, odd, Harness::Codex, OsStr::new("codex"))
+        .command_events()
+        .expect("events");
+
+    assert_eq!(
+        value["hooks"],
+        json!({ "PreToolUse": [{ "hooks": [{
+            "type": "command",
+            "command": format!("'{BIN}' --tack-hook claude"),
+            "timeout": HOOK_TIMEOUT_SEC,
+        }] }] })
+    );
+    assert_eq!(
+        quoted,
+        vec![(
+            "PreToolUse",
+            r"'/opt/it'\''s/fs' --tack-hook codex".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn codex_trusts_each_bundled_hook_and_forgets_it_on_remove() {
+    let scratch = Scratch::new("codex-trust");
+    let mut manifest = scratch.manifest(None, None);
+    manifest.hooks = vec![HookInfo {
+        hook: HookName::ToolBefore,
+    }];
+    let ok = scratch.codex("ok", "true");
+    let config = scratch.0.join("codex-home/config.toml");
+    fs::create_dir_all(scratch.0.join("codex-home")).expect("home");
+    fs::write(&config, "model = \"a\"\n").expect("config");
+
+    run(plan(&manifest, Harness::Codex, ok.as_os_str()).install()).expect("install");
+    let trusted = fs::read_to_string(&config).expect("config");
+    run(plan(&manifest, Harness::Codex, ok.as_os_str()).uninstall()).expect("uninstall");
+    let forgotten = fs::read_to_string(&config).expect("config");
+
+    assert!(
+        trusted.starts_with("model = \"a\"\n\n[hooks.state.\"fs@tack-fs:hooks/hooks.json:pre_tool_use:0:0\"]\ntrusted_hash = \"sha256:"),
+        "{trusted}"
+    );
+    assert_eq!(forgotten, "model = \"a\"\n");
+}
+
+#[test]
+fn an_unreadable_codex_config_is_install_failed() {
+    let scratch = Scratch::new("codex-unreadable");
+    let mut manifest = scratch.manifest(None, None);
+    manifest.hooks = vec![HookInfo {
+        hook: HookName::ToolBefore,
+    }];
+    let ok = scratch.codex("ok", "true");
+    fs::create_dir_all(scratch.0.join("codex-home/config.toml")).expect("a folder");
+
+    let error = run(plan(&manifest, Harness::Codex, ok.as_os_str()).install())
+        .expect_err("a folder is no config");
+
+    assert!(error.message.contains("config.toml"), "{}", error.message);
+}
