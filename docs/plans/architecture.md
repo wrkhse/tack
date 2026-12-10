@@ -180,11 +180,19 @@ hook!(steer)
     .needs([Net])
     // Runs after the call; its verdict is ignored.
     .observe()
+    // May run 5 minutes, in place of the default 60 s.
+    .limit_secs::<300>()
 ```
 
 With `.only`, the plugin is skipped for every other tool and costs nothing
 there. With `.observe()`, the harness never waits for the handler, which suits
 hooks that only record, such as a history plugin's.
+
+A tool or hook runs for at most 60 s unless it declares more with
+`.limit_secs::<N>()`. Past 600 s the plugin does not build: the compiler
+names `call_limit_out_of_range`. The worker is killed at the limit; each
+native plugin and harness waits the limit and 15 s more, so the worker's own
+`worker_failed no reply within Ns` reaches the agent.
 
 A failing handler of an event hook keeps the event and logs the failure; a
 failing handler of a tool hook denies the call.

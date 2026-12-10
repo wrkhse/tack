@@ -142,6 +142,7 @@ mod tests {
             group: 0,
             command: "'/Users/stevenjohn/.local/share/opencode/worktree/tack/s2/dist/note-check' --tack-hook codex".to_owned(),
             observe: false,
+            timeout: 75,
             matcher: None,
         };
 
@@ -166,6 +167,7 @@ mod tests {
                 group: 0,
                 command: "x".to_owned(),
                 observe: false,
+                timeout: 75,
                 matcher: None,
             },
             1,
@@ -190,6 +192,7 @@ mod tests {
                 group: 0,
                 command: "x".to_owned(),
                 observe: false,
+                timeout: 75,
                 matcher: None,
             },
             1,

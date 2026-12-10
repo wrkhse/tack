@@ -31,14 +31,24 @@ impl Scratch {
             fs::create_dir_all(dir.join(folder)).expect("scratch");
         }
         fs::write(dir.join("docs/doc.pdf"), "%PDF-1.4\nfake").expect("pdf");
-        let ocr = dir.join("bin/indra-ocr");
+        let scratch = Self(dir);
+        scratch.ocr("echo \"# OCR text\"");
+        scratch
+    }
+
+    /// Makes the stand-in `indra-ocr` log its call, then run `body`.
+    fn ocr(&self, body: &str) {
+        let ocr = self.0.join("bin/indra-ocr");
         fs::write(
             &ocr,
-            "#!/bin/bash\necho \"# OCR of $1\" >> \"$XDG_CACHE_HOME/calls\"\necho \"# OCR text\"\n",
+            format!("#!/bin/bash\necho \"# OCR of $1\" >> \"$XDG_CACHE_HOME/calls\"\n{body}\n"),
         )
         .expect("ocr");
         fs::set_permissions(&ocr, fs::Permissions::from_mode(0o755)).expect("chmod");
-        Self(dir)
+    }
+
+    fn calls(&self) -> usize {
+        fs::read_to_string(self.0.join("cache/calls")).map_or(0, |calls| calls.lines().count())
     }
 
     fn grant(&self) {
@@ -60,13 +70,21 @@ impl Scratch {
 
     /// `pdf-ocr --tack-hook opencode` for a `read` of `file`.
     fn read(&self, file: &str) -> Value {
+        self.read_with(
+            file,
+            &json!({ "output": "OUT", "content": [{ "type": "text", "text": "orig" }] }),
+        )
+    }
+
+    /// The same for a read that returned `result`.
+    fn read_with(&self, file: &str, result: &Value) -> Value {
         tack_exec();
         let event = json!({
             "hook": "ToolAfter",
             "payload": {
                 "tool": "read",
                 "input": { "filePath": file },
-                "result": { "output": "OUT", "content": [{ "type": "text", "text": "orig" }] },
+                "result": result,
             },
         });
         let mut child = Command::new(env!("CARGO_BIN_EXE_pdf-ocr"))
@@ -150,14 +168,39 @@ fn tack_exec() {
     });
 }
 
+/// The original test's first read, by its data.
+fn media() -> Value {
+    json!({
+        "output": { "type": "media", "uri": "file://x", "mime": "application/pdf", "name": "doc.pdf" },
+        "content": [{ "type": "file", "uri": "file://x", "mime": "application/pdf" }],
+        "metadata": { "pageCount": 2 },
+    })
+}
+
+fn orig() -> Value {
+    json!({ "content": [{ "type": "text", "text": "orig" }] })
+}
+
 #[test]
-fn a_granted_pdf_read_gets_its_ocr_text_then_the_cached_text() {
-    let scratch = Scratch::new("granted");
+fn leaves_non_pdf_reads_completely_unchanged() {
+    let scratch = Scratch::new("non-pdf");
+    scratch.grant();
+    let original = json!({ "content": [{ "type": "text", "text": "file text" }] });
+
+    assert_eq!(
+        scratch.read_with("notes.txt", &original),
+        json!({ "verdict": "allow" })
+    );
+    assert_eq!(scratch.calls(), 0);
+}
+
+#[test]
+fn ocrs_a_pdf_prepends_text_then_serves_the_cache() {
+    let scratch = Scratch::new("ocr");
     scratch.grant();
 
-    let first = scratch.read("doc.pdf");
-    let second = scratch.read("doc.pdf");
-    let calls = fs::read_to_string(scratch.0.join("cache/calls")).unwrap_or_default();
+    let first = scratch.read_with("doc.pdf", &media());
+    let second = scratch.read_with("doc.pdf", &media());
 
     assert_eq!(first["verdict"], "rewrite", "{first}");
     let result = &first["payload"]["result"];
@@ -165,29 +208,69 @@ fn a_granted_pdf_read_gets_its_ocr_text_then_the_cached_text() {
         result["content"][0],
         json!({ "type": "text", "text": "# OCR text\n" })
     );
-    assert_eq!(
-        result["content"][1],
-        json!({ "type": "text", "text": "orig" })
-    );
-    assert_eq!(
-        result["output"],
-        json!({ "value": "OUT", "ocr": "# OCR text\n" })
-    );
+    assert_eq!(result["content"][1], media()["content"][0]);
     assert_eq!(result["metadata"]["ocr"]["cached"], false);
+    assert_eq!(result["metadata"]["pageCount"], 2);
+    assert_eq!(result["output"]["ocr"], "# OCR text\n");
+    assert_eq!(result["output"]["type"], "media");
+    assert_eq!(result["output"]["uri"], "file://x");
+    assert_eq!(result["output"]["mime"], "application/pdf");
+    assert_eq!(result["output"]["name"], "doc.pdf");
+    let again = &second["payload"]["result"];
+    assert_eq!(scratch.calls(), 1);
+    assert_eq!(again["metadata"]["ocr"]["cached"], true);
     assert_eq!(
-        second["payload"]["result"]["metadata"]["ocr"]["cached"],
-        true
+        again["content"][0],
+        json!({ "type": "text", "text": "# OCR text\n" })
     );
-    assert_eq!(calls.lines().count(), 1, "{calls}");
-    assert!(calls.contains("docs/doc.pdf"), "{calls}");
+    assert_eq!(again["output"]["ocr"], "# OCR text\n");
 }
 
 #[test]
-fn a_read_that_is_not_a_pdf_is_left_alone() {
-    let scratch = Scratch::new("text");
+fn falls_back_to_original_result_plus_a_note_when_ocr_fails() {
+    let scratch = Scratch::new("fails");
+    scratch.grant();
+    scratch.ocr("echo 'CLI missing' >&2; exit 1");
+
+    let verdict = scratch.read_with("doc.pdf", &orig());
+
+    let result = &verdict["payload"]["result"];
+    let reason = "exec_failed indra-ocr: exit status: 1: CLI missing";
+    let note = result["content"][0]["text"].as_str().unwrap_or_default();
+    assert!(note.contains("OCR skipped"), "{verdict}");
+    assert!(note.contains("CLI missing"), "{verdict}");
+    assert_eq!(result["content"][1], orig()["content"][0]);
+    assert_eq!(result["metadata"]["ocr"]["error"], reason);
+    assert_eq!(result["output"]["ocr"], format!("[OCR skipped: {reason}]"));
+}
+
+/// An OCR stopped part way, as by a signal, is a note: the read goes on.
+#[test]
+fn abort_handling_forwards_the_signal_and_stays_non_fatal() {
+    let scratch = Scratch::new("abort");
+    scratch.grant();
+    scratch.ocr("kill -TERM $$");
+
+    let verdict = scratch.read_with("doc.pdf", &orig());
+
+    let result = &verdict["payload"]["result"];
+    let note = result["content"][0]["text"].as_str().unwrap_or_default();
+    assert!(
+        note.starts_with("[OCR skipped: exec_failed indra-ocr: signal: 15"),
+        "{verdict}"
+    );
+    assert_eq!(result["content"][1], orig()["content"][0]);
+}
+
+#[test]
+fn propagates_errors_from_the_original_read_and_never_runs_ocr() {
+    let scratch = Scratch::new("denied");
     scratch.grant();
 
-    assert_eq!(scratch.read("notes.txt"), json!({ "verdict": "allow" }));
+    let verdict = scratch.read_with("doc.pdf", &json!({ "error": "denied" }));
+
+    assert_eq!(verdict, json!({ "verdict": "allow" }));
+    assert_eq!(scratch.calls(), 0);
 }
 
 #[test]

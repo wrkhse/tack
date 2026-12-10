@@ -14,6 +14,7 @@ fn answering(hook: HookName) -> Vec<HookInfo> {
         hook,
         observe: false,
         only: None,
+        limit: tack_plugin::DEFAULT_LIMIT,
     }]
 }
 
@@ -242,6 +243,7 @@ fn an_observed_hook_runs_but_its_verdict_is_ignored() {
         hook: BEFORE,
         observe: true,
         only: None,
+        limit: tack_plugin::DEFAULT_LIMIT,
     }];
 
     let (text, seen) = answer(
