@@ -170,16 +170,13 @@ async fn gate(_: tack_plugin::ToolBefore, _: Cx) -> Result<tack_plugin::Verdict,
 }
 
 #[test]
-fn a_hook_answered_twice_fails_the_build_by_name() {
-    let result = plugin("guard")
+fn several_handlers_may_answer_one_hook() {
+    let built = plugin("guard")
         .hooks([tack_plugin::hook!(gate), tack_plugin::hook!(gate)])
         .register(Unconfined)
         .build();
 
-    let Err(error) = result else {
-        panic!("a hook answered twice must not build");
-    };
-    assert_eq!(error.to_string(), "guard: hook ToolBefore answered twice");
+    assert!(built.is_ok_and(|built| built.hooks.len() == 2));
 }
 
 #[test]

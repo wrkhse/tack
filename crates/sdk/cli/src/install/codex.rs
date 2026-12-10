@@ -19,6 +19,55 @@ const HOOKS: &str = "hooks/hooks.json";
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 pub async fn install(plan: &Plan<'_>) -> Result<Vec<Row>, incur::Error> {
+    let mut rows = write_plugin(plan)?;
+
+    // Codex caches a plugin by version: drop an earlier install first.
+    let _ = codex(plan, &["plugin", "remove", &id(plan)]).await;
+    let _ = codex(
+        plan,
+        &["plugin", "marketplace", "remove", &marketplace(plan)],
+    )
+    .await;
+    let root = plan.folder().display().to_string();
+    rows.push(
+        codex(plan, &["plugin", "marketplace", "add", &root])
+            .await
+            .map_err(|e| failed(&e))?,
+    );
+    rows.push(
+        codex(plan, &["plugin", "add", &id(plan)])
+            .await
+            .map_err(|e| failed(&e))?,
+    );
+    rows.extend(trust_hooks(plan, true)?);
+
+    Ok(rows)
+}
+
+pub async fn uninstall(plan: &Plan<'_>) -> Result<Vec<Row>, incur::Error> {
+    let mut rows = Vec::new();
+
+    // A plugin Codex no longer has is not an error: the files still go.
+    let (id, marketplace) = (id(plan), marketplace(plan));
+    let commands: [&[&str]; 2] = [
+        &["plugin", "remove", &id],
+        &["plugin", "marketplace", "remove", &marketplace],
+    ];
+    for args in commands {
+        rows.push(codex(plan, args).await.unwrap_or_else(|reason| Row {
+            action: "skipped",
+            path: reason,
+        }));
+    }
+    rows.extend(trust_hooks(plan, false)?);
+    rows.extend(remove_plugin(plan)?);
+
+    Ok(rows)
+}
+
+/// The local marketplace and the plugin's files: its manifest, its MCP
+/// server and its bundled hooks.
+fn write_plugin(plan: &Plan<'_>) -> Result<Vec<Row>, incur::Error> {
     let root = plan.folder();
     let name = plan.manifest.name;
     let plugin = root.join("plugins").join(name);
@@ -65,58 +114,23 @@ pub async fn install(plan: &Plan<'_>) -> Result<Vec<Row>, incur::Error> {
         )?);
     }
 
-    // Codex caches a plugin by version: drop an earlier install first.
-    let _ = codex(plan, &["plugin", "remove", &id(plan)]).await;
-    let _ = codex(
-        plan,
-        &["plugin", "marketplace", "remove", &marketplace(plan)],
-    )
-    .await;
-    let root = root.display().to_string();
-    rows.push(
-        codex(plan, &["plugin", "marketplace", "add", &root])
-            .await
-            .map_err(|e| failed(&e))?,
-    );
-    rows.push(
-        codex(plan, &["plugin", "add", &id(plan)])
-            .await
-            .map_err(|e| failed(&e))?,
-    );
-    rows.extend(trust_hooks(plan, true)?);
-
     Ok(rows)
 }
 
-pub async fn uninstall(plan: &Plan<'_>) -> Result<Vec<Row>, incur::Error> {
+/// Removes what `write_plugin` wrote, and the folders it leaves empty.
+fn remove_plugin(plan: &Plan<'_>) -> Result<Vec<Row>, incur::Error> {
     let root = plan.folder();
     let plugin = root.join("plugins").join(plan.manifest.name);
-    let mut rows = Vec::new();
-
-    // A plugin Codex no longer has is not an error: the files still go.
-    let (id, marketplace) = (id(plan), marketplace(plan));
-    let commands: [&[&str]; 2] = [
-        &["plugin", "remove", &id],
-        &["plugin", "marketplace", "remove", &marketplace],
+    let paths = [
+        plugin.join(HOOKS),
+        plugin.join(".mcp.json"),
+        plugin.join(".codex-plugin/plugin.json"),
+        root.join(".agents/plugins/marketplace.json"),
     ];
-    for args in commands {
-        rows.push(codex(plan, args).await.unwrap_or_else(|reason| Row {
-            action: "skipped",
-            path: reason,
-        }));
+    let mut rows = Vec::new();
+    for path in paths {
+        rows.extend(files::remove(&path, &root)?);
     }
-    rows.extend(trust_hooks(plan, false)?);
-    rows.extend(files::remove(&plugin.join(HOOKS), &root)?);
-    rows.extend(files::remove(&plugin.join(".mcp.json"), &root)?);
-    rows.extend(files::remove(
-        &plugin.join(".codex-plugin/plugin.json"),
-        &root,
-    )?);
-    rows.extend(files::remove(
-        &root.join(".agents/plugins/marketplace.json"),
-        &root,
-    )?);
-
     Ok(rows)
 }
 

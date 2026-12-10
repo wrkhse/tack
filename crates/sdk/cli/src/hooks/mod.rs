@@ -47,9 +47,7 @@ pub fn serve(plugin: Plugin, harness: Option<&OsStr>) -> Result<(), ServeError> 
     let harness = harness
         .and_then(OsStr::to_str)
         .and_then(Harness::parse)
-        .ok_or_else(|| {
-            ServeError::Hook("usage: --tack-hook opencode|claude|codex|pi".to_owned())
-        })?;
+        .ok_or_else(|| failed(&"usage: --tack-hook opencode|claude|codex|pi"))?;
     let name = plugin.name();
     let file = GrantsFile::locate(name, |key| std::env::var_os(key))?;
     let Built {
@@ -62,7 +60,7 @@ pub fn serve(plugin: Plugin, harness: Option<&OsStr>) -> Result<(), ServeError> 
     let answered: Vec<HookName> = hooks.iter().map(tack_plugin::HookHandler::hook).collect();
     let log = Log::locate(name, |key| std::env::var_os(key));
 
-    let input = read(io::stdin().lock()).map_err(|error| ServeError::Hook(error.to_string()))?;
+    let input = read(io::stdin().lock()).map_err(|error| failed(&error))?;
     let answer = respond(harness, &input, &answered, |event| {
         let outcome = run(&front, event);
         log.record(harness, event, &outcome);
@@ -71,7 +69,14 @@ pub fn serve(plugin: Plugin, harness: Option<&OsStr>) -> Result<(), ServeError> 
     let mut out = io::stdout().lock();
     out.write_all(answer.as_bytes())
         .and_then(|()| out.flush())
-        .map_err(|error| ServeError::Hook(error.to_string()))
+        .map_err(|error| failed(&error))
+}
+
+fn failed(reason: &dyn std::fmt::Display) -> ServeError {
+    ServeError::Failed {
+        code: "hook_failed",
+        reason: reason.to_string(),
+    }
 }
 
 /// What one handler run came to: its verdict, or why it failed.

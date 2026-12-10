@@ -200,14 +200,7 @@ pub fn serve(
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    let reply = match read_request(input) {
-        Ok(Request::Tool { tool, args }) => run(tools, &tool, args, &runtime),
-        Ok(Request::Hook { hook, payload }) => answer(hooks, hook, payload, &runtime),
-        Err(reason) => Reply::Err {
-            code: "bad_request".to_owned(),
-            message: format!("bad_request {reason}"),
-        },
-    };
+    let reply = reply(tools, hooks, read_request(input), &runtime);
     let mut line = serde_json::to_vec(&reply).map_err(io::Error::other)?;
     line.push(b'\n');
 
@@ -229,20 +222,56 @@ fn read_request(input: impl BufRead) -> Result<Request, String> {
     serde_json::from_slice(&line).map_err(|error| error.to_string())
 }
 
+fn reply(
+    tools: &[Tool],
+    hooks: &[HookHandler],
+    request: Result<Request, String>,
+    runtime: &Runtime,
+) -> Reply {
+    match request {
+        Ok(Request::Tool { tool, args }) => run(tools, &tool, args, runtime),
+        Ok(Request::Hook { hook, payload }) => answer(hooks, hook, payload, runtime),
+        Err(reason) => Reply::Err {
+            code: "bad_request".to_owned(),
+            message: format!("bad_request {reason}"),
+        },
+    }
+}
+
+/// Runs every handler of `hook` in order. The strictest verdict wins: a
+/// deny or a failure ends the run, and a rewrite hands the next handler the
+/// rewritten payload.
 fn answer(hooks: &[HookHandler], hook: HookName, payload: Value, runtime: &Runtime) -> Reply {
-    let Some(handler) = hooks.iter().find(|handler| handler.hook() == hook) else {
+    let mut handlers = hooks
+        .iter()
+        .filter(|handler| handler.hook() == hook)
+        .peekable();
+    if handlers.peek().is_none() {
         return Reply::Err {
             code: "unknown_hook".to_owned(),
             message: format!("unknown_hook {hook}"),
         };
-    };
-    match runtime.block_on(handler.call(payload, Cx::new())) {
-        Ok(verdict) => Reply::Verdict { verdict },
-        Err(error) => Reply::Err {
-            code: error.code().to_owned(),
-            message: error.to_string(),
-        },
     }
+    let (mut payload, mut rewritten) = (payload, false);
+    for handler in handlers {
+        match runtime.block_on(handler.call(payload.clone(), Cx::new())) {
+            Ok(Verdict::Allow) => {}
+            Ok(Verdict::Rewrite { payload: next, .. }) => (payload, rewritten) = (next, true),
+            Ok(verdict) => return Reply::Verdict { verdict },
+            Err(error) => {
+                return Reply::Err {
+                    code: error.code().to_owned(),
+                    message: error.to_string(),
+                };
+            }
+        }
+    }
+    let verdict = if rewritten {
+        Verdict::Rewrite { hook, payload }
+    } else {
+        Verdict::Allow
+    };
+    Reply::Verdict { verdict }
 }
 
 fn run(tools: &[Tool], name: &str, args: Value, runtime: &Runtime) -> Reply {
@@ -368,6 +397,58 @@ mod tests {
             matches!(malformed, Some((_, Reply::Err { ref code, .. })) if code == "invalid_args"),
             "{malformed:?}"
         );
+    }
+
+    async fn stamp(mut call: ToolBefore, _: Cx) -> Result<Verdict, Deny> {
+        call.input = serde_json::json!({ "stamped": call.input });
+        Ok(Verdict::rewrite(call))
+    }
+
+    async fn pass(_: ToolBefore, _: Cx) -> Result<Verdict, Deny> {
+        Ok(Verdict::allow())
+    }
+
+    fn answered(hooks: &[HookHandler], payload: Value) -> Reply {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("a runtime");
+        answer(hooks, HookName::ToolBefore, payload, &runtime)
+    }
+
+    #[test]
+    fn several_handlers_chain_rewrites_and_the_strictest_verdict_wins() {
+        let call = serde_json::json!({ "tool": "Write", "input": 1 });
+
+        let chained = answered(&[hook!(stamp), hook!(pass), hook!(stamp)], call.clone());
+        let denied = answered(&[hook!(stamp), hook!(gate), hook!(pass)], call.clone());
+        let allowed = answered(&[hook!(pass), hook!(pass)], call.clone());
+        let none = answered(&[], call);
+
+        assert_eq!(
+            chained,
+            Reply::Verdict {
+                verdict: Verdict::Rewrite {
+                    hook: HookName::ToolBefore,
+                    payload: serde_json::json!({
+                        "tool": "Write",
+                        "input": { "stamped": { "stamped": 1 } },
+                    }),
+                }
+            }
+        );
+        assert_eq!(
+            denied,
+            Reply::Verdict {
+                verdict: Verdict::deny("no Write")
+            }
+        );
+        assert_eq!(
+            allowed,
+            Reply::Verdict {
+                verdict: Verdict::allow()
+            }
+        );
+        assert_eq!(none, err("unknown_hook", "unknown_hook ToolBefore"));
     }
 
     #[test]

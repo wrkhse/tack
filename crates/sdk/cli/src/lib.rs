@@ -114,19 +114,46 @@ pub fn serve(plugin: Plugin) -> Result<(), ServeError> {
         plugin.build()?;
         return Ok(());
     }
-    if first.as_deref().is_some_and(|arg| arg == HOOK_FLAG) {
-        return hooks::serve(plugin, std::env::args_os().nth(2).as_deref());
-    }
-    if first.is_some_and(|arg| arg == WORKER_FLAG) {
-        let Built { tools, hooks, .. } = plugin.build()?;
-        return worker::serve(&tools, &hooks, io::stdin().lock(), io::stdout().lock())
-            .map_err(|error| ServeError::Worker(error.to_string()));
+    if let Some(internal) = Internal::parse(first.as_deref()) {
+        return internal.run(plugin);
     }
 
     let file = GrantsFile::locate(plugin.name(), |key| std::env::var_os(key))?;
 
     cli(plugin, &file)?.serve();
     Ok(())
+}
+
+/// A run of the plugin binary that only tack starts: a worker, or a hook.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Internal {
+    Worker,
+    Hook,
+}
+
+impl Internal {
+    fn parse(first: Option<&std::ffi::OsStr>) -> Option<Self> {
+        match first?.to_str()? {
+            WORKER_FLAG => Some(Self::Worker),
+            HOOK_FLAG => Some(Self::Hook),
+            _ => None,
+        }
+    }
+
+    fn run(self, plugin: Plugin) -> Result<(), ServeError> {
+        match self {
+            Self::Worker => {
+                let Built { tools, hooks, .. } = plugin.build()?;
+                worker::serve(&tools, &hooks, io::stdin().lock(), io::stdout().lock()).map_err(
+                    |error| ServeError::Failed {
+                        code: "worker_failed",
+                        reason: error.to_string(),
+                    },
+                )
+            }
+            Self::Hook => hooks::serve(plugin, std::env::args_os().nth(2).as_deref()),
+        }
+    }
 }
 
 /// Why a plugin could not be served.
@@ -136,10 +163,9 @@ pub enum ServeError {
     Build(BuildError),
     /// The grants file was refused.
     Grants(GrantError),
-    /// The worker could not reply.
-    Worker(String),
-    /// A hook could not be answered.
-    Hook(String),
+    /// The worker could not reply, or a hook could not be answered: named
+    /// by `code`.
+    Failed { code: &'static str, reason: String },
 }
 
 impl From<BuildError> for ServeError {
@@ -159,8 +185,7 @@ impl fmt::Display for ServeError {
         match self {
             Self::Build(error) => error.fmt(f),
             Self::Grants(error) => error.fmt(f),
-            Self::Worker(reason) => write!(f, "worker_failed {reason}"),
-            Self::Hook(reason) => write!(f, "hook_failed {reason}"),
+            Self::Failed { code, reason } => write!(f, "{code} {reason}"),
         }
     }
 }
@@ -177,6 +202,18 @@ impl std::error::Error for ServeError {}
 
 #[cfg(test)]
 mod tests {
+    use super::{HOOK_FLAG, Internal, WORKER_FLAG};
+
+    #[test]
+    fn only_tack_s_own_flags_start_a_worker_or_a_hook() {
+        let parse = |arg: &str| Internal::parse(Some(std::ffi::OsStr::new(arg)));
+
+        assert_eq!(parse(WORKER_FLAG), Some(Internal::Worker));
+        assert_eq!(parse(HOOK_FLAG), Some(Internal::Hook));
+        assert_eq!(parse("--mcp"), None);
+        assert_eq!(Internal::parse(None), None);
+    }
+
     #[test]
     fn binary_is_the_running_program_by_its_real_path() {
         let found = super::binary().ok();
