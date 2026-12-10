@@ -1,6 +1,8 @@
 # Slice 2: one plugin, Claude Code, native hook client
 
 **Status:** Implemented (v0.1.0-rc.3); superseded by the [architecture plan](../architecture.md).
+Its files are gone: native plugins (S2 of the architecture plan) replace
+them. The `v0.1.0-rc` tags keep them.
 
 [Release: v0.1.0-rc.3](https://github.com/wrkhse/tack/releases/tag/v0.1.0-rc.3).
 
