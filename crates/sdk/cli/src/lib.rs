@@ -100,7 +100,8 @@ fn binary() -> Result<PathBuf, incur::Error> {
 
 /// Runs the plugin with the process arguments, then exits with its code.
 ///
-/// Started with `CHECK_FLAG`, it checks the definition and exits. Started
+/// Started with `CHECK_FLAG`, it checks the definition, names the hooks a
+/// harness lacks, and exits. Started
 /// with `WORKER_FLAG`, it is a worker: it runs one call from
 /// standard input and replies on standard output. Otherwise it is the CLI,
 /// with the grants in its config folder.
@@ -111,8 +112,7 @@ fn binary() -> Result<PathBuf, incur::Error> {
 pub fn serve(plugin: Plugin) -> Result<(), ServeError> {
     let first = std::env::args_os().nth(1);
     if first.as_deref().is_some_and(|arg| arg == CHECK_FLAG) {
-        plugin.build()?;
-        return Ok(());
+        return check(plugin);
     }
     if let Some(internal) = Internal::parse(first.as_deref()) {
         return internal.run(plugin);
@@ -121,6 +121,17 @@ pub fn serve(plugin: Plugin) -> Result<(), ServeError> {
     let file = GrantsFile::locate(plugin.name(), |key| std::env::var_os(key))?;
 
     cli(plugin, &file)?.serve();
+    Ok(())
+}
+
+/// Checks the definition, and names on standard output each hook a harness
+/// has no event for, as `missing-hook <line>`; `tack build` warns with them.
+fn check(plugin: Plugin) -> Result<(), ServeError> {
+    let name = plugin.name();
+    let Built { hooks, .. } = plugin.build()?;
+    for line in hooks::missing(name, &hooks) {
+        println!("missing-hook {line}");
+    }
     Ok(())
 }
 

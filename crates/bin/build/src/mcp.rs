@@ -28,9 +28,12 @@ pub const MAX_CHECK_OUTPUT: u64 = 64 * 1024;
 /// The flag that makes a tack plugin check its definition and exit.
 const CHECK_FLAG: &str = "--tack-check";
 
-/// Builds the Rust package in `plugin_dir` with `cargo build --release`,
-/// checks the plugin's definition by running it with `--tack-check`, and
+/// Builds the Rust package in `plugin_dir`, checks its definition, and
 /// copies its one binary and `exec` into `out`. Returns both paths.
+///
+/// The build is `cargo build --release`. The check runs the binary with
+/// `--tack-check`, and each hook a harness lacks is a warning on standard
+/// error.
 ///
 /// # Errors
 ///
@@ -58,7 +61,7 @@ pub fn build_mcp(
     };
     let name = binary.file_name().ok_or(BuildError::PluginBinaries(0))?;
 
-    check_definition(binary)?;
+    check_and_warn(binary)?;
     std::fs::create_dir_all(out).map_err(BuildError::Io)?;
 
     let plugin = out.join(name);
@@ -109,16 +112,30 @@ fn cargo_build(cargo: &OsStr, manifest: &Path) -> Result<String, BuildError> {
     Ok(String::from_utf8_lossy(&stdout).into_owned())
 }
 
+/// `check_definition`, with a warning on standard error for each hook a
+/// harness lacks.
+fn check_and_warn(binary: &Path) -> Result<(), BuildError> {
+    for missing in check_definition(binary)? {
+        eprintln!("warning: {missing}");
+    }
+    Ok(())
+}
+
 /// Runs `binary --tack-check`: a definition the SDK refuses fails here, by
-/// the plugin's name, before anything is copied.
-fn check_definition(binary: &Path) -> Result<(), BuildError> {
+/// the plugin's name, before anything is copied. A passing check gives one
+/// line per hook a harness lacks.
+fn check_definition(binary: &Path) -> Result<Vec<String>, BuildError> {
     let mut command = Command::new(binary);
     command.arg(CHECK_FLAG).stderr(Stdio::piped());
     let failed = |reason: String| BuildError::Definition(reason.trim().to_owned());
     let (status, output) = bounded(command, CHECK_DEADLINE, MAX_CHECK_OUTPUT).map_err(failed)?;
 
     if status.success() {
-        return Ok(());
+        let output = String::from_utf8_lossy(&output);
+        let missing = output
+            .lines()
+            .filter_map(|line| line.strip_prefix("missing-hook "));
+        return Ok(missing.map(str::to_owned).collect());
     }
 
     let output = String::from_utf8_lossy(&output);
