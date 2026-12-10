@@ -54,11 +54,48 @@ pub trait Hook: Serialize + DeserializeOwned + Send + 'static {
     const NAME: HookName;
 }
 
+/// What a harness tool does, the same in every harness: `.only` names
+/// kinds, and each native plugin maps a kind to its harness's own tools.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolKind {
+    /// Reads a file.
+    Read,
+    /// Creates or overwrites a file.
+    Write,
+    /// Changes part of a file.
+    Edit,
+    /// Runs a shell command.
+    Shell,
+    /// Fetches a URL.
+    Fetch,
+    /// Searches file contents.
+    Search,
+    /// The one tool of this exact name, in harnesses that have it, such as
+    /// an MCP tool.
+    Named(String),
+}
+
+impl ToolKind {
+    /// Whether a call of `tool` doing `kinds` is of this kind.
+    #[must_use]
+    pub fn matches(&self, tool: &str, kinds: &[Self]) -> bool {
+        match self {
+            Self::Named(name) => name == tool,
+            kind => kinds.contains(kind),
+        }
+    }
+}
+
 /// A harness tool about to run.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolBefore {
     /// The tool's name in the harness, such as `Bash` or `mcp__fs__read`.
     pub tool: String,
+    /// What the call does; two kinds for a patch that adds one file and
+    /// changes another, none for a tool outside the kinds.
+    #[serde(default)]
+    pub kinds: Vec<ToolKind>,
     /// The tool's arguments as the harness gives them.
     pub input: Value,
 }
@@ -72,6 +109,9 @@ impl Hook for ToolBefore {
 pub struct ToolAfter {
     /// The tool's name in the harness.
     pub tool: String,
+    /// What the call did, as `ToolBefore` gives it.
+    #[serde(default)]
+    pub kinds: Vec<ToolKind>,
     /// The tool's arguments as the harness gave them.
     pub input: Value,
     /// The tool's result as the harness gives it. A rewrite replaces it in
@@ -166,6 +206,7 @@ mod tests {
     fn call() -> ToolBefore {
         ToolBefore {
             tool: "Bash".to_owned(),
+            kinds: vec![ToolKind::Shell],
             input: json!({ "command": "ls" }),
         }
     }
@@ -199,7 +240,11 @@ mod tests {
                 Some(json!({
                     "verdict": "rewrite",
                     "hook": "ToolBefore",
-                    "payload": { "tool": "Bash", "input": { "command": "ls" } },
+                    "payload": {
+                        "tool": "Bash",
+                        "kinds": ["shell"],
+                        "input": { "command": "ls" },
+                    },
                 })),
             ]
         );
@@ -216,6 +261,32 @@ mod tests {
         assert_eq!(rewrite.rewritten::<ToolBefore>(), Ok(Some(call())));
         assert_eq!(Verdict::allow().rewritten::<ToolBefore>(), Ok(None));
         assert!(foreign.rewritten::<ToolBefore>().is_err());
+    }
+
+    #[test]
+    fn kinds_are_written_by_name_and_a_named_tool_carries_its_name() {
+        let kinds = [ToolKind::Write, ToolKind::Named("mcp__fs__read".to_owned())];
+
+        let written = serde_json::to_value(&kinds).ok();
+
+        assert_eq!(
+            written,
+            Some(json!(["write", { "named": "mcp__fs__read" }]))
+        );
+        assert_eq!(
+            written.and_then(|value| serde_json::from_value::<Vec<ToolKind>>(value).ok()),
+            Some(kinds.to_vec())
+        );
+    }
+
+    #[test]
+    fn a_kind_matches_by_the_call_s_kinds_and_a_named_one_by_its_tool() {
+        let kinds = [ToolKind::Write];
+
+        assert!(ToolKind::Write.matches("patch", &kinds));
+        assert!(!ToolKind::Edit.matches("patch", &kinds));
+        assert!(ToolKind::Named("patch".to_owned()).matches("patch", &[]));
+        assert!(!ToolKind::Named("write".to_owned()).matches("patch", &kinds));
     }
 
     #[test]

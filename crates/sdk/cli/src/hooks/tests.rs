@@ -13,6 +13,7 @@ fn answering(hook: HookName) -> Vec<HookInfo> {
     vec![HookInfo {
         hook,
         observe: false,
+        only: None,
     }]
 }
 
@@ -61,7 +62,11 @@ fn parsed(text: &str) -> Value {
 
 #[test]
 fn claude_and_codex_tool_events_reach_their_hooks_with_tool_input_and_result() {
-    for harness in [Harness::Claude, Harness::Codex] {
+    // Codex has no `Write`: its call is of no kind.
+    for (harness, kinds) in [
+        (Harness::Claude, json!(["write"])),
+        (Harness::Codex, json!([])),
+    ] {
         let (_, before) = answer(
             harness,
             Some(BEFORE),
@@ -81,7 +86,11 @@ fn claude_and_codex_tool_events_reach_their_hooks_with_tool_input_and_result() {
             before,
             Some(Event {
                 hook: BEFORE,
-                payload: json!({ "tool": "Write", "input": { "file_path": "/a" } }),
+                payload: json!({
+                    "tool": "Write",
+                    "kinds": kinds,
+                    "input": { "file_path": "/a" },
+                }),
             })
         );
         assert_eq!(
@@ -90,6 +99,7 @@ fn claude_and_codex_tool_events_reach_their_hooks_with_tool_input_and_result() {
                 hook: AFTER,
                 payload: json!({
                     "tool": "Write",
+                    "kinds": kinds,
                     "input": { "file_path": "/a" },
                     "result": { "success": true },
                 }),
@@ -231,6 +241,7 @@ fn an_observed_hook_runs_but_its_verdict_is_ignored() {
     let observed = [HookInfo {
         hook: BEFORE,
         observe: true,
+        only: None,
     }];
 
     let (text, seen) = answer(
@@ -293,16 +304,16 @@ fn an_allow_is_empty_output_for_command_hooks() {
 fn a_log_line_names_the_harness_hook_tool_and_answer() {
     let event = Event {
         hook: BEFORE,
-        payload: json!({ "tool": "Write", "input": {} }),
+        payload: json!({ "tool": "Write", "kinds": ["write"], "input": {} }),
     };
 
     assert_eq!(
         line(Harness::Pi, &event, &Ok(Verdict::deny("no")), 3_725),
-        "01:02:05 pi ToolBefore Write deny: no"
+        "01:02:05 pi ToolBefore Write [write] deny: no"
     );
     assert_eq!(
         line(Harness::Codex, &event, &Err("boom".to_owned()), 0),
-        "00:00:00 codex ToolBefore Write failed, call denied: boom"
+        "00:00:00 codex ToolBefore Write [write] failed, call denied: boom"
     );
 }
 
