@@ -65,20 +65,15 @@ pub struct HookInfo {
 }
 
 impl HookInfo {
-    /// One entry per hook `handlers` answer, in first-declared order. A hook
-    /// is observed only when every handler of it is.
+    /// One entry per handler: a plugin answers each hook once.
     pub fn of(handlers: &[HookHandler]) -> Vec<Self> {
-        let mut hooks: Vec<Self> = Vec::new();
-        for handler in handlers {
-            match hooks.iter_mut().find(|info| info.hook == handler.hook()) {
-                Some(info) => info.observe &= handler.observed(),
-                None => hooks.push(Self {
-                    hook: handler.hook(),
-                    observe: handler.observed(),
-                }),
-            }
-        }
-        hooks
+        handlers
+            .iter()
+            .map(|handler| Self {
+                hook: handler.hook(),
+                observe: handler.observed(),
+            })
+            .collect()
     }
 }
 
@@ -149,41 +144,6 @@ mod tests {
         assert_eq!(plain.config, PathBuf::from("/h/.config"));
         assert_eq!(plain.claude, PathBuf::from("/h/.claude"));
         assert_eq!(plain.plugin, PathBuf::from("/h/.config/p"));
-    }
-
-    async fn gate(
-        _: tack_core::ToolBefore,
-        _: tack_plugin::Cx,
-    ) -> Result<tack_core::Verdict, tack_core::Deny> {
-        Ok(tack_core::Verdict::allow())
-    }
-
-    async fn ran(
-        _: tack_core::ToolAfter,
-        _: tack_plugin::Cx,
-    ) -> Result<tack_core::Verdict, tack_core::Deny> {
-        Ok(tack_core::Verdict::allow())
-    }
-
-    #[test]
-    fn each_hook_is_listed_once_and_observed_only_when_every_handler_is() {
-        use tack_plugin::hook;
-
-        let hooks = HookInfo::of(&[hook!(gate).observe(), hook!(ran).observe(), hook!(gate)]);
-
-        assert_eq!(
-            hooks,
-            [
-                HookInfo {
-                    hook: HookName::ToolBefore,
-                    observe: false
-                },
-                HookInfo {
-                    hook: HookName::ToolAfter,
-                    observe: true
-                },
-            ]
-        );
     }
 
     #[test]
