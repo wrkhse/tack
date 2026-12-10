@@ -28,10 +28,11 @@ impl Scratch {
     }
 
     /// `note-check --tack-hook harness` with `input` on standard input.
-    fn hook(&self, harness: &str, input: &Value) -> Output {
+    fn hook(&self, harness: &[&str], input: &Value) -> Output {
         tack_exec();
         let mut child = Command::new(env!("CARGO_BIN_EXE_note-check"))
-            .args(["--tack-hook", harness])
+            .arg("--tack-hook")
+            .args(harness)
             .env("HOME", self.0.join("home"))
             .env("XDG_STATE_HOME", self.0.join("state"))
             .env_remove("XDG_CONFIG_HOME")
@@ -111,10 +112,13 @@ fn claude_code_gets_a_deny_for_a_protected_write_and_nothing_otherwise() {
     let scratch = Scratch::new("claude");
 
     let denied = stdout(&scratch.hook(
-        "claude",
+        &["claude", "ToolBefore"],
         &pre_tool_use("Write", Path::new("/w/protected/a.md")),
     ));
-    let allowed = stdout(&scratch.hook("claude", &pre_tool_use("Write", Path::new("/w/a.md"))));
+    let allowed = stdout(&scratch.hook(
+        &["claude", "ToolBefore"],
+        &pre_tool_use("Write", Path::new("/w/a.md")),
+    ));
 
     assert_eq!(
         serde_json::from_str::<Value>(&denied).ok(),
@@ -151,7 +155,7 @@ fn pi_and_opencode_get_tack_verdicts() {
     });
 
     for harness in ["pi", "opencode"] {
-        let verdict = stdout(&scratch.hook(harness, &event));
+        let verdict = stdout(&scratch.hook(&[harness], &event));
 
         assert_eq!(
             serde_json::from_str::<Value>(&verdict).ok(),
@@ -167,8 +171,11 @@ fn pi_and_opencode_get_tack_verdicts() {
 fn an_unknown_harness_is_refused_by_name() {
     let scratch = Scratch::new("usage");
 
-    let out = scratch.hook("cursor", &json!({}));
+    let out = scratch.hook(&["cursor"], &json!({}));
 
     assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("--tack-hook opencode|claude|codex|pi"));
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("--tack-hook opencode|claude|codex|pi [hook]")
+    );
 }

@@ -2,7 +2,7 @@
 //! folder, in every harness it is installed into.
 
 use tack::sandbox::sandbox;
-use tack::{Cx, Deny, Plugin, ToolBefore, Verdict, hook, plugin};
+use tack::{Cx, Deny, Plugin, ToolAfter, ToolBefore, Verdict, hook, plugin};
 
 /// The folder whose files no agent writes.
 pub const PROTECTED: &str = "protected/";
@@ -13,7 +13,7 @@ pub fn definition() -> Plugin {
     plugin("note-check")
         .version(env!("CARGO_PKG_VERSION"))
         .describe("Keeps protected/ notes unwritten")
-        .hooks([hook!(note_check)])
+        .hooks([hook!(note_check), hook!(note_ran).observe()])
         .register(sandbox())
 }
 
@@ -30,5 +30,15 @@ pub async fn note_check(call: ToolBefore, _cx: Cx) -> Result<Verdict, Deny> {
         )));
     }
 
+    Ok(Verdict::allow())
+}
+
+/// Sees each call once it ran; the harness does not wait for it. Its run is
+/// the log's `ToolAfter` line.
+///
+/// # Errors
+///
+/// Never.
+pub async fn note_ran(_call: ToolAfter, _cx: Cx) -> Result<Verdict, Deny> {
     Ok(Verdict::allow())
 }

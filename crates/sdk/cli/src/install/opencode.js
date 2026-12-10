@@ -17,13 +17,25 @@ export default {
         });
       }
     });
-    if (HOOKS.includes("ToolBefore")) {
-      // A thrown error refuses the call; the agent reads its message.
+    // A thrown error refuses the call, or fails it once it ran; the agent
+    // reads its message.
+    if (answers("ToolBefore")) {
       await ctx.tool.hook("execute.before", async (event) => {
         const payload = { tool: event.tool, input: event.input };
-        const verdict = await hook("ToolBefore", payload, true);
+        const verdict = await ask("ToolBefore", payload, true);
         if (verdict.verdict === "deny") throw new Error(verdict.reason);
         if (verdict.verdict === "rewrite") event.input = verdict.payload.input;
+      });
+    }
+    if (answers("ToolAfter")) {
+      await ctx.tool.hook("execute.after", async (event) => {
+        const done = event.status === "completed";
+        const result = done ? event.result : { error: event.error };
+        const payload = { tool: event.tool, input: event.input, result };
+        const verdict = await ask("ToolAfter", payload, true);
+        if (verdict.verdict === "deny") throw new Error(verdict.reason);
+        if (verdict.verdict === "rewrite" && done)
+          event.result = verdict.payload.result;
       });
     }
     return () => mcp.close();
