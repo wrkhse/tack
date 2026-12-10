@@ -1,0 +1,157 @@
+use serde_json::{Value, json};
+use tack_core::{HookName, Verdict};
+
+use super::log::line;
+use super::{Event, Outcome, command, respond};
+use crate::install::Harness;
+
+const TOOL: &[HookName] = &[HookName::ToolBefore];
+
+fn claude_write(path: &str) -> String {
+    json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Write",
+        "tool_input": { "file_path": path },
+    })
+    .to_string()
+}
+
+/// The answer to `input` when the handler gives `outcome`, and the event it
+/// saw, if it ran.
+fn answer(
+    harness: Harness,
+    input: &str,
+    answered: &[HookName],
+    outcome: Outcome,
+) -> (String, Option<Event>) {
+    let mut seen = None;
+    let text = respond(harness, input, answered, |event| {
+        seen = Some(Event {
+            hook: event.hook,
+            payload: event.payload.clone(),
+        });
+        outcome
+    });
+    (text, seen)
+}
+
+fn parsed(text: &str) -> Value {
+    serde_json::from_str(text).unwrap_or(Value::Null)
+}
+
+#[test]
+fn claude_and_codex_pre_tool_use_reach_tool_before_with_the_tool_and_input() {
+    for harness in [Harness::Claude, Harness::Codex] {
+        let (_, seen) = answer(harness, &claude_write("/a"), TOOL, Ok(Verdict::allow()));
+
+        assert_eq!(
+            seen,
+            Some(Event {
+                hook: HookName::ToolBefore,
+                payload: json!({ "tool": "Write", "input": { "file_path": "/a" } }),
+            })
+        );
+    }
+}
+
+#[test]
+fn a_deny_is_each_harness_own_refusal() {
+    let deny = || Ok(Verdict::deny("no"));
+    let (claude, _) = answer(Harness::Claude, &claude_write("/a"), TOOL, deny());
+    let (pi, _) = answer(
+        Harness::Pi,
+        r#"{"hook":"ToolBefore","payload":{"tool":"write","input":{}}}"#,
+        TOOL,
+        deny(),
+    );
+
+    assert_eq!(
+        parsed(&claude),
+        json!({ "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": "no",
+        } })
+    );
+    assert_eq!(parsed(&pi), json!({ "verdict": "deny", "reason": "no" }));
+}
+
+#[test]
+fn a_rewrite_replaces_the_input_and_only_codex_adds_an_allow() {
+    let rewrite = || {
+        Ok(Verdict::Rewrite {
+            hook: HookName::ToolBefore,
+            payload: json!({ "tool": "Write", "input": { "file_path": "/b" } }),
+        })
+    };
+    let (claude, _) = answer(Harness::Claude, &claude_write("/a"), TOOL, rewrite());
+    let (codex, _) = answer(Harness::Codex, &claude_write("/a"), TOOL, rewrite());
+
+    assert_eq!(
+        parsed(&claude),
+        json!({ "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "updatedInput": { "file_path": "/b" },
+        } })
+    );
+    assert_eq!(
+        parsed(&codex)["hookSpecificOutput"]["permissionDecision"],
+        json!("allow")
+    );
+}
+
+#[test]
+fn a_failing_tool_hook_denies_the_call_by_name() {
+    let (text, _) = answer(
+        Harness::Claude,
+        &claude_write("/a"),
+        TOOL,
+        Err("boom".to_owned()),
+    );
+
+    assert_eq!(
+        parsed(&text)["hookSpecificOutput"]["permissionDecisionReason"],
+        json!("hook ToolBefore failed: boom")
+    );
+}
+
+#[test]
+fn an_unanswered_or_unknown_event_is_allowed_without_running_a_handler() {
+    let unknown = json!({ "hook_event_name": "SessionStart" }).to_string();
+    let cases = [
+        (Harness::Claude, claude_write("/a"), &[][..]),
+        (Harness::Codex, unknown, TOOL),
+        (Harness::Opencode, "not json".to_owned(), TOOL),
+    ];
+
+    for (harness, input, answered) in cases {
+        let (text, seen) = answer(harness, &input, answered, Ok(Verdict::deny("ran")));
+
+        assert_eq!(seen, None);
+        let allowed =
+            matches!(harness, Harness::Opencode) && parsed(&text) == json!({ "verdict": "allow" });
+        assert!(text.is_empty() || allowed, "{text}");
+    }
+}
+
+#[test]
+fn an_allow_is_empty_output_for_command_hooks() {
+    assert_eq!(command::answer(Harness::Claude, &Verdict::allow()), "");
+}
+
+#[test]
+fn a_log_line_names_the_harness_hook_tool_and_answer() {
+    let event = Event {
+        hook: HookName::ToolBefore,
+        payload: json!({ "tool": "Write", "input": {} }),
+    };
+
+    assert_eq!(
+        line(Harness::Pi, &event, &Ok(Verdict::deny("no")), 3_725),
+        "01:02:05 pi ToolBefore Write deny: no"
+    );
+    assert_eq!(
+        line(Harness::Codex, &event, &Err("boom".to_owned()), 0),
+        "00:00:00 codex ToolBefore Write failed, call denied: boom"
+    );
+}

@@ -17,6 +17,7 @@ members = [
   "crates/sdk/macros",
   "crates/tack",
   "fixtures/filesystem",
+  "fixtures/note-check",
   "crates/extensions/sandbox",
   "crates/bin/exec",
   "crates/perf",

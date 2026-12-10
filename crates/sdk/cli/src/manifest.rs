@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 use serde_json::Value;
-use tack_plugin::Tool;
+use tack_plugin::{HookHandler, HookName, Tool};
 use tack_plugin_grants::GrantsFile;
 
 /// The plugin as agents see it.
@@ -17,6 +17,8 @@ pub struct Manifest {
     pub description: Option<&'static str>,
     /// Every declared tool, granted or not.
     pub tools: Vec<ToolInfo>,
+    /// The hooks the plugin answers.
+    pub hooks: Vec<HookInfo>,
     pub homes: Homes,
 }
 
@@ -54,6 +56,20 @@ impl ToolInfo {
     }
 }
 
+/// One hook the plugin answers, as a native plugin carries it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HookInfo {
+    pub hook: HookName,
+}
+
+impl HookInfo {
+    pub const fn new(handler: &HookHandler) -> Self {
+        Self {
+            hook: handler.hook(),
+        }
+    }
+}
+
 /// The folders skills and native plugins are written to, from the
 /// environment each harness reads. A relative override is ignored.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,6 +82,8 @@ pub struct Homes {
     pub claude: PathBuf,
     /// `$PI_CODING_AGENT_DIR` or `~/.pi/agent`.
     pub pi: PathBuf,
+    /// `$CODEX_HOME` or `~/.codex`: its `config.toml` holds hook trust.
+    pub codex: PathBuf,
     /// The plugin's config folder, beside `grants.toml`: it holds the Codex
     /// marketplace.
     pub plugin: PathBuf,
@@ -84,6 +102,7 @@ impl Homes {
             config: file.config().to_path_buf(),
             claude: absolute("CLAUDE_CONFIG_DIR").unwrap_or_else(|| home.join(".claude")),
             pi: absolute("PI_CODING_AGENT_DIR").unwrap_or_else(|| home.join(".pi/agent")),
+            codex: absolute("CODEX_HOME").unwrap_or_else(|| home.join(".codex")),
             plugin: file.folder().to_path_buf(),
             home,
         }
@@ -114,6 +133,7 @@ mod tests {
         assert_eq!(homes.plugin, PathBuf::from("/x/p"));
         assert_eq!(homes.claude, PathBuf::from("/c"));
         assert_eq!(homes.pi, PathBuf::from("/h/.pi/agent"));
+        assert_eq!(homes.codex, PathBuf::from("/h/.codex"));
         assert_eq!(plain.config, PathBuf::from("/h/.config"));
         assert_eq!(plain.claude, PathBuf::from("/h/.claude"));
         assert_eq!(plain.plugin, PathBuf::from("/h/.config/p"));
