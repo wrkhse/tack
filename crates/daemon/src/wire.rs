@@ -9,7 +9,17 @@ use std::io::{BufRead, Read};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub use crate::{DEFAULT_DEADLINE_MS, DEFAULT_MEMORY_BYTES, MAX_FRAME_BYTES, MAX_PENDING};
+/// Memory ceiling for one plugin VM.
+pub const DEFAULT_MEMORY_BYTES: usize = 16 * 1024 * 1024;
+
+/// Wall-clock budget for one hook or tool call.
+pub const DEFAULT_DEADLINE_MS: u64 = 100;
+
+/// Hard cap on one NDJSON frame, newline included.
+pub const MAX_FRAME_BYTES: usize = 1024 * 1024;
+
+/// Upper bound on in-flight calls a daemon admits.
+pub const MAX_PENDING: usize = 16;
 
 /// Every request and reply carries this version; peers refuse other versions.
 pub const PROTOCOL_VERSION: u32 = 1;
