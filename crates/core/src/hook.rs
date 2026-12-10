@@ -14,11 +14,26 @@ pub enum HookName {
     ToolBefore,
     /// After a harness tool ran.
     ToolAfter,
+    /// A user message is about to be sent.
+    Prompt,
+    /// A user or agent message is complete.
+    Message,
+    /// A session finished a turn.
+    Idle,
+    /// The harness asks the user to permit something.
+    Ask,
 }
 
 impl HookName {
     /// Every core hook.
-    pub const ALL: [Self; 2] = [Self::ToolBefore, Self::ToolAfter];
+    pub const ALL: [Self; 6] = [
+        Self::ToolBefore,
+        Self::ToolAfter,
+        Self::Prompt,
+        Self::Message,
+        Self::Idle,
+        Self::Ask,
+    ];
 
     /// The hook's name as tack writes it.
     #[must_use]
@@ -26,7 +41,18 @@ impl HookName {
         match self {
             Self::ToolBefore => "ToolBefore",
             Self::ToolAfter => "ToolAfter",
+            Self::Prompt => "Prompt",
+            Self::Message => "Message",
+            Self::Idle => "Idle",
+            Self::Ask => "Ask",
         }
+    }
+
+    /// Whether the hook gates one tool call. A failing handler of a tool hook
+    /// denies the call; a failing handler of an event hook keeps the event.
+    #[must_use]
+    pub const fn is_tool(self) -> bool {
+        matches!(self, Self::ToolBefore | Self::ToolAfter)
     }
 
     /// The hook named `name`, as `as_str` writes it.
@@ -122,6 +148,61 @@ pub struct ToolAfter {
 
 impl Hook for ToolAfter {
     const NAME: HookName = HookName::ToolAfter;
+}
+
+/// A user message about to be sent. A rewrite sends its text instead; a
+/// deny keeps the message from the agent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Prompt {
+    /// The message as the user wrote it.
+    pub text: String,
+}
+
+impl Hook for Prompt {
+    const NAME: HookName = HookName::Prompt;
+}
+
+/// Who wrote a message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// The person using the harness.
+    User,
+    /// The agent.
+    Assistant,
+}
+
+/// A complete user or agent message. Observed: its verdict is ignored.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Message {
+    pub role: Role,
+    pub text: String,
+}
+
+impl Hook for Message {
+    const NAME: HookName = HookName::Message;
+}
+
+/// A session finished a turn and waits for the user.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Idle {}
+
+impl Hook for Idle {
+    const NAME: HookName = HookName::Idle;
+}
+
+/// The harness asks the user to permit `tool` with `input`. A deny refuses
+/// it without asking; an allow leaves the question to the user.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ask {
+    /// The tool, or the action, the harness asks about.
+    pub tool: String,
+    /// What it would do, as the harness gives it.
+    pub input: Value,
+}
+
+impl Hook for Ask {
+    const NAME: HookName = HookName::Ask;
 }
 
 /// A plugin's answer to a hook.
@@ -296,5 +377,7 @@ mod tests {
             assert_eq!(hook.to_string(), hook.as_str());
         }
         assert_eq!(HookName::parse("toolbefore"), None);
+        assert!(HookName::ToolBefore.is_tool());
+        assert!(HookName::ToolAfter.is_tool());
     }
 }

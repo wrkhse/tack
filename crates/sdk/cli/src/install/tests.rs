@@ -65,6 +65,53 @@ fn claude_gets_a_manifest_with_the_bundled_server() {
 }
 
 #[test]
+fn command_hooks_group_each_hook_under_its_events_with_its_matcher() {
+    use tack_core::{HookName, ToolKind};
+
+    let scratch = Scratch::new("command-hooks");
+    let mut manifest = scratch.manifest(None, None);
+    let info = |hook, observe, only: Option<Vec<ToolKind>>| HookInfo {
+        hook,
+        observe,
+        only,
+    };
+    manifest.hooks = vec![
+        info(
+            HookName::ToolBefore,
+            false,
+            Some(vec![ToolKind::Write, ToolKind::Edit]),
+        ),
+        info(HookName::Message, true, None),
+        info(HookName::Idle, false, None),
+        info(HookName::ToolAfter, false, Some(vec![ToolKind::Read])),
+    ];
+    let command = |hook: &str| format!("'{BIN}' --tack-hook codex {hook}");
+    let handler = |hook: &str, observe: bool| {
+        let mut handler = json!({ "type": "command", "command": command(hook), "timeout": 75 });
+        if observe {
+            handler["async"] = json!(true);
+        }
+        json!({ "hooks": [handler] })
+    };
+
+    let hooks = plan(&manifest, Harness::Codex, OsStr::new("codex"))
+        .command_hooks()
+        .expect("hooks");
+
+    let mut before = handler("ToolBefore", false);
+    before["matcher"] = json!("^(apply_patch)$");
+    // Codex has no read tool: ToolAfter is left out.
+    assert_eq!(
+        hooks,
+        Some(json!({
+            "PreToolUse": [before],
+            "UserPromptSubmit": [handler("Message", true)],
+            "Stop": [handler("Message", true), handler("Idle", false)],
+        }))
+    );
+}
+
+#[test]
 fn scripts_carry_the_binary_and_list_tools_from_the_server() {
     let scratch = Scratch::new("scripts");
     let mut manifest = scratch.manifest(None, Some("File tools"));

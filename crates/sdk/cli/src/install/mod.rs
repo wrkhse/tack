@@ -20,7 +20,7 @@ use incur::{Command, Context, Schema};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::hooks::{event_name, kinds};
+use crate::hooks::{event_names, kinds};
 use crate::manifest::Manifest;
 
 /// A coding agent the plugin installs into.
@@ -242,15 +242,16 @@ impl<'a> Plan<'a> {
             if tools.as_ref().is_some_and(Vec::is_empty) {
                 continue;
             }
-            let event = event_name(info.hook);
-            let group = hooks.iter().filter(|hook| hook.event == event).count();
-            hooks.push(CommandHook {
-                event,
-                group,
-                command: format!("{bin} --tack-hook {} {}", self.harness.as_str(), info.hook),
-                observe: info.observe,
-                matcher: tools.map(|tools| matcher(&tools)),
-            });
+            for &event in event_names(info.hook) {
+                let group = hooks.iter().filter(|hook| hook.event == event).count();
+                hooks.push(CommandHook {
+                    event,
+                    group,
+                    command: format!("{bin} --tack-hook {} {}", self.harness.as_str(), info.hook),
+                    observe: info.observe,
+                    matcher: tools.as_deref().map(matcher),
+                });
+            }
         }
         Ok(hooks)
     }

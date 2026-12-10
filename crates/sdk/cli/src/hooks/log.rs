@@ -64,10 +64,10 @@ impl Log {
 /// One log line: the time, harness, hook, the tool when there is one, and
 /// what the handler answered.
 pub fn line(harness: Harness, event: &Event, outcome: &Outcome, seconds: u64) -> String {
-    let tool = event
-        .payload
-        .get("tool")
-        .and_then(serde_json::Value::as_str)
+    // A tool call names its tool, a message who wrote it.
+    let tool = ["tool", "role"]
+        .iter()
+        .find_map(|key| event.payload.get(*key).and_then(serde_json::Value::as_str))
         .map_or_else(String::new, |tool| format!(" {tool}"));
     let kinds = match event
         .payload
@@ -90,7 +90,8 @@ pub fn line(harness: Harness, event: &Event, outcome: &Outcome, seconds: u64) ->
         Ok(Verdict::Allow) => "allow".to_owned(),
         Ok(Verdict::Deny { reason }) => format!("deny: {reason}"),
         Ok(Verdict::Rewrite { .. }) => "rewrite".to_owned(),
-        Err(reason) => format!("failed, call denied: {reason}"),
+        Err(reason) if event.hook.is_tool() => format!("failed, call denied: {reason}"),
+        Err(reason) => format!("failed, event kept: {reason}"),
     };
     let (h, m, s) = (seconds / 3600 % 24, seconds / 60 % 60, seconds % 60);
 

@@ -5,8 +5,8 @@
 //!
 //! Claude Code and Codex send their own hook input and read their own hook
 //! output; `OpenCode` and Pi's generated scripts send `{"hook", "payload"}`
-//! and read tack's verdict. A handler that fails denies the
-//! call, and is logged either way.
+//! and read tack's verdict. A handler that fails denies a tool hook's call,
+//! keeps an event hook's event, and is logged either way.
 
 mod command;
 pub mod kinds;
@@ -26,7 +26,7 @@ use crate::install::Harness;
 use crate::manifest::HookInfo;
 use crate::worker::{Front, MAX_MESSAGE};
 
-pub use command::event_name;
+pub use command::event_names;
 pub use log::{Log, MAX_LOG};
 
 /// The argument that starts the plugin binary as a hook: `--tack-hook claude`.
@@ -139,7 +139,9 @@ fn respond(
 
 /// A tool hook's event with the kinds of its call, which `.only` reads.
 fn with_kinds(harness: Harness, mut event: Event) -> Event {
-    if let Some(fields) = event.payload.as_object_mut() {
+    if event.hook.is_tool()
+        && let Some(fields) = event.payload.as_object_mut()
+    {
         let tool = fields
             .get("tool")
             .and_then(Value::as_str)
@@ -167,9 +169,16 @@ fn reaches(answered: &HookInfo, payload: &Value) -> bool {
     only.iter().any(|kind| kind.matches(tool, &found))
 }
 
-/// A failing handler denies the call.
+/// A failing handler denies a tool hook's call and keeps an event hook's
+/// event.
 fn settle(event: &Event, outcome: Outcome) -> Verdict {
-    outcome.unwrap_or_else(|reason| Verdict::deny(format!("hook {} failed: {reason}", event.hook)))
+    match outcome {
+        Ok(verdict) => verdict,
+        Err(reason) if event.hook.is_tool() => {
+            Verdict::deny(format!("hook {} failed: {reason}", event.hook))
+        }
+        Err(_) => Verdict::allow(),
+    }
 }
 
 fn run(front: &Front, event: &Event) -> Outcome {

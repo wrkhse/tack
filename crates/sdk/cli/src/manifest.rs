@@ -73,8 +73,12 @@ impl HookInfo {
             .iter()
             .map(|handler| Self {
                 hook: handler.hook(),
-                observe: handler.observed(),
-                only: handler.kinds().map(<[ToolKind]>::to_vec),
+                // A message is only seen: nothing waits for its handler.
+                observe: handler.observed() || handler.hook() == HookName::Message,
+                only: handler
+                    .kinds()
+                    .filter(|_| handler.hook().is_tool())
+                    .map(<[ToolKind]>::to_vec),
             })
             .collect()
     }

@@ -46,5 +46,31 @@ export default async function (pi) {
         return piResult(verdict.payload.result);
     });
   }
-  pi.on("session_shutdown", () => mcp.close());
+  if (answers("Prompt") || answers("Message")) {
+    pi.on("input", async (event) => {
+      const text = event.text;
+      if (answers("Message")) ask("Message", { role: "user", text }, false);
+      const verdict = await ask("Prompt", { text }, false);
+      if (verdict.verdict === "deny") return { action: "handled" };
+      if (verdict.verdict === "rewrite")
+        return { action: "transform", text: verdict.payload.text };
+      return { action: "continue" };
+    });
+  }
+  if (answers("Message")) {
+    pi.on("message_end", (event) => {
+      const message = event.message;
+      if (message?.role !== "assistant") return;
+      const text = (message.content ?? [])
+        .filter((part) => part.type === "text")
+        .map((part) => part.text)
+        .join("");
+      if (text) ask("Message", { role: "assistant", text }, false);
+    });
+  }
+  if (answers("Idle")) pi.on("agent_settled", () => ask("Idle", {}, false));
+  pi.on("session_shutdown", async () => {
+    await settled();
+    mcp.close();
+  });
 }
