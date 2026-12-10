@@ -178,23 +178,25 @@ impl<'a> Plan<'a> {
         let text = match self.harness {
             Harness::Opencode => self.script("opencode", OPENCODE)?,
             Harness::Pi => self.script("pi", PI)?,
-            Harness::Claude | Harness::Codex => {
-                let mut manifest = json!({
-                    "name": self.manifest.name,
-                    "version": self.version(),
-                    "description": self.description(),
-                    "mcpServers": self.servers()?,
-                });
-                if let (Some(hooks), Some(fields)) =
-                    (self.command_hooks()?, manifest.as_object_mut())
-                {
-                    fields.insert("hooks".to_owned(), hooks);
-                }
-                pretty(&manifest)?
-            }
+            Harness::Claude | Harness::Codex => self.claude_manifest()?,
         };
 
         Ok((self.file_path(), text))
+    }
+
+    /// Claude Code's plugin manifest: the bundled server and the command
+    /// hooks.
+    fn claude_manifest(&self) -> Result<String, incur::Error> {
+        let mut manifest = json!({
+            "name": self.manifest.name,
+            "version": self.version(),
+            "description": self.description(),
+            "mcpServers": self.servers()?,
+        });
+        if let (Some(hooks), Some(fields)) = (self.command_hooks()?, manifest.as_object_mut()) {
+            fields.insert("hooks".to_owned(), hooks);
+        }
+        pretty(&manifest)
     }
 
     /// The installed binary's path as text: every file names it in JSON.
