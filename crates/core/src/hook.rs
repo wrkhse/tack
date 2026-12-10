@@ -22,17 +22,23 @@ pub enum HookName {
     Idle,
     /// The harness asks the user to permit something.
     Ask,
+    /// The harness builds the tools an agent sees.
+    ToolList,
+    /// The harness builds its model catalog.
+    Models,
 }
 
 impl HookName {
     /// Every core hook.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::ToolBefore,
         Self::ToolAfter,
         Self::Prompt,
         Self::Message,
         Self::Idle,
         Self::Ask,
+        Self::ToolList,
+        Self::Models,
     ];
 
     /// The hook's name as tack writes it.
@@ -45,6 +51,8 @@ impl HookName {
             Self::Message => "Message",
             Self::Idle => "Idle",
             Self::Ask => "Ask",
+            Self::ToolList => "ToolList",
+            Self::Models => "Models",
         }
     }
 
@@ -212,6 +220,111 @@ pub struct Ask {
 impl Hook for Ask {
     const NAME: HookName = HookName::Ask;
     type Answer = Verdict;
+}
+
+/// One tool the agent sees, as `ToolList` carries it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolEntry {
+    /// The tool's id.
+    pub id: String,
+    /// The namespace it is listed under, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespace: Option<String>,
+    /// Whether it is called inside Code Mode; `None` is the harness's
+    /// default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codemode: Option<CodeMode>,
+    /// Whether it stays listed when Code Mode holds the others; `None` is
+    /// the harness's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned: Option<bool>,
+}
+
+/// How a tool sits in Code Mode: out of it or in it, or in it with options
+/// the harness reads, such as `OpenCode`'s `pinned` and `idempotent`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum CodeMode {
+    /// `false`: called directly; `true`: inside Code Mode.
+    Inside(bool),
+    /// Inside Code Mode, with these options.
+    With(serde_json::Map<String, Value>),
+}
+
+/// The harness builds the tools an agent sees. A rewrite is the list the
+/// agent gets: a tool left out is removed, and a changed entry is updated.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolList {
+    /// Every tool, in the harness's order.
+    pub tools: Vec<ToolEntry>,
+}
+
+impl Hook for ToolList {
+    const NAME: HookName = HookName::ToolList;
+    type Answer = Change<Self>;
+}
+
+/// A model's token limits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Limit {
+    /// The context window.
+    pub context: u64,
+    /// The most input tokens, when the provider caps input apart from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<u64>,
+    /// The most output tokens.
+    pub output: u64,
+}
+
+/// One model of the catalog, as `Models` carries it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelEntry {
+    /// The provider's id.
+    pub provider: String,
+    /// The model's id within its provider.
+    pub id: String,
+    /// The limits the harness uses.
+    pub limit: Limit,
+    /// The limits the provider's own catalog gives, before any change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Limit>,
+}
+
+/// The harness builds its model catalog. A rewrite is the catalog: a model
+/// left out is removed, and a changed limit is updated.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Models {
+    /// Every model, in the harness's order.
+    pub models: Vec<ModelEntry>,
+}
+
+impl Hook for Models {
+    const NAME: HookName = HookName::Models;
+    type Answer = Change<Self>;
+}
+
+/// The answer of a hook that builds a list: keep it, or make it this.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Change<H> {
+    /// The list stays as the harness built it.
+    Keep,
+    /// The list becomes this.
+    To(H),
+}
+
+impl<H: Hook> From<Change<H>> for Verdict {
+    fn from(change: Change<H>) -> Self {
+        match change {
+            Change::Keep => Self::Allow,
+            Change::To(payload) => match serde_json::to_value(payload) {
+                Ok(payload) => Self::Rewrite {
+                    hook: H::NAME,
+                    payload,
+                },
+                Err(error) => Self::deny(format!("rewrite_failed {error}")),
+            },
+        }
+    }
 }
 
 /// A plugin's answer to a hook.
