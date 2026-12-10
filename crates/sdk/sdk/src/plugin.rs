@@ -94,11 +94,8 @@ impl Plugin {
     /// each names the plugin.
     pub fn build(self) -> Result<Built, BuildError> {
         let plugin = self.name;
-        if let Some(tool) = first_repeat(self.tools.iter().map(Tool::name)) {
-            return Err(BuildError::DuplicateTool { plugin, tool });
-        }
-        if let Some(hook) = first_repeat(self.hooks.iter().map(HookHandler::hook)) {
-            return Err(BuildError::DuplicateHook { plugin, hook });
+        if let Some(duplicate) = self.duplicate() {
+            return Err(duplicate);
         }
         let isolation = self
             .isolation
@@ -108,6 +105,19 @@ impl Plugin {
             tools: self.tools,
             hooks: self.hooks,
             isolation,
+        })
+    }
+}
+
+impl Plugin {
+    /// The first tool declared twice, else the first hook answered twice.
+    fn duplicate(&self) -> Option<BuildError> {
+        let plugin = self.name;
+        let tool = first_repeat(self.tools.iter().map(Tool::name))
+            .map(|tool| BuildError::DuplicateTool { plugin, tool });
+        tool.or_else(|| {
+            first_repeat(self.hooks.iter().map(HookHandler::hook))
+                .map(|hook| BuildError::DuplicateHook { plugin, hook })
         })
     }
 }
@@ -145,19 +155,24 @@ pub enum BuildError {
     MissingSandbox { plugin: &'static str },
 }
 
+impl BuildError {
+    /// The plugin, and what is wrong with it.
+    fn parts(&self) -> (&'static str, String) {
+        match self {
+            Self::DuplicateTool { plugin, tool } => (plugin, format!("tool {tool} declared twice")),
+            Self::DuplicateHook { plugin, hook } => (plugin, format!("hook {hook} answered twice")),
+            Self::MissingSandbox { plugin } => (
+                plugin,
+                "missing sandbox: add `.register(sandbox())`".to_owned(),
+            ),
+        }
+    }
+}
+
 impl fmt::Display for BuildError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::DuplicateTool { plugin, tool } => {
-                write!(f, "{plugin}: tool {tool} declared twice")
-            }
-            Self::DuplicateHook { plugin, hook } => {
-                write!(f, "{plugin}: hook {hook} answered twice")
-            }
-            Self::MissingSandbox { plugin } => {
-                write!(f, "{plugin}: missing sandbox: add `.register(sandbox())`")
-            }
-        }
+        let (plugin, problem) = self.parts();
+        write!(f, "{plugin}: {problem}")
     }
 }
 
