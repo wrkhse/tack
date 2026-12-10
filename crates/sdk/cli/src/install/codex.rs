@@ -140,7 +140,7 @@ fn trust_hooks(plan: &Plan<'_>, trusted: bool) -> Result<Vec<Row>, incur::Error>
     let trusts: Vec<Trust> = plan
         .command_events()?
         .into_iter()
-        .map(|(event, command)| Trust::new(&id(plan), event, &command, HOOK_TIMEOUT_SEC))
+        .map(|hook| Trust::new(&id(plan), &hook, HOOK_TIMEOUT_SEC))
         .collect();
     let config = plan.manifest.homes.codex.join("config.toml");
     let text = match std::fs::read_to_string(&config) {
