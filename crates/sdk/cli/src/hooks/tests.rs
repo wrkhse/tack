@@ -480,3 +480,23 @@ fn a_failing_event_hook_keeps_the_event() {
         "00:00:00 pi Idle failed, event kept: boom"
     );
 }
+
+#[test]
+fn a_hook_a_harness_lacks_is_named_with_every_such_harness() {
+    async fn ask(_: tack_core::Ask, _: tack_plugin::Cx) -> Result<Verdict, tack_core::Deny> {
+        Ok(Verdict::allow())
+    }
+    async fn gate(
+        _: tack_core::ToolBefore,
+        _: tack_plugin::Cx,
+    ) -> Result<Verdict, tack_core::Deny> {
+        Ok(Verdict::allow())
+    }
+
+    let lines = super::missing("p", &[tack_plugin::hook!(gate), tack_plugin::hook!(ask)]);
+
+    assert_eq!(lines, ["p: hook Ask has no event in pi"]);
+    for hook in HookName::ALL {
+        assert!(!super::lacking(hook).contains(&Harness::Opencode), "{hook}");
+    }
+}

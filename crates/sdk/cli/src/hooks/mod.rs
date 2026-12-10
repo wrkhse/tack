@@ -93,6 +93,38 @@ fn failed(reason: &dyn std::fmt::Display) -> ServeError {
     }
 }
 
+/// The harnesses with no event for `hook`: a plugin answering it installs
+/// there without it.
+pub fn lacking(hook: HookName) -> Vec<Harness> {
+    Harness::ALL
+        .into_iter()
+        .filter(|&harness| match harness {
+            Harness::Claude | Harness::Codex => event_names(hook).is_empty(),
+            Harness::Pi => hook == HookName::Ask,
+            Harness::Opencode => false,
+        })
+        .collect()
+}
+
+/// One line per hook `hooks` answer that some harness lacks, naming them:
+/// `pdf-ocr: hook Ask has no event in pi`.
+pub fn missing(plugin: &str, hooks: &[tack_plugin::HookHandler]) -> Vec<String> {
+    hooks
+        .iter()
+        .filter_map(|handler| {
+            let lacking = lacking(handler.hook());
+            (!lacking.is_empty()).then(|| {
+                let names: Vec<&str> = lacking.iter().map(|harness| harness.as_str()).collect();
+                format!(
+                    "{plugin}: hook {} has no event in {}",
+                    handler.hook(),
+                    names.join(", ")
+                )
+            })
+        })
+        .collect()
+}
+
 /// What one handler run came to: its verdict, or why it failed.
 pub type Outcome = Result<Verdict, String>;
 
