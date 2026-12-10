@@ -3,8 +3,8 @@
 
 use tack::sandbox::sandbox;
 use tack::{
-    Ask, Cx, Deny, Idle, Message, Plugin, Prompt, ToolAfter, ToolBefore, ToolKind, Verdict, hook,
-    plugin,
+    Ask, Cx, Deny, Gate, Idle, Message, Plugin, Prompt, ToolAfter, ToolBefore, ToolKind, Verdict,
+    hook, plugin,
 };
 
 /// The folder whose files no agent writes.
@@ -62,13 +62,13 @@ pub const BLOCKED: &str = "#blocked";
 /// # Errors
 ///
 /// Never.
-pub async fn note_prompt(prompt: Prompt, _cx: Cx) -> Result<Verdict, Deny> {
+pub async fn note_prompt(prompt: Prompt, _cx: Cx) -> Result<Gate, Deny> {
     if prompt.text.contains(BLOCKED) {
-        return Ok(Verdict::deny(format!(
+        return Ok(Gate::deny(format!(
             "note-check: {BLOCKED} prompts are kept back"
         )));
     }
-    Ok(Verdict::allow())
+    Ok(Gate::allow())
 }
 
 /// Sees every complete message; its run is the log's `Message` line.

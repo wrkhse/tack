@@ -74,8 +74,6 @@ export default {
         if (answers("Message")) ask("Message", { role: "user", text }, false);
         const verdict = await ask("Prompt", { text }, false);
         if (verdict.verdict === "deny") throw new Error(verdict.reason);
-        if (verdict.verdict === "rewrite")
-          event.prompt.text = verdict.payload.text;
       });
     }
     const events = new AbortController();

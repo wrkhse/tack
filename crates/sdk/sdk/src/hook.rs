@@ -26,14 +26,14 @@ impl HookHandler {
     where
         H: Hook,
         F: Fn(H, Cx) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<Verdict, Deny>> + Send + 'static,
+        Fut: Future<Output = Result<H::Answer, Deny>> + Send + 'static,
     {
         let handler: Handler =
             Box::new(
                 move |payload, cx| match serde_json::from_value::<H>(payload) {
                     Ok(payload) => {
                         let call = handler(payload, cx);
-                        Box::pin(async move { call.await.map_err(CallError::Deny) })
+                        Box::pin(async move { call.await.map(Into::into).map_err(CallError::Deny) })
                     }
                     Err(error) => Box::pin(future::ready(Err(CallError::Args(error.to_string())))),
                 },

@@ -52,8 +52,6 @@ export default async function (pi) {
       if (answers("Message")) ask("Message", { role: "user", text }, false);
       const verdict = await ask("Prompt", { text }, false);
       if (verdict.verdict === "deny") return { action: "handled" };
-      if (verdict.verdict === "rewrite")
-        return { action: "transform", text: verdict.payload.text };
       return { action: "continue" };
     });
   }
