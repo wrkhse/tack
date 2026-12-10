@@ -129,19 +129,29 @@ fn claude_code_gets_a_deny_for_a_protected_write_and_nothing_otherwise() {
         } }))
     );
     assert_eq!(allowed, "");
+    // A shell call is outside note_check's `.only`: it never runs.
+    let shell = stdout(&scratch.hook(
+        &["claude", "ToolBefore"],
+        &json!({
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": { "command": "touch protected/a.md" },
+        }),
+    ));
+    assert_eq!(shell, "");
     let log = scratch.log();
     let lines: Vec<&str> = log.lines().collect();
     assert_eq!(lines.len(), 2, "{log}");
     assert!(
         lines.first().is_some_and(|line| line.ends_with(
-            " claude ToolBefore Write deny: note-check: protected/ is read-only (Write)"
+            " claude ToolBefore Write [write] deny: note-check: protected/ is read-only (Write)"
         )),
         "{log}"
     );
     assert!(
         lines
             .get(1)
-            .is_some_and(|line| line.ends_with(" claude ToolBefore Write allow")),
+            .is_some_and(|line| line.ends_with(" claude ToolBefore Write [write] allow")),
         "{log}"
     );
 }

@@ -71,6 +71,7 @@ fn scripts_carry_the_binary_and_list_tools_from_the_server() {
     manifest.hooks = vec![HookInfo {
         hook: tack_core::HookName::ToolBefore,
         observe: false,
+        only: None,
     }];
 
     for (harness, name, registers) in [
@@ -88,7 +89,7 @@ fn scripts_carry_the_binary_and_list_tools_from_the_server() {
              const PLUGIN = \"fs\";\n\
              const DESCRIPTION = \"File tools\";\n\
              const HARNESS = \"{name}\";\n\
-             const HOOKS = [{{\"hook\":\"ToolBefore\",\"observe\":false}}];\n"
+             const HOOKS = [{{\"hook\":\"ToolBefore\",\"observe\":false,\"tools\":null}}];\n"
         );
         assert_eq!(script, format!("{header}{CLIENT}{HOOK}{registers}"));
     }
@@ -333,6 +334,7 @@ fn claude_gets_one_quoted_command_hook_per_hook() {
     manifest.hooks = vec![HookInfo {
         hook: tack_core::HookName::ToolBefore,
         observe: false,
+        only: None,
     }];
     let odd = Path::new("/opt/it's/fs");
 
@@ -371,6 +373,7 @@ fn codex_trusts_each_bundled_hook_and_forgets_it_on_remove() {
     manifest.hooks = vec![HookInfo {
         hook: tack_core::HookName::ToolBefore,
         observe: false,
+        only: None,
     }];
     let ok = scratch.codex("ok", "true");
     let config = scratch.0.join("codex-home/config.toml");
@@ -396,6 +399,7 @@ fn an_unreadable_codex_config_is_install_failed() {
     manifest.hooks = vec![HookInfo {
         hook: tack_core::HookName::ToolBefore,
         observe: false,
+        only: None,
     }];
     let ok = scratch.codex("ok", "true");
     let config = scratch.0.join("codex-home/config.toml");
@@ -417,6 +421,7 @@ fn answering(hook: tack_core::HookName) -> HookInfo {
     HookInfo {
         hook,
         observe: false,
+        only: None,
     }
 }
 

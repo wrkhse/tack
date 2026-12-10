@@ -245,6 +245,11 @@ fn answer(hooks: &[HookHandler], hook: HookName, payload: Value, runtime: &Runti
             message: format!("unknown_hook {hook}"),
         };
     };
+    if !handler.reaches(&payload) {
+        return Reply::Verdict {
+            verdict: Verdict::allow(),
+        };
+    }
     match runtime.block_on(handler.call(payload, Cx::new())) {
         Ok(verdict) => Reply::Verdict { verdict },
         Err(error) => Reply::Err {

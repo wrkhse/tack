@@ -9,6 +9,7 @@
 //! call, and is logged either way.
 
 mod command;
+pub mod kinds;
 mod log;
 
 use std::ffi::OsStr;
@@ -16,7 +17,7 @@ use std::io::{self, BufRead, Read, Write};
 
 use serde::Deserialize;
 use serde_json::Value;
-use tack_core::{HookName, Verdict};
+use tack_core::{HookName, ToolKind, Verdict};
 use tack_plugin::{Built, Plugin};
 use tack_plugin_grants::GrantsFile;
 
@@ -110,10 +111,11 @@ fn respond(
         (Harness::Claude | Harness::Codex, None) => None,
         (Harness::Opencode | Harness::Pi, _) => serde_json::from_str::<Event>(input).ok(),
     };
+    let event = event.map(|event| with_kinds(harness, event));
     let found = event.as_ref().and_then(|event| {
         answered
             .iter()
-            .find(|answered| answered.hook == event.hook)
+            .find(|answered| answered.hook == event.hook && reaches(answered, &event.payload))
             .map(|answered| (event, answered.observe))
     });
     let verdict = match found {
@@ -133,6 +135,36 @@ fn respond(
             serde_json::to_string(&verdict).unwrap_or_else(|_| r#"{"verdict":"allow"}"#.to_owned())
         }
     }
+}
+
+/// A tool hook's event with the kinds of its call, which `.only` reads.
+fn with_kinds(harness: Harness, mut event: Event) -> Event {
+    if let Some(fields) = event.payload.as_object_mut() {
+        let tool = fields
+            .get("tool")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let input = fields.get("input").unwrap_or(&Value::Null);
+        let found = kinds::of(harness, tool, input);
+        fields.insert("kinds".to_owned(), serde_json::json!(found));
+    }
+    event
+}
+
+/// Whether a call reaches `answered`: every call does without `.only`.
+fn reaches(answered: &HookInfo, payload: &Value) -> bool {
+    let Some(only) = &answered.only else {
+        return true;
+    };
+    let tool = payload
+        .get("tool")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let found: Vec<ToolKind> = payload
+        .get("kinds")
+        .and_then(|kinds| serde_json::from_value(kinds.clone()).ok())
+        .unwrap_or_default();
+    only.iter().any(|kind| kind.matches(tool, &found))
 }
 
 /// A failing handler denies the call.
