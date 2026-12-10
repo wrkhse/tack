@@ -26,7 +26,7 @@ exclude_re = [
   # perf job runs them on every pull request and fails when a snapshot key goes
   # missing or a number moves, which is what each of these mutants does. wall
   # needs hyperfine and runs only on a developer's machine.
-  'crates/perf/src/main\.rs.*(replace (main|run|check|wall) |in (run|check|wall)$)',
-  'crates/perf/src/measure\.rs.*(replace (memory|rss_run|rss|storage) |in (memory|rss_run|rss|storage)$)',
+  'crates/perf/src/main\.rs.*(replace (main|execute|prepare|print_rss|check|wall|time) |in (execute|check|wall|time)$)',
+  'crates/perf/src/measure\.rs.*(replace (memory|lowest_rss|rss_run|rss|storage|written_by|call_front) |in (memory|lowest_rss|rss_run|rss|storage|written_by)$)',
   'crates/perf/src/lib\.rs.*replace prepare ',
 ]

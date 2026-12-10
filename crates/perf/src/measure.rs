@@ -70,7 +70,7 @@ fn invalid(message: String) -> io::Error {
 }
 
 /// Which process a peak RSS belongs to.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Process {
     /// `filesystem --mcp` with its `tack-exec` and worker: the tree's peak.
     Front,
@@ -91,20 +91,31 @@ const RSS_RUNS: usize = 5;
 pub fn memory(binaries: &Binaries) -> io::Result<Values> {
     let mut values = Values::new();
     for scenario in Scenario::ALL {
-        let processes: &[&str] = if scenario.call().is_some() {
-            &["front", "worker"]
-        } else {
-            &["front"]
-        };
-        for which in processes {
-            let mut lowest = u64::MAX;
-            for _ in 0..RSS_RUNS {
-                lowest = lowest.min(rss_run(binaries, scenario, which)?);
-            }
-            values.insert(format!("{}.{which}.peak_rss_kib", scenario.name()), lowest);
+        for which in processes(scenario) {
+            values.insert(
+                format!("{}.{which}.peak_rss_kib", scenario.name()),
+                lowest_rss(binaries, scenario, which)?,
+            );
         }
     }
     Ok(values)
+}
+
+/// The processes measured for `scenario`: the cold start has no worker.
+fn processes(scenario: Scenario) -> &'static [&'static str] {
+    if scenario.call().is_some() {
+        &["front", "worker"]
+    } else {
+        &["front"]
+    }
+}
+
+fn lowest_rss(binaries: &Binaries, scenario: Scenario, which: &str) -> io::Result<u64> {
+    let mut lowest = u64::MAX;
+    for _ in 0..RSS_RUNS {
+        lowest = lowest.min(rss_run(binaries, scenario, which)?);
+    }
+    Ok(lowest)
 }
 
 fn rss_run(binaries: &Binaries, scenario: Scenario, which: &str) -> io::Result<u64> {
@@ -127,19 +138,25 @@ fn rss_run(binaries: &Binaries, scenario: Scenario, which: &str) -> io::Result<u
 ///
 /// The run failing or its call reporting an error.
 pub fn rss(binaries: &Binaries, scenario: Scenario, process: Process) -> io::Result<u64> {
-    let (command, input) = match process {
-        Process::Front => (binaries.front(), scenario.mcp_input()),
-        Process::Worker => (
-            binaries.worker(),
-            scenario
-                .worker_input()
-                .ok_or_else(|| invalid("no worker for the cold start".to_owned()))?,
-        ),
-    };
-    let reply = run(command, &input)?;
-    succeeded(process, &reply)?;
+    let (command, input) = invocation(binaries, scenario, process)?;
+    succeeded(process, &run(command, &input)?)?;
     let usage = getrusage(UsageWho::RUSAGE_CHILDREN).map_err(io::Error::from)?;
     u64::try_from(usage.max_rss()).map_err(io::Error::other)
+}
+
+/// The command that runs `scenario` in `process`, and what it reads.
+fn invocation(
+    binaries: &Binaries,
+    scenario: Scenario,
+    process: Process,
+) -> io::Result<(Command, String)> {
+    match process {
+        Process::Front => Ok((binaries.front(), scenario.mcp_input())),
+        Process::Worker => scenario
+            .worker_input()
+            .map(|input| (binaries.worker(), input))
+            .ok_or_else(|| invalid("no worker for the cold start".to_owned())),
+    }
 }
 
 fn run(mut command: Command, input: &str) -> io::Result<String> {
@@ -190,29 +207,43 @@ fn succeeded(process: Process, stdout: &str) -> io::Result<()> {
 ///
 /// A run or a file system walk failing.
 pub fn storage(binaries: &Binaries) -> io::Result<Values> {
-    let mut values = Values::new();
-    values.insert(
-        "filesystem.bytes".to_owned(),
-        fs::metadata(&binaries.filesystem)?.len(),
-    );
-    values.insert(
-        "tack_exec.bytes".to_owned(),
-        fs::metadata(&binaries.tack_exec)?.len(),
-    );
-    for scenario in Scenario::ALL
-        .into_iter()
-        .filter(|scenario| scenario.call().is_some())
-    {
-        tack_perf::prepare(binaries)?;
-        let before = entries(Path::new(ROOT), MAX_ENTRIES)?;
-        let reply = run(binaries.front(), &scenario.mcp_input())?;
-        succeeded(Process::Front, &reply)?;
-        let after = entries(Path::new(ROOT), MAX_ENTRIES)?;
-        let (count, bytes) = written(&before, &after)?;
-        values.insert(format!("{}.files_written", scenario.name()), count);
-        values.insert(format!("{}.bytes_written", scenario.name()), bytes);
+    let mut values = sizes(binaries)?;
+    for scenario in Scenario::ALL {
+        if scenario.call().is_some() {
+            let (count, bytes) = written_by(binaries, scenario)?;
+            values.insert(format!("{}.files_written", scenario.name()), count);
+            values.insert(format!("{}.bytes_written", scenario.name()), bytes);
+        }
     }
     Ok(values)
+}
+
+fn sizes(binaries: &Binaries) -> io::Result<Values> {
+    Ok(Values::from([
+        (
+            "filesystem.bytes".to_owned(),
+            fs::metadata(&binaries.filesystem)?.len(),
+        ),
+        (
+            "tack_exec.bytes".to_owned(),
+            fs::metadata(&binaries.tack_exec)?.len(),
+        ),
+    ]))
+}
+
+/// What one call of `scenario` writes in a freshly prepared workspace.
+fn written_by(binaries: &Binaries, scenario: Scenario) -> io::Result<(u64, u64)> {
+    tack_perf::prepare(binaries)?;
+    let before = entries(Path::new(ROOT), MAX_ENTRIES)?;
+    call_front(binaries, scenario)?;
+    written(&before, &entries(Path::new(ROOT), MAX_ENTRIES)?)
+}
+
+fn call_front(binaries: &Binaries, scenario: Scenario) -> io::Result<()> {
+    succeeded(
+        Process::Front,
+        &run(binaries.front(), &scenario.mcp_input())?,
+    )
 }
 
 type Entries = BTreeMap<PathBuf, Entry>;
@@ -350,6 +381,50 @@ mod tests {
         assert_eq!(run(Command::new("cat"), "in\n").expect("cat"), "in\n");
         let failed = run(Command::new("false"), "").expect_err("false");
         assert!(failed.to_string().contains("exited"), "{failed}");
+    }
+
+    #[test]
+    fn the_cold_start_has_no_worker_to_run() {
+        assert_eq!(processes(Scenario::ColdStart), ["front"]);
+        assert_eq!(processes(Scenario::WriteFile), ["front", "worker"]);
+        let binaries = Binaries {
+            filesystem: PathBuf::from("/r/filesystem"),
+            tack_exec: PathBuf::from("/r/tack-exec"),
+        };
+        let (front, input) =
+            invocation(&binaries, Scenario::ColdStart, Process::Front).expect("front");
+        assert_eq!(front.get_program(), binaries.front().get_program());
+        assert_eq!(input, Scenario::ColdStart.mcp_input());
+        let (worker, input) =
+            invocation(&binaries, Scenario::EditFile, Process::Worker).expect("worker");
+        assert_eq!(
+            worker.get_args().collect::<Vec<_>>(),
+            binaries.worker().get_args().collect::<Vec<_>>()
+        );
+        assert_eq!(Some(input), Scenario::EditFile.worker_input());
+        assert!(invocation(&binaries, Scenario::ColdStart, Process::Worker).is_err());
+    }
+
+    #[test]
+    fn sizes_are_the_two_binaries_lengths() {
+        let folder =
+            std::env::temp_dir().join(format!("tack-perf-test-sizes-{}", std::process::id()));
+        fs::create_dir_all(&folder).expect("folder");
+        let binaries = Binaries {
+            filesystem: folder.join("f"),
+            tack_exec: folder.join("t"),
+        };
+        assert!(sizes(&binaries).is_err(), "missing binaries");
+        fs::write(&binaries.filesystem, "abc").expect("f");
+        fs::write(&binaries.tack_exec, "de").expect("t");
+        assert_eq!(
+            sizes(&binaries).expect("sizes"),
+            Values::from([
+                ("filesystem.bytes".to_owned(), 3),
+                ("tack_exec.bytes".to_owned(), 2)
+            ])
+        );
+        fs::remove_dir_all(folder).expect("clean up");
     }
 
     #[test]

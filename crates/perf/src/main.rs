@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use measure::Process;
-use snapshot::{Snapshot, Tolerance};
+use snapshot::{Change, Snapshot, Tolerance, Values};
 use tack_perf::{Binaries, Scenario};
 
 const SNAPSHOTS: [Snapshot; 4] = [
@@ -51,7 +51,7 @@ const SNAPSHOTS: [Snapshot; 4] = [
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
-    match run(&args) {
+    match parse(&args).and_then(|task| execute(&Binaries::release()?, task)) {
         Ok(code) => code,
         Err(error) => {
             eprintln!("tack-perf: {error}");
@@ -60,26 +60,41 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(args: &[OsString]) -> io::Result<ExitCode> {
-    let binaries = Binaries::release()?;
+/// What the command line asks for.
+#[derive(Debug, PartialEq, Eq)]
+enum Task {
+    Check { json: PathBuf, bless: bool },
+    Rss(Scenario, Process),
+    Prepare,
+    Wall,
+}
+
+fn parse(args: &[OsString]) -> io::Result<Task> {
     let words: Vec<&str> = args.iter().filter_map(|arg| arg.to_str()).collect();
     match words.as_slice() {
-        ["check", json] => check(&binaries, Path::new(json), false),
-        ["bless", json] => check(&binaries, Path::new(json), true),
-        ["rss", scenario, which] => {
-            let scenario = parse_scenario(scenario)?;
-            let process = match *which {
-                "front" => Process::Front,
-                "worker" => Process::Worker,
-                other => return Err(usage(&format!("not front or worker: {other}"))),
-            };
-            println!("{}", measure::rss(&binaries, scenario, process)?);
-            Ok(ExitCode::SUCCESS)
-        }
-        ["prepare"] => tack_perf::prepare(&binaries).map(|()| ExitCode::SUCCESS),
-        ["wall"] => wall(&binaries),
+        [verb @ ("check" | "bless"), json] => Ok(Task::Check {
+            json: PathBuf::from(json),
+            bless: *verb == "bless",
+        }),
+        ["rss", scenario, which] => Ok(Task::Rss(parse_scenario(scenario)?, parse_process(which)?)),
+        ["prepare"] => Ok(Task::Prepare),
+        ["wall"] => Ok(Task::Wall),
         _ => Err(usage("tack-perf check|bless <gungraun.json> | wall")),
     }
+}
+
+fn execute(binaries: &Binaries, task: Task) -> io::Result<ExitCode> {
+    match task {
+        Task::Check { json, bless } => check(binaries, &json, bless),
+        Task::Rss(scenario, process) => print_rss(binaries, scenario, process),
+        Task::Prepare => prepare(binaries),
+        Task::Wall => wall(binaries),
+    }
+}
+
+fn prepare(binaries: &Binaries) -> io::Result<ExitCode> {
+    tack_perf::prepare(binaries)?;
+    Ok(ExitCode::SUCCESS)
 }
 
 fn usage(message: &str) -> io::Error {
@@ -93,45 +108,69 @@ fn parse_scenario(name: &str) -> io::Result<Scenario> {
         .ok_or_else(|| usage(&format!("no scenario {name}")))
 }
 
+fn parse_process(which: &str) -> io::Result<Process> {
+    match which {
+        "front" => Ok(Process::Front),
+        "worker" => Ok(Process::Worker),
+        other => Err(usage(&format!("not front or worker: {other}"))),
+    }
+}
+
+fn print_rss(binaries: &Binaries, scenario: Scenario, process: Process) -> io::Result<ExitCode> {
+    println!("{}", measure::rss(binaries, scenario, process)?);
+    Ok(ExitCode::SUCCESS)
+}
+
 /// Measures everything, writes it to `target/perf-snapshots/`, and compares
 /// it with the committed snapshots, or replaces them when `bless`.
 fn check(binaries: &Binaries, json: &Path, bless: bool) -> io::Result<ExitCode> {
+    let measured = measure_all(binaries, json)?;
+    let committed_folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("snapshots");
+    write_all(&measured_folder(binaries), &measured)?;
+    if bless {
+        return write_all(&committed_folder, &measured).map(|()| ExitCode::SUCCESS);
+    }
+    Ok(verdict(&compare_all(&committed_folder, &measured)?))
+}
+
+fn measure_all(binaries: &Binaries, json: &Path) -> io::Result<[Values; 4]> {
     let (cpu, heap) = measure::valgrind(&fs::read_to_string(json)?)?;
-    let measured = [
+    Ok([
         cpu,
         heap,
         measure::memory(binaries)?,
         measure::storage(binaries)?,
-    ];
-    let committed_folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("snapshots");
-    let measured_folder = measured_folder(binaries);
+    ])
+}
 
-    for (snapshot, values) in SNAPSHOTS.iter().zip(&measured) {
-        snapshot.write(&measured_folder, values)?;
+fn write_all(folder: &Path, measured: &[Values; 4]) -> io::Result<()> {
+    for (snapshot, values) in SNAPSHOTS.iter().zip(measured) {
+        snapshot.write(folder, values)?;
     }
-    println!("measured snapshots: {}", measured_folder.display());
-    if bless {
-        for (snapshot, values) in SNAPSHOTS.iter().zip(&measured) {
-            snapshot.write(&committed_folder, values)?;
-            println!("wrote {}", committed_folder.join(snapshot.file).display());
-        }
-        return Ok(ExitCode::SUCCESS);
-    }
+    println!("wrote {}", folder.display());
+    Ok(())
+}
 
+/// Every change from the snapshots in `folder`, printed as it is found.
+fn compare_all(folder: &Path, measured: &[Values; 4]) -> io::Result<Vec<Change>> {
     let mut changes = Vec::new();
-    for (snapshot, values) in SNAPSHOTS.iter().zip(&measured) {
-        for change in snapshot.compare(&snapshot.read(&committed_folder)?, values) {
+    for (snapshot, values) in SNAPSHOTS.iter().zip(measured) {
+        for change in snapshot.compare(&snapshot.read(folder)?, values) {
             println!("{}: {change}", snapshot.file);
             changes.push(change);
         }
     }
-    if !snapshot::passes(&changes) {
-        println!(
-            "a number moved out of tolerance or a key changed: run tack-perf bless and commit crates/perf/snapshots/"
-        );
-        return Ok(ExitCode::FAILURE);
+    Ok(changes)
+}
+
+fn verdict(changes: &[Change]) -> ExitCode {
+    if snapshot::passes(changes) {
+        return ExitCode::SUCCESS;
     }
-    Ok(ExitCode::SUCCESS)
+    println!(
+        "a number moved out of tolerance or a key changed: run tack-perf bless and commit crates/perf/snapshots/"
+    );
+    ExitCode::FAILURE
 }
 
 fn measured_folder(binaries: &Binaries) -> PathBuf {
@@ -149,31 +188,42 @@ fn measured_folder(binaries: &Binaries) -> PathBuf {
 /// prepared workspace each run. Timings on shared machines are noise, so CI
 /// only builds this.
 fn wall(binaries: &Binaries) -> io::Result<ExitCode> {
-    let me = std::env::current_exe()?;
     let inputs = Path::new(tack_perf::ROOT).with_extension("inputs");
     fs::create_dir_all(&inputs)?;
     for scenario in Scenario::ALL {
-        let input = inputs.join(format!("{}.jsonl", scenario.name()));
-        fs::write(&input, scenario.mcp_input())?;
-        let status = Command::new("hyperfine")
-            .args(["--warmup", "3", "--runs", "10", "--shell", "none"])
-            .arg("--command-name")
-            .arg(scenario.name())
-            .arg("--prepare")
-            .arg(format!("{} prepare", me.display()))
-            .arg("--input")
-            .arg(&input)
-            .arg(format!(
-                "env HOME={} {} --mcp",
-                tack_perf::home().display(),
-                binaries.filesystem.display()
-            ))
-            .status()?;
-        if !status.success() {
+        if !time(binaries, scenario, &inputs)? {
             return Ok(ExitCode::FAILURE);
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Times `scenario` with hyperfine; whether hyperfine succeeded.
+fn time(binaries: &Binaries, scenario: Scenario, inputs: &Path) -> io::Result<bool> {
+    let me = std::env::current_exe()?;
+    let input = inputs.join(format!("{}.jsonl", scenario.name()));
+    fs::write(&input, scenario.mcp_input())?;
+    Ok(hyperfine(&me, binaries, scenario, &input)
+        .status()?
+        .success())
+}
+
+fn hyperfine(me: &Path, binaries: &Binaries, scenario: Scenario, input: &Path) -> Command {
+    let mut command = Command::new("hyperfine");
+    command
+        .args(["--warmup", "3", "--runs", "10", "--shell", "none"])
+        .arg("--command-name")
+        .arg(scenario.name())
+        .arg("--prepare")
+        .arg(format!("{} prepare", me.display()))
+        .arg("--input")
+        .arg(input)
+        .arg(format!(
+            "env HOME={} {} --mcp",
+            tack_perf::home().display(),
+            binaries.filesystem.display()
+        ));
+    command
 }
 
 #[cfg(test)]
@@ -186,6 +236,106 @@ mod tests {
             assert_eq!(parse_scenario(scenario.name()).ok(), Some(scenario));
         }
         assert!(parse_scenario("nope").is_err_and(|error| error.to_string() == "no scenario nope"));
+    }
+
+    fn args(words: &[&str]) -> Vec<OsString> {
+        words.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn the_command_line_names_one_task() {
+        assert_eq!(
+            parse(&args(&["check", "g.json"])).ok(),
+            Some(Task::Check {
+                json: PathBuf::from("g.json"),
+                bless: false
+            })
+        );
+        assert_eq!(
+            parse(&args(&["bless", "g.json"])).ok(),
+            Some(Task::Check {
+                json: PathBuf::from("g.json"),
+                bless: true
+            })
+        );
+        assert_eq!(
+            parse(&args(&["rss", "edit_file", "worker"])).ok(),
+            Some(Task::Rss(Scenario::EditFile, Process::Worker))
+        );
+        assert_eq!(
+            parse(&args(&["rss", "cold_start", "front"])).ok(),
+            Some(Task::Rss(Scenario::ColdStart, Process::Front))
+        );
+        assert_eq!(parse(&args(&["prepare"])).ok(), Some(Task::Prepare));
+        assert_eq!(parse(&args(&["wall"])).ok(), Some(Task::Wall));
+        for wrong in [
+            &["rss", "edit_file", "both"][..],
+            &["check"],
+            &["wall", "x"],
+            &[],
+        ] {
+            assert!(parse(&args(wrong)).is_err(), "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn snapshots_are_written_then_compared_by_tolerance() {
+        let folder = std::env::temp_dir().join(format!("tack-perf-main-{}", std::process::id()));
+        let one = |key: &str, value| Values::from([(key.to_owned(), value)]);
+        let measured = [one("i", 100), one("h", 7), one("r", 50), one("s", 9)];
+        write_all(&folder, &measured).expect("write");
+        assert_eq!(compare_all(&folder, &measured).expect("same"), []);
+        assert_eq!(verdict(&[]), ExitCode::SUCCESS);
+
+        let moved = [one("i", 101), one("h", 8), one("r", 50), one("s", 9)];
+        let changes = compare_all(&folder, &moved).expect("moved");
+        assert_eq!(
+            changes.iter().map(Change::allowed).collect::<Vec<_>>(),
+            [true, false]
+        );
+        assert_eq!(verdict(&changes), ExitCode::FAILURE);
+        fs::remove_dir_all(&folder).expect("clean up");
+        assert!(compare_all(&folder, &measured).is_err(), "no snapshots");
+    }
+
+    #[test]
+    fn hyperfine_prepares_and_times_the_front_with_the_scenario_input() {
+        let binaries = Binaries {
+            filesystem: PathBuf::from("/r/filesystem"),
+            tack_exec: PathBuf::from("/r/tack-exec"),
+        };
+        let command = hyperfine(
+            Path::new("/r/tack-perf"),
+            &binaries,
+            Scenario::WriteFile,
+            Path::new("/i.jsonl"),
+        );
+        let args: Vec<_> = command
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(command.get_program(), "hyperfine");
+        assert_eq!(
+            &args[..10],
+            [
+                "--warmup",
+                "3",
+                "--runs",
+                "10",
+                "--shell",
+                "none",
+                "--command-name",
+                "write_file",
+                "--prepare",
+                "/r/tack-perf prepare"
+            ]
+        );
+        assert_eq!(&args[10..12], ["--input", "/i.jsonl"]);
+        assert!(
+            args[12].ends_with(" /r/filesystem --mcp") && args[12].starts_with("env HOME="),
+            "{}",
+            args[12]
+        );
     }
 
     #[test]
