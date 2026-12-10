@@ -31,7 +31,7 @@ pub fn names(harness: Harness, kind: &ToolKind) -> Vec<String> {
         (Harness::Claude, ToolKind::Edit) => &["Edit"],
         (Harness::Claude | Harness::Codex, ToolKind::Shell) => &["Bash"],
         (Harness::Claude, ToolKind::Fetch) => &["WebFetch"],
-        (Harness::Claude, ToolKind::Search) => &["Grep"],
+        (Harness::Claude, ToolKind::Search) => &["Grep", "Glob"],
         (Harness::Codex, ToolKind::Write | ToolKind::Edit) => &["apply_patch"],
         (Harness::Opencode | Harness::Pi, ToolKind::Read) => &["read"],
         (Harness::Pi, ToolKind::Write) => &["write"],
@@ -103,7 +103,7 @@ mod tests {
             (Edit, ["edit,patch", "Edit", "apply_patch", "edit"]),
             (Shell, ["shell", "Bash", "Bash", "bash"]),
             (Fetch, ["webfetch", "WebFetch", "", ""]),
-            (Search, ["grep", "Grep", "", "grep"]),
+            (Search, ["grep", "Grep,Glob", "", "grep"]),
         ];
 
         for (kind, expected) in rows {
