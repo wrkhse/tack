@@ -3,8 +3,7 @@ name: changes
 # Called by the code workflows. code is false only for a pull request whose
 # every changed file is documentation, so docs-only pull requests skip the
 # Rust, conformance and packaging jobs. Skipped jobs satisfy required checks.
-# Markdown under crates/ counts as code: crates/luau includes its README as
-# rustdoc, so doctests read it.
+# Markdown under crates/ counts as code, since rustdoc may include it.
 
 on:
   workflow_call:

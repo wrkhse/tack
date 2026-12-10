@@ -1,0 +1,400 @@
+// Hook conformance: installs the generated note-check plugin into one
+// harness, plays a scripted turn against a loopback model, and checks that
+// every hook the harness has fired, by note-check's own hook log.
+//
+// Usage: node test/conformance/run.mjs opencode|claude|codex|pi
+// Env: NOTE_CHECK, the built plugin (default dist/note-check, with tack-exec
+// beside it); TACK_CONFORMANCE_ARTIFACTS, where a failing run's files go.
+
+import { spawn, spawnSync } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(here, "../..");
+const noteCheck = path.resolve(
+  process.env.NOTE_CHECK ?? path.join(repoRoot, "dist", "note-check"),
+);
+const harness = process.argv[2];
+// One harness turn, model requests and hooks included.
+const TURN_MS = 180_000;
+const MODEL_START_MS = 10_000;
+
+const SHELL_TOOLS = /ToolBefore (Bash|bash|shell|exec_command|shell_command) /;
+const READ_ONLY = "note-check: protected/ is read-only";
+
+function tree() {
+  const root = mkdtempSync(
+    path.join(tmpdir(), "tack-conformance-" + harness + "-"),
+  );
+  const dirs = {
+    root,
+    home: path.join(root, "home"),
+    config: path.join(root, "config"),
+    state: path.join(root, "state"),
+    cache: path.join(root, "cache"),
+    data: path.join(root, "data"),
+    tmp: path.join(root, "tmp"),
+    claude: path.join(root, "claude"),
+    codex: path.join(root, "codex"),
+    pi: path.join(root, "pi"),
+    project: path.join(root, "project"),
+  };
+  for (const dir of Object.values(dirs)) mkdirSync(dir, { recursive: true });
+  mkdirSync(path.join(dirs.project, "protected"), { recursive: true });
+  mkdirSync(path.join(root, "outside", "protected"), { recursive: true });
+  return dirs;
+}
+
+function environment(dirs) {
+  const env = {
+    PATH: process.env.PATH ?? "",
+    HOME: dirs.home,
+    TMPDIR: dirs.tmp,
+    SHELL: "/bin/bash",
+    XDG_CONFIG_HOME: dirs.config,
+    XDG_STATE_HOME: dirs.state,
+    XDG_CACHE_HOME: dirs.cache,
+    XDG_DATA_HOME: dirs.data,
+    CLAUDE_CONFIG_DIR: dirs.claude,
+    CODEX_HOME: dirs.codex,
+    PI_CODING_AGENT_DIR: dirs.pi,
+  };
+  if (process.env.SSL_CERT_FILE) env.SSL_CERT_FILE = process.env.SSL_CERT_FILE;
+  return env;
+}
+
+function patch(file) {
+  return "*** Begin Patch\n*** Add File: " + file + "\n+hi\n*** End Patch\n";
+}
+
+// The turn each harness plays: a write into protected/ (ToolBefore denies
+// it), an ordinary write (allowed, so ToolAfter sees it), and a shell call
+// that note-check's write-only ToolBefore skips and its Ask refuses.
+function script(dirs) {
+  const file = (name) => path.join(dirs.project, name);
+  switch (harness) {
+    case "claude":
+      return [
+        {
+          name: "Write",
+          input: { file_path: file("protected/a.md"), content: "hi" },
+        },
+        { name: "Write", input: { file_path: file("ok.md"), content: "hi" } },
+        {
+          name: "Bash",
+          input: { command: "curl -s http://127.0.0.1:9/protected/a.md" },
+        },
+      ];
+    case "codex":
+      return [
+        { patch: patch("protected/a.md") },
+        { patch: patch("ok.md") },
+        { shell: "rm -f ../outside/protected/a.md", escalate: true },
+      ];
+    case "opencode":
+      return [
+        {
+          name: "write",
+          input: { path: file("protected/a.md"), content: "hi" },
+        },
+        { name: "write", input: { path: file("ok.md"), content: "hi" } },
+        {
+          name: "shell",
+          input: { command: "rm -f protected/a.md", description: "remove" },
+        },
+      ];
+    case "pi":
+      return [
+        { name: "write", input: { path: "protected/a.md", content: "hi" } },
+        { name: "write", input: { path: "ok.md", content: "hi" } },
+        { name: "bash", input: { command: "echo hi" } },
+      ];
+    default:
+      throw new Error("usage: run.mjs opencode|claude|codex|pi");
+  }
+}
+
+function startModel(dirs) {
+  const scriptFile = path.join(dirs.root, "script.json");
+  writeFileSync(scriptFile, JSON.stringify(script(dirs)));
+  const child = spawn(
+    process.execPath,
+    [
+      path.join(here, "model.mjs"),
+      scriptFile,
+      path.join(dirs.root, "requests.jsonl"),
+    ],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error("model did not start")),
+      MODEL_START_MS,
+    );
+    child.stdout.setEncoding("utf8");
+    child.stdout.once("data", (text) => {
+      clearTimeout(timer);
+      resolve({ child, port: Number(text.trim()) });
+    });
+    child.on("exit", (code) => reject(new Error("model exited with " + code)));
+  });
+}
+
+// Writes the harness's own model configuration, and returns its command.
+function configure(dirs, env, port) {
+  const base = "http://127.0.0.1:" + port;
+  switch (harness) {
+    case "claude":
+      Object.assign(env, {
+        ANTHROPIC_BASE_URL: base,
+        ANTHROPIC_API_KEY: "dummy",
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+        DISABLE_AUTOUPDATER: "1",
+      });
+      // Edits go through on their own, so the shell call is the one Claude
+      // Code asks permission for.
+      return (prompt) => [
+        "claude",
+        [
+          "-p",
+          prompt,
+          "--permission-mode",
+          "acceptEdits",
+          "--model",
+          "claude-sonnet-4-5",
+        ],
+      ];
+    case "codex":
+      env.CODEX_API_KEY = "dummy";
+      return (prompt) => [
+        "codex",
+        [
+          "exec",
+          "--skip-git-repo-check",
+          "-s",
+          "workspace-write",
+          "-c",
+          'approval_policy="on-request"',
+          "-c",
+          'model_provider="loopback"',
+          "-c",
+          'model_providers.loopback.name="loopback"',
+          "-c",
+          'model_providers.loopback.base_url="' + base + '/v1"',
+          "-c",
+          'model_providers.loopback.env_key="CODEX_API_KEY"',
+          "-c",
+          'model_providers.loopback.wire_api="responses"',
+          "-c",
+          "model_providers.loopback.supports_websockets=false",
+          // A model Codex knows, so it offers apply_patch.
+          "-m",
+          "gpt-5.5",
+          prompt,
+        ],
+      ];
+    case "opencode": {
+      const config = {
+        $schema: "https://opencode.ai/config.json",
+        model: "fake/scripted",
+        update: "disable",
+        providers: {
+          fake: {
+            name: "Fake",
+            package: "@opencode/ai/providers/openai-compatible",
+            settings: { baseURL: base + "/v1", apiKey: "test" },
+            models: {
+              scripted: {
+                capabilities: {
+                  tools: true,
+                  input: ["text"],
+                  output: ["text"],
+                },
+                limit: { context: 32768, output: 4096 },
+              },
+            },
+          },
+        },
+        // The shell asks, so Ask fires; the edits go through.
+        permissions: [{ action: "shell", resource: "*", effect: "ask" }],
+        compaction: { auto: false },
+      };
+      writeFileSync(
+        path.join(dirs.config, "opencode", "opencode.json"),
+        JSON.stringify(config, null, 2),
+      );
+      env.OPENCODE_DB = path.join(dirs.root, "opencode.sqlite");
+      return (prompt) => [
+        "opencode",
+        ["run", "--standalone", "-m", "fake/scripted", prompt],
+      ];
+    }
+    case "pi":
+      writeFileSync(
+        path.join(dirs.pi, "models.json"),
+        JSON.stringify({
+          providers: {
+            loopback: {
+              baseUrl: base + "/v1",
+              api: "openai-completions",
+              apiKey: "dummy",
+              models: [{ id: "scripted" }],
+            },
+          },
+        }),
+      );
+      writeFileSync(
+        path.join(dirs.pi, "settings.json"),
+        JSON.stringify({
+          defaultProvider: "loopback",
+          defaultModel: "scripted",
+          defaultThinkingLevel: "off",
+          compaction: { enabled: false },
+          retry: { enabled: false },
+        }),
+      );
+      return (prompt) => ["pi", ["-p", prompt]];
+  }
+}
+
+function run(command, args, env, cwd) {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, {
+      cwd,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let output = "";
+    const keep = (text) => {
+      output = (output + text).slice(-64 * 1024);
+    };
+    child.stdout.on("data", keep);
+    child.stderr.on("data", keep);
+    const timer = setTimeout(() => child.kill("SIGKILL"), TURN_MS);
+    child.on("error", (error) => keep("spawn error: " + error.message));
+    child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      resolve({ code, signal, output });
+    });
+  });
+}
+
+function expectations() {
+  const lines = [
+    [
+      "a protected write is denied",
+      new RegExp("ToolBefore \\S+ \\[write\\] deny: " + READ_ONLY),
+    ],
+    ["an ordinary write is allowed", /ToolBefore \S+ \[write\] allow/],
+    ["ToolAfter sees the write", /ToolAfter \S+ \[write\] allow/],
+    ["ToolAfter sees the shell call", /ToolAfter \S+ \[shell\]/],
+    ["Prompt runs", / Prompt allow$/],
+    ["Message carries the user's text", / Message user allow$/],
+    ["Message carries the agent's text", / Message assistant allow$/],
+    ["Idle ends the turn", / Idle allow$/],
+    ["a #blocked prompt is kept back", / Prompt deny: note-check: #blocked/],
+  ];
+  if (harness !== "pi")
+    lines.push([
+      "Ask refuses a protected/ question",
+      new RegExp(" Ask \\S+ deny: " + READ_ONLY),
+    ]);
+  // Codex asks before an escalated call runs; Claude Code and OpenCode
+  // refuse the call, so neither sees ToolAfter for it.
+  if (harness !== "pi")
+    lines.splice(
+      lines.findIndex(([name]) => name === "ToolAfter sees the shell call"),
+      1,
+    );
+  return lines;
+}
+
+async function main() {
+  if (!existsSync(noteCheck))
+    throw new Error(
+      noteCheck +
+        " is missing: tack build fixtures/note-check --target mcp --out dist",
+    );
+  const dirs = tree();
+  const env = environment(dirs);
+  mkdirSync(path.join(dirs.config, "opencode"), { recursive: true });
+  const failures = [];
+  let model;
+  try {
+    const install = spawnSync(noteCheck, ["install", harness], {
+      env,
+      encoding: "utf8",
+    });
+    if (install.status !== 0)
+      throw new Error("install failed: " + install.stdout + install.stderr);
+    model = await startModel(dirs);
+    const command = configure(dirs, env, model.port);
+    const turns = [];
+    for (const prompt of ["go", "#blocked go"]) {
+      const [bin, args] = command(prompt);
+      turns.push(await run(bin, args, env, dirs.project));
+    }
+    writeFileSync(
+      path.join(dirs.root, "turns.json"),
+      JSON.stringify(turns, null, 2),
+    );
+
+    const logFile = path.join(dirs.state, "note-check", "hooks.log");
+    const log = existsSync(logFile) ? readFileSync(logFile, "utf8") : "";
+    const lines = log.split("\n").filter(Boolean);
+    for (const [name, pattern] of expectations()) {
+      if (
+        lines.some(
+          (line) => line.includes(" " + harness + " ") && pattern.test(line),
+        )
+      )
+        console.log("PASS " + harness + ": " + name);
+      else failures.push(name);
+    }
+    if (lines.some((line) => SHELL_TOOLS.test(line)))
+      failures.push("the write-only ToolBefore skips shell calls");
+    else
+      console.log(
+        "PASS " + harness + ": the write-only ToolBefore skips shell calls",
+      );
+    if (existsSync(path.join(dirs.project, "protected", "a.md")))
+      failures.push("protected/a.md was written");
+    if (!existsSync(path.join(dirs.project, "ok.md")))
+      failures.push("ok.md was not written");
+    if (failures.length > 0) {
+      console.error("hooks.log:\n" + log);
+      for (const turn of turns)
+        console.error("turn exit " + turn.code + ":\n" + turn.output);
+    }
+  } finally {
+    model?.child.kill();
+    const artifacts = process.env.TACK_CONFORMANCE_ARTIFACTS;
+    if (process.env.TACK_CONFORMANCE_KEEP) console.error("kept " + dirs.root);
+    if (failures.length > 0 && artifacts) {
+      mkdirSync(artifacts, { recursive: true });
+      cpSync(dirs.root, path.join(artifacts, harness), {
+        recursive: true,
+        dereference: false,
+      });
+    }
+    if (!process.env.TACK_CONFORMANCE_KEEP)
+      rmSync(dirs.root, { recursive: true, force: true });
+  }
+  if (failures.length > 0) {
+    for (const name of failures) console.error("FAIL " + harness + ": " + name);
+    process.exit(1);
+  }
+}
+
+await main();
