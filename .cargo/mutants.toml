@@ -19,9 +19,6 @@ exclude_re = [
   # so the CI e2e jobs, which run the built binaries in a real environment, are
   # their coverage.
   'crates/bin/build/src/main\.rs.*replace main with \(\)',
-  'crates/hook/src/main\.rs.*replace main with \(\)',
-  'crates/hook/src/locate\.rs.*replace state_dir ->',
-  'crates/hook/src/locate\.rs.*replace daemon_bin ->',
   # tack-perf's entry points spawn the release binaries under measurement. The
   # perf job runs them on every pull request and fails when a snapshot key goes
   # missing or a number moves, which is what each of these mutants does. wall
