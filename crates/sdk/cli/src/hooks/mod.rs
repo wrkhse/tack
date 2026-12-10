@@ -100,7 +100,7 @@ pub fn lacking(hook: HookName) -> Vec<Harness> {
         .into_iter()
         .filter(|&harness| match harness {
             Harness::Claude | Harness::Codex => event_names(hook).is_empty(),
-            Harness::Pi => hook == HookName::Ask,
+            Harness::Pi => matches!(hook, HookName::Ask | HookName::ToolList | HookName::Models),
             Harness::Opencode => false,
         })
         .collect()

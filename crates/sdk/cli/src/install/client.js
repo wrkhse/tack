@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 // The plugin's worker gives up after 60 s; a request waits a little longer.
 const DEADLINE_MS = 75_000;
