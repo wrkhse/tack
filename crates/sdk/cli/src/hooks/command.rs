@@ -70,8 +70,7 @@ fn message(input: Received) -> Option<Value> {
 
 /// `verdict` on `hook` as `harness`'s command hook output. An allow is
 /// empty: the harness goes on as it would without the hook. So is a verdict
-/// the event cannot take: neither harness rewrites a prompt, and `Message`
-/// and `Idle` are only seen.
+/// the event cannot take: `Message` and `Idle` are only seen.
 pub fn answer(harness: Harness, hook: HookName, verdict: &Verdict) -> String {
     let output = match (hook, verdict) {
         (HookName::ToolBefore, Verdict::Deny { reason }) => specific(

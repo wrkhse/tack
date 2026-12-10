@@ -1492,14 +1492,14 @@ Rebuilding them needs hooks beyond tool calls. Each is a hook in the core
 registry, and each native plugin maps it to its harness's own event or says
 it has none.
 
-| Hook       | Fires when                                 | Verdicts          |
-| ---------- | ------------------------------------------ | ----------------- |
-| `ToolList` | the harness builds the tools an agent sees | rewrite           |
-| `Models`   | the harness builds its model catalog       | rewrite           |
-| `Prompt`   | a user message is about to be sent         | annotate, rewrite |
-| `Idle`     | a session finishes a turn                  | annotate          |
-| `Ask`      | the harness asks the user a question       | allow, deny       |
-| `Message`  | a user or agent message is complete        | none: observed    |
+| Hook       | Fires when                                 | Verdicts       |
+| ---------- | ------------------------------------------ | -------------- |
+| `ToolList` | the harness builds the tools an agent sees | rewrite        |
+| `Models`   | the harness builds its model catalog       | rewrite        |
+| `Prompt`   | a user message is about to be sent         | allow, deny    |
+| `Idle`     | a session finishes a turn                  | annotate       |
+| `Ask`      | the harness asks the user a question       | allow, deny    |
+| `Message`  | a user or agent message is complete        | none: observed |
 
 `opencode-history` keeps its own store from the hooks every native plugin carries.
 It handles `Message` for what was said and `ToolAfter` for what was done, and

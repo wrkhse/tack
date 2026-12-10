@@ -12,7 +12,8 @@ use serde::Serialize;
 
 pub use grants::{GrantRule, Grants, MAX_FOLDERS, MAX_PATH_BYTES};
 pub use hook::{
-    Ask, Hook, HookName, Idle, Message, Prompt, Role, ToolAfter, ToolBefore, ToolKind, Verdict,
+    Ask, Gate, Hook, HookName, Idle, Message, Prompt, Role, ToolAfter, ToolBefore, ToolKind,
+    Verdict,
 };
 pub use isolation::{Isolation, IsolationError};
 

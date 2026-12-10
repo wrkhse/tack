@@ -443,15 +443,6 @@ fn a_denied_prompt_is_blocked_and_a_denied_question_refused() {
 
 #[test]
 fn verdicts_an_event_cannot_take_leave_it_as_it_was() {
-    let rewrite = Verdict::Rewrite {
-        hook: HookName::Prompt,
-        payload: json!({ "text": "other" }),
-    };
-
-    assert_eq!(
-        command::answer(Harness::Claude, HookName::Prompt, &rewrite),
-        ""
-    );
     assert_eq!(
         command::answer(Harness::Codex, HookName::Idle, &Verdict::deny("no")),
         ""
