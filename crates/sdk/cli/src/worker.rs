@@ -50,31 +50,39 @@ enum Reply {
 }
 
 /// The front's half: starts a worker for each call, confined to the part of
-/// the grants its tool's needs name. A hook's worker gets no grants.
+/// the grants its tool's or hook's needs name.
 pub struct Front {
     isolation: Box<dyn Isolation>,
     /// The grants each tool's worker gets, by tool name.
     grants: HashMap<&'static str, Grants>,
-    /// What a hook's worker gets: nothing.
-    none: Grants,
+    /// The grants each hook's worker gets, by hook.
+    hooks: HashMap<HookName, Grants>,
     workers: Semaphore,
 }
 
 impl Front {
-    pub fn new(isolation: Box<dyn Isolation>, grants: &Grants, tools: &[Tool]) -> Self {
+    pub fn new(
+        isolation: Box<dyn Isolation>,
+        grants: &Grants,
+        tools: &[Tool],
+        hooks: &[HookHandler],
+    ) -> Self {
         Self {
             isolation,
             grants: tools
                 .iter()
                 .map(|tool| (tool.name(), grants.narrowed(tool.required())))
                 .collect(),
-            none: grants.narrowed(&[]),
+            hooks: hooks
+                .iter()
+                .map(|handler| (handler.hook(), grants.narrowed(handler.required())))
+                .collect(),
             workers: Semaphore::new(MAX_WORKERS),
         }
     }
 
     pub fn forward(isolation: Box<dyn Isolation>, grants: &Grants, tools: &[Tool]) -> Forward {
-        let front = Arc::new(Self::new(isolation, grants, tools));
+        let front = Arc::new(Self::new(isolation, grants, tools, &[]));
 
         Arc::new(move |tool, args| {
             let front = Arc::clone(&front);
@@ -99,15 +107,21 @@ impl Front {
         }
     }
 
-    /// Runs `hook`'s handler with `payload` in a worker with no grants.
+    /// Runs `hook`'s handler with `payload` in a worker confined to the
+    /// part of the grants its needs name.
     ///
     /// # Errors
     ///
-    /// The worker's error, or the handler's deny, by code.
+    /// `unknown_hook` for a hook the plugin does not answer, the worker's
+    /// error, or the handler's deny, by code.
     pub async fn hook(&self, hook: HookName, payload: Value) -> Result<Verdict, incur::Error> {
+        let grants = self
+            .hooks
+            .get(&hook)
+            .ok_or_else(|| incur::Error::new("unknown_hook", format!("unknown_hook {hook}")))?;
         let request = Request::Hook { hook, payload };
 
-        match self.send(&self.none, &request).await? {
+        match self.send(grants, &request).await? {
             Reply::Verdict { verdict } => Ok(verdict),
             Reply::Ok { .. } => Err(failed(&"a hook replied without a verdict")),
             Reply::Err { code, message } => Err(incur::Error::new(code, message)),

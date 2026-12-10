@@ -20,6 +20,7 @@ members = [
   "fixtures/note-check",
   "fixtures/codemode-only",
   "fixtures/openai-context-limit",
+  "fixtures/pdf-ocr",
   "crates/extensions/sandbox",
   "crates/bin/exec",
   "crates/perf",

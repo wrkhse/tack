@@ -34,7 +34,7 @@ pub struct Policy {
     pub grants: Grants,
     /// The network the worker may reach.
     pub network: Network,
-    /// The worker binary, the one file outside the grants it may execute.
+    /// The worker binary, which runs beside the granted programs.
     pub executable: PathBuf,
 }
 
@@ -42,9 +42,9 @@ impl Policy {
     /// Builds the sandbox capabilities the policy describes.
     ///
     /// Every path must be absolute. A write grant is read and write: a folder
-    /// a worker may change is one it may read. The executable is granted read,
-    /// which nono's backends turn into execute. The macOS DNS resolver is
-    /// always blocked.
+    /// a worker may change is one it may read. The executable and each granted
+    /// program are granted read, which nono's backends turn into execute.
+    /// The macOS DNS resolver is always blocked.
     ///
     /// On Linux, an ELF64 executable's `PT_INTERP` names a dynamic loader; it
     /// and its Debian-style multiarch library folders are granted read (see
@@ -80,18 +80,8 @@ impl Policy {
                 })?;
         }
 
-        let path = &self.executable;
-        require_absolute(path)?;
-        caps =
-            caps.allow_file(path, AccessMode::Read)
-                .map_err(|source| PolicyError::Executable {
-                    path: path.clone(),
-                    source,
-                })?;
-
-        #[cfg(target_os = "linux")]
-        {
-            caps = crate::loader::grant_paths(caps, path)?;
+        for path in std::iter::once(&self.executable).chain(self.grants.exec()) {
+            caps = allow_program(caps, path)?;
         }
 
         let caps = match self.network {
@@ -100,6 +90,23 @@ impl Policy {
 
         Ok(caps.block_dns())
     }
+}
+
+/// `caps` with `path` granted read, which nono's backends turn into
+/// execute, and on Linux its dynamic loader too.
+fn allow_program(caps: CapabilitySet, path: &PathBuf) -> Result<CapabilitySet, PolicyError> {
+    require_absolute(path)?;
+    let caps =
+        caps.allow_file(path, AccessMode::Read)
+            .map_err(|source| PolicyError::Executable {
+                path: path.clone(),
+                source,
+            })?;
+
+    #[cfg(target_os = "linux")]
+    let caps = crate::loader::grant_paths(caps, path)?;
+
+    Ok(caps)
 }
 
 /// The path a caller is likely to use for `path`: `/var/x` for
@@ -292,8 +299,12 @@ mod tests {
 
     fn policy(read: Vec<PathBuf>, write: Vec<PathBuf>, network: Network) -> Policy {
         Policy {
-            grants: Grants::new(read.into_iter().collect(), write.into_iter().collect())
-                .expect("valid grants"),
+            grants: Grants::new(
+                read.into_iter().collect(),
+                write.into_iter().collect(),
+                std::collections::BTreeSet::new(),
+            )
+            .expect("valid grants"),
             network,
             executable: PathBuf::from("/bin/sh"),
         }
@@ -410,7 +421,12 @@ mod tests {
         let json = r#"{"grants":{"read":["/r"],"write":["/w"]},"network":"blocked","executable":"/bin/sh"}"#;
         let decoded: Option<Policy> = serde_json::from_str(json).ok();
         let expected = Policy {
-            grants: Grants::new(["/r".into()].into(), ["/w".into()].into()).expect("valid grants"),
+            grants: Grants::new(
+                ["/r".into()].into(),
+                ["/w".into()].into(),
+                std::collections::BTreeSet::new(),
+            )
+            .expect("valid grants"),
             network: Network::Blocked,
             executable: "/bin/sh".into(),
         };

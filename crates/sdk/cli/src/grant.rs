@@ -9,36 +9,40 @@ struct Options {
     read: Option<Vec<String>>,
     /// A folder to grant for reading and writing; repeat for more.
     write: Option<Vec<String>>,
-    /// Take away the folders given with --read and --write.
+    /// A program to grant to run; repeat for more.
+    exec: Option<Vec<String>>,
+    /// Take away the folders and programs given with --read, --write and
+    /// --exec.
     #[serde(default)]
     remove: bool,
 }
 
-/// One granted folder, as `grant` lists it.
+/// One granted folder or program, as `grant` lists it.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 struct Row {
     need: &'static str,
-    folder: String,
+    path: String,
 }
 
-/// `grant` lists the grants; `--read` and `--write` add folders first, and
-/// with `--remove` take them away.
+/// `grant` lists the grants; `--read`, `--write` and `--exec` add folders
+/// and programs first, and with `--remove` take them away.
 pub fn command(file: GrantsFile) -> Command {
     Command::new()
         .description(
-            "List granted folders; --read and --write grant more, --remove takes them away",
+            "List granted folders and programs; --read, --write and --exec grant more, --remove takes them away",
         )
         .mcp(false)
         .run(
             move |c: Context<(), Options>| -> Result<Vec<Row>, incur::Error> {
                 let read = c.options.read.unwrap_or_default();
                 let write = c.options.write.unwrap_or_default();
-                let grants = if read.is_empty() && write.is_empty() {
+                let exec = c.options.exec.unwrap_or_default();
+                let grants = if read.is_empty() && write.is_empty() && exec.is_empty() {
                     file.load()
                 } else if c.options.remove {
-                    file.take(&read, &write)
+                    file.take(&read, &write, &exec)
                 } else {
-                    file.give(&read, &write)
+                    file.give(&read, &write, &exec)
                 };
 
                 grants
@@ -51,11 +55,13 @@ pub fn command(file: GrantsFile) -> Command {
 fn rows(grants: &Grants) -> Vec<Row> {
     let read = grants.read().iter().map(|folder| ("FsRead", folder));
     let write = grants.write().iter().map(|folder| ("FsWrite", folder));
+    let exec = grants.exec().iter().map(|program| ("Exec", program));
 
     read.chain(write)
-        .map(|(need, folder)| Row {
+        .chain(exec)
+        .map(|(need, path)| Row {
             need,
-            folder: folder.display().to_string(),
+            path: path.display().to_string(),
         })
         .collect()
 }
