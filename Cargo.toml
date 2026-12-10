@@ -18,6 +18,8 @@ members = [
   "crates/tack",
   "fixtures/filesystem",
   "fixtures/note-check",
+  "fixtures/codemode-only",
+  "fixtures/openai-context-limit",
   "crates/extensions/sandbox",
   "crates/bin/exec",
   "crates/perf",

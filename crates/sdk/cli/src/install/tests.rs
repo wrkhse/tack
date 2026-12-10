@@ -498,3 +498,90 @@ fn a_matcher_matches_exactly_the_tools_with_regex_characters_escaped() {
         r"^(mcp__a\.b|Read)$"
     );
 }
+
+/// The generated `OpenCode` plugin answering `ToolList` and `Models` from
+/// `fake-mcp.js` in hook mode `hook`, with a 300 ms transform deadline.
+fn transforms(hook: &str) -> Option<Value> {
+    let node = std::env::var_os("PATH")
+        .iter()
+        .flat_map(std::env::split_paths)
+        .map(|folder| folder.join("node"))
+        .find(|node| node.is_file());
+    let Some(node) = node else {
+        assert!(
+            std::env::var_os("TACK_REQUIRE_NODE").is_none(),
+            "TACK_REQUIRE_NODE is set but node is not on PATH"
+        );
+        eprintln!("node is not on PATH: the transforms' test is skipped");
+        return None;
+    };
+    let scratch = Scratch::new(&format!("transforms-{hook}"));
+    let fake = scratch.0.join("fake-mcp");
+    fs::write(&fake, include_str!("../../tests/js/fake-mcp.js")).expect("fake");
+    fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).expect("chmod");
+    let mut manifest = scratch.manifest(None, None);
+    manifest.hooks = [tack_core::HookName::ToolList, tack_core::HookName::Models]
+        .into_iter()
+        .map(|hook| HookInfo {
+            hook,
+            observe: false,
+            only: None,
+        })
+        .collect();
+    let plan = Plan::new(&manifest, &fake, Harness::Opencode, OsStr::new("codex"));
+    let script = plan.script("opencode", OPENCODE).expect("script").replace(
+        "const TRANSFORM_DEADLINE_MS = 10_000;",
+        "const TRANSFORM_DEADLINE_MS = 300;",
+    );
+    fs::write(scratch.0.join("plugin.mjs"), script).expect("plugin");
+    let driver = scratch.0.join("transforms.mjs");
+    fs::write(&driver, include_str!("../../tests/js/transforms.mjs")).expect("driver");
+
+    let out = std::process::Command::new(node)
+        .arg(&driver)
+        .env("FAKE_MODE", "ok")
+        .env("FAKE_HOOK", hook)
+        .output()
+        .expect("node runs");
+
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    Some(serde_json::from_slice(&out.stdout).expect("JSON"))
+}
+
+#[test]
+fn opencode_applies_a_tool_list_and_models_rewrite_on_each_replay() {
+    let Some(found) = transforms("rewrite") else {
+        return;
+    };
+
+    assert_eq!(
+        found,
+        json!({
+            "tools": [{ "id": "keep", "options": { "codemode": true, "permission": "p" } }],
+            "models": [{
+                "providerID": "openai",
+                "id": "m",
+                "limit": { "context": 1000, "input": 900, "output": 10 },
+            }],
+            "error": null,
+        })
+    );
+}
+
+#[test]
+fn a_transform_hook_past_its_deadline_is_a_named_error() {
+    let Some(found) = transforms("slow") else {
+        return;
+    };
+
+    assert_eq!(found["error"]["name"], "HookTimeout");
+    assert_eq!(
+        found["error"]["message"],
+        "fs: hook ToolList gave no verdict within 0.3s"
+    );
+    assert_eq!(found["tools"].as_array().map(Vec::len), Some(2));
+}
