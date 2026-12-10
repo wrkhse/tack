@@ -13,13 +13,13 @@
 
 use std::fmt;
 
+use crate::wire::{
+    Content, HookKind, Meta as WireMeta, Outcome, PROTOCOL_VERSION, Reply, ReplyError, Request,
+    ToolCall, hook_kind,
+};
 use barn_stall::{
     Content as StallContent, FRAMED_VERSION, Meta as StallMeta, Outcome as StallOutcome,
     Reply as StallReply, Request as StallRequest, ToolCall as StallToolCall,
-};
-use tack_protocol::wire::{
-    Content, HookKind, Meta as WireMeta, Outcome, PROTOCOL_VERSION, Reply, ReplyError, Request,
-    ToolCall, hook_kind,
 };
 
 /// A frame the two contracts cannot express for each other.

@@ -20,7 +20,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
-use tack_protocol::wire::{
+use tack_daemon::wire::{
     Content, PROTOCOL_VERSION, Reply, ReplyError, Request, encode_line, read_line,
 };
 
