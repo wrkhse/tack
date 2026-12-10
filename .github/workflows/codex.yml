@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      CODEX_VERSION: "0.172.0"
+      CODEX_VERSION: "0.175.0"
     steps:
       # No API key: the model is a loopback stand-in started by run.mjs.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,48 +67,23 @@ jobs:
 
           cargo build --workspace --bins --locked
           echo "$GITHUB_WORKSPACE/target/debug" >> "$GITHUB_PATH"
-      - name: Build barn at the pinned rev
-        run: .github/scripts/install-barn.sh debug
-      # tack build writes hook trust into Codex's user config, so the build
-      # gets its own throwaway CODEX_HOME, never the runner's.
-      - name: Build the adapter
-        run: |
-          set -euo pipefail
-
-          export CODEX_HOME="$RUNNER_TEMP/codex-build-home"
-          mkdir -p "$CODEX_HOME"
-          chmod 700 "$CODEX_HOME"
-          tack build fixtures/safe-push --out dist --target codex
-      - name: Adapter Node tests
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-
-          tests=(adapters/codex/*.test.mjs)
-          if [ "${#tests[@]}" -eq 0 ]; then
-            echo "no adapter Node tests in adapters/codex"
-          fi
-          for test in "${tests[@]}"; do
-            node "$test"
-          done
-
-      # A network namespace with loopback alone: the run cannot reach anything
-      # but the stand-in, and run.mjs checks that before and after the cases.
+      - run: tack build fixtures/note-check --target mcp --out dist
+      # Every hook Codex has, fired by a scripted turn against a loopback
+      # model, read back from note-check's hook log. A network namespace with
+      # loopback alone: the run reaches nothing but the stand-in.
       - name: Codex conformance
         env:
-          TACK_CODEX_ARTIFACTS: ${{ runner.temp }}/codex-artifacts
-          TACK_CODEX_OFFLINE: "1"
+          TACK_CONFORMANCE_ARTIFACTS: ${{ runner.temp }}/codex-artifacts
         run: |
           set -euo pipefail
 
-          mkdir -p "$TACK_CODEX_ARTIFACTS"
+          mkdir -p "$TACK_CONFORMANCE_ARTIFACTS"
           sudo --preserve-env env "PATH=$PATH" RUN_UID="$(id -u)" RUN_GID="$(id -g)" \
             unshare --net -- /bin/sh -c '
               set -eu
               ip link set lo up
-              ip -o link show
               exec setpriv --reuid="$RUN_UID" --regid="$RUN_GID" --init-groups \
-                node test/codex/run.mjs
+                node test/conformance/run.mjs codex
             '
 
       - if: failure()

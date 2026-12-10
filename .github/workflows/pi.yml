@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      PI_VERSION: "1.6.0"
+      PI_VERSION: "1.8.0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,14 +63,12 @@ jobs:
 
           cargo build --workspace --bins --locked
           echo "$GITHUB_WORKSPACE/target/debug" >> "$GITHUB_PATH"
-      - name: Build barn at the pinned rev
-        run: .github/scripts/install-barn.sh debug
-      - run: tack build fixtures/safe-push --out dist --target pi
-      - run: node adapters/pi/extension.test.mjs
-      # The runner supplies a dummy key and a fresh loopback model for each case.
-      - run: node test/pi/run.mjs
+      - run: tack build fixtures/note-check --target mcp --out dist
+      # Every hook pi has, fired by a scripted turn of the real harness
+      # against a loopback model, read back from note-check's hook log.
+      - run: node test/conformance/run.mjs pi
         env:
-          TACK_PI_ARTIFACTS: ${{ runner.temp }}/pi-artifacts
+          TACK_CONFORMANCE_ARTIFACTS: ${{ runner.temp }}/pi-artifacts
 
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

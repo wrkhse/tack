@@ -225,8 +225,8 @@ jobs:
           bin="$RUNNER_TEMP/opencode-bin"
           mkdir -p "$bin"
           cd "$bin"
-          curl -fsSLO https://github.com/anomalyco/opencode/releases/download/v2.3.0/opencode-linux-x64.tar.gz
-          echo 'fc0f81522aceeabac47693d88389efa2bc517ce74c2c38fd6967819fcc6e4d3b  opencode-linux-x64.tar.gz' | sha256sum -c -
+          curl -fsSLO https://github.com/anomalyco/opencode/releases/download/v2.5.1/opencode-linux-x64.tar.gz
+          echo '44fb9fb3de611c98ea42a1f5b5fc016952044f69afafd392b86f867b64291def  opencode-linux-x64.tar.gz' | sha256sum -c -
           tar -xzf opencode-linux-x64.tar.gz
           chmod +x opencode
           echo "$bin" >> "$GITHUB_PATH"
@@ -239,7 +239,6 @@ jobs:
         env:
           TACK_BARN_BIN: ${{ github.workspace }}/target/debug/barn
         run: cargo test -p tack_daemon --features control-conformance --test control_conformance -- --nocapture
-      - run: cargo run --locked -p tack-cli -- build fixtures/safe-push --out dist
       - name: tack build --target mcp, sandboxed
         shell: bash
         run: |
@@ -247,8 +246,18 @@ jobs:
           log="$RUNNER_TEMP/build-mcp.log"
           cargo test --locked -p tack-cli --test build_mcp -- --ignored 2>&1 | tee "$log"
           grep -Fq 'test result: ok. 1 passed;' "$log" || { echo '::error::the build_mcp proof did not run exactly one passing test'; exit 1; }
-      - run: node adapters/opencode/wrapper.test.mjs
-      - run: node test/e2e/run.mjs
+      - run: cargo run --locked -p tack-cli -- build fixtures/note-check --target mcp --out dist
+      # Every hook OpenCode has, fired by a scripted turn against a loopback
+      # model, read back from note-check's hook log.
+      - run: node test/conformance/run.mjs opencode
+        env:
+          TACK_CONFORMANCE_ARTIFACTS: ${{ runner.temp }}/opencode-artifacts
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: conformance-opencode
+          path: ${{ runner.temp }}/opencode-artifacts
+          if-no-files-found: ignore
 
   smoke:
     needs: [rust]
@@ -274,11 +283,7 @@ jobs:
           set -euo pipefail
 
           cargo build --release --locked \
-            -p tack-cli -p tack_daemon -p tack-hook
-      - name: Build barn at the pinned rev
-        run: .github/scripts/install-barn.sh release
-      # The smoke tarball adds barn, barn-exec and barn-luau-stall so the daemon
-      # can launch a stall; release.yml ships barn as its own separate tarball.
+            -p tack-cli -p tack_daemon -p tack-exec
       - name: Smoke test the packaged binaries
         run: |
           set -euo pipefail
@@ -289,13 +294,12 @@ jobs:
           tarball="$RUNNER_TEMP/tack-smoke.tar.gz"
           tar -czf "$tarball" \
             -C target/release \
-            tack tack-daemon tack-hook \
-            barn barn-exec barn-luau-stall
+            tack tack-daemon tack-exec
 
           node test/smoke/run.mjs \
             "$tarball" \
             "$version" \
-            "$GITHUB_WORKSPACE/fixtures/safe-push"
+            "$GITHUB_WORKSPACE/fixtures/note-check"
 
   deny:
     needs: [rust]

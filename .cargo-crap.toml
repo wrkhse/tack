@@ -6,8 +6,6 @@ exclude = [
   "fixtures/**",
   # `#[cfg(test)]` modules declared from their parent file. cargo-crap skips
   # `#[cfg(test)]` code only in the same file, and test code is not scored.
-  "adapters/codex/src/home/tests.rs",
-  "crates/luau/src/sandbox/tests.rs",
   "crates/sdk/cli/src/install/tests.rs",
   "crates/sdk/cli/src/testing.rs",
 ]
