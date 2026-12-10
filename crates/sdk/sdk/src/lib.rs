@@ -12,7 +12,8 @@ pub use hook::HookHandler;
 pub use path::Path;
 pub use plugin::{BuildError, Built, Plugin, plugin};
 pub use tack_core::{
-    Hook, HookName, Isolation, IsolationError, ToolAfter, ToolBefore, ToolKind, Verdict,
+    Ask, Hook, HookName, Idle, Isolation, IsolationError, Message, Prompt, Role, ToolAfter,
+    ToolBefore, ToolKind, Verdict,
 };
 pub use tack_plugin_macros::handler;
 pub use tool::{CallError, Forward, Pending, Tool};
