@@ -393,19 +393,14 @@ fn an_unreadable_codex_config_is_install_failed() {
     let ok = scratch.codex("ok", "true");
     let config = scratch.0.join("codex-home/config.toml");
     fs::create_dir_all(config.parent().expect("home")).expect("codex home");
-    fs::write(&config, "model = \"x\"\n").expect("config");
-    fs::set_permissions(&config, std::os::unix::fs::PermissionsExt::from_mode(0o000))
-        .expect("chmod");
+    // Not UTF-8: unreadable as text, even to root, as CI's mutants run.
+    let mine = b"model = \"\xff\"\n";
+    fs::write(&config, mine).expect("config");
 
     let result = run(plan(&manifest, Harness::Codex, ok.as_os_str()).install());
-    fs::set_permissions(&config, std::os::unix::fs::PermissionsExt::from_mode(0o600))
-        .expect("chmod");
 
     // Never read as empty: that would drop the lines the user has.
     let error = result.expect_err("an unreadable config is no empty config");
     assert!(error.message.contains("config.toml"), "{}", error.message);
-    assert_eq!(
-        fs::read_to_string(&config).expect("config"),
-        "model = \"x\"\n"
-    );
+    assert_eq!(fs::read(&config).expect("config"), mine);
 }
