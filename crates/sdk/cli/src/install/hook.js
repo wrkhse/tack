@@ -3,10 +3,26 @@ const HOOK_DEADLINE_MS = 75_000;
 // The largest verdict read.
 const MAX_VERDICT = 32 * 1024 * 1024;
 
+// Hooks still running, observed ones included: the session waits for them
+// as it ends, each bounded by HOOK_DEADLINE_MS.
+const inFlight = new Set();
+
+function settled() {
+  return Promise.allSettled([...inFlight]);
+}
+
+// Runs one hook of the plugin and tracks it until it settles.
+function hook(name, payload, tool) {
+  const run = runHook(name, payload, tool);
+  inFlight.add(run);
+  run.finally(() => inFlight.delete(run));
+  return run;
+}
+
 // Runs one hook of the plugin: `<plugin> --tack-hook <harness>` reads the
 // event and writes the verdict. A hook that cannot be answered denies a tool
 // hook's call and keeps an event hook's event.
-function hook(name, payload, tool) {
+function runHook(name, payload, tool) {
   return new Promise((resolve) => {
     const failed = (why) =>
       resolve(
@@ -17,8 +33,11 @@ function hook(name, payload, tool) {
             }
           : { verdict: "allow" },
       );
+    // In its own process group: a harness that stops its children as it
+    // exits does not stop a hook still answering the turn's last events.
     const proc = spawn(BIN, ["--tack-hook", HARNESS], {
       stdio: ["pipe", "pipe", "ignore"],
+      detached: true,
     });
     let out = "";
     const timer = setTimeout(() => {

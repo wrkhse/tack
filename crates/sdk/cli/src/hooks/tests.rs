@@ -379,3 +379,85 @@ fn a_log_line_without_kinds_names_none() {
         "00:00:00 pi ToolBefore mcp_x allow"
     );
 }
+
+#[test]
+fn prompt_stop_and_permission_events_reach_their_hooks() {
+    let prompt = json!({ "hook_event_name": "UserPromptSubmit", "prompt": "hi" }).to_string();
+    let stop = json!({ "hook_event_name": "Stop", "last_assistant_message": "done" }).to_string();
+    let empty = json!({ "hook_event_name": "Stop", "last_assistant_message": "" }).to_string();
+    let asked = json!({
+        "hook_event_name": "PermissionRequest",
+        "tool_name": "Bash",
+        "tool_input": { "command": "ls" },
+    })
+    .to_string();
+    let seen = |hook, input: &str| {
+        answer(
+            Harness::Codex,
+            Some(hook),
+            input,
+            &answering(hook),
+            Ok(Verdict::allow()),
+        )
+        .1
+        .map(|event| event.payload)
+    };
+
+    assert_eq!(
+        seen(HookName::Prompt, &prompt),
+        Some(json!({ "text": "hi" }))
+    );
+    assert_eq!(
+        seen(HookName::Message, &prompt),
+        Some(json!({ "role": "user", "text": "hi" }))
+    );
+    assert_eq!(
+        seen(HookName::Message, &stop),
+        Some(json!({ "role": "assistant", "text": "done" }))
+    );
+    assert_eq!(seen(HookName::Message, &empty), None);
+    assert_eq!(seen(HookName::Idle, &stop), Some(json!({})));
+    assert_eq!(seen(HookName::Idle, &prompt), None);
+    assert_eq!(
+        seen(HookName::Ask, &asked),
+        Some(json!({ "tool": "Bash", "input": { "command": "ls" } }))
+    );
+}
+
+#[test]
+fn a_denied_prompt_is_blocked_and_a_denied_question_refused() {
+    let deny = Verdict::deny("no");
+
+    assert_eq!(
+        parsed(&command::answer(Harness::Claude, HookName::Prompt, &deny)),
+        json!({ "decision": "block", "reason": "no" })
+    );
+    assert_eq!(
+        parsed(&command::answer(Harness::Codex, HookName::Ask, &deny)),
+        json!({ "hookSpecificOutput": {
+            "hookEventName": "PermissionRequest",
+            "decision": { "behavior": "deny", "message": "no" },
+        } })
+    );
+}
+
+#[test]
+fn verdicts_an_event_cannot_take_leave_it_as_it_was() {
+    let rewrite = Verdict::Rewrite {
+        hook: HookName::Prompt,
+        payload: json!({ "text": "other" }),
+    };
+
+    assert_eq!(
+        command::answer(Harness::Claude, HookName::Prompt, &rewrite),
+        ""
+    );
+    assert_eq!(
+        command::answer(Harness::Codex, HookName::Idle, &Verdict::deny("no")),
+        ""
+    );
+    assert_eq!(
+        command::answer(Harness::Claude, HookName::Message, &Verdict::deny("no")),
+        ""
+    );
+}

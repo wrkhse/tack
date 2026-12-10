@@ -1,3 +1,33 @@
+// Relays the session events tack's hooks read, until `signal` aborts.
+async function listen(ctx, signal) {
+  try {
+    for await (const event of ctx.event.subscribe({ signal })) {
+      const data = event.data ?? {};
+      if (event.type === "session.text.ended" && data.text)
+        ask("Message", { role: "assistant", text: data.text }, false);
+      if (event.type === "session.execution.succeeded") ask("Idle", {}, false);
+      if (event.type === "permission.asked") askPermission(ctx, data);
+    }
+  } catch {
+    // The stream ends with the session.
+  }
+}
+
+// A deny answers the question for the user; an allow leaves it to them.
+async function askPermission(ctx, data) {
+  const payload = {
+    tool: data.action,
+    input: { resources: data.resources, metadata: data.metadata },
+  };
+  const verdict = await ask("Ask", payload, false);
+  if (verdict.verdict !== "deny") return;
+  await ctx.permission.reply({
+    sessionID: data.sessionID,
+    requestID: data.id,
+    decision: { decision: "reject", message: verdict.reason },
+  });
+}
+
 export default {
   id: PLUGIN,
   async setup(ctx) {
@@ -38,6 +68,23 @@ export default {
           event.result = verdict.payload.result;
       });
     }
-    return () => mcp.close();
+    if (answers("Prompt") || answers("Message")) {
+      await ctx.session.hook("prompt", async (event) => {
+        const text = event.prompt.text;
+        if (answers("Message")) ask("Message", { role: "user", text }, false);
+        const verdict = await ask("Prompt", { text }, false);
+        if (verdict.verdict === "deny") throw new Error(verdict.reason);
+        if (verdict.verdict === "rewrite")
+          event.prompt.text = verdict.payload.text;
+      });
+    }
+    const events = new AbortController();
+    if (answers("Message") || answers("Idle") || answers("Ask"))
+      listen(ctx, events.signal);
+    return async () => {
+      events.abort();
+      await settled();
+      mcp.close();
+    };
   },
 };
