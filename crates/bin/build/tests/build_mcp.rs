@@ -204,6 +204,34 @@ fn a_definition_the_plugin_refuses_fails_the_build_by_name_before_copying() {
 }
 
 #[test]
+fn each_hook_a_harness_lacks_is_a_warning_and_the_build_goes_on() {
+    let scratch = Scratch::new("missing-hook");
+    let dir = scratch.0.join("plugin");
+    package(&dir, "plugin", &["probe"]);
+    fs::write(
+        dir.join("src/bin/probe.rs"),
+        "fn main() {\n    println!(\"probe\");\n    \
+         println!(\"missing-hook probe: hook Ask has no event in pi\");\n}\n",
+    )
+    .expect("checking source");
+
+    let (out, dist) = build_with_exec(&scratch, &dir);
+
+    assert!(out.status.success(), "{}", all(&out));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let warnings: Vec<&str> = stderr
+        .lines()
+        .filter(|line| line.starts_with("warning: "))
+        .collect();
+    assert_eq!(
+        warnings,
+        ["warning: probe: hook Ask has no event in pi"],
+        "{stderr}"
+    );
+    assert!(dist.join("probe").is_file());
+}
+
+#[test]
 fn a_tack_exec_only_on_path_is_not_used() {
     let scratch = Scratch::new("exec-on-path");
     let dir = scratch.0.join("plugin");
