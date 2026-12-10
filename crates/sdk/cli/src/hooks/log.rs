@@ -73,8 +73,7 @@ pub fn line(harness: Harness, event: &Event, outcome: &Outcome, seconds: u64) ->
         Ok(Verdict::Allow) => "allow".to_owned(),
         Ok(Verdict::Deny { reason }) => format!("deny: {reason}"),
         Ok(Verdict::Rewrite { .. }) => "rewrite".to_owned(),
-        Err(reason) if event.hook.is_tool() => format!("failed, call denied: {reason}"),
-        Err(reason) => format!("failed, event kept: {reason}"),
+        Err(reason) => format!("failed, call denied: {reason}"),
     };
     let (h, m, s) = (seconds / 3600 % 24, seconds / 60 % 60, seconds % 60);
 
