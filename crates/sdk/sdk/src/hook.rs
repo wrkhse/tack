@@ -1,7 +1,7 @@
 use std::future::{self, Future};
 
 use serde_json::Value;
-use tack_core::{Deny, Hook, HookName, ToolKind, Verdict};
+use tack_core::{Deny, Hook, HookName, Need, ToolKind, Verdict};
 
 use crate::Cx;
 use crate::tool::{CallError, Pending};
@@ -15,6 +15,7 @@ pub struct HookHandler {
     name: &'static str,
     observe: bool,
     only: Option<Vec<ToolKind>>,
+    needs: Vec<Need>,
     handler: Handler,
 }
 
@@ -44,6 +45,7 @@ impl HookHandler {
             name,
             observe: false,
             only: None,
+            needs: Vec::new(),
             handler,
         }
     }
@@ -62,6 +64,20 @@ impl HookHandler {
     pub fn only(mut self, kinds: impl IntoIterator<Item = ToolKind>) -> Self {
         self.only = Some(kinds.into_iter().collect());
         self
+    }
+
+    /// Declares what the handler needs, granted as a tool's needs are: until
+    /// the user grants them, the hook does not run.
+    #[must_use]
+    pub fn needs(mut self, needs: impl IntoIterator<Item = Need>) -> Self {
+        self.needs = needs.into_iter().collect();
+        self
+    }
+
+    /// What the handler needs.
+    #[must_use]
+    pub fn required(&self) -> &[Need] {
+        &self.needs
     }
 
     /// The kinds `.only` names, or `None` for every tool.

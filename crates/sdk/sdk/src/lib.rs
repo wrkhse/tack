@@ -7,7 +7,7 @@ mod path;
 mod plugin;
 mod tool;
 
-pub use cx::{Cx, Entry, Fs, Kind, MAX_ENTRIES, MAX_READ};
+pub use cx::{Cx, Entry, Exec, Fs, Kind, MAX_ENTRIES, MAX_READ, Stat};
 pub use hook::HookHandler;
 pub use path::Path;
 pub use plugin::{BuildError, Built, Plugin, plugin};

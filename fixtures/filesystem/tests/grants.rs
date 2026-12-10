@@ -119,8 +119,8 @@ fn grant_writes_grants_toml_and_bare_grant_lists_it() {
     assert_eq!(
         rows,
         json!([
-            {"need": "FsRead", "folder": reference},
-            {"need": "FsWrite", "folder": work},
+            {"need": "FsRead", "path": reference},
+            {"need": "FsWrite", "path": work},
         ])
     );
 }
