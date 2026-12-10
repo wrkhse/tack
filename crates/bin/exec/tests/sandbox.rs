@@ -137,7 +137,10 @@ fn fs_outcome(target: &str, result: io::Result<()>) -> String {
         Ok(()) => "ok".to_owned(),
         Err(error) => match Deny::fs(target, &error) {
             deny @ Deny::FsDenied { .. } => deny.to_string(),
-            Deny::FsFailed { .. } | Deny::Invalid { .. } => format!("error {error}"),
+            Deny::FsFailed { .. }
+            | Deny::ExecDenied { .. }
+            | Deny::ExecFailed { .. }
+            | Deny::Invalid { .. } => format!("error {error}"),
         },
     }
 }
@@ -257,8 +260,12 @@ impl Scratch {
 
     fn policy(&self) -> io::Result<Policy> {
         Ok(Policy {
-            grants: Grants::new([self.reference.clone()].into(), [self.work.clone()].into())
-                .map_err(io::Error::other)?,
+            grants: Grants::new(
+                [self.reference.clone()].into(),
+                [self.work.clone()].into(),
+                std::collections::BTreeSet::new(),
+            )
+            .map_err(io::Error::other)?,
             network: Network::Blocked,
             executable: env::current_exe()?,
         })

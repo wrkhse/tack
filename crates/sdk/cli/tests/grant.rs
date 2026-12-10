@@ -103,18 +103,39 @@ fn grant_gives_read_and_write_folders_and_lists_them() {
     let (_, read_only) = home.run(&["grant", "--read", &work]);
     let (code, both) = home.run(&["grant", "--write", &work]);
 
-    assert_eq!(
-        rows(&read_only),
-        json!([{"need": "FsRead", "folder": work}])
-    );
+    assert_eq!(rows(&read_only), json!([{"need": "FsRead", "path": work}]));
     assert_eq!(code, 0, "{both}");
     assert_eq!(
         rows(&both),
         json!([
-            {"need": "FsRead", "folder": work},
-            {"need": "FsWrite", "folder": work},
+            {"need": "FsRead", "path": work},
+            {"need": "FsWrite", "path": work},
         ])
     );
+}
+
+#[test]
+fn grant_exec_gives_programs_kept_beside_folders_and_takes_them_away() {
+    let home = Home::new("exec");
+    let work = home.work();
+    let program = home.0.join("work/ocr");
+    fs::write(&program, "").expect("program");
+    let program = program.display().to_string();
+
+    home.run(&["grant", "--read", &work]);
+    let (code, given) = home.run(&["grant", "--exec", &program]);
+    let (_, folder) = home.run(&["grant", "--exec", &work]);
+    let (_, missing) = home.run(&["grant", "--exec", "/no/such/ocr"]);
+    let (_, taken) = home.run(&["grant", "--exec", &program, "--remove"]);
+
+    assert_eq!(code, 0, "{given}");
+    assert_eq!(
+        rows(&given),
+        json!([{"need": "FsRead", "path": work}, {"need": "Exec", "path": program}])
+    );
+    assert_eq!(rows(&folder)["code"], "grant_not_file", "{folder}");
+    assert_eq!(rows(&missing)["code"], "grant_missing", "{missing}");
+    assert_eq!(rows(&taken), json!([{"need": "FsRead", "path": work}]));
 }
 
 #[test]
@@ -140,10 +161,7 @@ fn remove_takes_away_what_the_same_arguments_gave() {
     let (_, again) = home.run(&["grant", "--read", &work, "--remove"]);
 
     assert_eq!(code, 0, "{write_gone}");
-    assert_eq!(
-        rows(&write_gone),
-        json!([{"need": "FsRead", "folder": work}])
-    );
+    assert_eq!(rows(&write_gone), json!([{"need": "FsRead", "path": work}]));
     assert_eq!(rows(&read_gone), json!([]));
     assert_eq!(rows(&again), json!([]));
 }
