@@ -164,3 +164,28 @@ fn a_tool_reports_its_description_and_input_schema() {
     assert_eq!(schema["required"], serde_json::json!(["path"]));
     assert_eq!(schema["properties"]["path"]["description"], "Where.");
 }
+
+async fn gate(_: tack_plugin::ToolBefore, _: Cx) -> Result<tack_plugin::Verdict, Deny> {
+    Ok(tack_plugin::Verdict::allow())
+}
+
+#[test]
+fn a_hook_answered_twice_fails_the_build_by_name() {
+    let result = plugin("guard")
+        .hooks([tack_plugin::hook!(gate), tack_plugin::hook!(gate)])
+        .register(Unconfined)
+        .build();
+
+    let Err(error) = result else {
+        panic!("a hook answered twice must not build");
+    };
+    assert_eq!(error.to_string(), "guard: hook ToolBefore answered twice");
+}
+
+#[test]
+fn hook_names_its_handler_and_the_hook_its_payload_names() {
+    let handler = tack_plugin::hook!(gate);
+
+    assert_eq!(handler.name(), "gate");
+    assert_eq!(handler.hook(), tack_plugin::HookName::ToolBefore);
+}

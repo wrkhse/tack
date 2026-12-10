@@ -4,6 +4,7 @@
 //! plugin's isolation.
 
 mod grant;
+mod hooks;
 mod install;
 mod manifest;
 mod skills;
@@ -21,8 +22,9 @@ use incur::mcp::{Discovery, Mcp};
 use tack_plugin::{BuildError, Built, Plugin};
 use tack_plugin_grants::{GrantError, GrantsFile};
 
-use manifest::{Homes, Manifest, ToolInfo};
+use manifest::{Homes, HookInfo, Manifest, ToolInfo};
 
+pub use hooks::{HOOK_FLAG, MAX_LOG};
 pub use worker::{CALL_TIMEOUT, MAX_MESSAGE, MAX_WORKERS, WORKER_FLAG};
 
 /// The argument that only checks the definition: `tack build` runs the
@@ -57,7 +59,11 @@ pub fn cli(plugin: Plugin, file: &GrantsFile) -> Result<Cli, ServeError> {
         cli = cli.description(description);
     }
 
-    let Built { tools, isolation } = plugin.build()?;
+    let Built {
+        tools,
+        hooks,
+        isolation,
+    } = plugin.build()?;
     let grants = file.load()?;
     let manifest = Arc::new(Manifest {
         name,
@@ -67,6 +73,7 @@ pub fn cli(plugin: Plugin, file: &GrantsFile) -> Result<Cli, ServeError> {
             .iter()
             .map(|tool| ToolInfo::new(tool, grants.allows(tool.required())))
             .collect(),
+        hooks: hooks.iter().map(HookInfo::new).collect(),
         homes: Homes::locate(file, |key| std::env::var_os(key)),
     });
     let forward = worker::Front::forward(isolation, &grants, &tools);
@@ -107,9 +114,12 @@ pub fn serve(plugin: Plugin) -> Result<(), ServeError> {
         plugin.build()?;
         return Ok(());
     }
+    if first.as_deref().is_some_and(|arg| arg == HOOK_FLAG) {
+        return hooks::serve(plugin, std::env::args_os().nth(2).as_deref());
+    }
     if first.is_some_and(|arg| arg == WORKER_FLAG) {
-        let Built { tools, .. } = plugin.build()?;
-        return worker::serve(&tools, io::stdin().lock(), io::stdout().lock())
+        let Built { tools, hooks, .. } = plugin.build()?;
+        return worker::serve(&tools, &hooks, io::stdin().lock(), io::stdout().lock())
             .map_err(|error| ServeError::Worker(error.to_string()));
     }
 
@@ -128,6 +138,8 @@ pub enum ServeError {
     Grants(GrantError),
     /// The worker could not reply.
     Worker(String),
+    /// A hook could not be answered.
+    Hook(String),
 }
 
 impl From<BuildError> for ServeError {
@@ -148,6 +160,7 @@ impl fmt::Display for ServeError {
             Self::Build(error) => error.fmt(f),
             Self::Grants(error) => error.fmt(f),
             Self::Worker(reason) => write!(f, "worker_failed {reason}"),
+            Self::Hook(reason) => write!(f, "hook_failed {reason}"),
         }
     }
 }

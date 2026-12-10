@@ -9,7 +9,11 @@ use std::time::Duration;
 use serde_json::json;
 use tokio::process::Command;
 
-use super::{Plan, Row, failed, files, pretty};
+use super::trust::{self, Trust};
+use super::{HOOK_TIMEOUT_SEC, Plan, Row, failed, files, pretty};
+
+/// The plugin's bundled hooks, beside its manifest.
+const HOOKS: &str = "hooks/hooks.json";
 
 /// How long one `codex` command may run.
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -53,6 +57,13 @@ pub async fn install(plan: &Plan<'_>) -> Result<Vec<Row>, incur::Error> {
         &plugin.join(".mcp.json"),
         &pretty(&json!({ "mcpServers": servers }))?,
     )?);
+    // Codex reads a plugin's bundled hooks from hooks/hooks.json.
+    if let Some(hooks) = plan.command_hooks()? {
+        rows.extend(files::write(
+            &plugin.join(HOOKS),
+            &pretty(&json!({ "hooks": hooks }))?,
+        )?);
+    }
 
     // Codex caches a plugin by version: drop an earlier install first.
     let _ = codex(plan, &["plugin", "remove", &id(plan)]).await;
@@ -72,6 +83,7 @@ pub async fn install(plan: &Plan<'_>) -> Result<Vec<Row>, incur::Error> {
             .await
             .map_err(|e| failed(&e))?,
     );
+    rows.extend(trust_hooks(plan, true)?);
 
     Ok(rows)
 }
@@ -93,6 +105,8 @@ pub async fn uninstall(plan: &Plan<'_>) -> Result<Vec<Row>, incur::Error> {
             path: reason,
         }));
     }
+    rows.extend(trust_hooks(plan, false)?);
+    rows.extend(files::remove(&plugin.join(HOOKS), &root)?);
     rows.extend(files::remove(&plugin.join(".mcp.json"), &root)?);
     rows.extend(files::remove(
         &plugin.join(".codex-plugin/plugin.json"),
@@ -104,6 +118,32 @@ pub async fn uninstall(plan: &Plan<'_>) -> Result<Vec<Row>, incur::Error> {
     )?);
 
     Ok(rows)
+}
+
+/// Writes, or with `trusted` false removes, Codex's trust in each bundled
+/// hook, in `$CODEX_HOME/config.toml`. Every other line stays as it was.
+fn trust_hooks(plan: &Plan<'_>, trusted: bool) -> Result<Vec<Row>, incur::Error> {
+    let trusts: Vec<Trust> = plan
+        .command_events()?
+        .into_iter()
+        .map(|(event, command)| Trust::new(&id(plan), event, &command, HOOK_TIMEOUT_SEC))
+        .collect();
+    let config = plan.manifest.homes.codex.join("config.toml");
+    let text = match std::fs::read_to_string(&config) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(failed(&format!("{}: {error}", config.display()))),
+    };
+    let next = if trusted {
+        trust::add(&text, &trusts)
+    } else {
+        trust::remove(&text, &trusts)
+    };
+    if next == text {
+        return Ok(Vec::new());
+    }
+
+    files::write(&config, &next)
 }
 
 fn marketplace(plan: &Plan<'_>) -> String {

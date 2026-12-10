@@ -10,6 +10,7 @@ mod codex;
 mod files;
 #[cfg(test)]
 mod tests;
+mod trust;
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -18,6 +19,8 @@ use std::sync::Arc;
 use incur::{Command, Context, Schema};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+use tack_core::HookName;
 
 use crate::manifest::Manifest;
 
@@ -29,6 +32,28 @@ pub enum Harness {
     Claude,
     Codex,
     Pi,
+}
+
+impl Harness {
+    /// Every harness.
+    pub const ALL: [Self; 4] = [Self::Opencode, Self::Claude, Self::Codex, Self::Pi];
+
+    /// The harness as `install` names it.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Opencode => "opencode",
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+            Self::Pi => "pi",
+        }
+    }
+
+    /// The harness `name` names, as `as_str` writes it.
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|harness| harness.as_str() == name)
+    }
 }
 
 /// The argument of `install`.
@@ -153,12 +178,20 @@ impl<'a> Plan<'a> {
         let text = match self.harness {
             Harness::Opencode => self.script("opencode", OPENCODE)?,
             Harness::Pi => self.script("pi", PI)?,
-            Harness::Claude | Harness::Codex => pretty(&json!({
-                "name": self.manifest.name,
-                "version": self.version(),
-                "description": self.description(),
-                "mcpServers": self.servers()?,
-            }))?,
+            Harness::Claude | Harness::Codex => {
+                let mut manifest = json!({
+                    "name": self.manifest.name,
+                    "version": self.version(),
+                    "description": self.description(),
+                    "mcpServers": self.servers()?,
+                });
+                if let (Some(hooks), Some(fields)) =
+                    (self.command_hooks()?, manifest.as_object_mut())
+                {
+                    fields.insert("hooks".to_owned(), hooks);
+                }
+                pretty(&manifest)?
+            }
         };
 
         Ok((self.file_path(), text))
@@ -180,6 +213,43 @@ impl<'a> Plan<'a> {
         Ok(json!({ self.manifest.name: { "command": self.bin()?, "args": ["--mcp"] } }))
     }
 
+    /// The command hooks Claude Code and Codex run, one per hook the plugin
+    /// answers, each `<plugin> --tack-hook <harness>`; none when it answers
+    /// none.
+    pub(super) fn command_hooks(&self) -> Result<Option<Value>, incur::Error> {
+        let mut events = serde_json::Map::new();
+        for (event, command) in self.command_events()? {
+            events.insert(
+                event.to_owned(),
+                json!([{ "hooks": [{
+                    "type": "command",
+                    "command": command,
+                    "timeout": HOOK_TIMEOUT_SEC,
+                }] }]),
+            );
+        }
+
+        Ok((!events.is_empty()).then_some(Value::Object(events)))
+    }
+
+    /// Each command hook event the plugin's hooks need, with the command
+    /// that answers it.
+    pub(super) fn command_events(&self) -> Result<Vec<(&'static str, String)>, incur::Error> {
+        let command = format!(
+            "{} --tack-hook {}",
+            quoted(self.bin()?),
+            self.harness.as_str()
+        );
+
+        Ok(self
+            .manifest
+            .hooks
+            .iter()
+            .map(|info| command_event(info.hook))
+            .map(|event| (event, command.clone()))
+            .collect())
+    }
+
     fn version(&self) -> &'static str {
         self.manifest.version.unwrap_or("0.0.0")
     }
@@ -196,18 +266,45 @@ impl<'a> Plan<'a> {
              const BIN = {bin};\n\
              const PLUGIN = {plugin};\n\
              const DESCRIPTION = {description};\n\
-             {CLIENT}{registration}",
+             const HARNESS = {harness_name};\n\
+             const HOOKS = {hooks};\n\
+             {CLIENT}{HOOK}{registration}",
             name = self.manifest.name,
             bin = json!(self.bin()?),
             plugin = json!(self.manifest.name),
             description = json!(self.description()),
+            harness_name = json!(harness),
+            hooks = json!(
+                self.manifest
+                    .hooks
+                    .iter()
+                    .map(|info| info.hook.as_str())
+                    .collect::<Vec<_>>()
+            ),
         ))
     }
 }
 
+/// How long Claude Code and Codex wait for one hook, in seconds: past the
+/// worker's own 60 s.
+pub const HOOK_TIMEOUT_SEC: u64 = 75;
+
 const CLIENT: &str = include_str!("client.js");
+const HOOK: &str = include_str!("hook.js");
 const OPENCODE: &str = include_str!("opencode.js");
 const PI: &str = include_str!("pi.js");
+
+/// The command hook event that raises `hook`.
+const fn command_event(hook: HookName) -> &'static str {
+    match hook {
+        HookName::ToolBefore => "PreToolUse",
+    }
+}
+
+/// `path` as one POSIX shell word.
+fn quoted(path: &str) -> String {
+    format!("'{}'", path.replace('\'', r"'\''"))
+}
 
 fn pretty(value: &Value) -> Result<String, incur::Error> {
     let mut text = serde_json::to_string_pretty(value).map_err(|error| failed(&error))?;
