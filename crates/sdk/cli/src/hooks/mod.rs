@@ -5,8 +5,8 @@
 //!
 //! Claude Code and Codex send their own hook input and read their own hook
 //! output; `OpenCode` and Pi's generated scripts send `{"hook", "payload"}`
-//! and read tack's verdict. A handler that fails denies a tool hook's call,
-//! keeps an event hook's event, and is logged either way.
+//! and read tack's verdict. A handler that fails denies the
+//! call, and is logged either way.
 
 mod command;
 mod log;
@@ -107,16 +107,9 @@ fn respond(
     }
 }
 
-/// A failing handler denies a tool hook's call and keeps an event hook's
-/// event.
+/// A failing handler denies the call.
 fn settle(event: &Event, outcome: Outcome) -> Verdict {
-    match outcome {
-        Ok(verdict) => verdict,
-        Err(reason) if event.hook.is_tool() => {
-            Verdict::deny(format!("hook {} failed: {reason}", event.hook))
-        }
-        Err(_) => Verdict::allow(),
-    }
+    outcome.unwrap_or_else(|reason| Verdict::deny(format!("hook {} failed: {reason}", event.hook)))
 }
 
 fn run(front: &Front, event: &Event) -> Outcome {

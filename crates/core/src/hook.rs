@@ -26,13 +26,6 @@ impl HookName {
         }
     }
 
-    /// Whether the hook gates one tool call. A failing handler of a tool hook
-    /// denies the call; a failing handler of an event hook keeps the event.
-    #[must_use]
-    pub const fn is_tool(self) -> bool {
-        matches!(self, Self::ToolBefore)
-    }
-
     /// The hook named `name`, as `as_str` writes it.
     #[must_use]
     pub fn parse(name: &str) -> Option<Self> {
@@ -212,6 +205,5 @@ mod tests {
             assert_eq!(hook.to_string(), hook.as_str());
         }
         assert_eq!(HookName::parse("toolbefore"), None);
-        assert!(HookName::ToolBefore.is_tool());
     }
 }
