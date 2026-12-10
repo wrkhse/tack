@@ -16,3 +16,5 @@ coverage/
 /run-pi.*
 /frames/
 /fontprobe.png
+lcov.info
+crap-report.json

@@ -1,0 +1,21 @@
+# cargo-crap's settings for `cargo crap --workspace`; see CONTRIBUTING.md.
+# The threshold is the default, 30.
+
+exclude = [
+  # Demo plugins, proven by the smoke and e2e checks.
+  "fixtures/**",
+  # `#[cfg(test)]` modules declared from their parent file. cargo-crap skips
+  # `#[cfg(test)]` code only in the same file, and test code is not scored.
+  "adapters/codex/src/home/tests.rs",
+  "crates/luau/src/sandbox/tests.rs",
+  "crates/sdk/cli/src/install/tests.rs",
+  "crates/sdk/cli/src/testing.rs",
+]
+
+# Structural signals (nesting, lines, bumps, bool-ops, stubs, panics). With
+# --baseline, --fail-regression fails when a gated signal (the default set:
+# nesting, bumps, bool-ops, stubs) rises on an existing function, and when a
+# new function has a stub or panic site. No [signals.limits]: cargo-crap
+# calibrates no Rust ceilings, so none are invented here.
+[signals]
+enabled = true

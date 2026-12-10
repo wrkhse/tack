@@ -63,6 +63,8 @@ exit = "deny"
 dbg_macro = "deny"
 # Implicit panics
 indexing_slicing = "deny"
+# Restriction lint; the threshold is the default, 25 (clippy.toml).
+cognitive_complexity = "warn"
 string_slice = "deny"
 arithmetic_side_effects = "deny"
 unchecked_time_subtraction = "deny"
