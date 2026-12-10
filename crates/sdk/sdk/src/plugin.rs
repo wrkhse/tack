@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use tack_core::Isolation;
+use tack_core::{HookName, Isolation};
 
 use crate::{HookHandler, Tool};
 
@@ -88,17 +88,17 @@ impl Plugin {
     ///
     /// # Errors
     ///
-    /// `BuildError::DuplicateTool` names the first tool declared twice, and
+    /// `BuildError::DuplicateTool` names the first tool declared twice,
+    /// `BuildError::DuplicateHook` the first hook answered twice, and
     /// `BuildError::MissingSandbox` a plugin that registered no isolation;
-    /// each names the plugin. Several handlers may answer one hook.
+    /// each names the plugin.
     pub fn build(self) -> Result<Built, BuildError> {
         let plugin = self.name;
-        let mut seen = HashSet::new();
-        if let Some(tool) = self.tools.iter().find(|tool| !seen.insert(tool.name())) {
-            return Err(BuildError::DuplicateTool {
-                plugin,
-                tool: tool.name(),
-            });
+        if let Some(tool) = first_repeat(self.tools.iter().map(Tool::name)) {
+            return Err(BuildError::DuplicateTool { plugin, tool });
+        }
+        if let Some(hook) = first_repeat(self.hooks.iter().map(HookHandler::hook)) {
+            return Err(BuildError::DuplicateHook { plugin, hook });
         }
         let isolation = self
             .isolation
@@ -112,11 +112,17 @@ impl Plugin {
     }
 }
 
+/// The first item `items` yields a second time.
+fn first_repeat<T: Eq + std::hash::Hash + Copy>(items: impl IntoIterator<Item = T>) -> Option<T> {
+    let mut seen = HashSet::new();
+    items.into_iter().find(|item| !seen.insert(*item))
+}
+
 /// A checked definition: its tools, and the isolation their code runs in.
 pub struct Built {
     /// The tools, each with a distinct name.
     pub tools: Vec<Tool>,
-    /// The hook handlers; several may answer one hook.
+    /// The hook handlers, each answering a distinct hook.
     pub hooks: Vec<HookHandler>,
     /// Where the tools' and hooks' code runs.
     pub isolation: Box<dyn Isolation>,
@@ -130,6 +136,11 @@ pub enum BuildError {
         plugin: &'static str,
         tool: &'static str,
     },
+    /// Two handlers of `plugin` answer the same hook.
+    DuplicateHook {
+        plugin: &'static str,
+        hook: HookName,
+    },
     /// `plugin` registered no isolation, so tool code would run unconfined.
     MissingSandbox { plugin: &'static str },
 }
@@ -139,6 +150,9 @@ impl fmt::Display for BuildError {
         match self {
             Self::DuplicateTool { plugin, tool } => {
                 write!(f, "{plugin}: tool {tool} declared twice")
+            }
+            Self::DuplicateHook { plugin, hook } => {
+                write!(f, "{plugin}: hook {hook} answered twice")
             }
             Self::MissingSandbox { plugin } => {
                 write!(f, "{plugin}: missing sandbox: add `.register(sandbox())`")
