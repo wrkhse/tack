@@ -1398,43 +1398,74 @@ plugin as framed calls, failing closed.
 
 Each hook in the registry maps to one harness event, or to none.
 
-| Hook         | OpenCode         | Claude Code   | Codex         | Pi              |
-| ------------ | ---------------- | ------------- | ------------- | --------------- |
-| `ToolBefore` | `execute.before` | `PreToolUse`  | `PreToolUse`  | `tool_call`     |
-| `ToolAfter`  | `execute.after`  | `PostToolUse` | `PostToolUse` | `tool_result`   |
-| `Prompt`     | `prompt`         | `UserPrompt…` | `UserPrompt…` | `input`         |
-| `Message`    | message events   | `Stop`        | `Stop`        | `message_end`   |
-| `Idle`       | `session.idle`   | `Stop`        | `Stop`        | `agent_settled` |
-| `Ask`        | form events      | `Permission…` | `Permission…` | none            |
-| `ToolList`   | `tool.transform` | none          | none          | none            |
-| `Models`     | model transform  | none          | none          | none            |
+| Hook         | OpenCode              | Claude Code   | Codex         | Pi              |
+| ------------ | --------------------- | ------------- | ------------- | --------------- |
+| `ToolBefore` | `execute.before`      | `PreToolUse`  | `PreToolUse`  | `tool_call`     |
+| `ToolAfter`  | `execute.after`       | `PostToolUse` | `PostToolUse` | `tool_result`   |
+| `Prompt`     | `prompt`              | `UserPrompt…` | `UserPrompt…` | `input`         |
+| `Message`    | `text.ended`          | `Stop`        | `Stop`        | `message_end`   |
+| `Idle`       | `execution.succeeded` | `Stop`        | `Stop`        | `agent_settled` |
+| `Ask`        | `permission.asked`    | `Permission…` | `Permission…` | none            |
+| `ToolList`   | `tool.transform`      | none          | none          | none            |
+| `Models`     | `model.transform`     | none          | none          | none            |
 
 `UserPrompt…` is `UserPromptSubmit` and `Permission…` is
-`PermissionRequest`.
+`PermissionRequest`. OpenCode's `text.ended` and `execution.succeeded` are
+the `session.` events of those names.
 
 A hook's `.only` names harness tools by kind, and each native plugin maps the
 kind
 to its harness's own tools. A tool that does two things, such as Codex's
-`apply_patch`, maps to both kinds, and the payload says which happened.
+`apply_patch` or OpenCode's `patch` (its file tool for GPT models), maps to both kinds, and the payload says which happened.
 
-| `ToolKind` | OpenCode   | Claude Code | Codex         | Pi      |
-| ---------- | ---------- | ----------- | ------------- | ------- |
-| `Read`     | `read`     | `Read`      | none          | `read`  |
-| `Write`    | `write`    | `Write`     | `apply_patch` | `write` |
-| `Edit`     | `edit`     | `Edit`      | `apply_patch` | `edit`  |
-| `Shell`    | `bash`     | `Bash`      | `shell`       | `bash`  |
-| `Fetch`    | `webfetch` | `WebFetch`  | none          | none    |
-| `Search`   | `grep`     | `Grep`      | none          | `grep`  |
+| `ToolKind` | OpenCode         | Claude Code | Codex         | Pi      |
+| ---------- | ---------------- | ----------- | ------------- | ------- |
+| `Read`     | `read`           | `Read`      | none          | `read`  |
+| `Write`    | `write`, `patch` | `Write`     | `apply_patch` | `write` |
+| `Edit`     | `edit`, `patch`  | `Edit`      | `apply_patch` | `edit`  |
+| `Shell`    | `shell`          | `Bash`      | `Bash`        | `bash`  |
+| `Fetch`    | `webfetch`       | `WebFetch`  | none          | none    |
+| `Search`   | `grep`           | `Grep`      | none          | `grep`  |
 
 `ToolKind::Named("…")` matches one tool by its exact name, in harnesses that
 have it, such as an MCP tool. S2 checks every cell against each harness.
 
 `Message` carries the user's text from `Prompt`'s event and the agent's text
-from the end of its turn: Codex's `Stop` gives `last_assistant_message`, and
-Claude Code's gives `transcript_path`, which the native plugin reads. Claude
-Code writes its transcript asynchronously, so the native plugin reads the last
-turn once the file holds it. A hook a harness lacks is reported by `install`,
+from the end of its turn: Codex's and Claude Code's `Stop` give
+`last_assistant_message`, OpenCode's `text.ended` gives `text`, and Pi's
+`message_end` counts only an assistant message with text. A hook a harness lacks is reported by `install`,
 and a plugin that needs it installs into that harness without it.
+
+### S2 spikes
+
+Run in scratch plugins against OpenCode 2.5.1, Claude Code 2.1.341, Codex
+0.175.0 and Pi 1.8.0, each with a stand-in MCP server `spk` (tools `ping`
+and `blocked`) and one turn: ping, blocked, a write to `denied.txt`, a
+shell call.
+
+| Question                                                                       | Result                                                                                                                                                                                                                    | Proposed decision                                                                                                                                     |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Can each native plugin answer `ToolBefore` for every tool, MCP tools included? | yes: all four denied `blocked` and the write; OpenCode and Pi also see each call made inside Code Mode; a denied call gets no `ToolAfter`                                                                                 | OpenCode denies by throwing in `execute.before`, Pi returns `block`, Claude Code and Codex return `permissionDecision: "deny"`                        |
+| Does Claude Code's `Stop` transcript hold the last turn?                       | yes, on the first read (1 try, 2 ms); `Stop` also carries `last_assistant_message`, equal to it                                                                                                                           | `Message` reads `last_assistant_message` in Claude Code and Codex; no transcript read                                                                 |
+| Do Codex and Pi deliver `Ask` and `Idle` as the table says?                    | Codex: `PermissionRequest` for an MCP call and a sandbox escalation, `Stop` once; Pi: `agent_settled` once, no permission event (`ui_prompt_start` covers an extension's own dialogs only)                                | as the table says; Pi's `Ask` stays none                                                                                                              |
+| How does a rewrite reach OpenCode's tool and model transforms?                 | `tool.transform` removed `webfetch` from `ctx.tool.list()`; `model.transform` set one model's context from 1 048 576 to 123 456 in `ctx.model.list()`; both callbacks are synchronous and replay on every registry reload | the native plugin asks the plugin for its `ToolList` and `Models` verdicts at setup and on `tool.reload`, and applies the held verdict on each replay |
+
+The runs forced the tables above: OpenCode 2.5 has `shell` and `patch`,
+and no `bash` or `session.idle`; Codex reports its shell as `Bash`;
+OpenCode's permission questions arrive as `permission.asked`.
+
+The proof plugins replace their originals in `StevenJPx2/opencode-plugins`
+at `eb8a5b0`, whose tests run under `bun test`:
+
+| Port                   | Original's tests                                                                                             | How they run against the port                                                                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `codemode-only`        | 4: three call `moveDirectToolsToCodeMode` on a stand-in editor; one drives `setup` and replays the transform | unchanged, with `./index` resolved to a shim over the plugin `install opencode` writes: `default` is that plugin, and `moveDirectToolsToCodeMode` is the transform it registers |
+| `openai-context-limit` | none                                                                                                         | its spike becomes its test: the clamped model's limits in `ctx.model.list()` after `install opencode`                                                                           |
+| `pdf-ocr`              | 13: eight on helpers (`isPdfPath`, `cacheKey`, the cache, `withOcrOutput`), five on the wrapped `read`       | helper cases become Rust tests with the same names and data; the `read` cases run unchanged through the shim, with a stand-in `indra-ocr` on `PATH`                             |
+
+`codemode-only` moves tools into Code Mode rather than dropping them, so a
+`ToolList` entry carries its namespace and whether it is in Code Mode, and a
+rewrite can change either.
 
 ## Proof: rebuilding the OpenCode plugins
 
