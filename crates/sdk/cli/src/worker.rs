@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tack_core::{Content, Grants};
-use tack_plugin::{Cx, Forward, Isolation, Tool};
+use tack_core::{Content, Grants, HookName, Verdict};
+use tack_plugin::{Cx, Forward, HookHandler, Isolation, Tool};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
 use tokio::runtime::Runtime;
@@ -33,39 +33,48 @@ pub const MAX_WORKERS: usize = 4;
 /// How long a call may wait and run before its worker is killed.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// One call for a worker: a tool's arguments, or a hook's payload.
 #[derive(Debug, Serialize, Deserialize)]
-struct Request {
-    tool: String,
-    args: Value,
+#[serde(untagged)]
+enum Request {
+    Tool { tool: String, args: Value },
+    Hook { hook: HookName, payload: Value },
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Reply {
     Ok { text: String },
+    Verdict { verdict: Verdict },
     Err { code: String, message: String },
 }
 
 /// The front's half: starts a worker for each call, confined to the part of
-/// the grants its tool's needs name.
+/// the grants its tool's needs name. A hook's worker gets no grants.
 pub struct Front {
     isolation: Box<dyn Isolation>,
     /// The grants each tool's worker gets, by tool name.
     grants: HashMap<&'static str, Grants>,
+    /// What a hook's worker gets: nothing.
+    none: Grants,
     workers: Semaphore,
 }
 
 impl Front {
-    pub fn forward(isolation: Box<dyn Isolation>, grants: &Grants, tools: &[Tool]) -> Forward {
-        let grants = tools
-            .iter()
-            .map(|tool| (tool.name(), grants.narrowed(tool.required())))
-            .collect();
-        let front = Arc::new(Self {
+    pub fn new(isolation: Box<dyn Isolation>, grants: &Grants, tools: &[Tool]) -> Self {
+        Self {
             isolation,
-            grants,
+            grants: tools
+                .iter()
+                .map(|tool| (tool.name(), grants.narrowed(tool.required())))
+                .collect(),
+            none: grants.narrowed(&[]),
             workers: Semaphore::new(MAX_WORKERS),
-        });
+        }
+    }
+
+    pub fn forward(isolation: Box<dyn Isolation>, grants: &Grants, tools: &[Tool]) -> Forward {
+        let front = Arc::new(Self::new(isolation, grants, tools));
 
         Arc::new(move |tool, args| {
             let front = Arc::clone(&front);
@@ -74,41 +83,60 @@ impl Front {
     }
 
     async fn call(&self, tool: &str, args: Value) -> Result<Content, incur::Error> {
-        let request = Request {
+        let grants = self
+            .grants
+            .get(tool)
+            .ok_or_else(|| incur::Error::new("unknown_tool", format!("unknown_tool {tool}")))?;
+        let request = Request::Tool {
             tool: tool.to_owned(),
             args,
         };
-        let mut line = serde_json::to_vec(&request).map_err(|error| failed(&error))?;
+
+        match self.send(grants, &request).await? {
+            Reply::Ok { text } => Ok(Content::text(text)),
+            Reply::Verdict { .. } => Err(failed(&"a tool replied with a verdict")),
+            Reply::Err { code, message } => Err(incur::Error::new(code, message)),
+        }
+    }
+
+    /// Runs `hook`'s handler with `payload` in a worker with no grants.
+    ///
+    /// # Errors
+    ///
+    /// The worker's error, or the handler's deny, by code.
+    pub async fn hook(&self, hook: HookName, payload: Value) -> Result<Verdict, incur::Error> {
+        let request = Request::Hook { hook, payload };
+
+        match self.send(&self.none, &request).await? {
+            Reply::Verdict { verdict } => Ok(verdict),
+            Reply::Ok { .. } => Err(failed(&"a hook replied without a verdict")),
+            Reply::Err { code, message } => Err(incur::Error::new(code, message)),
+        }
+    }
+
+    async fn send(&self, grants: &Grants, request: &Request) -> Result<Reply, incur::Error> {
+        let mut line = serde_json::to_vec(request).map_err(|error| failed(&error))?;
         line.push(b'\n');
         if line.len() > MAX_MESSAGE {
             return Err(failed(&format!("request over {MAX_MESSAGE} bytes")));
         }
 
-        let reply = tokio::time::timeout(CALL_TIMEOUT, self.run(tool, &line))
+        tokio::time::timeout(CALL_TIMEOUT, self.run(grants, &line))
             .await
-            .map_err(|_| failed(&format!("no reply within {}s", CALL_TIMEOUT.as_secs())))??;
-
-        match reply {
-            Reply::Ok { text } => Ok(Content::text(text)),
-            Reply::Err { code, message } => Err(incur::Error::new(code, message)),
-        }
+            .map_err(|_| failed(&format!("no reply within {}s", CALL_TIMEOUT.as_secs())))?
     }
 
-    async fn run(&self, tool: &str, line: &[u8]) -> Result<Reply, incur::Error> {
+    async fn run(&self, grants: &Grants, line: &[u8]) -> Result<Reply, incur::Error> {
         let _turn = self
             .workers
             .acquire()
             .await
             .map_err(|error| failed(&error))?;
 
-        exchange(self.spawn(tool)?, line).await
+        exchange(self.spawn(grants)?, line).await
     }
 
-    fn spawn(&self, tool: &str) -> Result<Child, incur::Error> {
-        let grants = self
-            .grants
-            .get(tool)
-            .ok_or_else(|| incur::Error::new("unknown_tool", format!("unknown_tool {tool}")))?;
+    fn spawn(&self, grants: &Grants) -> Result<Child, incur::Error> {
         let worker = std::env::current_exe().map_err(|error| failed(&error))?;
         let command = self
             .isolation
@@ -157,23 +185,22 @@ fn failed(reason: &dyn std::fmt::Display) -> incur::Error {
     incur::Error::new("worker_failed", format!("worker_failed {reason}"))
 }
 
-/// The worker's half: reads one request from `input`, runs its tool, and
-/// writes one reply to `output`.
+/// The worker's half: reads one request from `input`, runs its tool or hook,
+/// and writes one reply to `output`.
 ///
 /// # Errors
 ///
 /// The error writing the reply; every other failure is the reply.
-pub fn serve(tools: &[Tool], input: impl BufRead, mut output: impl Write) -> io::Result<()> {
+pub fn serve(
+    tools: &[Tool],
+    hooks: &[HookHandler],
+    input: impl BufRead,
+    mut output: impl Write,
+) -> io::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    let reply = match read_request(input) {
-        Ok(request) => run(tools, request, &runtime),
-        Err(reason) => Reply::Err {
-            code: "bad_request".to_owned(),
-            message: format!("bad_request {reason}"),
-        },
-    };
+    let reply = reply(tools, hooks, read_request(input), &runtime);
     let mut line = serde_json::to_vec(&reply).map_err(io::Error::other)?;
     line.push(b'\n');
 
@@ -195,14 +222,46 @@ fn read_request(input: impl BufRead) -> Result<Request, String> {
     serde_json::from_slice(&line).map_err(|error| error.to_string())
 }
 
-fn run(tools: &[Tool], request: Request, runtime: &Runtime) -> Reply {
-    let Some(tool) = tools.iter().find(|tool| tool.name() == request.tool) else {
+fn reply(
+    tools: &[Tool],
+    hooks: &[HookHandler],
+    request: Result<Request, String>,
+    runtime: &Runtime,
+) -> Reply {
+    match request {
+        Ok(Request::Tool { tool, args }) => run(tools, &tool, args, runtime),
+        Ok(Request::Hook { hook, payload }) => answer(hooks, hook, payload, runtime),
+        Err(reason) => Reply::Err {
+            code: "bad_request".to_owned(),
+            message: format!("bad_request {reason}"),
+        },
+    }
+}
+
+fn answer(hooks: &[HookHandler], hook: HookName, payload: Value, runtime: &Runtime) -> Reply {
+    let Some(handler) = hooks.iter().find(|handler| handler.hook() == hook) else {
         return Reply::Err {
-            code: "unknown_tool".to_owned(),
-            message: format!("unknown_tool {}", request.tool),
+            code: "unknown_hook".to_owned(),
+            message: format!("unknown_hook {hook}"),
         };
     };
-    match runtime.block_on(tool.call(request.args, Cx::new())) {
+    match runtime.block_on(handler.call(payload, Cx::new())) {
+        Ok(verdict) => Reply::Verdict { verdict },
+        Err(error) => Reply::Err {
+            code: error.code().to_owned(),
+            message: error.to_string(),
+        },
+    }
+}
+
+fn run(tools: &[Tool], name: &str, args: Value, runtime: &Runtime) -> Reply {
+    let Some(tool) = tools.iter().find(|tool| tool.name() == name) else {
+        return Reply::Err {
+            code: "unknown_tool".to_owned(),
+            message: format!("unknown_tool {name}"),
+        };
+    };
+    match runtime.block_on(tool.call(args, Cx::new())) {
         Ok(content) => Reply::Ok {
             text: content.as_text().to_owned(),
         },
@@ -217,7 +276,7 @@ fn run(tools: &[Tool], request: Request, runtime: &Runtime) -> Reply {
 mod tests {
     use incur::Schema;
     use tack_core::Deny;
-    use tack_plugin::{handler, tool};
+    use tack_plugin::{ToolBefore, handler, hook, tool};
 
     use super::*;
 
@@ -240,10 +299,25 @@ mod tests {
         })
     }
 
+    async fn gate(call: ToolBefore, _: Cx) -> Result<Verdict, Deny> {
+        if call.tool == "Bash" {
+            return Err(Deny::Invalid {
+                reason: "no shell".to_owned(),
+            });
+        }
+        Ok(Verdict::deny(format!("no {}", call.tool)))
+    }
+
     /// The reply `serve` writes for `input`.
     fn reply(input: &[u8]) -> Option<(String, Reply)> {
         let mut output = Vec::new();
-        serve(&[tool!(greet), tool!(refuse)], input, &mut output).ok()?;
+        serve(
+            &[tool!(greet), tool!(refuse)],
+            &[hook!(gate)],
+            input,
+            &mut output,
+        )
+        .ok()?;
         let text = String::from_utf8(output).ok()?;
         let reply = serde_json::from_str(text.strip_suffix('\n')?).ok()?;
         Some((text, reply))
@@ -280,6 +354,28 @@ mod tests {
         assert!(
             matches!(invalid, Some(Reply::Err { ref code, .. }) if code == "invalid_args"),
             "{invalid:?}"
+        );
+    }
+
+    #[test]
+    fn a_hook_request_runs_its_handler_and_replies_with_its_verdict() {
+        let write = reply(br#"{"hook":"ToolBefore","payload":{"tool":"Write","input":{}}}"#);
+        let failing = reply(br#"{"hook":"ToolBefore","payload":{"tool":"Bash","input":{}}}"#);
+        let malformed = reply(br#"{"hook":"ToolBefore","payload":{"input":{}}}"#);
+
+        assert_eq!(
+            write.map(|(_, r)| r),
+            Some(Reply::Verdict {
+                verdict: Verdict::deny("no Write")
+            })
+        );
+        assert_eq!(
+            failing.map(|(_, r)| r),
+            Some(err("invalid_args", "invalid_args no shell"))
+        );
+        assert!(
+            matches!(malformed, Some((_, Reply::Err { ref code, .. })) if code == "invalid_args"),
+            "{malformed:?}"
         );
     }
 

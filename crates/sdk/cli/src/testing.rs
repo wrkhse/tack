@@ -42,11 +42,13 @@ impl Scratch {
             version,
             description,
             tools: vec![tool("read_file", true), tool("write_file", false)],
+            hooks: Vec::new(),
             homes: Homes {
                 home: self.0.join("home"),
                 config: self.0.join("config"),
                 claude: self.0.join("claude"),
                 pi: self.0.join("pi"),
+                codex: self.0.join("codex-home"),
                 plugin: self.0.join("config/fs"),
             },
         }

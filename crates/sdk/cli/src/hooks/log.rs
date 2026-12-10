@@ -1,0 +1,91 @@
+//! The plugin's hook log: one line per handler run, in
+//! `$XDG_STATE_HOME/<plugin>/hooks.log` (`~/.local/state` when unset).
+//! Writing it is best effort: a hook never fails because its log could not
+//! be written.
+
+use std::ffi::OsString;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use tack_core::Verdict;
+
+use super::{Event, Outcome};
+use crate::install::Harness;
+
+/// The size past which the log starts again empty, in bytes.
+pub const MAX_LOG: u64 = 1024 * 1024;
+
+/// Where one plugin's hook runs are logged.
+pub struct Log {
+    path: Option<PathBuf>,
+}
+
+impl Log {
+    /// The log of plugin `name`, from the environment `env` reads. Without
+    /// an absolute state folder or home, nothing is logged.
+    pub fn locate(name: &str, env: impl Fn(&str) -> Option<OsString>) -> Self {
+        let absolute = |key| {
+            env(key)
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+        };
+        let state = absolute("XDG_STATE_HOME")
+            .or_else(|| absolute("HOME").map(|home| home.join(".local/state")));
+
+        Self {
+            path: state.map(|state| state.join(name).join("hooks.log")),
+        }
+    }
+
+    /// Appends one line for `event`'s run in `harness`.
+    pub fn record(&self, harness: Harness, event: &Event, outcome: &Outcome) {
+        let Some(path) = &self.path else { return };
+        let mut line = line(harness, event, outcome, now());
+        line.push('\n');
+
+        if let Some(folder) = path.parent() {
+            let _ = fs::create_dir_all(folder);
+        }
+        let full = fs::metadata(path).is_ok_and(|meta| meta.len() >= MAX_LOG);
+        let file = OpenOptions::new()
+            .create(true)
+            .append(!full)
+            .write(true)
+            .truncate(full)
+            .open(path);
+        if let Ok(mut file) = file {
+            let _ = file.write_all(line.as_bytes());
+        }
+    }
+}
+
+/// One log line: the time, harness, hook, the tool when there is one, and
+/// what the handler answered.
+pub fn line(harness: Harness, event: &Event, outcome: &Outcome, seconds: u64) -> String {
+    let tool = event
+        .payload
+        .get("tool")
+        .and_then(serde_json::Value::as_str)
+        .map_or_else(String::new, |tool| format!(" {tool}"));
+    let answer = match outcome {
+        Ok(Verdict::Allow) => "allow".to_owned(),
+        Ok(Verdict::Deny { reason }) => format!("deny: {reason}"),
+        Ok(Verdict::Rewrite { .. }) => "rewrite".to_owned(),
+        Err(reason) => format!("failed, call denied: {reason}"),
+    };
+    let (h, m, s) = (seconds / 3600 % 24, seconds / 60 % 60, seconds % 60);
+
+    format!(
+        "{h:02}:{m:02}:{s:02} {} {}{tool} {answer}",
+        harness.as_str(),
+        event.hook
+    )
+}
+
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}

@@ -949,6 +949,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "note-check"
+version = "0.1.0-rc.6"
+dependencies = [
+ "serde_json",
+ "tack",
+ "tokio",
+]
+
+[[package]]
 name = "num-traits"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1725,6 +1734,7 @@ name = "tack_core"
 version = "0.1.0-rc.6"
 dependencies = [
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1761,6 +1771,7 @@ dependencies = [
  "incur",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tack_core",
  "tack_plugin",
  "tack_plugin_grants",

@@ -3,6 +3,7 @@
 //! returns.
 
 mod grants;
+mod hook;
 mod isolation;
 
 use std::{fmt, io};
@@ -10,6 +11,7 @@ use std::{fmt, io};
 use serde::Serialize;
 
 pub use grants::{GrantRule, Grants, MAX_FOLDERS, MAX_PATH_BYTES};
+pub use hook::{Hook, HookName, ToolBefore, Verdict};
 pub use isolation::{Isolation, IsolationError};
 
 /// A capability a tool needs before it may run.

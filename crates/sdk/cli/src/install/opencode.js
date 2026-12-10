@@ -17,6 +17,15 @@ export default {
         });
       }
     });
+    if (HOOKS.includes("ToolBefore")) {
+      // A thrown error refuses the call; the agent reads its message.
+      await ctx.tool.hook("execute.before", async (event) => {
+        const payload = { tool: event.tool, input: event.input };
+        const verdict = await hook("ToolBefore", payload, true);
+        if (verdict.verdict === "deny") throw new Error(verdict.reason);
+        if (verdict.verdict === "rewrite") event.input = verdict.payload.input;
+      });
+    }
     return () => mcp.close();
   },
 };
