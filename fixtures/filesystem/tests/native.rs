@@ -267,7 +267,12 @@ fn codex_gets_a_local_marketplace_added_through_its_own_cli() {
     assert_eq!(plugin["mcpServers"], "./.mcp.json");
     assert_eq!(
         servers["mcpServers"]["filesystem"],
-        json!({"command": binary(), "args": ["--mcp"], "env_vars": ["HOME", "XDG_CONFIG_HOME"]})
+        json!({
+            "command": binary(),
+            "args": ["--mcp"],
+            "env_vars": ["HOME", "XDG_CONFIG_HOME"],
+            "tool_timeout_sec": 75,
+        })
     );
 
     codex(&["install", "codex", "--remove"]);

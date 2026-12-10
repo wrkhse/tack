@@ -25,7 +25,7 @@ use tack_plugin_grants::{GrantError, GrantsFile};
 use manifest::{Homes, HookInfo, Manifest, ToolInfo};
 
 pub use hooks::{HOOK_FLAG, MAX_LOG};
-pub use worker::{CALL_TIMEOUT, MAX_MESSAGE, MAX_WORKERS, WORKER_FLAG};
+pub use worker::{MAX_MESSAGE, MAX_WORKERS, WORKER_FLAG};
 
 /// The argument that only checks the definition: `tack build` runs the
 /// built plugin with it, and a failed check exits 1 naming the problem.

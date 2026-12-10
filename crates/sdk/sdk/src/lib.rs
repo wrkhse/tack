@@ -3,12 +3,14 @@
 
 mod cx;
 mod hook;
+mod limit;
 mod path;
 mod plugin;
 mod tool;
 
 pub use cx::{Cx, Entry, Exec, Fs, Kind, MAX_ENTRIES, MAX_READ, Stat};
 pub use hook::HookHandler;
+pub use limit::{DEFAULT_LIMIT, MAX_LIMIT_SECS};
 pub use path::Path;
 pub use plugin::{BuildError, Built, Plugin, plugin};
 pub use tack_core::{

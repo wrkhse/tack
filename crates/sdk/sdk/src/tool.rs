@@ -3,6 +3,7 @@ use std::future::{self, Future};
 use std::marker::PhantomData;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 use incur::schema::Type;
 use incur::{Command, Context, Schema};
@@ -12,6 +13,7 @@ use serde_json::Value;
 use tack_core::{Content, Deny, Need};
 
 use crate::Cx;
+use crate::limit::{self, DEFAULT_LIMIT};
 
 /// A boxed future that can move between threads.
 pub type Pending<T> = Pin<Box<dyn Future<Output = T> + Send>>;
@@ -29,6 +31,7 @@ type Front = Box<dyn FnOnce(Forward) -> Command + Send + Sync>;
 pub struct Tool {
     name: &'static str,
     needs: Vec<Need>,
+    limit: Duration,
     description: Option<&'static str>,
     schema: fn() -> Type,
     handler: Handler,
@@ -62,6 +65,7 @@ impl Tool {
         Self {
             name,
             needs: Vec::new(),
+            limit: DEFAULT_LIMIT,
             description: None,
             schema: A::schema,
             handler,
@@ -74,6 +78,32 @@ impl Tool {
     pub fn needs(mut self, needs: impl IntoIterator<Item = Need>) -> Self {
         self.needs = needs.into_iter().collect();
         self
+    }
+
+    /// Lets one call run up to `SECS` seconds before its worker is killed,
+    /// in place of `DEFAULT_LIMIT`. Past `MAX_LIMIT_SECS` it does not
+    /// build:
+    ///
+    /// ```compile_fail
+    /// # use tack_plugin::{Cx, handler, tool};
+    /// # use tack_core::{Content, Deny};
+    /// # #[derive(serde::Deserialize, incur::Schema)]
+    /// # struct Noop {}
+    /// # /// Slow
+    /// # #[handler]
+    /// # async fn slow(_: Noop, _: Cx) -> Result<Content, Deny> { Ok(Content::text("")) }
+    /// let _ = tool!(slow).limit_secs::<601>();
+    /// ```
+    #[must_use]
+    pub const fn limit_secs<const SECS: u64>(mut self) -> Self {
+        self.limit = limit::checked::<SECS>();
+        self
+    }
+
+    /// How long one call may run.
+    #[must_use]
+    pub const fn limit(&self) -> Duration {
+        self.limit
     }
 
     /// Describes the tool for its help and its agents.

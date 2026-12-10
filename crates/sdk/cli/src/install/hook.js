@@ -1,10 +1,9 @@
-// The plugin's own deadline is 60 s per handler; a hook waits a little longer.
-const HOOK_DEADLINE_MS = 75_000;
+// Each hook waits HOOKS' deadline_ms: its handler's limit and a little more.
 // The largest verdict read.
 const MAX_VERDICT = 32 * 1024 * 1024;
 
 // Hooks still running, observed ones included: the session waits for them
-// as it ends, each bounded by HOOK_DEADLINE_MS.
+// as it ends, each bounded by its deadline.
 const inFlight = new Set();
 
 function settled() {
@@ -40,10 +39,11 @@ function runHook(name, payload, tool) {
       detached: true,
     });
     let out = "";
+    const deadline = answers(name).deadline_ms;
     const timer = setTimeout(() => {
       proc.kill();
-      failed(`no verdict within ${HOOK_DEADLINE_MS / 1000}s`);
-    }, HOOK_DEADLINE_MS);
+      failed(`no verdict within ${deadline / 1000}s`);
+    }, deadline);
     proc.stdout.setEncoding("utf8");
     proc.stdout.on("data", (chunk) => {
       out += chunk;

@@ -1,9 +1,11 @@
 use std::future::{self, Future};
+use std::time::Duration;
 
 use serde_json::Value;
 use tack_core::{Deny, Hook, HookName, Need, ToolKind, Verdict};
 
 use crate::Cx;
+use crate::limit::DEFAULT_LIMIT;
 use crate::tool::{CallError, Pending};
 
 type Handler = Box<dyn Fn(Value, Cx) -> Pending<Result<Verdict, CallError>> + Send + Sync>;
@@ -16,6 +18,7 @@ pub struct HookHandler {
     observe: bool,
     only: Option<Vec<ToolKind>>,
     needs: Vec<Need>,
+    limit: Duration,
     handler: Handler,
 }
 
@@ -46,6 +49,7 @@ impl HookHandler {
             observe: false,
             only: None,
             needs: Vec::new(),
+            limit: DEFAULT_LIMIT,
             handler,
         }
     }
@@ -72,6 +76,28 @@ impl HookHandler {
     pub fn needs(mut self, needs: impl IntoIterator<Item = Need>) -> Self {
         self.needs = needs.into_iter().collect();
         self
+    }
+
+    /// Lets one run take up to `SECS` seconds before its worker is killed,
+    /// in place of `DEFAULT_LIMIT`; the harness waits that long and a
+    /// little more. Past `MAX_LIMIT_SECS` it does not build:
+    ///
+    /// ```compile_fail
+    /// # use tack_plugin::{Cx, Idle, Verdict, hook};
+    /// # use tack_core::Deny;
+    /// # async fn done(_: Idle, _: Cx) -> Result<Verdict, Deny> { Ok(Verdict::allow()) }
+    /// let _ = hook!(done).limit_secs::<601>();
+    /// ```
+    #[must_use]
+    pub const fn limit_secs<const SECS: u64>(mut self) -> Self {
+        self.limit = crate::limit::checked::<SECS>();
+        self
+    }
+
+    /// How long one run may take.
+    #[must_use]
+    pub const fn limit(&self) -> Duration {
+        self.limit
     }
 
     /// What the handler needs.

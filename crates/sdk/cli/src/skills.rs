@@ -287,6 +287,7 @@ mod tests {
                 },
             }),
             granted: true,
+            limit: tack_plugin::DEFAULT_LIMIT,
         };
 
         let text = render("fs", Path::new("/bin/fs"), &tool);
@@ -316,6 +317,7 @@ mod tests {
             description: "Read",
             input_schema: json!({"properties": {"path": {"type": "string"}}}),
             granted: true,
+            limit: tack_plugin::DEFAULT_LIMIT,
         };
 
         let text = render("fs", Path::new("/bin/fs"), &tool);

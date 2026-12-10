@@ -74,6 +74,7 @@ fn command_hooks_group_each_hook_under_its_events_with_its_matcher() {
         hook,
         observe,
         only,
+        limit: tack_plugin::DEFAULT_LIMIT,
     };
     manifest.hooks = vec![
         info(
@@ -119,6 +120,7 @@ fn scripts_carry_the_binary_and_list_tools_from_the_server() {
         hook: tack_core::HookName::ToolBefore,
         observe: false,
         only: None,
+        limit: tack_plugin::DEFAULT_LIMIT,
     }];
 
     for (harness, name, registers) in [
@@ -136,7 +138,8 @@ fn scripts_carry_the_binary_and_list_tools_from_the_server() {
              const PLUGIN = \"fs\";\n\
              const DESCRIPTION = \"File tools\";\n\
              const HARNESS = \"{name}\";\n\
-             const HOOKS = [{{\"hook\":\"ToolBefore\",\"observe\":false,\"tools\":null}}];\n"
+             const HOOKS = [{{\"hook\":\"ToolBefore\",\"observe\":false,\"tools\":null,\"deadline_ms\":75000}}];\n\
+             const TOOL_DEADLINES = {{\"read_file\":75000,\"write_file\":75000}};\n"
         );
         assert_eq!(script, format!("{header}{CLIENT}{HOOK}{registers}"));
     }
@@ -228,7 +231,12 @@ fn codex_installs_through_its_cli_and_uninstalls_without_it() {
     assert_eq!(installed.len(), 5);
     assert_eq!(
         servers["mcpServers"]["fs"],
-        json!({"command": BIN, "args": ["--mcp"], "env_vars": ["HOME", "XDG_CONFIG_HOME"]})
+        json!({
+            "command": BIN,
+            "args": ["--mcp"],
+            "env_vars": ["HOME", "XDG_CONFIG_HOME"],
+            "tool_timeout_sec": 75,
+        })
     );
     let skipped: Vec<_> = removed
         .iter()
@@ -382,6 +390,7 @@ fn claude_gets_one_quoted_command_hook_per_hook() {
         hook: tack_core::HookName::ToolBefore,
         observe: false,
         only: None,
+        limit: tack_plugin::DEFAULT_LIMIT,
     }];
     let odd = Path::new("/opt/it's/fs");
 
@@ -401,7 +410,7 @@ fn claude_gets_one_quoted_command_hook_per_hook() {
         json!({ "PreToolUse": [{ "hooks": [{
             "type": "command",
             "command": format!("'{BIN}' --tack-hook claude ToolBefore"),
-            "timeout": HOOK_TIMEOUT_SEC,
+            "timeout": 75,
         }] }] })
     );
     assert_eq!(
@@ -414,6 +423,39 @@ fn claude_gets_one_quoted_command_hook_per_hook() {
 }
 
 #[test]
+fn a_declared_limit_sets_how_long_each_harness_waits() {
+    let scratch = Scratch::new("limits");
+    let mut manifest = scratch.manifest(None, None);
+    let five_minutes = std::time::Duration::from_secs(300);
+    manifest.tools[0].limit = five_minutes;
+    manifest.hooks = vec![HookInfo {
+        hook: tack_core::HookName::ToolAfter,
+        observe: false,
+        only: None,
+        limit: five_minutes,
+    }];
+    let claude = plan(&manifest, Harness::Claude, OsStr::new("codex"));
+    let codex = plan(&manifest, Harness::Codex, OsStr::new("codex"));
+
+    let (_, script) = plan(&manifest, Harness::Opencode, OsStr::new("codex"))
+        .file()
+        .expect("file");
+    let hooks = claude.command_hooks().expect("hooks").expect("some");
+
+    assert!(
+        script.contains(
+            "const HOOKS = [{\"hook\":\"ToolAfter\",\"observe\":false,\"tools\":null,\"deadline_ms\":315000}];\n\
+             const TOOL_DEADLINES = {\"read_file\":315000,\"write_file\":75000};\n"
+        ),
+        "{}",
+        script.lines().take(8).collect::<Vec<_>>().join("\n")
+    );
+    assert_eq!(hooks["PostToolUse"][0]["hooks"][0]["timeout"], 315);
+    assert_eq!(codex.command_events().expect("events")[0].timeout, 315);
+    assert_eq!(codex.tool_wait_sec(), 315);
+}
+
+#[test]
 fn codex_trusts_each_bundled_hook_and_forgets_it_on_remove() {
     let scratch = Scratch::new("codex-trust");
     let mut manifest = scratch.manifest(None, None);
@@ -421,6 +463,7 @@ fn codex_trusts_each_bundled_hook_and_forgets_it_on_remove() {
         hook: tack_core::HookName::ToolBefore,
         observe: false,
         only: None,
+        limit: tack_plugin::DEFAULT_LIMIT,
     }];
     let ok = scratch.codex("ok", "true");
     let config = scratch.0.join("codex-home/config.toml");
@@ -447,6 +490,7 @@ fn an_unreadable_codex_config_is_install_failed() {
         hook: tack_core::HookName::ToolBefore,
         observe: false,
         only: None,
+        limit: tack_plugin::DEFAULT_LIMIT,
     }];
     let ok = scratch.codex("ok", "true");
     let config = scratch.0.join("codex-home/config.toml");
@@ -469,6 +513,7 @@ fn answering(hook: tack_core::HookName) -> HookInfo {
         hook,
         observe: false,
         only: None,
+        limit: tack_plugin::DEFAULT_LIMIT,
     }
 }
 
@@ -526,6 +571,7 @@ fn transforms(hook: &str) -> Option<Value> {
             hook,
             observe: false,
             only: None,
+            limit: tack_plugin::DEFAULT_LIMIT,
         })
         .collect();
     let plan = Plan::new(&manifest, &fake, Harness::Opencode, OsStr::new("codex"));
