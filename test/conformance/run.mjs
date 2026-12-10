@@ -91,6 +91,14 @@ function script(dirs) {
           input: { file_path: file("protected/a.md"), content: "hi" },
         },
         { name: "Write", input: { file_path: file("ok.md"), content: "hi" } },
+        { name: "Grep", input: { pattern: "hi", path: dirs.project } },
+        { name: "Glob", input: { pattern: "*.md", path: dirs.project } },
+        // WebFetch is deferred: ToolSearch loads it first.
+        { name: "ToolSearch", input: { query: "select:WebFetch" } },
+        {
+          name: "WebFetch",
+          input: { url: "{PAGE}", prompt: "Summarize it" },
+        },
         {
           name: "Bash",
           input: { command: "curl -s http://127.0.0.1:9/protected/a.md" },
@@ -125,9 +133,41 @@ function script(dirs) {
   }
 }
 
-function startModel(dirs) {
+// A throwaway certificate for 127.0.0.1, which Claude Code's WebFetch
+// trusts through NODE_EXTRA_CA_CERTS: it fetches over HTTPS only.
+function certificate(dirs) {
+  const key = path.join(dirs.root, "tls.key");
+  const cert = path.join(dirs.root, "tls.crt");
+  const made = spawnSync(
+    "openssl",
+    [
+      "req",
+      "-x509",
+      "-newkey",
+      "rsa:2048",
+      "-nodes",
+      "-days",
+      "1",
+      "-subj",
+      "/CN=127.0.0.1",
+      "-addext",
+      "subjectAltName=IP:127.0.0.1",
+      "-keyout",
+      key,
+      "-out",
+      cert,
+    ],
+    { encoding: "utf8" },
+  );
+  if (made.status !== 0) throw new Error("openssl: " + made.stderr);
+  return { key, cert };
+}
+
+function startModel(dirs, tls) {
   const scriptFile = path.join(dirs.root, "script.json");
   writeFileSync(scriptFile, JSON.stringify(script(dirs)));
+  const env = { ...process.env };
+  if (tls) Object.assign(env, { TLS_KEY: tls.key, TLS_CERT: tls.cert });
   const child = spawn(
     process.execPath,
     [
@@ -135,7 +175,7 @@ function startModel(dirs) {
       scriptFile,
       path.join(dirs.root, "requests.jsonl"),
     ],
-    { stdio: ["ignore", "pipe", "pipe"] },
+    { stdio: ["ignore", "pipe", "pipe"], env },
   );
   return new Promise((resolve, reject) => {
     const timer = setTimeout(
@@ -145,7 +185,7 @@ function startModel(dirs) {
     child.stdout.setEncoding("utf8");
     child.stdout.once("data", (text) => {
       clearTimeout(timer);
-      resolve({ child, port: Number(text.trim()) });
+      resolve({ child, port: Number(text.trim().split(" ")[0]) });
     });
     child.on("exit", (code) => reject(new Error("model exited with " + code)));
   });
@@ -171,6 +211,9 @@ function configure(dirs, env, port) {
           prompt,
           "--permission-mode",
           "acceptEdits",
+          // Off by default on macOS and Linux, where searches run as Bash.
+          "--allowedTools",
+          "Grep,Glob,WebFetch",
           "--model",
           "claude-sonnet-4-5",
         ],
@@ -305,6 +348,12 @@ function expectations() {
     ["Idle ends the turn", / Idle allow$/],
     ["a #blocked prompt is kept back", / Prompt deny: note-check: #blocked/],
   ];
+  if (harness === "claude")
+    lines.push(
+      ["Grep is a search", /ToolAfter Grep \[search\]/],
+      ["Glob is a search", /ToolAfter Glob \[search\]/],
+      ["WebFetch is a fetch", /Tool(Before|After) WebFetch \[fetch\]/],
+    );
   if (harness !== "pi")
     lines.push([
       "Ask refuses a protected/ question",
@@ -338,7 +387,9 @@ async function main() {
     });
     if (install.status !== 0)
       throw new Error("install failed: " + install.stdout + install.stderr);
-    model = await startModel(dirs);
+    const tls = harness === "claude" ? certificate(dirs) : undefined;
+    if (tls) env.NODE_EXTRA_CA_CERTS = tls.cert;
+    model = await startModel(dirs, tls);
     const command = configure(dirs, env, model.port);
     const turns = [];
     for (const prompt of ["go", "#blocked go"]) {

@@ -10,6 +10,7 @@
 
 import { appendFileSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createServer as createSecureServer } from "node:https";
 import zlib from "node:zlib";
 
 const MAX_REQUESTS = 60;
@@ -193,10 +194,18 @@ const SPEAKERS = {
   "/v1/chat/completions": chat,
 };
 
+function page() {
+  if (pages) return "https://127.0.0.1:" + pages.address().port + "/page";
+  return "http://127.0.0.1:" + server.address().port + "/page";
+}
+
 function reply(path, body) {
   const { results, tools } = progress(path, body);
   // A side request (a title, a summary) offers no tools: it gets plain text.
-  const step = tools.length > 0 ? script[results] : undefined;
+  const planned = tools.length > 0 ? script[results] : undefined;
+  // "{PAGE}" in a step is GET /page: over HTTPS when it is served.
+  const step =
+    planned && JSON.parse(JSON.stringify(planned).replaceAll("{PAGE}", page()));
   log({ request: handled, path, results, tools, step: step ?? "done" });
   return SPEAKERS[path](step, body);
 }
@@ -229,6 +238,11 @@ function readBody(request) {
 const server = createServer(async (request, response) => {
   handled += 1;
   const path = (request.url ?? "").split("?")[0];
+  if (request.method === "GET" && path === "/page") {
+    response.writeHead(200, { "content-type": "text/html" });
+    response.end(PAGE);
+    return;
+  }
   if (handled > MAX_REQUESTS || request.method !== "POST" || !SPEAKERS[path]) {
     response.writeHead(handled > MAX_REQUESTS ? 429 : 404);
     response.end();
@@ -249,11 +263,39 @@ const server = createServer(async (request, response) => {
   }
 });
 
+// With TLS_KEY and TLS_CERT, GET /page is also served over HTTPS, for a
+// fetch tool that only speaks it; its port follows the model's.
+const PAGE = "<html><body><p>A page to fetch.</p></body></html>";
+const pages = process.env.TLS_KEY
+  ? createSecureServer(
+      {
+        key: readFileSync(process.env.TLS_KEY),
+        cert: readFileSync(process.env.TLS_CERT),
+      },
+      (request, response) => {
+        response.writeHead(request.url === "/page" ? 200 : 404, {
+          "content-type": "text/html",
+        });
+        response.end(request.url === "/page" ? PAGE : "");
+      },
+    )
+  : undefined;
+
 server.listen(0, "127.0.0.1", () => {
-  process.stdout.write(String(server.address().port) + "\n");
+  if (!pages) {
+    process.stdout.write(String(server.address().port) + "\n");
+    return;
+  }
+  pages.listen(0, "127.0.0.1", () => {
+    process.stdout.write(
+      server.address().port + " " + pages.address().port + "\n",
+    );
+  });
 });
 
 setTimeout(() => {
   server.close();
   server.closeAllConnections();
+  pages?.close();
+  pages?.closeAllConnections();
 }, LIFETIME_MS).unref();
