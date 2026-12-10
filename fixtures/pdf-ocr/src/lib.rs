@@ -6,7 +6,7 @@
 //! folder (`--write`) and `indra-ocr` (`--exec`).
 
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -22,11 +22,10 @@ pub fn definition() -> Plugin {
     plugin("pdf-ocr")
         .version(env!("CARGO_PKG_VERSION"))
         .describe("Adds a PDF's OCR text to what read returns")
-        .hooks([hook!(ocr_pdf_reads).only([ToolKind::Read]).needs([
-            Need::FsRead,
-            Need::FsWrite,
-            Need::Exec,
-        ])])
+        .hooks([hook!(ocr_pdf_reads)
+            .only([ToolKind::Read])
+            .needs([Need::FsRead, Need::FsWrite, Need::Exec])
+            .limit_secs::<300>()])
         .register(sandbox())
 }
 
@@ -145,6 +144,29 @@ fn cache_dir() -> Option<PathBuf> {
         .map(|cache| cache.join("pdf-ocr"))
 }
 
+/// How long one OCR may take: its hook's declared limit, past the worker's
+/// default 60 s, as the original's five minutes.
+pub const OCR_LIMIT: Duration = Duration::from_secs(300);
+
+/// One OCR to run: the PDF, and how long its hook may take, which bounds
+/// the run as the original's abort signal did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OcrArgs {
+    /// The PDF's absolute path.
+    pub file: String,
+    /// The hook's limit.
+    pub limit: Duration,
+}
+
+/// Where a wrapped read keeps its cache and resolves relative paths.
+#[derive(Clone, Debug)]
+pub struct Options {
+    /// The cache folder.
+    pub cache_dir: PathBuf,
+    /// The folder a relative path is read against.
+    pub cwd: PathBuf,
+}
+
 /// After a successful `read` of a PDF, adds its OCR text, from the cache
 /// when it is there.
 ///
@@ -152,25 +174,48 @@ fn cache_dir() -> Option<PathBuf> {
 ///
 /// Never: a failed OCR is a note in the result.
 pub async fn ocr_pdf_reads(call: ToolAfter, cx: Cx) -> Result<Verdict, Deny> {
+    let (Ok(cwd), Some(cache_dir)) = (std::env::current_dir(), cache_dir()) else {
+        return Ok(Verdict::allow());
+    };
+    let runner = cx.clone();
+    let run_ocr = move |args: OcrArgs| {
+        let cx = runner.clone();
+        async move {
+            cx.exec()
+                .run(OCR_COMMAND, &[&args.file, "--format", "md", "--cores", "4"])
+                .await
+                .map_err(|deny| deny.to_string())
+        }
+    };
+    Ok(wrap_read(call, &cx, &Options { cache_dir, cwd }, run_ocr).await)
+}
+
+/// The verdict for one `read`: a PDF's result with its OCR text from the
+/// cache or from `run_ocr`, or a note when the OCR fails; any other read,
+/// and a failed one, is left alone and `run_ocr` never runs.
+pub async fn wrap_read<F, Fut>(call: ToolAfter, cx: &Cx, options: &Options, run_ocr: F) -> Verdict
+where
+    F: Fn(OcrArgs) -> Fut,
+    Fut: Future<Output = Result<String, String>>,
+{
     let raw = ["filePath", "path"]
         .iter()
         .find_map(|key| call.input.get(*key).and_then(Value::as_str));
-    if !is_pdf_path(raw) || call.result.get("error").is_some() {
-        return Ok(Verdict::allow());
-    }
-    let (Some(raw), Ok(cwd), Some(cache)) = (raw, std::env::current_dir(), cache_dir()) else {
-        return Ok(Verdict::allow());
+    let Some(raw) = raw.filter(|raw| is_pdf_path(Some(raw)) && call.result.get("error").is_none())
+    else {
+        return Verdict::allow();
     };
-    let full = resolve_pdf_path(raw, &cwd);
-    let file = Path::from(full.clone());
-    let Ok(stat) = cx.fs().stat(&file).await else {
-        return Ok(Verdict::allow());
+    let full = resolve_pdf_path(raw, &options.cwd);
+    let stat = cx.fs().stat(&Path::from(full.clone())).await;
+    let Some(stat) = stat.ok().filter(|stat| stat.is_file) else {
+        return Verdict::allow();
     };
-    if !stat.is_file {
-        return Ok(Verdict::allow());
-    }
-    let full = full.display().to_string();
-    let cached_at = Path::from(cache.join(format!("{}.md", cache_key(&full, &stat))));
+    let file = full.display().to_string();
+    let cached_at = Path::from(
+        options
+            .cache_dir
+            .join(format!("{}.md", cache_key(&file, &stat))),
+    );
     let started = Instant::now();
     let details = |cached| OcrDetails {
         engine: OCR_COMMAND,
@@ -185,32 +230,32 @@ pub async fn ocr_pdf_reads(call: ToolAfter, cx: Cx) -> Result<Verdict, Deny> {
             &cached,
         )
     } else {
-        match cx
-            .exec()
-            .run(OCR_COMMAND, &[&full, "--format", "md", "--cores", "4"])
-            .await
+        match run_ocr(OcrArgs {
+            file,
+            limit: OCR_LIMIT,
+        })
+        .await
         {
             Ok(markdown) => {
                 // Best effort: caching never breaks a read.
-                let _ = cx.fs().create_dir(&Path::from(cache.clone())).await;
+                let _ = cx
+                    .fs()
+                    .create_dir(&Path::from(options.cache_dir.clone()))
+                    .await;
                 let _ = cx.fs().write(&cached_at, &markdown).await;
                 with_ocr_output(
                     &merge_ocr_result(&call.result, &markdown, &details(false)),
                     &markdown,
                 )
             }
-            Err(deny) => {
-                let reason = deny.to_string();
-                let note = format!("[OCR skipped: {reason}]");
-                with_ocr_output(
-                    &with_ocr_failure(&call.result, &reason, &details(false)),
-                    &note,
-                )
-            }
+            Err(reason) => with_ocr_output(
+                &with_ocr_failure(&call.result, &reason, &details(false)),
+                &format!("[OCR skipped: {reason}]"),
+            ),
         }
     };
 
-    Ok(Verdict::rewrite(ToolAfter { result, ..call }))
+    Verdict::rewrite(ToolAfter { result, ..call })
 }
 
 #[cfg(test)]
@@ -335,22 +380,236 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn leaves_non_pdf_and_failed_reads_unchanged() {
-        let call = |file: &str, result: Value| ToolAfter {
+    /// A scratch folder holding `doc.pdf` and a `cache` folder, as the
+    /// original's `beforeEach`.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let dir =
+                std::env::temp_dir().join(format!("pdf-ocr-test-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).expect("scratch");
+            std::fs::write(dir.join("doc.pdf"), "%PDF-1.4\nfake").expect("pdf");
+            Self(dir.canonicalize().expect("canonical"))
+        }
+
+        fn pdf(&self) -> String {
+            self.0.join("doc.pdf").display().to_string()
+        }
+
+        fn options(&self) -> Options {
+            Options {
+                cache_dir: self.0.join("cache"),
+                cwd: self.0.clone(),
+            }
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn read(file: &str, result: Value) -> ToolAfter {
+        ToolAfter {
             tool: "read".to_owned(),
             kinds: vec![ToolKind::Read],
             input: json!({ "filePath": file }),
             result,
+        }
+    }
+
+    /// The result a rewrite carries.
+    fn result(verdict: Verdict) -> Value {
+        match verdict {
+            Verdict::Rewrite { payload, .. } => payload["result"].clone(),
+            other => panic!("a rewrite: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn leaves_non_pdf_reads_completely_unchanged() {
+        let scratch = Scratch::new("non-pdf");
+        let calls = std::cell::Cell::new(0);
+        let run_ocr = |_| {
+            calls.set(calls.get() + 1);
+            async { Err("should not be called".to_owned()) }
+        };
+        let original = json!({ "content": [{ "type": "text", "text": "file text" }] });
+
+        let verdict = wrap_read(
+            read("notes.txt", original),
+            &Cx::new(),
+            &scratch.options(),
+            run_ocr,
+        )
+        .await;
+
+        assert_eq!(verdict, Verdict::allow());
+        assert_eq!(calls.get(), 0);
+    }
+
+    #[tokio::test]
+    async fn ocrs_a_pdf_prepends_text_then_serves_the_cache() {
+        let scratch = Scratch::new("ocr");
+        let original = json!({
+            "output": { "type": "media", "uri": "file://x", "mime": "application/pdf", "name": "doc.pdf" },
+            "content": [{ "type": "file", "uri": "file://x", "mime": "application/pdf" }],
+            "metadata": { "pageCount": 2 },
+        });
+        let calls = std::cell::RefCell::new(Vec::new());
+        let run_ocr = |args| {
+            calls.borrow_mut().push(args);
+            async { Ok("# OCR text".to_owned()) }
+        };
+        let cx = Cx::new();
+
+        let first = result(
+            wrap_read(
+                read(&scratch.pdf(), original.clone()),
+                &cx,
+                &scratch.options(),
+                &run_ocr,
+            )
+            .await,
+        );
+        assert_eq!(
+            *calls.borrow(),
+            [OcrArgs {
+                file: scratch.pdf(),
+                limit: OCR_LIMIT
+            }]
+        );
+        assert_eq!(
+            first["content"][0],
+            json!({ "type": "text", "text": "# OCR text" })
+        );
+        assert_eq!(first["content"][1], original["content"][0]);
+        assert_eq!(first["metadata"]["ocr"]["cached"], false);
+        assert_eq!(first["metadata"]["pageCount"], 2);
+        assert_eq!(first["output"]["ocr"], "# OCR text");
+        assert_eq!(first["output"]["type"], "media");
+        assert_eq!(first["output"]["uri"], "file://x");
+        assert_eq!(first["output"]["mime"], "application/pdf");
+        assert_eq!(first["output"]["name"], "doc.pdf");
+
+        let second = result(
+            wrap_read(
+                read(&scratch.pdf(), original),
+                &cx,
+                &scratch.options(),
+                &run_ocr,
+            )
+            .await,
+        );
+        assert_eq!(calls.borrow().len(), 1);
+        assert_eq!(second["metadata"]["ocr"]["cached"], true);
+        assert_eq!(
+            second["content"][0],
+            json!({ "type": "text", "text": "# OCR text" })
+        );
+        assert_eq!(second["output"]["ocr"], "# OCR text");
+    }
+
+    #[tokio::test]
+    async fn falls_back_to_original_result_plus_a_note_when_ocr_fails() {
+        let scratch = Scratch::new("fails");
+        let original = json!({ "content": [{ "type": "text", "text": "orig" }] });
+        let run_ocr = |_| async { Err("CLI missing".to_owned()) };
+
+        let result = result(
+            wrap_read(
+                read(&scratch.pdf(), original.clone()),
+                &Cx::new(),
+                &scratch.options(),
+                run_ocr,
+            )
+            .await,
+        );
+
+        let note = result["content"][0]["text"].as_str().unwrap_or_default();
+        assert!(note.contains("OCR skipped"), "{note}");
+        assert!(note.contains("CLI missing"), "{note}");
+        assert_eq!(result["content"][1], original["content"][0]);
+        assert_eq!(result["metadata"]["ocr"]["error"], "CLI missing");
+        assert_eq!(result["output"]["ocr"], "[OCR skipped: CLI missing]");
+
+        let direct = with_ocr_failure(&original, "boom", &OcrDetails { ms: 1, ..DETAILS });
+        assert_eq!(
+            direct["content"][0],
+            json!({ "type": "text", "text": "[OCR skipped: boom]" })
+        );
+    }
+
+    /// Rust has no abort signal to pass on: the hook's declared limit
+    /// bounds the OCR, and the runner is given it.
+    #[tokio::test]
+    async fn abort_handling_forwards_the_signal_and_stays_non_fatal() {
+        let scratch = Scratch::new("abort");
+        let original = json!({ "content": [{ "type": "text", "text": "orig" }] });
+        let captured = std::cell::Cell::new(None);
+        let run_ocr = |args: OcrArgs| {
+            captured.set(Some(args.limit));
+            async { Err("aborted".to_owned()) }
         };
 
-        assert_eq!(
-            ocr_pdf_reads(call("notes.txt", json!({ "output": "x" })), Cx::new()).await,
-            Ok(Verdict::allow())
+        let result = result(
+            wrap_read(
+                read(&scratch.pdf(), original.clone()),
+                &Cx::new(),
+                &scratch.options(),
+                run_ocr,
+            )
+            .await,
         );
-        assert_eq!(
-            ocr_pdf_reads(call("doc.pdf", json!({ "error": "denied" })), Cx::new()).await,
-            Ok(Verdict::allow())
-        );
+
+        assert_eq!(captured.get(), Some(OCR_LIMIT));
+        let note = result["content"][0]["text"].as_str().unwrap_or_default();
+        assert!(note.contains("aborted"), "{note}");
+        assert_eq!(result["content"][1], original["content"][0]);
+    }
+
+    /// A read that failed reaches `ToolAfter` with its error; the harness
+    /// keeps that error, as the original's rethrow did.
+    #[tokio::test]
+    async fn propagates_errors_from_the_original_read_and_never_runs_ocr() {
+        let scratch = Scratch::new("denied");
+        let calls = std::cell::Cell::new(0);
+        let run_ocr = |_| {
+            calls.set(calls.get() + 1);
+            async { Ok(String::new()) }
+        };
+
+        let verdict = wrap_read(
+            read(&scratch.pdf(), json!({ "error": "denied" })),
+            &Cx::new(),
+            &scratch.options(),
+            run_ocr,
+        )
+        .await;
+
+        assert_eq!(verdict, Verdict::allow());
+        assert_eq!(calls.get(), 0);
+    }
+
+    #[tokio::test]
+    async fn keeps_non_pdf_output_untouched() {
+        let scratch = Scratch::new("untouched");
+        let original = json!({
+            "output": { "type": "media", "uri": "file://x", "mime": "application/pdf", "name": "doc.pdf" },
+            "content": [{ "type": "text", "text": "file text" }],
+        });
+        let run_ocr = |_| async { Err("should not be called".to_owned()) };
+
+        let verdict = wrap_read(
+            read("notes.txt", original),
+            &Cx::new(),
+            &scratch.options(),
+            run_ocr,
+        )
+        .await;
+
+        assert_eq!(verdict, Verdict::allow());
     }
 }

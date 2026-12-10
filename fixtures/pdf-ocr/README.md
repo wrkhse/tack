@@ -2,7 +2,8 @@
 
 Adds a PDF's text, read by `indra-ocr`, to what a harness's `read`
 returns for it: `ToolAfter`, `.only([Read])`, needing `FsRead`,
-`FsWrite` and `Exec`. The text is cached in `$XDG_CACHE_HOME/pdf-ocr`.
+`FsWrite` and `Exec`, and a 5-minute limit, as the original's OCR timeout.
+The text is cached in `$XDG_CACHE_HOME/pdf-ocr`.
 Until the user grants all three, the hook does not run, and its log says so.
 
 ```bash
@@ -12,5 +13,6 @@ dist/pdf-ocr grant --read ~/Documents --write ~/.cache/pdf-ocr \
 dist/pdf-ocr install opencode
 ```
 
-`tests/ocr.rs` runs the built plugin in its sandbox with a stand-in
-`indra-ocr`.
+`src/lib.rs` holds the original's tests, by name and data, with an OCR
+runner in place of `runOcr`; `tests/ocr.rs` runs the same reads through the
+built plugin in its sandbox with a stand-in `indra-ocr`.
