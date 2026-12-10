@@ -155,4 +155,19 @@ mod tests {
         assert!(!added.contains("old"));
         assert_eq!(removed, "model = \"a\"\n\n[tui]\nx = 1\n");
     }
+
+    #[test]
+    fn add_starts_a_new_line_only_after_unfinished_text() {
+        let trust = Trust::new("p@m", "PreToolUse", "x", 1);
+        let table = format!(
+            "\n{}\ntrusted_hash = {}\n",
+            trust.header(),
+            Value::from(trust.hash.as_str())
+        );
+        let trusts = std::slice::from_ref(&trust);
+
+        assert_eq!(add("", trusts), table);
+        assert_eq!(add("a = 1", trusts), format!("a = 1\n{table}"));
+        assert_eq!(add("a = 1\n", trusts), format!("a = 1\n{table}"));
+    }
 }

@@ -155,3 +155,53 @@ fn a_log_line_names_the_harness_hook_tool_and_answer() {
         "00:00:00 codex ToolBefore Write failed, call denied: boom"
     );
 }
+
+#[test]
+fn an_event_is_read_up_to_the_message_cap_and_no_further() {
+    let at_cap = "x".repeat(crate::MAX_MESSAGE);
+    let past_cap = "x".repeat(crate::MAX_MESSAGE + 1);
+
+    assert_eq!(
+        super::read(at_cap.as_bytes()).map(|text| text.len()).ok(),
+        Some(crate::MAX_MESSAGE)
+    );
+    assert!(super::read(past_cap.as_bytes()).is_err());
+}
+
+#[test]
+fn the_log_keeps_appending_below_its_cap_and_starts_again_past_it() {
+    let folder = crate::testing::Scratch::new("hook-log");
+    let log = super::log::Log::locate("fs", |key| {
+        (key == "XDG_STATE_HOME").then(|| folder.0.clone().into_os_string())
+    });
+    let path = folder.0.join("fs/hooks.log");
+    let event = Event {
+        hook: HookName::ToolBefore,
+        payload: json!({ "tool": "Write" }),
+    };
+    std::fs::create_dir_all(folder.0.join("fs")).expect("folder");
+
+    std::fs::write(&path, "x".repeat(4096)).expect("log");
+    log.record(Harness::Pi, &event, &Ok(Verdict::allow()));
+    let kept = std::fs::read_to_string(&path).expect("log");
+    std::fs::write(
+        &path,
+        "x".repeat(usize::try_from(super::log::MAX_LOG).expect("cap")),
+    )
+    .expect("log");
+    log.record(Harness::Pi, &event, &Ok(Verdict::allow()));
+    let fresh = std::fs::read_to_string(&path).expect("log");
+
+    assert!(kept.starts_with(&"x".repeat(4096)), "the log was emptied");
+    assert!(kept.ends_with(" pi ToolBefore Write allow\n"), "{kept}");
+    assert!(
+        fresh.ends_with(" pi ToolBefore Write allow\n") && !fresh.starts_with('x'),
+        "{fresh}"
+    );
+}
+
+#[test]
+fn the_log_time_is_the_clock_not_zero() {
+    // 2023-11-14: any clock tack runs under is past it.
+    assert!(super::log::now() > 1_700_000_000);
+}
