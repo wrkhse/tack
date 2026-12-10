@@ -1418,17 +1418,20 @@ kind
 to its harness's own tools. A tool that does two things, such as Codex's
 `apply_patch` or OpenCode's `patch` (its file tool for GPT models), maps to both kinds, and the payload says which happened.
 
-| `ToolKind` | OpenCode         | Claude Code | Codex         | Pi      |
-| ---------- | ---------------- | ----------- | ------------- | ------- |
-| `Read`     | `read`           | `Read`      | none          | `read`  |
-| `Write`    | `write`, `patch` | `Write`     | `apply_patch` | `write` |
-| `Edit`     | `edit`, `patch`  | `Edit`      | `apply_patch` | `edit`  |
-| `Shell`    | `shell`          | `Bash`      | `Bash`        | `bash`  |
-| `Fetch`    | `webfetch`       | `WebFetch`  | none          | none    |
-| `Search`   | `grep`           | `Grep`      | none          | `grep`  |
+| `ToolKind` | OpenCode         | Claude Code    | Codex         | Pi      |
+| ---------- | ---------------- | -------------- | ------------- | ------- |
+| `Read`     | `read`           | `Read`         | none          | `read`  |
+| `Write`    | `write`, `patch` | `Write`        | `apply_patch` | `write` |
+| `Edit`     | `edit`, `patch`  | `Edit`         | `apply_patch` | `edit`  |
+| `Shell`    | `shell`          | `Bash`         | `Bash`        | `bash`  |
+| `Fetch`    | `webfetch`       | `WebFetch`     | none          | none    |
+| `Search`   | `grep`           | `Grep`, `Glob` | none          | `grep`  |
 
 `ToolKind::Named("…")` matches one tool by its exact name, in harnesses that
 have it, such as an MCP tool. S2 checks every cell against each harness.
+Claude Code turns `Grep` and `Glob` off by default on macOS and Linux, where
+searches run as `Bash`; `--allowedTools` (or `--tools`) brings them back, as
+do subagents that list them, Windows and its Code Mode.
 
 `Message` carries the user's text from `Prompt`'s event and the agent's text
 from the end of its turn: Codex's and Claude Code's `Stop` give
