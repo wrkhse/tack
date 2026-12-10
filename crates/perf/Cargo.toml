@@ -1,0 +1,26 @@
+[package]
+name = "tack-perf"
+description = "Measures the filesystem plugin's cost and checks it against committed snapshots."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "tack-perf"
+path = "src/main.rs"
+
+[[bench]]
+name = "calls"
+harness = false
+
+[dependencies]
+nix = { version = "0.31", default-features = false, features = ["resource"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+gungraun = "=0.20.1"
+
+[lints]
+workspace = true

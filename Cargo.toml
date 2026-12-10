@@ -19,6 +19,7 @@ members = [
   "fixtures/filesystem",
   "crates/extensions/sandbox",
   "crates/bin/exec",
+  "crates/perf",
 ]
 resolver = "3"
 
