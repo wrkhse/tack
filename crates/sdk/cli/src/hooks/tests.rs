@@ -452,3 +452,31 @@ fn verdicts_an_event_cannot_take_leave_it_as_it_was() {
         ""
     );
 }
+
+#[test]
+fn a_failing_event_hook_keeps_the_event() {
+    let prompt = json!({ "hook_event_name": "UserPromptSubmit", "prompt": "hi" }).to_string();
+    let answered = |outcome| {
+        answer(
+            Harness::Codex,
+            Some(HookName::Prompt),
+            &prompt,
+            &answering(HookName::Prompt),
+            outcome,
+        )
+        .0
+    };
+    let event = Event {
+        hook: HookName::Idle,
+        payload: json!({}),
+    };
+
+    assert_eq!(
+        answered(Err("boom".to_owned())),
+        answered(Ok(Verdict::allow()))
+    );
+    assert_eq!(
+        line(Harness::Pi, &event, &Err("boom".to_owned()), 0),
+        "00:00:00 pi Idle failed, event kept: boom"
+    );
+}
