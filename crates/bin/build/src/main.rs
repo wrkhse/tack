@@ -138,5 +138,6 @@ mod tests {
         assert_eq!(usage(&["build", "p", "--out"]), "--out needs a value");
         assert_eq!(usage(&["build", "p"]), "build needs --out <dist-dir>");
         assert_eq!(usage(&["bogus"]), "unknown arguments");
+        assert_eq!(usage(&["bogus", "p", "--out", "d"]), "unknown arguments");
     }
 }

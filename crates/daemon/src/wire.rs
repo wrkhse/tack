@@ -9,9 +9,6 @@ use std::io::{BufRead, Read};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Memory ceiling for one plugin VM.
-pub const DEFAULT_MEMORY_BYTES: usize = 16 * 1024 * 1024;
-
 /// Wall-clock budget for one hook or tool call.
 pub const DEFAULT_DEADLINE_MS: u64 = 100;
 
