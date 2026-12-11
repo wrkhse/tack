@@ -411,3 +411,30 @@ fn an_unreadable_codex_config_is_install_failed() {
     assert!(error.message.contains("config.toml"), "{}", error.message);
     assert_eq!(fs::read(&config).expect("config"), mine);
 }
+
+/// A manifest entry answering `hook`.
+fn answering(hook: tack_core::HookName) -> HookInfo {
+    HookInfo {
+        hook,
+        observe: false,
+    }
+}
+
+#[test]
+fn each_event_numbers_its_own_groups() {
+    let scratch = Scratch::new("hook-groups");
+    let mut manifest = scratch.manifest(None, None);
+    manifest.hooks = vec![
+        answering(tack_core::HookName::ToolBefore),
+        answering(tack_core::HookName::ToolAfter),
+    ];
+
+    let groups = plan(&manifest, Harness::Claude, OsStr::new("codex"))
+        .command_events()
+        .expect("events")
+        .into_iter()
+        .map(|hook| (hook.event, hook.group))
+        .collect::<Vec<_>>();
+
+    assert_eq!(groups, vec![("PreToolUse", 0), ("PostToolUse", 0)]);
+}
