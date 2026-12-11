@@ -15,6 +15,7 @@ mod trust;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use incur::{Command, Context, Schema};
 use serde::{Deserialize, Serialize};
@@ -209,6 +210,12 @@ impl<'a> Plan<'a> {
         })
     }
 
+    /// How long a harness waits for the plugin's slowest tool, in seconds.
+    pub(super) fn tool_wait_sec(&self) -> u64 {
+        let slowest = self.manifest.tools.iter().map(|tool| tool.limit).max();
+        harness_wait(slowest.unwrap_or(tack_plugin::DEFAULT_LIMIT)).as_secs()
+    }
+
     /// The MCP server entry Claude Code and Codex start.
     fn servers(&self) -> Result<Value, incur::Error> {
         Ok(json!({ self.manifest.name: { "command": self.bin()?, "args": ["--mcp"] } }))
@@ -250,6 +257,7 @@ impl<'a> Plan<'a> {
                     command: format!("{bin} --tack-hook {} {}", self.harness.as_str(), info.hook),
                     observe: info.observe,
                     matcher: tools.as_deref().map(matcher),
+                    timeout: harness_wait(info.limit).as_secs(),
                 });
             }
         }
@@ -274,6 +282,7 @@ impl<'a> Plan<'a> {
              const DESCRIPTION = {description};\n\
              const HARNESS = {harness_name};\n\
              const HOOKS = {hooks};\n\
+             const TOOL_DEADLINES = {deadlines};\n\
              {CLIENT}{HOOK}{registration}",
             name = self.manifest.name,
             bin = json!(self.bin()?),
@@ -288,21 +297,35 @@ impl<'a> Plan<'a> {
                         "hook": info.hook,
                         "observe": info.observe,
                         "tools": kinds::tools(self.harness, info.only.as_deref()),
+                        "deadline_ms": millis(info.limit),
                     }))
                     .collect::<Vec<_>>()
+            ),
+            deadlines = Value::Object(
+                self.manifest
+                    .tools
+                    .iter()
+                    .map(|tool| (tool.name.to_owned(), json!(millis(tool.limit))))
+                    .collect()
             ),
         ))
     }
 }
 
-/// How long Claude Code and Codex wait for one hook, in seconds: past the
-/// worker's own 60 s.
-pub const HOOK_TIMEOUT_SEC: u64 = 75;
+/// How long a harness waits for a call whose worker may run `limit`: a
+/// little longer, so the worker's own limit names the failure.
+pub const fn harness_wait(limit: Duration) -> Duration {
+    limit.saturating_add(Duration::from_secs(15))
+}
 
 const CLIENT: &str = include_str!("client.js");
 const HOOK: &str = include_str!("hook.js");
 const OPENCODE: &str = include_str!("opencode.js");
 const PI: &str = include_str!("pi.js");
+
+const fn millis(limit: Duration) -> u128 {
+    harness_wait(limit).as_millis()
+}
 
 /// One command hook Claude Code or Codex runs: its event, its group's
 /// place among that event's groups, and the command.
@@ -315,6 +338,8 @@ pub struct CommandHook {
     pub command: String,
     /// Run in the background: the harness does not wait for it.
     pub observe: bool,
+    /// How long the harness waits for it, in seconds.
+    pub timeout: u64,
 }
 
 impl CommandHook {
@@ -330,7 +355,7 @@ impl CommandHook {
         let mut handler = json!({
             "type": "command",
             "command": self.command,
-            "timeout": HOOK_TIMEOUT_SEC,
+            "timeout": self.timeout,
         });
         if self.observe
             && let Some(fields) = handler.as_object_mut()

@@ -33,6 +33,7 @@ pub const fn event_names(hook: HookName) -> &'static [&'static str] {
         HookName::Message => &["UserPromptSubmit", "Stop"],
         HookName::Idle => &["Stop"],
         HookName::Ask => &["PermissionRequest"],
+        HookName::ToolList | HookName::Models => &[],
     }
 }
 
@@ -54,6 +55,7 @@ pub fn event(hook: HookName, input: &str) -> Option<Event> {
         HookName::Prompt => json!({ "text": input.prompt? }),
         HookName::Message => message(input)?,
         HookName::Idle => json!({}),
+        HookName::ToolList | HookName::Models => return None,
     };
     Some(Event { hook, payload })
 }

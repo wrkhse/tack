@@ -72,7 +72,7 @@ fn granted(name: &str) -> (PathBuf, GrantsFile) {
         (key == "HOME").then(|| env_home.clone().into())
     })
     .expect("a home");
-    file.give(&["~/reference".to_owned()], &["~/work".to_owned()])
+    file.give(&["~/reference".to_owned()], &["~/work".to_owned()], &[])
         .expect("grant");
     (home, file)
 }

@@ -10,7 +10,7 @@ use serde_json::json;
 use tokio::process::Command;
 
 use super::trust::{self, Trust};
-use super::{HOOK_TIMEOUT_SEC, Plan, Row, failed, files, pretty};
+use super::{Plan, Row, failed, files, pretty};
 
 /// The plugin's bundled hooks, beside its manifest.
 const HOOKS: &str = "hooks/hooks.json";
@@ -101,6 +101,8 @@ fn write_plugin(plan: &Plan<'_>) -> Result<Vec<Row>, incur::Error> {
     let mut servers = plan.servers()?;
     if let Some(server) = servers.get_mut(name) {
         server["env_vars"] = json!(["HOME", "XDG_CONFIG_HOME"]);
+        // Codex gives up on a tool call after 60 s unless told otherwise.
+        server["tool_timeout_sec"] = json!(plan.tool_wait_sec());
     }
     rows.extend(files::write(
         &plugin.join(".mcp.json"),
@@ -140,7 +142,7 @@ fn trust_hooks(plan: &Plan<'_>, trusted: bool) -> Result<Vec<Row>, incur::Error>
     let trusts: Vec<Trust> = plan
         .command_events()?
         .into_iter()
-        .map(|hook| Trust::new(&id(plan), &hook, HOOK_TIMEOUT_SEC))
+        .map(|hook| Trust::new(&id(plan), &hook, hook.timeout))
         .collect();
     let config = plan.manifest.homes.codex.join("config.toml");
     let text = match std::fs::read_to_string(&config) {

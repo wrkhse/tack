@@ -140,34 +140,45 @@ impl GrantsFile {
         parse(&read_bounded(file, &self.path())?)
     }
 
-    /// Adds folders to the grants and saves them, as `grant --read --write`.
+    /// Adds folders and programs to the grants and saves them, as
+    /// `grant --read --write --exec`.
     ///
     /// # Errors
     ///
     /// Any error of `load` or of resolving a folder, and `grant_io` when the file
     /// cannot be written.
-    pub fn give(&self, read: &[String], write: &[String]) -> Result<Grants, GrantError> {
+    pub fn give(
+        &self,
+        read: &[String],
+        write: &[String],
+        exec: &[String],
+    ) -> Result<Grants, GrantError> {
         DirBuilder::new()
             .recursive(true)
             .mode(0o700)
             .create(&self.folder)
             .map_err(|error| GrantError::io(&self.folder, &error))?;
 
-        let grants = crate::grants::give(&self.load()?, &self.home, read, write)?;
+        let grants = crate::grants::give(&self.load()?, &self.home, read, write, exec)?;
         self.save(&grants)?;
 
         Ok(grants)
     }
 
-    /// Takes folders away from the grants and saves them, as
-    /// `grant --read --write --remove`.
+    /// Takes folders and programs away from the grants and saves them, as
+    /// `grant --read --write --exec --remove`.
     ///
     /// # Errors
     ///
     /// Any error of `load`, a folder rule the arguments break, and
     /// `grant_io` when the file cannot be written.
-    pub fn take(&self, read: &[String], write: &[String]) -> Result<Grants, GrantError> {
-        let grants = crate::grants::take(&self.load()?, &self.home, read, write)?;
+    pub fn take(
+        &self,
+        read: &[String],
+        write: &[String],
+        exec: &[String],
+    ) -> Result<Grants, GrantError> {
+        let grants = crate::grants::take(&self.load()?, &self.home, read, write, exec)?;
         if self.path().exists() {
             self.save(&grants)?;
         }
@@ -238,6 +249,8 @@ struct Document {
     read: BTreeSet<PathBuf>,
     #[serde(default)]
     write: BTreeSet<PathBuf>,
+    #[serde(default)]
+    exec: BTreeSet<PathBuf>,
 }
 
 fn parse(text: &str) -> Result<Grants, GrantError> {
@@ -245,7 +258,7 @@ fn parse(text: &str) -> Result<Grants, GrantError> {
         reason: error.message().to_owned(),
     })?;
 
-    Ok(Grants::new(document.read, document.write)?)
+    Ok(Grants::new(document.read, document.write, document.exec)?)
 }
 
 fn open_error(path: &Path, error: &io::Error) -> GrantError {
@@ -367,10 +380,10 @@ mod tests {
         let home = scratch_home("staged");
         let file = file_in(&home);
         let work = home.join("work").display().to_string();
-        file.give(&[], &[]).expect("make the folder");
+        file.give(&[], &[], &[]).expect("make the folder");
         fs::write(home.join(".config/p/.grants.toml.new"), "stale").expect("stale");
 
-        let given = file.give(&[], &[work]);
+        let given = file.give(&[], &[work], &[]);
 
         let staged_left = home.join(".config/p/.grants.toml.new").exists();
         fs::remove_dir_all(&home).expect("clean up");
@@ -382,7 +395,7 @@ mod tests {
     fn the_file_byte_bound_is_exact() {
         let home = scratch_home("bytes");
         let file = file_in(&home);
-        file.give(&[], &[]).expect("make the folder");
+        file.give(&[], &[], &[]).expect("make the folder");
         let mut text = "# padding\n".to_owned();
         text.push_str(&" ".repeat(MAX_FILE_BYTES - text.len()));
 
@@ -408,7 +421,7 @@ mod tests {
         let file = file_in(&home);
 
         let no_folder = file.load();
-        file.give(&[], &[]).expect("make the folder");
+        file.give(&[], &[], &[]).expect("make the folder");
         let no_file = file.load();
 
         fs::remove_dir_all(&home).expect("clean up");
@@ -422,7 +435,7 @@ mod tests {
         let file = file_in(&home);
         let folder = home.join(".config/p");
         let work = home.join("work").display().to_string();
-        file.give(&[], &[work]).expect("grant");
+        file.give(&[], &[work], &[]).expect("grant");
         let loose = |path: &std::path::Path, mode| {
             fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("chmod");
             file.load()
@@ -451,7 +464,7 @@ mod tests {
     fn an_unreadable_file_is_an_io_error_naming_it_not_an_owner_fault() {
         let home = scratch_home("unreadable");
         let file = file_in(&home);
-        file.give(&[], &[]).expect("make the folder");
+        file.give(&[], &[], &[]).expect("make the folder");
         fs::write(file.path(), "").expect("grants");
         fs::set_permissions(file.path(), fs::Permissions::from_mode(0o000)).expect("chmod");
 

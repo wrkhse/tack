@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -5,37 +6,35 @@ use tack_core::{GrantRule, Grants};
 
 use crate::GrantError;
 
-/// `grants` with folders added, as given to `grant --read` and
-/// `grant --write`: `~` expands to `home`, and each must resolve to an
-/// existing folder. Symlinks are resolved, so the grant names the real folder.
+/// `grants` with folders and programs added, as given to `grant --read`,
+/// `--write` and `--exec`: `~` expands to `home`, each folder must be an
+/// existing folder and each program an existing file. Symlinks are resolved,
+/// so the grant names the real path.
 ///
 /// # Errors
 ///
-/// `grant_relative`, `grant_parent`, `grant_missing` or
-/// `grant_not_folder` naming the path, `grant_io` when it cannot be resolved
-/// for another reason, and `grant_limit` past the bounds.
+/// `grant_relative`, `grant_parent`, `grant_missing`, `grant_not_folder`
+/// or `grant_not_file` naming the path, `grant_io` when it cannot be
+/// resolved for another reason, and `grant_limit` past the bounds.
 pub fn give(
     grants: &Grants,
     home: &Path,
     read: &[String],
     write: &[String],
+    exec: &[String],
 ) -> Result<Grants, GrantError> {
-    let mut reads = grants.read().clone();
-    let mut writes = grants.write().clone();
-    for raw in read {
-        reads.insert(resolve(home, raw)?);
-    }
+    let folder = |raw: &str| resolve(home, raw);
 
-    for raw in write {
-        writes.insert(resolve(home, raw)?);
-    }
-
-    Ok(Grants::new(reads, writes)?)
+    Ok(Grants::new(
+        added(grants.read(), read, folder)?,
+        added(grants.write(), write, folder)?,
+        added(grants.exec(), exec, |raw| resolve_program(home, raw))?,
+    )?)
 }
 
-/// `grants` without the folders the same `grant --read` and `grant --write`
-/// arguments give. A folder that no longer exists is matched as written, and
-/// one not granted is no error.
+/// `grants` without the folders and programs the same `grant` arguments
+/// give. A path that no longer exists is matched as written, and one not
+/// granted is no error.
 ///
 /// # Errors
 ///
@@ -45,21 +44,55 @@ pub fn take(
     home: &Path,
     read: &[String],
     write: &[String],
+    exec: &[String],
 ) -> Result<Grants, GrantError> {
-    let mut reads = grants.read().clone();
-    let mut writes = grants.write().clone();
-    for (raws, folders) in [(read, &mut reads), (write, &mut writes)] {
-        for raw in raws {
-            let given = expand(home, raw);
-            Grants::check_folder(&given)?;
-            if let Ok(real) = given.canonicalize() {
-                folders.remove(&real);
-            }
-            folders.remove(&given);
-        }
-    }
+    Ok(Grants::new(
+        removed(grants.read(), home, read)?,
+        removed(grants.write(), home, write)?,
+        removed(grants.exec(), home, exec)?,
+    )?)
+}
 
-    Ok(Grants::new(reads, writes)?)
+fn added(
+    granted: &BTreeSet<PathBuf>,
+    raws: &[String],
+    resolve: impl Fn(&str) -> Result<PathBuf, GrantError>,
+) -> Result<BTreeSet<PathBuf>, GrantError> {
+    let mut paths = granted.clone();
+    for raw in raws {
+        paths.insert(resolve(raw)?);
+    }
+    Ok(paths)
+}
+
+fn removed(
+    granted: &BTreeSet<PathBuf>,
+    home: &Path,
+    raws: &[String],
+) -> Result<BTreeSet<PathBuf>, GrantError> {
+    let mut paths = granted.clone();
+    for raw in raws {
+        let given = expand(home, raw);
+        Grants::check_folder(&given)?;
+        if let Ok(real) = given.canonicalize() {
+            paths.remove(&real);
+        }
+        paths.remove(&given);
+    }
+    Ok(paths)
+}
+
+fn resolve_program(home: &Path, raw: &str) -> Result<PathBuf, GrantError> {
+    let given = expand(home, raw);
+    Grants::check_folder(&given)?;
+    let program = given.canonicalize().map_err(|error| match error.kind() {
+        io::ErrorKind::NotFound => GrantRule::folder("grant_missing", &given).into(),
+        _ => GrantError::io(&given, &error),
+    })?;
+    if !program.is_file() {
+        return Err(GrantRule::folder("grant_not_file", &program).into());
+    }
+    Ok(program)
 }
 
 /// `raw` with a leading `~` expanded to `home`.
@@ -112,13 +145,14 @@ mod tests {
             &home,
             &["~".to_owned()],
             &["~/work".to_owned(), "~//work".to_owned()],
+            &[],
         )
         .expect("tilde folders");
 
         assert_eq!(given.read().iter().collect::<Vec<_>>(), [&home]);
         assert_eq!(given.write().iter().collect::<Vec<_>>(), [&work]);
         assert_eq!(
-            give(&Grants::default(), &home, &["~work".to_owned()], &[])
+            give(&Grants::default(), &home, &["~work".to_owned()], &[], &[])
                 .map_err(|error| error.code()),
             Err("grant_relative")
         );
@@ -140,6 +174,7 @@ mod tests {
             &Grants::default(),
             &home,
             &[inside.display().to_string()],
+            &[],
             &[],
         );
 

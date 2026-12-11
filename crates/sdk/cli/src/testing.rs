@@ -36,6 +36,7 @@ impl Scratch {
             description: "Does it",
             input_schema: json!({"type": "object", "properties": {"path": {"type": "string"}}}),
             granted,
+            limit: tack_plugin::DEFAULT_LIMIT,
         };
         Manifest {
             name: "fs",

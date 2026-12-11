@@ -1,6 +1,7 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
-// The plugin's worker gives up after 60 s; a request waits a little longer.
+// A request other than a tool call waits this long; a call waits its
+// tool's TOOL_DEADLINES entry, its limit and a little more.
 const DEADLINE_MS = 75_000;
 // The largest reply line read before the server is stopped.
 const MAX_LINE = 32 * 1024 * 1024;
@@ -77,7 +78,7 @@ function write(state, message) {
 
 // Sends one request; it settles on the reply, the deadline, the signal
 // aborting, or the server exiting.
-function send(session, state, method, params, signal) {
+function send(session, state, method, params, signal, deadline = DEADLINE_MS) {
   return new Promise((resolve, reject) => {
     const id = session.next++;
     const done = (finish) => (value) => {
@@ -92,9 +93,9 @@ function send(session, state, method, params, signal) {
     const timer = setTimeout(() => {
       state.pending.delete(id);
       done(reject)(
-        new Error(`${method} got no reply within ${DEADLINE_MS / 1000}s`),
+        new Error(`${method} got no reply within ${deadline / 1000}s`),
       );
-    }, DEADLINE_MS);
+    }, deadline);
     if (signal?.aborted) return abort();
     signal?.addEventListener("abort", abort, { once: true });
     state.pending.set(id, { resolve: done(resolve), reject: done(reject) });
@@ -156,7 +157,15 @@ function client() {
     async call(name, args, signal) {
       const state = await running(session);
       const params = { name, arguments: args ?? {} };
-      const result = await send(session, state, "tools/call", params, signal);
+      const deadline = TOOL_DEADLINES[name];
+      const result = await send(
+        session,
+        state,
+        "tools/call",
+        params,
+        signal,
+        deadline,
+      );
       const text = (result.content ?? [])
         .filter((part) => part.type === "text")
         .map((part) => part.text)

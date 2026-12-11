@@ -12,8 +12,8 @@ use serde::Serialize;
 
 pub use grants::{GrantRule, Grants, MAX_FOLDERS, MAX_PATH_BYTES};
 pub use hook::{
-    Ask, Gate, Hook, HookName, Idle, Message, Prompt, Role, ToolAfter, ToolBefore, ToolKind,
-    Verdict,
+    Ask, Change, CodeMode, Gate, Hook, HookName, Idle, Limit, Message, ModelEntry, Models, Prompt,
+    Role, ToolAfter, ToolBefore, ToolEntry, ToolKind, ToolList, Verdict,
 };
 pub use isolation::{Isolation, IsolationError};
 
@@ -24,6 +24,8 @@ pub enum Need {
     FsRead,
     /// Writes files inside granted folders.
     FsWrite,
+    /// Runs granted programs.
+    Exec,
 }
 
 /// A named refusal: why a call did not do what it was asked.
@@ -39,6 +41,19 @@ pub enum Deny {
         /// The path as the caller gave it.
         path: String,
         /// The operating system's description of the failure.
+        reason: String,
+    },
+    /// The operating system refused to run the program.
+    ExecDenied {
+        /// The program as the caller gave it.
+        program: String,
+    },
+    /// The program could not run, or failed.
+    ExecFailed {
+        /// The program as the caller gave it.
+        program: String,
+        /// Why: the operating system's error, or the program's exit and
+        /// error output.
         reason: String,
     },
     /// The arguments are well-formed but cannot be carried out as given.
@@ -67,12 +82,28 @@ impl Deny {
         }
     }
 
+    /// The deny for `error`, raised starting `program`: `ExecDenied` when
+    /// the operating system refused it, `ExecFailed` for any other failure.
+    #[must_use]
+    pub fn exec(program: impl fmt::Display, error: &io::Error) -> Self {
+        let program = program.to_string();
+        match error.kind() {
+            io::ErrorKind::PermissionDenied => Self::ExecDenied { program },
+            _ => Self::ExecFailed {
+                program,
+                reason: error.to_string(),
+            },
+        }
+    }
+
     /// The machine-readable name of the refusal.
     #[must_use]
     pub const fn code(&self) -> &'static str {
         match self {
             Self::FsDenied { .. } => "fs_denied",
             Self::FsFailed { .. } => "fs_failed",
+            Self::ExecDenied { .. } => "exec_denied",
+            Self::ExecFailed { .. } => "exec_failed",
             Self::Invalid { .. } => "invalid_args",
         }
     }
@@ -83,6 +114,8 @@ impl fmt::Display for Deny {
         match self {
             Self::FsDenied { path } => write!(f, "fs_denied {path}"),
             Self::FsFailed { path, reason } => write!(f, "fs_failed {path}: {reason}"),
+            Self::ExecDenied { program } => write!(f, "exec_denied {program}"),
+            Self::ExecFailed { program, reason } => write!(f, "exec_failed {program}: {reason}"),
             Self::Invalid { reason } => write!(f, "invalid_args {reason}"),
         }
     }

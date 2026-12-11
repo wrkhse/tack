@@ -9,7 +9,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use tack_core::Verdict;
+use tack_core::{Need, Verdict};
 
 use super::{Event, Outcome};
 use crate::install::Harness;
@@ -41,8 +41,17 @@ impl Log {
 
     /// Appends one line for `event`'s run in `harness`.
     pub fn record(&self, harness: Harness, event: &Event, outcome: &Outcome) {
+        self.append(line(harness, event, outcome, now()));
+    }
+
+    /// Appends one line for `event`'s hook, which did not run: it needs
+    /// `ungranted`.
+    pub fn skipped(&self, harness: Harness, event: &Event, ungranted: &[Need]) {
+        self.append(skipped(harness, event, ungranted, now()));
+    }
+
+    fn append(&self, mut line: String) {
         let Some(path) = &self.path else { return };
-        let mut line = line(harness, event, outcome, now());
         line.push('\n');
 
         if let Some(folder) = path.parent() {
@@ -99,6 +108,17 @@ pub fn line(harness: Harness, event: &Event, outcome: &Outcome, seconds: u64) ->
         "{h:02}:{m:02}:{s:02} {} {}{tool}{kinds} {answer}",
         harness.as_str(),
         event.hook
+    )
+}
+
+/// A log line for a hook that did not run, naming what it needs.
+pub fn skipped(harness: Harness, event: &Event, ungranted: &[Need], seconds: u64) -> String {
+    let ran = line(harness, event, &Ok(Verdict::allow()), seconds);
+    let needs: Vec<String> = ungranted.iter().map(|need| format!("{need:?}")).collect();
+    format!(
+        "{} not granted: {}",
+        ran.strip_suffix(" allow").unwrap_or(&ran),
+        needs.join(", ")
     )
 }
 

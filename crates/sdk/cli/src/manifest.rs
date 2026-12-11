@@ -3,6 +3,7 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -42,6 +43,9 @@ pub struct ToolInfo {
     pub input_schema: Value,
     #[serde(skip)]
     pub granted: bool,
+    /// How long one call may run.
+    #[serde(skip)]
+    pub limit: Duration,
 }
 
 impl ToolInfo {
@@ -52,6 +56,7 @@ impl ToolInfo {
             description: tool.description().unwrap_or_default(),
             input_schema: tool.input_schema(),
             granted,
+            limit: tool.limit(),
         }
     }
 }
@@ -64,6 +69,8 @@ pub struct HookInfo {
     pub observe: bool,
     /// The kinds of tool that reach it, or `None` for every tool.
     pub only: Option<Vec<ToolKind>>,
+    /// How long one run may take.
+    pub limit: Duration,
 }
 
 impl HookInfo {
@@ -79,6 +86,7 @@ impl HookInfo {
                     .kinds()
                     .filter(|_| handler.hook().is_tool())
                     .map(<[ToolKind]>::to_vec),
+                limit: handler.limit(),
             })
             .collect()
     }

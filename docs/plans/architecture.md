@@ -180,11 +180,19 @@ hook!(steer)
     .needs([Net])
     // Runs after the call; its verdict is ignored.
     .observe()
+    // May run 5 minutes, in place of the default 60 s.
+    .limit_secs::<300>()
 ```
 
 With `.only`, the plugin is skipped for every other tool and costs nothing
 there. With `.observe()`, the harness never waits for the handler, which suits
 hooks that only record, such as a history plugin's.
+
+A tool or hook runs for at most 60 s unless it declares more with
+`.limit_secs::<N>()`. Past 600 s the plugin does not build: the compiler
+names `call_limit_out_of_range`. The worker is killed at the limit; each
+native plugin and harness waits the limit and 15 s more, so the worker's own
+`worker_failed no reply within Ns` reaches the agent.
 
 A failing handler of an event hook keeps the event and logs the failure; a
 failing handler of a tool hook denies the call.
@@ -1446,12 +1454,12 @@ Run in scratch plugins against OpenCode 2.5.1, Claude Code 2.1.341, Codex
 and `blocked`) and one turn: ping, blocked, a write to `denied.txt`, a
 shell call.
 
-| Question                                                                       | Result                                                                                                                                                                                                                    | Proposed decision                                                                                                                                     |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Can each native plugin answer `ToolBefore` for every tool, MCP tools included? | yes: all four denied `blocked` and the write; OpenCode and Pi also see each call made inside Code Mode; a denied call gets no `ToolAfter`                                                                                 | OpenCode denies by throwing in `execute.before`, Pi returns `block`, Claude Code and Codex return `permissionDecision: "deny"`                        |
-| Does Claude Code's `Stop` transcript hold the last turn?                       | yes, on the first read (1 try, 2 ms); `Stop` also carries `last_assistant_message`, equal to it                                                                                                                           | `Message` reads `last_assistant_message` in Claude Code and Codex; no transcript read                                                                 |
-| Do Codex and Pi deliver `Ask` and `Idle` as the table says?                    | Codex: `PermissionRequest` for an MCP call and a sandbox escalation, `Stop` once; Pi: `agent_settled` once, no permission event (`ui_prompt_start` covers an extension's own dialogs only)                                | as the table says; Pi's `Ask` stays none                                                                                                              |
-| How does a rewrite reach OpenCode's tool and model transforms?                 | `tool.transform` removed `webfetch` from `ctx.tool.list()`; `model.transform` set one model's context from 1 048 576 to 123 456 in `ctx.model.list()`; both callbacks are synchronous and replay on every registry reload | the native plugin asks the plugin for its `ToolList` and `Models` verdicts at setup and on `tool.reload`, and applies the held verdict on each replay |
+| Question                                                                       | Result                                                                                                                                                                                                                    | Proposed decision                                                                                                                                                    |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Can each native plugin answer `ToolBefore` for every tool, MCP tools included? | yes: all four denied `blocked` and the write; OpenCode and Pi also see each call made inside Code Mode; a denied call gets no `ToolAfter`                                                                                 | OpenCode denies by throwing in `execute.before`, Pi returns `block`, Claude Code and Codex return `permissionDecision: "deny"`                                       |
+| Does Claude Code's `Stop` transcript hold the last turn?                       | yes, on the first read (1 try, 2 ms); `Stop` also carries `last_assistant_message`, equal to it                                                                                                                           | `Message` reads `last_assistant_message` in Claude Code and Codex; no transcript read                                                                                |
+| Do Codex and Pi deliver `Ask` and `Idle` as the table says?                    | Codex: `PermissionRequest` for an MCP call and a sandbox escalation, `Stop` once; Pi: `agent_settled` once, no permission event (`ui_prompt_start` covers an extension's own dialogs only)                                | as the table says; Pi's `Ask` stays none                                                                                                                             |
+| How does a rewrite reach OpenCode's tool and model transforms?                 | `tool.transform` removed `webfetch` from `ctx.tool.list()`; `model.transform` set one model's context from 1 048 576 to 123 456 in `ctx.model.list()`; both callbacks are synchronous and replay on every registry reload | each replay asks the plugin synchronously for its `ToolList` or `Models` verdict, within 10 s; past that the replay throws `HookTimeout` and the list stays as built |
 
 The runs forced the tables above: OpenCode 2.5 has `shell` and `patch`,
 and no `bash` or `session.idle`; Codex reports its shell as `Bash`;
@@ -1468,7 +1476,7 @@ at `eb8a5b0`, whose tests run under `bun test`:
 
 `codemode-only` moves tools into Code Mode rather than dropping them, so a
 `ToolList` entry carries its namespace and whether it is in Code Mode, and a
-rewrite can change either.
+rewrite can change either. OpenCode 2.5 writes Code Mode as `false`, `true` or an options object such as `{ pinned: true }`; `CodeMode` carries each.
 
 ## Proof: rebuilding the OpenCode plugins
 
