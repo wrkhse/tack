@@ -430,7 +430,7 @@ mod tests {
             network: Network::Blocked,
             executable: "/bin/sh".into(),
         };
-        let unknown = r#"{"grants":{"exec":[]},"network":"blocked","executable":"/bin/sh"}"#;
+        let unknown = r#"{"grants":{"run":[]},"network":"blocked","executable":"/bin/sh"}"#;
 
         assert_eq!(decoded, Some(expected));
         let relative = r#"{"grants":{"read":["r"]},"network":"blocked","executable":"/bin/sh"}"#;
