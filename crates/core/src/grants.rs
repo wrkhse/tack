@@ -145,28 +145,33 @@ impl Grants {
     /// programs only with `Exec`, and nothing for a tool that needs none.
     #[must_use]
     pub fn narrowed(&self, needs: &[Need]) -> Self {
-        let kept = |need, folders: BTreeSet<PathBuf>| {
-            if needs.contains(&need) {
-                folders
-            } else {
-                BTreeSet::new()
-            }
-        };
-        let write = kept(Need::FsWrite, self.write.clone());
-        let read = kept(
-            Need::FsRead,
+        let write = kept(needs, Need::FsWrite, || self.write.clone());
+        let read = kept(needs, Need::FsRead, || {
             self.read
                 .union(&self.write)
                 .filter(|folder| !write.contains(*folder))
                 .cloned()
-                .collect(),
-        );
+                .collect()
+        });
 
         Self {
             read,
             write,
-            exec: kept(Need::Exec, self.exec.clone()),
+            exec: kept(needs, Need::Exec, || self.exec.clone()),
         }
+    }
+}
+
+/// `folders` when `needs` names `need`; otherwise none, and `folders` is not built.
+fn kept(
+    needs: &[Need],
+    need: Need,
+    folders: impl FnOnce() -> BTreeSet<PathBuf>,
+) -> BTreeSet<PathBuf> {
+    if needs.contains(&need) {
+        folders()
+    } else {
+        BTreeSet::new()
     }
 }
 
