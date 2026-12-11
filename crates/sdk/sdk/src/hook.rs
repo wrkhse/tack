@@ -1,7 +1,7 @@
 use std::future::{self, Future};
 
 use serde_json::Value;
-use tack_core::{Deny, Hook, HookName, Verdict};
+use tack_core::{Deny, Hook, HookName, ToolKind, Verdict};
 
 use crate::Cx;
 use crate::tool::{CallError, Pending};
@@ -14,6 +14,7 @@ pub struct HookHandler {
     hook: HookName,
     name: &'static str,
     observe: bool,
+    only: Option<Vec<ToolKind>>,
     handler: Handler,
 }
 
@@ -42,6 +43,7 @@ impl HookHandler {
             hook: H::NAME,
             name,
             observe: false,
+            only: None,
             handler,
         }
     }
@@ -52,6 +54,38 @@ impl HookHandler {
     pub const fn observe(mut self) -> Self {
         self.observe = true;
         self
+    }
+
+    /// For a tool hook, only calls of these kinds reach the handler; the
+    /// native plugin skips every other tool.
+    #[must_use]
+    pub fn only(mut self, kinds: impl IntoIterator<Item = ToolKind>) -> Self {
+        self.only = Some(kinds.into_iter().collect());
+        self
+    }
+
+    /// The kinds `.only` names, or `None` for every tool.
+    #[must_use]
+    pub fn kinds(&self) -> Option<&[ToolKind]> {
+        self.only.as_deref()
+    }
+
+    /// Whether a tool hook's `payload` reaches this handler: a call of a
+    /// kind `.only` names. Every payload reaches a handler without `.only`.
+    #[must_use]
+    pub fn reaches(&self, payload: &Value) -> bool {
+        let Some(only) = &self.only else {
+            return true;
+        };
+        let tool = payload
+            .get("tool")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let kinds: Vec<ToolKind> = payload
+            .get("kinds")
+            .and_then(|kinds| serde_json::from_value(kinds.clone()).ok())
+            .unwrap_or_default();
+        only.iter().any(|kind| kind.matches(tool, &kinds))
     }
 
     /// Whether the harness goes on without waiting for the handler.
@@ -105,4 +139,27 @@ macro_rules! hook {
     ($handler:ident) => {
         $crate::HookHandler::new(::core::stringify!($handler), $handler)
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use tack_core::{Deny, ToolBefore, ToolKind, Verdict};
+
+    use super::HookHandler;
+    use crate::Cx;
+
+    async fn gate(_: ToolBefore, _: Cx) -> Result<Verdict, Deny> {
+        Ok(Verdict::allow())
+    }
+
+    #[test]
+    fn only_a_named_kind_reaches_a_handler_with_only() {
+        let reads = HookHandler::new("gate", gate).only([ToolKind::Read]);
+        let every = HookHandler::new("gate", gate);
+        let shell = json!({ "tool": "bash", "kinds": [] });
+
+        assert!(!reads.reaches(&shell));
+        assert!(every.reaches(&shell));
+    }
 }

@@ -20,7 +20,7 @@ use incur::{Command, Context, Schema};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::hooks::event_name;
+use crate::hooks::{event_name, kinds};
 use crate::manifest::Manifest;
 
 /// A coding agent the plugin installs into.
@@ -224,7 +224,7 @@ impl<'a> Plan<'a> {
                 .entry(hook.event)
                 .or_insert_with(|| Value::Array(Vec::new()));
             if let Value::Array(groups) = groups {
-                groups.push(json!({ "hooks": [hook.handler()] }));
+                groups.push(hook.group());
             }
         }
 
@@ -237,6 +237,11 @@ impl<'a> Plan<'a> {
         let bin = quoted(self.bin()?);
         let mut hooks: Vec<CommandHook> = Vec::new();
         for info in &self.manifest.hooks {
+            let tools = kinds::tools(self.harness, info.only.as_deref());
+            // A hook whose kinds this harness has no tool for never runs here.
+            if tools.as_ref().is_some_and(Vec::is_empty) {
+                continue;
+            }
             let event = event_name(info.hook);
             let group = hooks.iter().filter(|hook| hook.event == event).count();
             hooks.push(CommandHook {
@@ -244,6 +249,7 @@ impl<'a> Plan<'a> {
                 group,
                 command: format!("{bin} --tack-hook {} {}", self.harness.as_str(), info.hook),
                 observe: info.observe,
+                matcher: tools.map(|tools| matcher(&tools)),
             });
         }
         Ok(hooks)
@@ -277,7 +283,11 @@ impl<'a> Plan<'a> {
                 self.manifest
                     .hooks
                     .iter()
-                    .map(|info| json!({ "hook": info.hook, "observe": info.observe }))
+                    .map(|info| json!({
+                        "hook": info.hook,
+                        "observe": info.observe,
+                        "tools": kinds::tools(self.harness, info.only.as_deref()),
+                    }))
                     .collect::<Vec<_>>()
             ),
         ))
@@ -298,12 +308,23 @@ const PI: &str = include_str!("pi.js");
 pub struct CommandHook {
     pub event: &'static str,
     pub group: usize,
+    /// The tools that raise it, as the harness's matcher; every tool when
+    /// `None`.
+    pub matcher: Option<String>,
     pub command: String,
     /// Run in the background: the harness does not wait for it.
     pub observe: bool,
 }
 
 impl CommandHook {
+    fn group(&self) -> Value {
+        let mut group = json!({ "hooks": [self.handler()] });
+        if let (Some(matcher), Some(fields)) = (&self.matcher, group.as_object_mut()) {
+            fields.insert("matcher".to_owned(), json!(matcher));
+        }
+        group
+    }
+
     fn handler(&self) -> Value {
         let mut handler = json!({
             "type": "command",
@@ -317,6 +338,21 @@ impl CommandHook {
         }
         handler
     }
+}
+
+/// A matcher for exactly `tools`: Claude Code and Codex read it as a regex.
+fn matcher(tools: &[String]) -> String {
+    let names: Vec<String> = tools.iter().map(|tool| regex_escaped(tool)).collect();
+    format!("^({})$", names.join("|"))
+}
+
+fn regex_escaped(text: &str) -> String {
+    text.chars()
+        .flat_map(|c| {
+            let special = "\\.+*?()|[]{}^$#&-~".contains(c);
+            special.then_some('\\').into_iter().chain([c])
+        })
+        .collect()
 }
 
 /// `path` as one POSIX shell word.

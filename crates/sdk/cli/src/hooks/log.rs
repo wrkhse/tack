@@ -69,6 +69,23 @@ pub fn line(harness: Harness, event: &Event, outcome: &Outcome, seconds: u64) ->
         .get("tool")
         .and_then(serde_json::Value::as_str)
         .map_or_else(String::new, |tool| format!(" {tool}"));
+    let kinds = match event
+        .payload
+        .get("kinds")
+        .and_then(serde_json::Value::as_array)
+    {
+        Some(kinds) if !kinds.is_empty() => {
+            let names: Vec<String> = kinds
+                .iter()
+                .map(|kind| {
+                    kind.as_str()
+                        .map_or_else(|| kind.to_string(), str::to_owned)
+                })
+                .collect();
+            format!(" [{}]", names.join(","))
+        }
+        _ => String::new(),
+    };
     let answer = match outcome {
         Ok(Verdict::Allow) => "allow".to_owned(),
         Ok(Verdict::Deny { reason }) => format!("deny: {reason}"),
@@ -78,7 +95,7 @@ pub fn line(harness: Harness, event: &Event, outcome: &Outcome, seconds: u64) ->
     let (h, m, s) = (seconds / 3600 % 24, seconds / 60 % 60, seconds % 60);
 
     format!(
-        "{h:02}:{m:02}:{s:02} {} {}{tool} {answer}",
+        "{h:02}:{m:02}:{s:02} {} {}{tool}{kinds} {answer}",
         harness.as_str(),
         event.hook
     )
