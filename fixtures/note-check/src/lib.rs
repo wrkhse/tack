@@ -2,7 +2,10 @@
 //! folder, in every harness it is installed into.
 
 use tack::sandbox::sandbox;
-use tack::{Cx, Deny, Plugin, ToolAfter, ToolBefore, ToolKind, Verdict, hook, plugin};
+use tack::{
+    Ask, Cx, Deny, Gate, Idle, Message, Plugin, Prompt, ToolAfter, ToolBefore, ToolKind, Verdict,
+    hook, plugin,
+};
 
 /// The folder whose files no agent writes.
 pub const PROTECTED: &str = "protected/";
@@ -16,6 +19,10 @@ pub fn definition() -> Plugin {
         .hooks([
             hook!(note_check).only([ToolKind::Write, ToolKind::Edit]),
             hook!(note_ran).observe(),
+            hook!(note_prompt),
+            hook!(note_said),
+            hook!(note_idle),
+            hook!(note_ask),
         ])
         .register(sandbox())
 }
@@ -44,5 +51,55 @@ pub async fn note_check(call: ToolBefore, _cx: Cx) -> Result<Verdict, Deny> {
 ///
 /// Never.
 pub async fn note_ran(_call: ToolAfter, _cx: Cx) -> Result<Verdict, Deny> {
+    Ok(Verdict::allow())
+}
+
+/// The word that keeps a prompt from the agent.
+pub const BLOCKED: &str = "#blocked";
+
+/// Keeps a prompt holding `#blocked` from the agent.
+///
+/// # Errors
+///
+/// Never.
+pub async fn note_prompt(prompt: Prompt, _cx: Cx) -> Result<Gate, Deny> {
+    if prompt.text.contains(BLOCKED) {
+        return Ok(Gate::deny(format!(
+            "note-check: {BLOCKED} prompts are kept back"
+        )));
+    }
+    Ok(Gate::allow())
+}
+
+/// Sees every complete message; its run is the log's `Message` line.
+///
+/// # Errors
+///
+/// Never.
+pub async fn note_said(_message: Message, _cx: Cx) -> Result<Verdict, Deny> {
+    Ok(Verdict::allow())
+}
+
+/// Sees each finished turn; its run is the log's `Idle` line.
+///
+/// # Errors
+///
+/// Never.
+pub async fn note_idle(_idle: Idle, _cx: Cx) -> Result<Verdict, Deny> {
+    Ok(Verdict::allow())
+}
+
+/// Refuses, without asking, any permission question about `protected/`.
+///
+/// # Errors
+///
+/// Never.
+pub async fn note_ask(ask: Ask, _cx: Cx) -> Result<Verdict, Deny> {
+    if ask.input.to_string().contains(PROTECTED) {
+        return Ok(Verdict::deny(format!(
+            "note-check: {PROTECTED} is read-only ({})",
+            ask.tool
+        )));
+    }
     Ok(Verdict::allow())
 }

@@ -14,11 +14,26 @@ pub enum HookName {
     ToolBefore,
     /// After a harness tool ran.
     ToolAfter,
+    /// A user message is about to be sent.
+    Prompt,
+    /// A user or agent message is complete.
+    Message,
+    /// A session finished a turn.
+    Idle,
+    /// The harness asks the user to permit something.
+    Ask,
 }
 
 impl HookName {
     /// Every core hook.
-    pub const ALL: [Self; 2] = [Self::ToolBefore, Self::ToolAfter];
+    pub const ALL: [Self; 6] = [
+        Self::ToolBefore,
+        Self::ToolAfter,
+        Self::Prompt,
+        Self::Message,
+        Self::Idle,
+        Self::Ask,
+    ];
 
     /// The hook's name as tack writes it.
     #[must_use]
@@ -26,7 +41,18 @@ impl HookName {
         match self {
             Self::ToolBefore => "ToolBefore",
             Self::ToolAfter => "ToolAfter",
+            Self::Prompt => "Prompt",
+            Self::Message => "Message",
+            Self::Idle => "Idle",
+            Self::Ask => "Ask",
         }
+    }
+
+    /// Whether the hook gates one tool call. A failing handler of a tool hook
+    /// denies the call; a failing handler of an event hook keeps the event.
+    #[must_use]
+    pub const fn is_tool(self) -> bool {
+        matches!(self, Self::ToolBefore | Self::ToolAfter)
     }
 
     /// The hook named `name`, as `as_str` writes it.
@@ -52,6 +78,9 @@ impl fmt::Display for HookName {
 pub trait Hook: Serialize + DeserializeOwned + Send + 'static {
     /// The hook this payload belongs to.
     const NAME: HookName;
+
+    /// What a handler of this hook answers.
+    type Answer: Into<Verdict> + Send + 'static;
 }
 
 /// What a harness tool does, the same in every harness: `.only` names
@@ -102,6 +131,7 @@ pub struct ToolBefore {
 
 impl Hook for ToolBefore {
     const NAME: HookName = HookName::ToolBefore;
+    type Answer = Verdict;
 }
 
 /// A harness tool that ran, with its result.
@@ -122,6 +152,66 @@ pub struct ToolAfter {
 
 impl Hook for ToolAfter {
     const NAME: HookName = HookName::ToolAfter;
+    type Answer = Verdict;
+}
+
+/// A user message about to be sent. A rewrite sends its text instead; a
+/// deny keeps the message from the agent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Prompt {
+    /// The message as the user wrote it.
+    pub text: String,
+}
+
+impl Hook for Prompt {
+    const NAME: HookName = HookName::Prompt;
+    type Answer = Gate;
+}
+
+/// Who wrote a message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// The person using the harness.
+    User,
+    /// The agent.
+    Assistant,
+}
+
+/// A complete user or agent message. Observed: its verdict is ignored.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Message {
+    pub role: Role,
+    pub text: String,
+}
+
+impl Hook for Message {
+    const NAME: HookName = HookName::Message;
+    type Answer = Verdict;
+}
+
+/// A session finished a turn and waits for the user.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Idle {}
+
+impl Hook for Idle {
+    const NAME: HookName = HookName::Idle;
+    type Answer = Verdict;
+}
+
+/// The harness asks the user to permit `tool` with `input`. A deny refuses
+/// it without asking; an allow leaves the question to the user.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ask {
+    /// The tool, or the action, the harness asks about.
+    pub tool: String,
+    /// What it would do, as the harness gives it.
+    pub input: Value,
+}
+
+impl Hook for Ask {
+    const NAME: HookName = HookName::Ask;
+    type Answer = Verdict;
 }
 
 /// A plugin's answer to a hook.
@@ -161,7 +251,7 @@ impl Verdict {
 
     /// The event goes on with `payload` in place of the harness's own.
     #[must_use]
-    pub fn rewrite<H: Hook>(payload: H) -> Self {
+    pub fn rewrite<H: Hook<Answer = Self>>(payload: H) -> Self {
         match serde_json::to_value(payload) {
             Ok(payload) => Self::Rewrite {
                 hook: H::NAME,
@@ -177,7 +267,7 @@ impl Verdict {
     ///
     /// A message naming the mismatch when the verdict rewrites another hook,
     /// or its payload does not fit `H`.
-    pub fn rewritten<H: Hook>(&self) -> Result<Option<H>, String> {
+    pub fn rewritten<H: Hook<Answer = Self>>(&self) -> Result<Option<H>, String> {
         let Self::Rewrite { hook, payload } = self else {
             return Ok(None);
         };
@@ -188,6 +278,50 @@ impl Verdict {
         serde_json::from_value(payload.clone())
             .map(Some)
             .map_err(|error| format!("rewrite_invalid {error}"))
+    }
+}
+
+/// `Prompt`'s answer: the prompt goes through or is kept back. A prompt is
+/// never rewritten, so a harness's prompt cache holds:
+///
+/// ```compile_fail,E0271
+/// use tack_core::{Prompt, Verdict};
+///
+/// let _ = Verdict::rewrite(Prompt { text: "other".to_owned() });
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Gate {
+    /// The prompt goes through.
+    Allow,
+    /// The prompt is kept back, and the user is told why.
+    Deny {
+        /// Why, as the user reads it.
+        reason: String,
+    },
+}
+
+impl Gate {
+    /// The prompt goes through.
+    #[must_use]
+    pub const fn allow() -> Self {
+        Self::Allow
+    }
+
+    /// The prompt is kept back for `reason`.
+    #[must_use]
+    pub fn deny(reason: impl Into<String>) -> Self {
+        Self::Deny {
+            reason: reason.into(),
+        }
+    }
+}
+
+impl From<Gate> for Verdict {
+    fn from(gate: Gate) -> Self {
+        match gate {
+            Gate::Allow => Self::Allow,
+            Gate::Deny { reason } => Self::Deny { reason },
+        }
     }
 }
 
@@ -209,6 +343,12 @@ mod tests {
             kinds: vec![ToolKind::Shell],
             input: json!({ "command": "ls" }),
         }
+    }
+
+    #[test]
+    fn a_gate_is_an_allow_or_a_deny() {
+        assert_eq!(Verdict::from(Gate::allow()), Verdict::allow());
+        assert_eq!(Verdict::from(Gate::deny("no")), Verdict::deny("no"));
     }
 
     #[test]
@@ -296,5 +436,7 @@ mod tests {
             assert_eq!(hook.to_string(), hook.as_str());
         }
         assert_eq!(HookName::parse("toolbefore"), None);
+        assert!(HookName::ToolBefore.is_tool());
+        assert!(HookName::ToolAfter.is_tool());
     }
 }
