@@ -12,17 +12,20 @@ use serde_json::Value;
 pub enum HookName {
     /// Before a harness tool runs.
     ToolBefore,
+    /// After a harness tool ran.
+    ToolAfter,
 }
 
 impl HookName {
     /// Every core hook.
-    pub const ALL: [Self; 1] = [Self::ToolBefore];
+    pub const ALL: [Self; 2] = [Self::ToolBefore, Self::ToolAfter];
 
     /// The hook's name as tack writes it.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::ToolBefore => "ToolBefore",
+            Self::ToolAfter => "ToolAfter",
         }
     }
 
@@ -62,6 +65,23 @@ pub struct ToolBefore {
 
 impl Hook for ToolBefore {
     const NAME: HookName = HookName::ToolBefore;
+}
+
+/// A harness tool that ran, with its result.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolAfter {
+    /// The tool's name in the harness.
+    pub tool: String,
+    /// The tool's arguments as the harness gave them.
+    pub input: Value,
+    /// The tool's result as the harness gives it. A rewrite replaces it in
+    /// `OpenCode` and Pi; Claude Code and Codex give the agent the
+    /// rewritten result in place of the tool's.
+    pub result: Value,
+}
+
+impl Hook for ToolAfter {
+    const NAME: HookName = HookName::ToolAfter;
 }
 
 /// A plugin's answer to a hook.

@@ -46,3 +46,20 @@ function hook(name, payload, tool) {
     proc.stdin.end(JSON.stringify({ hook: name, payload }));
   });
 }
+
+// The plugin's entry for hook `name`, when it answers it.
+function answers(name) {
+  return HOOKS.find((entry) => entry.hook === name);
+}
+
+// Runs hook `name` as the plugin declared it: an observed hook is started
+// and not waited for, and its verdict is ignored.
+async function ask(name, payload, tool) {
+  const entry = answers(name);
+  if (!entry) return { verdict: "allow" };
+  if (entry.observe) {
+    hook(name, payload, tool);
+    return { verdict: "allow" };
+  }
+  return hook(name, payload, tool);
+}

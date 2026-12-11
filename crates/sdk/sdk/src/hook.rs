@@ -13,6 +13,7 @@ type Handler = Box<dyn Fn(Value, Cx) -> Pending<Result<Verdict, CallError>> + Se
 pub struct HookHandler {
     hook: HookName,
     name: &'static str,
+    observe: bool,
     handler: Handler,
 }
 
@@ -40,8 +41,23 @@ impl HookHandler {
         Self {
             hook: H::NAME,
             name,
+            observe: false,
             handler,
         }
+    }
+
+    /// Runs the handler without the harness waiting for it; its verdict is
+    /// ignored. Suits a handler that only records.
+    #[must_use]
+    pub const fn observe(mut self) -> Self {
+        self.observe = true;
+        self
+    }
+
+    /// Whether the harness goes on without waiting for the handler.
+    #[must_use]
+    pub const fn observed(&self) -> bool {
+        self.observe
     }
 
     /// The hook this handler answers.

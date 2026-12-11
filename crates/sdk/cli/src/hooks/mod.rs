@@ -22,8 +22,10 @@ use tack_plugin_grants::GrantsFile;
 
 use crate::ServeError;
 use crate::install::Harness;
+use crate::manifest::HookInfo;
 use crate::worker::{Front, MAX_MESSAGE};
 
+pub use command::event_name;
 pub use log::{Log, MAX_LOG};
 
 /// The argument that starts the plugin binary as a hook: `--tack-hook claude`.
@@ -36,18 +38,29 @@ pub struct Event {
     pub payload: Value,
 }
 
-/// Runs the hook the event on standard input names, for `harness`.
+/// Runs the hook the event on standard input names, for `harness`. Claude
+/// Code's and Codex's commands name the hook after the harness, since one of
+/// their events can raise more than one hook.
 ///
 /// # Errors
 ///
 /// `ServeError` when the definition, the grants or the harness is refused,
 /// or the answer cannot be written. A failing handler is an answer, not an
 /// error.
-pub fn serve(plugin: Plugin, harness: Option<&OsStr>) -> Result<(), ServeError> {
+pub fn serve(
+    plugin: Plugin,
+    harness: Option<&OsStr>,
+    hook: Option<&OsStr>,
+) -> Result<(), ServeError> {
+    let usage = || failed(&"usage: --tack-hook opencode|claude|codex|pi [hook]");
     let harness = harness
         .and_then(OsStr::to_str)
         .and_then(Harness::parse)
-        .ok_or_else(|| failed(&"usage: --tack-hook opencode|claude|codex|pi"))?;
+        .ok_or_else(usage)?;
+    let hook = match hook {
+        Some(hook) => Some(hook.to_str().and_then(HookName::parse).ok_or_else(usage)?),
+        None => None,
+    };
     let name = plugin.name();
     let file = GrantsFile::locate(name, |key| std::env::var_os(key))?;
     let Built {
@@ -57,11 +70,11 @@ pub fn serve(plugin: Plugin, harness: Option<&OsStr>) -> Result<(), ServeError> 
     } = plugin.build()?;
     let grants = file.load()?;
     let front = Front::new(isolation, &grants, &tools);
-    let answered: Vec<HookName> = hooks.iter().map(tack_plugin::HookHandler::hook).collect();
+    let answered = HookInfo::of(&hooks);
     let log = Log::locate(name, |key| std::env::var_os(key));
 
     let input = read(io::stdin().lock()).map_err(|error| failed(&error))?;
-    let answer = respond(harness, &input, &answered, |event| {
+    let answer = respond(harness, hook, &input, &answered, |event| {
         let outcome = run(&front, event);
         log.record(harness, event, &outcome);
         outcome
@@ -83,24 +96,39 @@ fn failed(reason: &dyn std::fmt::Display) -> ServeError {
 pub type Outcome = Result<Verdict, String>;
 
 /// The answer to `input` in `harness`'s terms. `run` is called only for an
-/// event a hook in `answered` handles; any other event is allowed.
+/// event a hook in `answered` handles; any other event is allowed, and so
+/// is an observed hook's, whatever its handler answers.
 fn respond(
     harness: Harness,
+    hook: Option<HookName>,
     input: &str,
-    answered: &[HookName],
+    answered: &[HookInfo],
     run: impl FnOnce(&Event) -> Outcome,
 ) -> String {
-    let event = match harness {
-        Harness::Claude | Harness::Codex => command::event(input),
-        Harness::Opencode | Harness::Pi => serde_json::from_str(input).ok(),
+    let event = match (harness, hook) {
+        (Harness::Claude | Harness::Codex, Some(hook)) => command::event(hook, input),
+        (Harness::Claude | Harness::Codex, None) => None,
+        (Harness::Opencode | Harness::Pi, _) => serde_json::from_str::<Event>(input).ok(),
     };
-    let verdict = match event {
-        Some(event) if answered.contains(&event.hook) => settle(&event, run(&event)),
-        _ => Verdict::allow(),
+    let found = event.as_ref().and_then(|event| {
+        answered
+            .iter()
+            .find(|answered| answered.hook == event.hook)
+            .map(|answered| (event, answered.observe))
+    });
+    let verdict = match found {
+        Some((event, false)) => settle(event, run(event)),
+        Some((event, true)) => {
+            let _ = run(event);
+            Verdict::allow()
+        }
+        None => Verdict::allow(),
     };
 
     match harness {
-        Harness::Claude | Harness::Codex => command::answer(harness, &verdict),
+        Harness::Claude | Harness::Codex => {
+            hook.map_or_else(String::new, |hook| command::answer(harness, hook, &verdict))
+        }
         Harness::Opencode | Harness::Pi => {
             serde_json::to_string(&verdict).unwrap_or_else(|_| r#"{"verdict":"allow"}"#.to_owned())
         }

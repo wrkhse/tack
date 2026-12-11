@@ -20,8 +20,7 @@ use incur::{Command, Context, Schema};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use tack_core::HookName;
-
+use crate::hooks::event_name;
 use crate::manifest::Manifest;
 
 /// A coding agent the plugin installs into.
@@ -220,36 +219,34 @@ impl<'a> Plan<'a> {
     /// none.
     pub(super) fn command_hooks(&self) -> Result<Option<Value>, incur::Error> {
         let mut events = serde_json::Map::new();
-        for (event, command) in self.command_events()? {
-            events.insert(
-                event.to_owned(),
-                json!([{ "hooks": [{
-                    "type": "command",
-                    "command": command,
-                    "timeout": HOOK_TIMEOUT_SEC,
-                }] }]),
-            );
+        for hook in self.command_events()? {
+            let groups = events
+                .entry(hook.event)
+                .or_insert_with(|| Value::Array(Vec::new()));
+            if let Value::Array(groups) = groups {
+                groups.push(json!({ "hooks": [hook.handler()] }));
+            }
         }
 
         Ok((!events.is_empty()).then_some(Value::Object(events)))
     }
 
-    /// Each command hook event the plugin's hooks need, with the command
-    /// that answers it.
-    pub(super) fn command_events(&self) -> Result<Vec<(&'static str, String)>, incur::Error> {
-        let command = format!(
-            "{} --tack-hook {}",
-            quoted(self.bin()?),
-            self.harness.as_str()
-        );
-
-        Ok(self
-            .manifest
-            .hooks
-            .iter()
-            .map(|info| command_event(info.hook))
-            .map(|event| (event, command.clone()))
-            .collect())
+    /// One command hook for each hook the plugin answers, in the order
+    /// `command_hooks` groups them under their events.
+    pub(super) fn command_events(&self) -> Result<Vec<CommandHook>, incur::Error> {
+        let bin = quoted(self.bin()?);
+        let mut hooks: Vec<CommandHook> = Vec::new();
+        for info in &self.manifest.hooks {
+            let event = event_name(info.hook);
+            let group = hooks.iter().filter(|hook| hook.event == event).count();
+            hooks.push(CommandHook {
+                event,
+                group,
+                command: format!("{bin} --tack-hook {} {}", self.harness.as_str(), info.hook),
+                observe: info.observe,
+            });
+        }
+        Ok(hooks)
     }
 
     fn version(&self) -> &'static str {
@@ -280,7 +277,7 @@ impl<'a> Plan<'a> {
                 self.manifest
                     .hooks
                     .iter()
-                    .map(|info| info.hook.as_str())
+                    .map(|info| json!({ "hook": info.hook, "observe": info.observe }))
                     .collect::<Vec<_>>()
             ),
         ))
@@ -296,10 +293,29 @@ const HOOK: &str = include_str!("hook.js");
 const OPENCODE: &str = include_str!("opencode.js");
 const PI: &str = include_str!("pi.js");
 
-/// The command hook event that raises `hook`.
-const fn command_event(hook: HookName) -> &'static str {
-    match hook {
-        HookName::ToolBefore => "PreToolUse",
+/// One command hook Claude Code or Codex runs: its event, its group's
+/// place among that event's groups, and the command.
+pub struct CommandHook {
+    pub event: &'static str,
+    pub group: usize,
+    pub command: String,
+    /// Run in the background: the harness does not wait for it.
+    pub observe: bool,
+}
+
+impl CommandHook {
+    fn handler(&self) -> Value {
+        let mut handler = json!({
+            "type": "command",
+            "command": self.command,
+            "timeout": HOOK_TIMEOUT_SEC,
+        });
+        if self.observe
+            && let Some(fields) = handler.as_object_mut()
+        {
+            fields.insert("async".to_owned(), Value::Bool(true));
+        }
+        handler
     }
 }
 

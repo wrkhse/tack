@@ -73,7 +73,7 @@ pub fn cli(plugin: Plugin, file: &GrantsFile) -> Result<Cli, ServeError> {
             .iter()
             .map(|tool| ToolInfo::new(tool, grants.allows(tool.required())))
             .collect(),
-        hooks: hooks.iter().map(HookInfo::new).collect(),
+        hooks: HookInfo::of(&hooks),
         homes: Homes::locate(file, |key| std::env::var_os(key)),
     });
     let forward = worker::Front::forward(isolation, &grants, &tools);
@@ -151,7 +151,11 @@ impl Internal {
                     },
                 )
             }
-            Self::Hook => hooks::serve(plugin, std::env::args_os().nth(2).as_deref()),
+            Self::Hook => {
+                let mut args = std::env::args_os().skip(2);
+                let (harness, hook) = (args.next(), args.next());
+                hooks::serve(plugin, harness.as_deref(), hook.as_deref())
+            }
         }
     }
 }
