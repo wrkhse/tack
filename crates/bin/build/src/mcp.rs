@@ -130,18 +130,17 @@ fn check_definition(binary: &Path) -> Result<Vec<String>, BuildError> {
     let failed = |reason: String| BuildError::Definition(reason.trim().to_owned());
     let (status, output) = bounded(command, CHECK_DEADLINE, MAX_CHECK_OUTPUT).map_err(failed)?;
 
-    if status.success() {
-        let output = String::from_utf8_lossy(&output);
-        let missing = output
-            .lines()
-            .filter_map(|line| line.strip_prefix("missing-hook "));
-        return Ok(missing.map(str::to_owned).collect());
-    }
-
     let output = String::from_utf8_lossy(&output);
-    let output = output.trim();
-    let reason = output.strip_prefix("Error: ").unwrap_or(output);
-    Err(failed(format!("{reason} ({status})")))
+    if !status.success() {
+        let output = output.trim();
+        let reason = output.strip_prefix("Error: ").unwrap_or(output);
+        return Err(failed(format!("{reason} ({status})")));
+    }
+    Ok(output
+        .lines()
+        .filter_map(|line| line.strip_prefix("missing-hook "))
+        .map(str::to_owned)
+        .collect())
 }
 
 /// Runs `command` with no input, reading its piped output up to `cap`

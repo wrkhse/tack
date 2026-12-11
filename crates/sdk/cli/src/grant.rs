@@ -37,7 +37,7 @@ pub fn command(file: GrantsFile) -> Command {
                 let read = c.options.read.unwrap_or_default();
                 let write = c.options.write.unwrap_or_default();
                 let exec = c.options.exec.unwrap_or_default();
-                let grants = if read.is_empty() && write.is_empty() && exec.is_empty() {
+                let grants = if [&read, &write, &exec].iter().all(|named| named.is_empty()) {
                     file.load()
                 } else if c.options.remove {
                     file.take(&read, &write, &exec)
