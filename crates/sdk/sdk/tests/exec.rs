@@ -125,3 +125,17 @@ fn an_exec_deny_names_its_cause() {
     assert_eq!(denied.code(), "exec_denied");
     assert_eq!(other.to_string(), "exec_failed ocr: boom");
 }
+
+#[test]
+fn output_of_exactly_max_read_bytes_is_returned() {
+    let limit = MAX_READ.to_string();
+
+    let full = run(Cx::new()
+        .exec()
+        .run("/usr/bin/head", &["-c", &limit, "/dev/zero"]));
+
+    assert_eq!(
+        full.map(|text| u64::try_from(text.len()).ok()),
+        Ok(Some(MAX_READ))
+    );
+}
