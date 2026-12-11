@@ -26,7 +26,6 @@ rustix = { version = "1", default-features = false, features = [
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
-tack_protocol = { path = "../protocol" }
 barn-stall = { git = "https://github.com/wrkhse/barn.git", rev = "53e5f8e1cd43010291d0d4a39cb8f412e69b5b5d" }
 
 [dev-dependencies]

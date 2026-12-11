@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      CLAUDE_CODE_VERSION: "2.1.328"
+      CLAUDE_CODE_VERSION: "2.1.341"
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
       DISABLE_AUTOUPDATER: "1"
     steps:
@@ -75,39 +75,12 @@ jobs:
 
           cargo build --workspace --bins --locked
           echo "$GITHUB_WORKSPACE/target/debug" >> "$GITHUB_PATH"
-      - name: Build barn at the pinned rev
-        run: .github/scripts/install-barn.sh debug
-      - run: tack build fixtures/safe-push --out dist --target claude
-      # What Claude Code reads from the mod; a validation failure fails the
-      # job. A loadable hooks module gives a `hooks:` line; a refused one
-      # gives an error or warning line naming the reason.
-      - name: Validate the mod
+      - run: tack build fixtures/note-check --target mcp --out dist
+      # Every hook claude has, fired by a scripted turn of the real harness
+      # against a loopback model, read back from note-check's hook log.
+      - run: node test/conformance/run.mjs claude
         env:
-          ARTIFACTS: ${{ runner.temp }}/claude-artifacts
-        run: |
-          set -uo pipefail
-
-          mkdir -p "$ARTIFACTS"
-          log="$ARTIFACTS/validate.log"
-          status=0
-          claude plugin validate dist/claude > "$log" 2>&1 || status=$?
-          cat "$log"
-
-          if grep -Eq '^[[:space:]]*hooks:' "$log"; then
-            echo "validate lists a hooks line for dist/claude"
-          else
-            echo "::warning::claude plugin validate lists no hooks line for dist/claude"
-          fi
-
-          echo "validate lines on hooks, errors and warnings:"
-          grep -Ein 'hook|warning|error|✘|⚠' "$log" || echo "(none)"
-
-          exit "$status"
-      # The mod's fail-closed checks, under a scripted $ with no process run.
-      - run: node adapters/claude/register.test.mjs
-      - run: node test/claude/run.mjs
-        env:
-          TACK_CLAUDE_ARTIFACTS: ${{ runner.temp }}/claude-artifacts
+          TACK_CONFORMANCE_ARTIFACTS: ${{ runner.temp }}/claude-artifacts
 
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

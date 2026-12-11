@@ -11,10 +11,8 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::wire::{self as wire, MAX_FRAME_BYTES, PROTOCOL_VERSION, Reply, Request, WireError};
 use serde_json::{Value, json};
-use tack_protocol::wire::{
-    self as wire, MAX_FRAME_BYTES, PROTOCOL_VERSION, Reply, Request, WireError,
-};
 use tokio::net::UnixStream as AsyncUnixStream;
 use tokio::runtime::Handle;
 use tokio::time::timeout;
@@ -287,7 +285,7 @@ mod tests {
     use std::thread;
     use std::time::SystemTime;
 
-    use tack_protocol::wire::ReplyError;
+    use crate::wire::ReplyError;
 
     use super::*;
 

@@ -17,12 +17,12 @@ use tack_daemon::host_transport::{ControlBroker, HostEndpoint, HostTransport};
 use tack_daemon::pipe::{self, PipeError};
 use tack_daemon::stall::{Clock, StallClient, StallError, SystemClock};
 use tack_daemon::transport::{TransportError, bind};
+use tack_daemon::wire::{
+    DEFAULT_DEADLINE_MS, Outcome, PROTOCOL_VERSION, Reply, ReplyError, Request,
+};
 use tack_daemon::{
     ERR_SOCKET_MISMATCH, EXIT_ENGINE, EXIT_LOCK_BUSY, EXIT_USAGE, SOCKET_NAME, STALL_STARTUP_MS,
     STALL_STARTUP_TIMEOUT, frames, socket_in_state_dir, state_dir,
-};
-use tack_protocol::wire::{
-    DEFAULT_DEADLINE_MS, Outcome, PROTOCOL_VERSION, Reply, ReplyError, Request,
 };
 
 const GRANTS_ENV: &str = "TACK_GRANTS";
@@ -630,7 +630,7 @@ mod tests {
             id: 1,
             version: PROTOCOL_VERSION,
             hook: "PreToolUse".to_owned(),
-            call: tack_protocol::wire::ToolCall {
+            call: tack_daemon::wire::ToolCall {
                 tool: "guard".to_owned(),
                 name: "check".to_owned(),
                 input: serde_json::json!({}),
