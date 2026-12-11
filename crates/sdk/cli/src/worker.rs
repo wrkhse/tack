@@ -7,7 +7,6 @@
 //! its tool's or hook's limit, `DEFAULT_LIMIT` unless it declares one,
 //! which kills the worker.
 
-use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -53,9 +52,9 @@ pub struct Front {
     isolation: Box<dyn Isolation>,
     /// The grants each tool's worker gets, and how long it may take, by
     /// tool name.
-    grants: HashMap<&'static str, (Grants, Duration)>,
+    grants: Vec<(&'static str, Grants, Duration)>,
     /// The same for each hook.
-    hooks: HashMap<HookName, (Grants, Duration)>,
+    hooks: Vec<(HookName, Grants, Duration)>,
     workers: Semaphore,
 }
 
@@ -70,18 +69,13 @@ impl Front {
             isolation,
             grants: tools
                 .iter()
-                .map(|tool| {
-                    (
-                        tool.name(),
-                        (grants.narrowed(tool.required()), tool.limit()),
-                    )
-                })
+                .map(|tool| (tool.name(), grants.narrowed(tool.required()), tool.limit()))
                 .collect(),
             hooks: hooks
                 .iter()
                 .map(|handler| {
                     let narrowed = grants.narrowed(handler.required());
-                    (handler.hook(), (narrowed, handler.limit()))
+                    (handler.hook(), narrowed, handler.limit())
                 })
                 .collect(),
             workers: Semaphore::new(MAX_WORKERS),
@@ -98,9 +92,10 @@ impl Front {
     }
 
     async fn call(&self, tool: &str, args: Value) -> Result<Content, incur::Error> {
-        let (grants, limit) = self
+        let (_, grants, limit) = self
             .grants
-            .get(tool)
+            .iter()
+            .find(|(name, ..)| *name == tool)
             .ok_or_else(|| incur::Error::new("unknown_tool", format!("unknown_tool {tool}")))?;
         let request = Request::Tool {
             tool: tool.to_owned(),
@@ -122,9 +117,10 @@ impl Front {
     /// `unknown_hook` for a hook the plugin does not answer, the worker's
     /// error, or the handler's deny, by code.
     pub async fn hook(&self, hook: HookName, payload: Value) -> Result<Verdict, incur::Error> {
-        let (grants, limit) = self
+        let (_, grants, limit) = self
             .hooks
-            .get(&hook)
+            .iter()
+            .find(|(answered, ..)| *answered == hook)
             .ok_or_else(|| incur::Error::new("unknown_hook", format!("unknown_hook {hook}")))?;
         let request = Request::Hook { hook, payload };
 
@@ -507,7 +503,18 @@ mod tests {
         let hooks = [hook!(done)];
         let front = Front::new(Box::new(Slow), &Grants::default(), &tools, &hooks);
 
-        assert_eq!(front.grants["greet"].1, tack_plugin::DEFAULT_LIMIT);
-        assert_eq!(front.hooks[&HookName::Idle].1, tack_plugin::DEFAULT_LIMIT);
+        let tool_limits: Vec<_> = front
+            .grants
+            .iter()
+            .map(|(name, _, limit)| (*name, *limit))
+            .collect();
+        let hook_limits: Vec<_> = front
+            .hooks
+            .iter()
+            .map(|(hook, _, limit)| (*hook, *limit))
+            .collect();
+
+        assert_eq!(tool_limits, [("greet", tack_plugin::DEFAULT_LIMIT)]);
+        assert_eq!(hook_limits, [(HookName::Idle, tack_plugin::DEFAULT_LIMIT)]);
     }
 }
