@@ -140,3 +140,26 @@ macro_rules! hook {
         $crate::HookHandler::new(::core::stringify!($handler), $handler)
     };
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use tack_core::{Deny, ToolBefore, ToolKind, Verdict};
+
+    use super::HookHandler;
+    use crate::Cx;
+
+    async fn gate(_: ToolBefore, _: Cx) -> Result<Verdict, Deny> {
+        Ok(Verdict::allow())
+    }
+
+    #[test]
+    fn only_a_named_kind_reaches_a_handler_with_only() {
+        let reads = HookHandler::new("gate", gate).only([ToolKind::Read]);
+        let every = HookHandler::new("gate", gate);
+        let shell = json!({ "tool": "bash", "kinds": [] });
+
+        assert!(!reads.reaches(&shell));
+        assert!(every.reaches(&shell));
+    }
+}

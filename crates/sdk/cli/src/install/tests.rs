@@ -443,3 +443,11 @@ fn each_event_numbers_its_own_groups() {
 
     assert_eq!(groups, vec![("PreToolUse", 0), ("PostToolUse", 0)]);
 }
+
+#[test]
+fn a_matcher_matches_exactly_the_tools_with_regex_characters_escaped() {
+    assert_eq!(
+        matcher(&["mcp__a.b".to_owned(), "Read".to_owned()]),
+        r"^(mcp__a\.b|Read)$"
+    );
+}

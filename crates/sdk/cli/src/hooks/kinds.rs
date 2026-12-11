@@ -157,4 +157,13 @@ mod tests {
         );
         assert_eq!(tools(Harness::Codex, Some(&[Read])), Some(Vec::new()));
     }
+
+    #[test]
+    fn only_a_tool_that_both_writes_and_edits_is_split_by_its_patch() {
+        let update = json!({ "content": "*** Update File: a" });
+        let listed = json!({ "command": ["apply_patch", "*** Begin Patch\n*** Add File: a\n*** End Patch"] });
+
+        assert_eq!(of(Harness::Claude, "Write", &update), [Write]);
+        assert_eq!(of(Harness::Codex, "apply_patch", &listed), [Write]);
+    }
 }

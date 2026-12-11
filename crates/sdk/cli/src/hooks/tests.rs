@@ -366,3 +366,16 @@ fn the_log_time_is_the_clock_not_zero() {
     // 2023-11-14: any clock tack runs under is past it.
     assert!(super::log::now() > 1_700_000_000);
 }
+
+#[test]
+fn a_log_line_without_kinds_names_none() {
+    let event = Event {
+        hook: BEFORE,
+        payload: json!({ "tool": "mcp_x", "kinds": [], "input": {} }),
+    };
+
+    assert_eq!(
+        line(Harness::Pi, &event, &Ok(Verdict::allow()), 0),
+        "00:00:00 pi ToolBefore mcp_x allow"
+    );
+}
