@@ -4,9 +4,9 @@
 //! One worker per call, over its stdio: one request line in, one reply line
 //! out, each at most `MAX_MESSAGE` bytes, and at most `MAX_WORKERS` at once.
 //! A call settles on the reply, on the worker closing its output, and on
-//! `CALL_TIMEOUT`, which kills the worker.
+//! its tool's or hook's limit, `DEFAULT_LIMIT` unless it declares one,
+//! which kills the worker.
 
-use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -30,9 +30,6 @@ pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 /// The most workers running at once; further calls wait their turn.
 pub const MAX_WORKERS: usize = 4;
 
-/// How long a call may wait and run before its worker is killed.
-pub const CALL_TIMEOUT: Duration = Duration::from_secs(60);
-
 /// One call for a worker: a tool's arguments, or a hook's payload.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -50,31 +47,43 @@ enum Reply {
 }
 
 /// The front's half: starts a worker for each call, confined to the part of
-/// the grants its tool's needs name. A hook's worker gets no grants.
+/// the grants its tool's or hook's needs name.
 pub struct Front {
     isolation: Box<dyn Isolation>,
-    /// The grants each tool's worker gets, by tool name.
-    grants: HashMap<&'static str, Grants>,
-    /// What a hook's worker gets: nothing.
-    none: Grants,
+    /// The grants each tool's worker gets, and how long it may take, by
+    /// tool name.
+    grants: Vec<(&'static str, Grants, Duration)>,
+    /// The same for each hook.
+    hooks: Vec<(HookName, Grants, Duration)>,
     workers: Semaphore,
 }
 
 impl Front {
-    pub fn new(isolation: Box<dyn Isolation>, grants: &Grants, tools: &[Tool]) -> Self {
+    pub fn new(
+        isolation: Box<dyn Isolation>,
+        grants: &Grants,
+        tools: &[Tool],
+        hooks: &[HookHandler],
+    ) -> Self {
         Self {
             isolation,
             grants: tools
                 .iter()
-                .map(|tool| (tool.name(), grants.narrowed(tool.required())))
+                .map(|tool| (tool.name(), grants.narrowed(tool.required()), tool.limit()))
                 .collect(),
-            none: grants.narrowed(&[]),
+            hooks: hooks
+                .iter()
+                .map(|handler| {
+                    let narrowed = grants.narrowed(handler.required());
+                    (handler.hook(), narrowed, handler.limit())
+                })
+                .collect(),
             workers: Semaphore::new(MAX_WORKERS),
         }
     }
 
     pub fn forward(isolation: Box<dyn Isolation>, grants: &Grants, tools: &[Tool]) -> Forward {
-        let front = Arc::new(Self::new(isolation, grants, tools));
+        let front = Arc::new(Self::new(isolation, grants, tools, &[]));
 
         Arc::new(move |tool, args| {
             let front = Arc::clone(&front);
@@ -83,47 +92,60 @@ impl Front {
     }
 
     async fn call(&self, tool: &str, args: Value) -> Result<Content, incur::Error> {
-        let grants = self
+        let (_, grants, limit) = self
             .grants
-            .get(tool)
+            .iter()
+            .find(|(name, ..)| *name == tool)
             .ok_or_else(|| incur::Error::new("unknown_tool", format!("unknown_tool {tool}")))?;
         let request = Request::Tool {
             tool: tool.to_owned(),
             args,
         };
 
-        match self.send(grants, &request).await? {
+        match self.send(grants, *limit, &request).await? {
             Reply::Ok { text } => Ok(Content::text(text)),
             Reply::Verdict { .. } => Err(failed(&"a tool replied with a verdict")),
             Reply::Err { code, message } => Err(incur::Error::new(code, message)),
         }
     }
 
-    /// Runs `hook`'s handler with `payload` in a worker with no grants.
+    /// Runs `hook`'s handler with `payload` in a worker confined to the
+    /// part of the grants its needs name.
     ///
     /// # Errors
     ///
-    /// The worker's error, or the handler's deny, by code.
+    /// `unknown_hook` for a hook the plugin does not answer, the worker's
+    /// error, or the handler's deny, by code.
     pub async fn hook(&self, hook: HookName, payload: Value) -> Result<Verdict, incur::Error> {
+        let (_, grants, limit) = self
+            .hooks
+            .iter()
+            .find(|(answered, ..)| *answered == hook)
+            .ok_or_else(|| incur::Error::new("unknown_hook", format!("unknown_hook {hook}")))?;
         let request = Request::Hook { hook, payload };
 
-        match self.send(&self.none, &request).await? {
+        match self.send(grants, *limit, &request).await? {
             Reply::Verdict { verdict } => Ok(verdict),
             Reply::Ok { .. } => Err(failed(&"a hook replied without a verdict")),
             Reply::Err { code, message } => Err(incur::Error::new(code, message)),
         }
     }
 
-    async fn send(&self, grants: &Grants, request: &Request) -> Result<Reply, incur::Error> {
+    async fn send(
+        &self,
+        grants: &Grants,
+        limit: Duration,
+        request: &Request,
+    ) -> Result<Reply, incur::Error> {
         let mut line = serde_json::to_vec(request).map_err(|error| failed(&error))?;
         line.push(b'\n');
         if line.len() > MAX_MESSAGE {
             return Err(failed(&format!("request over {MAX_MESSAGE} bytes")));
         }
 
-        tokio::time::timeout(CALL_TIMEOUT, self.run(grants, &line))
+        tokio::time::timeout(limit, self.run(grants, &line))
             .await
-            .map_err(|_| failed(&format!("no reply within {}s", CALL_TIMEOUT.as_secs())))?
+            .map_err(|_| failed(&format!("no reply within {}s", limit.as_secs())))?
     }
 
     async fn run(&self, grants: &Grants, line: &[u8]) -> Result<Reply, incur::Error> {
@@ -425,5 +447,74 @@ mod tests {
                 text: "hello a".to_owned()
             })
         );
+    }
+
+    /// A worker that answers after 3 s.
+    struct Slow;
+
+    impl Isolation for Slow {
+        fn command(
+            &self,
+            _: &Grants,
+            _: &std::path::Path,
+            _: &[&str],
+        ) -> Result<std::process::Command, tack_plugin::IsolationError> {
+            let mut command = std::process::Command::new("/bin/sh");
+            command.args([
+                "-c",
+                r#"sleep 3; printf '{"ok":{"text":"late"}}\n{"verdict":{"verdict":"allow"}}\n'"#,
+            ]);
+            Ok(command)
+        }
+    }
+
+    async fn done(_: tack_plugin::Idle, _: Cx) -> Result<Verdict, Deny> {
+        Ok(Verdict::allow())
+    }
+
+    /// Runs `call`, returning its error message and how long it took.
+    fn timed<T: std::fmt::Debug>(
+        call: impl Future<Output = Result<T, incur::Error>>,
+    ) -> (String, Duration) {
+        let started = std::time::Instant::now();
+        let result = Runtime::new().expect("runtime").block_on(call);
+        let error = result.expect_err("past its limit");
+        (error.message, started.elapsed())
+    }
+
+    #[test]
+    fn a_declared_limit_bounds_a_tool_and_a_hook_worker() {
+        let tools = [tool!(greet).limit_secs::<1>()];
+        let hooks = [hook!(done).limit_secs::<1>()];
+        let front = Front::new(Box::new(Slow), &Grants::default(), &tools, &hooks);
+
+        let (tool, tool_took) = timed(front.call("greet", serde_json::json!({ "name": "x" })));
+        let (hook, hook_took) = timed(front.hook(HookName::Idle, serde_json::json!({})));
+
+        assert_eq!(tool, "worker_failed no reply within 1s");
+        assert_eq!(hook, "worker_failed no reply within 1s");
+        assert!(tool_took < Duration::from_secs(3), "{tool_took:?}");
+        assert!(hook_took < Duration::from_secs(3), "{hook_took:?}");
+    }
+
+    #[test]
+    fn without_a_declared_limit_a_call_gets_the_default() {
+        let tools = [tool!(greet)];
+        let hooks = [hook!(done)];
+        let front = Front::new(Box::new(Slow), &Grants::default(), &tools, &hooks);
+
+        let tool_limits: Vec<_> = front
+            .grants
+            .iter()
+            .map(|(name, _, limit)| (*name, *limit))
+            .collect();
+        let hook_limits: Vec<_> = front
+            .hooks
+            .iter()
+            .map(|(hook, _, limit)| (*hook, *limit))
+            .collect();
+
+        assert_eq!(tool_limits, [("greet", tack_plugin::DEFAULT_LIMIT)]);
+        assert_eq!(hook_limits, [(HookName::Idle, tack_plugin::DEFAULT_LIMIT)]);
     }
 }

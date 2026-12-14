@@ -17,7 +17,7 @@ use std::io::{self, BufRead, Read, Write};
 
 use serde::Deserialize;
 use serde_json::Value;
-use tack_core::{HookName, ToolKind, Verdict};
+use tack_core::{Grants, HookName, Need, ToolKind, Verdict};
 use tack_plugin::{Built, Plugin};
 use tack_plugin_grants::GrantsFile;
 
@@ -70,12 +70,17 @@ pub fn serve(
         isolation,
     } = plugin.build()?;
     let grants = file.load()?;
-    let front = Front::new(isolation, &grants, &tools);
+    let front = Front::new(isolation, &grants, &tools, &hooks);
     let answered = HookInfo::of(&hooks);
     let log = Log::locate(name, |key| std::env::var_os(key));
 
     let input = read(io::stdin().lock()).map_err(|error| failed(&error))?;
     let answer = respond(harness, hook, &input, &answered, |event| {
+        let ungranted = ungranted(&hooks, &grants, event.hook);
+        if !ungranted.is_empty() {
+            log.skipped(harness, event, &ungranted);
+            return Ok(Verdict::allow());
+        }
         let outcome = run(&front, event);
         log.record(harness, event, &outcome);
         outcome
@@ -91,6 +96,38 @@ fn failed(reason: &dyn std::fmt::Display) -> ServeError {
         code: "hook_failed",
         reason: reason.to_string(),
     }
+}
+
+/// The harnesses with no event for `hook`: a plugin answering it installs
+/// there without it.
+pub fn lacking(hook: HookName) -> Vec<Harness> {
+    Harness::ALL
+        .into_iter()
+        .filter(|&harness| match harness {
+            Harness::Claude | Harness::Codex => event_names(hook).is_empty(),
+            Harness::Pi => matches!(hook, HookName::Ask | HookName::ToolList | HookName::Models),
+            Harness::Opencode => false,
+        })
+        .collect()
+}
+
+/// One line per hook `hooks` answer that some harness lacks, naming them:
+/// `pdf-ocr: hook Ask has no event in pi`.
+pub fn missing(plugin: &str, hooks: &[tack_plugin::HookHandler]) -> Vec<String> {
+    hooks
+        .iter()
+        .filter_map(|handler| {
+            let lacking = lacking(handler.hook());
+            (!lacking.is_empty()).then(|| {
+                let names: Vec<&str> = lacking.iter().map(|harness| harness.as_str()).collect();
+                format!(
+                    "{plugin}: hook {} has no event in {}",
+                    handler.hook(),
+                    names.join(", ")
+                )
+            })
+        })
+        .collect()
 }
 
 /// What one handler run came to: its verdict, or why it failed.
@@ -179,6 +216,17 @@ fn settle(event: &Event, outcome: Outcome) -> Verdict {
         }
         Err(_) => Verdict::allow(),
     }
+}
+
+/// What `hook`'s handler needs that the grants do not give: until the user
+/// grants it, the hook does not run and the event goes on.
+fn ungranted(hooks: &[tack_plugin::HookHandler], grants: &Grants, hook: HookName) -> Vec<Need> {
+    hooks
+        .iter()
+        .filter(|handler| handler.hook() == hook)
+        .flat_map(|handler| handler.required().iter().copied())
+        .filter(|need| !grants.allows(&[*need]))
+        .collect()
 }
 
 fn run(front: &Front, event: &Event) -> Outcome {
