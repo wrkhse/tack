@@ -30,15 +30,21 @@ impl Trust {
         let event = label(hook.event);
         Self {
             key: format!("{id}:hooks/hooks.json:{event}:{}:0", hook.group),
-            hash: fingerprint(json!({
-                "event_name": event,
-                "hooks": [{
-                    "type": "command",
-                    "command": hook.command,
-                    "timeout": timeout,
-                    "async": hook.observe,
-                }],
-            })),
+            hash: fingerprint({
+                let mut group = json!({
+                    "event_name": event,
+                    "hooks": [{
+                        "type": "command",
+                        "command": hook.command,
+                        "timeout": timeout,
+                        "async": hook.observe,
+                    }],
+                });
+                if let (Some(matcher), Some(fields)) = (&hook.matcher, group.as_object_mut()) {
+                    fields.insert("matcher".to_owned(), json!(matcher));
+                }
+                group
+            }),
         }
     }
 
@@ -136,6 +142,7 @@ mod tests {
             group: 0,
             command: "'/Users/stevenjohn/.local/share/opencode/worktree/tack/s2/dist/note-check' --tack-hook codex".to_owned(),
             observe: false,
+            matcher: None,
         };
 
         let trust = Trust::new("note-check@tack-note-check", &hook, 75);
@@ -159,6 +166,7 @@ mod tests {
                 group: 0,
                 command: "x".to_owned(),
                 observe: false,
+                matcher: None,
             },
             1,
         );
@@ -182,6 +190,7 @@ mod tests {
                 group: 0,
                 command: "x".to_owned(),
                 observe: false,
+                matcher: None,
             },
             1,
         );

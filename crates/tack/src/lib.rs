@@ -1,7 +1,9 @@
 //! Everything a tack plugin imports.
 
 pub use incur::Schema;
-pub use tack_core::{Content, Deny, Hook, HookName, Need, ToolAfter, ToolBefore, Verdict};
+pub use tack_core::{
+    Content, Deny, Hook, HookName, Need, ToolAfter, ToolBefore, ToolKind, Verdict,
+};
 pub use tack_plugin::{
     BuildError, Built, CallError, Cx, Entry, Fs, HookHandler, Isolation, IsolationError, Kind,
     Path, Plugin, Tool, handler, hook, plugin, tool,

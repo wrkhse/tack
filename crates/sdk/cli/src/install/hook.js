@@ -52,11 +52,14 @@ function answers(name) {
   return HOOKS.find((entry) => entry.hook === name);
 }
 
-// Runs hook `name` as the plugin declared it: an observed hook is started
-// and not waited for, and its verdict is ignored.
+// Runs hook `name` as the plugin declared it: a tool outside its `.only`
+// kinds never starts it, and an observed hook is started and not waited
+// for, its verdict ignored.
 async function ask(name, payload, tool) {
   const entry = answers(name);
   if (!entry) return { verdict: "allow" };
+  if (entry.tools && !entry.tools.includes(payload.tool))
+    return { verdict: "allow" };
   if (entry.observe) {
     hook(name, payload, tool);
     return { verdict: "allow" };
