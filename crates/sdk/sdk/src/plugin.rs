@@ -1,9 +1,9 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use tack_core::Isolation;
+use tack_core::{HookName, Isolation};
 
-use crate::Tool;
+use crate::{HookHandler, Tool};
 
 /// Starts a plugin named `name`.
 #[must_use]
@@ -13,6 +13,7 @@ pub const fn plugin(name: &'static str) -> Plugin {
         version: None,
         description: None,
         tools: Vec::new(),
+        hooks: Vec::new(),
         isolation: None,
     }
 }
@@ -24,6 +25,7 @@ pub struct Plugin {
     version: Option<&'static str>,
     description: Option<&'static str>,
     tools: Vec<Tool>,
+    hooks: Vec<HookHandler>,
     isolation: Option<Box<dyn Isolation>>,
 }
 
@@ -47,6 +49,13 @@ impl Plugin {
     #[must_use]
     pub fn tools(mut self, tools: impl IntoIterator<Item = Tool>) -> Self {
         self.tools.extend(tools);
+        self
+    }
+
+    /// Adds hook handlers: `.hooks([hook!(check_push)])`.
+    #[must_use]
+    pub fn hooks(mut self, hooks: impl IntoIterator<Item = HookHandler>) -> Self {
+        self.hooks.extend(hooks);
         self
     }
 
@@ -79,17 +88,14 @@ impl Plugin {
     ///
     /// # Errors
     ///
-    /// `BuildError::DuplicateTool` names the first tool declared twice, and
+    /// `BuildError::DuplicateTool` names the first tool declared twice,
+    /// `BuildError::DuplicateHook` the first hook answered twice, and
     /// `BuildError::MissingSandbox` a plugin that registered no isolation;
     /// each names the plugin.
     pub fn build(self) -> Result<Built, BuildError> {
         let plugin = self.name;
-        let mut seen = HashSet::new();
-        if let Some(tool) = self.tools.iter().find(|tool| !seen.insert(tool.name())) {
-            return Err(BuildError::DuplicateTool {
-                plugin,
-                tool: tool.name(),
-            });
+        if let Some(duplicate) = self.duplicate() {
+            return Err(duplicate);
         }
         let isolation = self
             .isolation
@@ -97,16 +103,38 @@ impl Plugin {
 
         Ok(Built {
             tools: self.tools,
+            hooks: self.hooks,
             isolation,
         })
     }
+}
+
+impl Plugin {
+    /// The first tool declared twice, else the first hook answered twice.
+    fn duplicate(&self) -> Option<BuildError> {
+        let plugin = self.name;
+        let tool = first_repeat(self.tools.iter().map(Tool::name))
+            .map(|tool| BuildError::DuplicateTool { plugin, tool });
+        tool.or_else(|| {
+            first_repeat(self.hooks.iter().map(HookHandler::hook))
+                .map(|hook| BuildError::DuplicateHook { plugin, hook })
+        })
+    }
+}
+
+/// The first item `items` yields a second time.
+fn first_repeat<T: Eq + std::hash::Hash + Copy>(items: impl IntoIterator<Item = T>) -> Option<T> {
+    let mut seen = HashSet::new();
+    items.into_iter().find(|item| !seen.insert(*item))
 }
 
 /// A checked definition: its tools, and the isolation their code runs in.
 pub struct Built {
     /// The tools, each with a distinct name.
     pub tools: Vec<Tool>,
-    /// Where the tools' code runs.
+    /// The hook handlers, each answering a distinct hook.
+    pub hooks: Vec<HookHandler>,
+    /// Where the tools' and hooks' code runs.
     pub isolation: Box<dyn Isolation>,
 }
 
@@ -118,20 +146,33 @@ pub enum BuildError {
         plugin: &'static str,
         tool: &'static str,
     },
+    /// Two handlers of `plugin` answer the same hook.
+    DuplicateHook {
+        plugin: &'static str,
+        hook: HookName,
+    },
     /// `plugin` registered no isolation, so tool code would run unconfined.
     MissingSandbox { plugin: &'static str },
 }
 
+impl BuildError {
+    /// The plugin, and what is wrong with it.
+    fn parts(&self) -> (&'static str, String) {
+        match self {
+            Self::DuplicateTool { plugin, tool } => (plugin, format!("tool {tool} declared twice")),
+            Self::DuplicateHook { plugin, hook } => (plugin, format!("hook {hook} answered twice")),
+            Self::MissingSandbox { plugin } => (
+                plugin,
+                "missing sandbox: add `.register(sandbox())`".to_owned(),
+            ),
+        }
+    }
+}
+
 impl fmt::Display for BuildError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::DuplicateTool { plugin, tool } => {
-                write!(f, "{plugin}: tool {tool} declared twice")
-            }
-            Self::MissingSandbox { plugin } => {
-                write!(f, "{plugin}: missing sandbox: add `.register(sandbox())`")
-            }
-        }
+        let (plugin, problem) = self.parts();
+        write!(f, "{plugin}: {problem}")
     }
 }
 

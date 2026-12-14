@@ -173,6 +173,9 @@ fn serve_errors_show_their_named_cause() {
     assert_eq!(format!("{build:?}"), "p: tool write_file declared twice");
     assert_eq!(grants.to_string(), "grant_owner");
     assert_eq!(format!("{grants:?}"), "grant_owner");
-    let worker = ServeError::Worker("broken pipe".to_owned());
+    let worker = ServeError::Failed {
+        code: "worker_failed",
+        reason: "broken pipe".to_owned(),
+    };
     assert_eq!(worker.to_string(), "worker_failed broken pipe");
 }

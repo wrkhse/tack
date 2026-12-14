@@ -10,6 +10,8 @@ publish.workspace = true
 incur = "0.11"
 serde.workspace = true
 serde_json.workspace = true
+# Codex trusts a hook by the SHA-256 of its definition; install writes it.
+sha2 = { version = "0.10", default-features = false }
 tack_core = { path = "../../core" }
 tack_plugin = { path = "../sdk" }
 tack_plugin_grants = { path = "../grants" }
