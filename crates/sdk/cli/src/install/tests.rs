@@ -69,7 +69,8 @@ fn scripts_carry_the_binary_and_list_tools_from_the_server() {
     let scratch = Scratch::new("scripts");
     let mut manifest = scratch.manifest(None, Some("File tools"));
     manifest.hooks = vec![HookInfo {
-        hook: HookName::ToolBefore,
+        hook: tack_core::HookName::ToolBefore,
+        observe: false,
     }];
 
     for (harness, name, registers) in [
@@ -87,7 +88,7 @@ fn scripts_carry_the_binary_and_list_tools_from_the_server() {
              const PLUGIN = \"fs\";\n\
              const DESCRIPTION = \"File tools\";\n\
              const HARNESS = \"{name}\";\n\
-             const HOOKS = [\"ToolBefore\"];\n"
+             const HOOKS = [{{\"hook\":\"ToolBefore\",\"observe\":false}}];\n"
         );
         assert_eq!(script, format!("{header}{CLIENT}{HOOK}{registers}"));
     }
@@ -330,7 +331,8 @@ fn claude_gets_one_quoted_command_hook_per_hook() {
     let scratch = Scratch::new("claude-hooks");
     let mut manifest = scratch.manifest(None, None);
     manifest.hooks = vec![HookInfo {
-        hook: HookName::ToolBefore,
+        hook: tack_core::HookName::ToolBefore,
+        observe: false,
     }];
     let odd = Path::new("/opt/it's/fs");
 
@@ -340,13 +342,16 @@ fn claude_gets_one_quoted_command_hook_per_hook() {
     let value: Value = serde_json::from_str(&text).expect("JSON");
     let quoted = Plan::new(&manifest, odd, Harness::Codex, OsStr::new("codex"))
         .command_events()
-        .expect("events");
+        .expect("events")
+        .into_iter()
+        .map(|hook| (hook.event, hook.command))
+        .collect::<Vec<_>>();
 
     assert_eq!(
         value["hooks"],
         json!({ "PreToolUse": [{ "hooks": [{
             "type": "command",
-            "command": format!("'{BIN}' --tack-hook claude"),
+            "command": format!("'{BIN}' --tack-hook claude ToolBefore"),
             "timeout": HOOK_TIMEOUT_SEC,
         }] }] })
     );
@@ -354,7 +359,7 @@ fn claude_gets_one_quoted_command_hook_per_hook() {
         quoted,
         vec![(
             "PreToolUse",
-            r"'/opt/it'\''s/fs' --tack-hook codex".to_owned()
+            r"'/opt/it'\''s/fs' --tack-hook codex ToolBefore".to_owned()
         )]
     );
 }
@@ -364,7 +369,8 @@ fn codex_trusts_each_bundled_hook_and_forgets_it_on_remove() {
     let scratch = Scratch::new("codex-trust");
     let mut manifest = scratch.manifest(None, None);
     manifest.hooks = vec![HookInfo {
-        hook: HookName::ToolBefore,
+        hook: tack_core::HookName::ToolBefore,
+        observe: false,
     }];
     let ok = scratch.codex("ok", "true");
     let config = scratch.0.join("codex-home/config.toml");
@@ -388,7 +394,8 @@ fn an_unreadable_codex_config_is_install_failed() {
     let scratch = Scratch::new("codex-unreadable");
     let mut manifest = scratch.manifest(None, None);
     manifest.hooks = vec![HookInfo {
-        hook: HookName::ToolBefore,
+        hook: tack_core::HookName::ToolBefore,
+        observe: false,
     }];
     let ok = scratch.codex("ok", "true");
     let config = scratch.0.join("codex-home/config.toml");
@@ -403,4 +410,31 @@ fn an_unreadable_codex_config_is_install_failed() {
     let error = result.expect_err("an unreadable config is no empty config");
     assert!(error.message.contains("config.toml"), "{}", error.message);
     assert_eq!(fs::read(&config).expect("config"), mine);
+}
+
+/// A manifest entry answering `hook`.
+fn answering(hook: tack_core::HookName) -> HookInfo {
+    HookInfo {
+        hook,
+        observe: false,
+    }
+}
+
+#[test]
+fn each_event_numbers_its_own_groups() {
+    let scratch = Scratch::new("hook-groups");
+    let mut manifest = scratch.manifest(None, None);
+    manifest.hooks = vec![
+        answering(tack_core::HookName::ToolBefore),
+        answering(tack_core::HookName::ToolAfter),
+    ];
+
+    let groups = plan(&manifest, Harness::Claude, OsStr::new("codex"))
+        .command_events()
+        .expect("events")
+        .into_iter()
+        .map(|hook| (hook.event, hook.group))
+        .collect::<Vec<_>>();
+
+    assert_eq!(groups, vec![("PreToolUse", 0), ("PostToolUse", 0)]);
 }

@@ -60,13 +60,20 @@ impl ToolInfo {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HookInfo {
     pub hook: HookName,
+    /// The harness does not wait for it.
+    pub observe: bool,
 }
 
 impl HookInfo {
-    pub const fn new(handler: &HookHandler) -> Self {
-        Self {
-            hook: handler.hook(),
-        }
+    /// One entry per handler: a plugin answers each hook once.
+    pub fn of(handlers: &[HookHandler]) -> Vec<Self> {
+        handlers
+            .iter()
+            .map(|handler| Self {
+                hook: handler.hook(),
+                observe: handler.observed(),
+            })
+            .collect()
     }
 }
 

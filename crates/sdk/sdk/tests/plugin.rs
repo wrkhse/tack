@@ -188,4 +188,6 @@ fn hook_names_its_handler_and_the_hook_its_payload_names() {
 
     assert_eq!(handler.name(), "gate");
     assert_eq!(handler.hook(), tack_plugin::HookName::ToolBefore);
+    assert!(!handler.observed());
+    assert!(tack_plugin::hook!(gate).observe().observed());
 }
