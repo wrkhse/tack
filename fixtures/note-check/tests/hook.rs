@@ -41,12 +41,15 @@ impl Scratch {
             .stderr(Stdio::piped())
             .spawn()
             .expect("start note-check");
-        child
+        let written = child
             .stdin
             .take()
             .expect("stdin")
-            .write_all(input.to_string().as_bytes())
-            .expect("write the event");
+            .write_all(input.to_string().as_bytes());
+        // A refused run may exit before it reads the event.
+        if let Err(error) = written {
+            assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe, "{error}");
+        }
         child.wait_with_output().expect("note-check output")
     }
 

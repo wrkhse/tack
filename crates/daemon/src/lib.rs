@@ -11,6 +11,7 @@ pub mod host_transport;
 pub mod pipe;
 pub mod stall;
 pub mod transport;
+pub mod wire;
 
 use std::path::{Path, PathBuf};
 
