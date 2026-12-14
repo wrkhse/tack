@@ -17,42 +17,64 @@ struct Received {
     tool_input: Value,
     #[serde(default)]
     tool_response: Value,
+    #[serde(default)]
+    prompt: Option<String>,
+    #[serde(default)]
+    last_assistant_message: Option<String>,
 }
 
-/// The command hook event that raises `hook`.
-pub const fn event_name(hook: HookName) -> &'static str {
+/// The command hook events that raise `hook`: `Message` is the user's
+/// prompt and the agent's last message.
+pub const fn event_names(hook: HookName) -> &'static [&'static str] {
     match hook {
-        HookName::ToolBefore => "PreToolUse",
-        HookName::ToolAfter => "PostToolUse",
+        HookName::ToolBefore => &["PreToolUse"],
+        HookName::ToolAfter => &["PostToolUse"],
+        HookName::Prompt => &["UserPromptSubmit"],
+        HookName::Message => &["UserPromptSubmit", "Stop"],
+        HookName::Idle => &["Stop"],
+        HookName::Ask => &["PermissionRequest"],
     }
 }
 
-/// `hook`'s event, when the input is the command hook event that raises it.
+/// `hook`'s event, when the input is a command hook event that raises it.
 pub fn event(hook: HookName, input: &str) -> Option<Event> {
     let input: Received = serde_json::from_str(input).ok()?;
-    if input.hook_event_name != event_name(hook) {
+    if !event_names(hook).contains(&input.hook_event_name.as_str()) {
         return None;
     }
-    let tool = input.tool_name?;
-
     let payload = match hook {
-        HookName::ToolBefore => json!({ "tool": tool, "input": input.tool_input }),
+        HookName::ToolBefore | HookName::Ask => {
+            json!({ "tool": input.tool_name?, "input": input.tool_input })
+        }
         HookName::ToolAfter => json!({
-            "tool": tool,
+            "tool": input.tool_name?,
             "input": input.tool_input,
             "result": input.tool_response,
         }),
+        HookName::Prompt => json!({ "text": input.prompt? }),
+        HookName::Message => message(input)?,
+        HookName::Idle => json!({}),
     };
     Some(Event { hook, payload })
 }
 
+fn message(input: Received) -> Option<Value> {
+    if input.hook_event_name == "Stop" {
+        let text = input
+            .last_assistant_message
+            .filter(|text| !text.is_empty())?;
+        return Some(json!({ "role": "assistant", "text": text }));
+    }
+    Some(json!({ "role": "user", "text": input.prompt? }))
+}
+
 /// `verdict` on `hook` as `harness`'s command hook output. An allow is
-/// empty: the harness goes on as it would without the hook.
+/// empty: the harness goes on as it would without the hook. So is a verdict
+/// the event cannot take: `Message` and `Idle` are only seen.
 pub fn answer(harness: Harness, hook: HookName, verdict: &Verdict) -> String {
     let output = match (hook, verdict) {
-        (_, Verdict::Allow) => return String::new(),
         (HookName::ToolBefore, Verdict::Deny { reason }) => specific(
-            hook,
+            "PreToolUse",
             json!({
                 "permissionDecision": "deny",
                 "permissionDecisionReason": reason,
@@ -66,24 +88,29 @@ pub fn answer(harness: Harness, hook: HookName, verdict: &Verdict) -> String {
                 Harness::Codex => json!({ "permissionDecision": "allow", "updatedInput": input }),
                 _ => json!({ "updatedInput": input }),
             };
-            specific(hook, fields)
+            specific("PreToolUse", fields)
         }
         // The call ran: a block gives the agent the reason, or the rewritten
         // result, in place of the tool's own.
-        (HookName::ToolAfter, Verdict::Deny { reason }) => {
+        (HookName::ToolAfter | HookName::Prompt, Verdict::Deny { reason }) => {
             json!({ "decision": "block", "reason": reason })
         }
         (HookName::ToolAfter, Verdict::Rewrite { payload, .. }) => {
             json!({ "decision": "block", "reason": text(payload.get("result")) })
         }
+        (HookName::Ask, Verdict::Deny { reason }) => specific(
+            "PermissionRequest",
+            json!({ "decision": { "behavior": "deny", "message": reason } }),
+        ),
+        _ => return String::new(),
     };
 
     output.to_string()
 }
 
-fn specific(hook: HookName, mut fields: Value) -> Value {
+fn specific(event: &str, mut fields: Value) -> Value {
     if let Some(object) = fields.as_object_mut() {
-        object.insert("hookEventName".to_owned(), json!(event_name(hook)));
+        object.insert("hookEventName".to_owned(), json!(event));
     }
     json!({ "hookSpecificOutput": fields })
 }

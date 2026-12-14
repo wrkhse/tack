@@ -73,8 +73,12 @@ impl HookInfo {
             .iter()
             .map(|handler| Self {
                 hook: handler.hook(),
-                observe: handler.observed(),
-                only: handler.kinds().map(<[ToolKind]>::to_vec),
+                // A message is only seen: nothing waits for its handler.
+                observe: handler.observed() || handler.hook() == HookName::Message,
+                only: handler
+                    .kinds()
+                    .filter(|_| handler.hook().is_tool())
+                    .map(<[ToolKind]>::to_vec),
             })
             .collect()
     }
@@ -157,5 +161,31 @@ mod tests {
         let names: Vec<_> = manifest.granted().map(|tool| tool.name).collect();
 
         assert_eq!(names, ["read_file"]);
+    }
+
+    #[test]
+    fn a_message_hook_is_only_observed() {
+        async fn seen(
+            _: tack_core::Message,
+            _: tack_plugin::Cx,
+        ) -> Result<tack_core::Verdict, tack_core::Deny> {
+            Ok(tack_core::Verdict::allow())
+        }
+        async fn gate(
+            _: tack_core::ToolBefore,
+            _: tack_plugin::Cx,
+        ) -> Result<tack_core::Verdict, tack_core::Deny> {
+            Ok(tack_core::Verdict::allow())
+        }
+
+        let observed = HookInfo::of(&[
+            HookHandler::new("seen", seen),
+            HookHandler::new("gate", gate),
+        ])
+        .into_iter()
+        .map(|info| info.observe)
+        .collect::<Vec<_>>();
+
+        assert_eq!(observed, [true, false]);
     }
 }
