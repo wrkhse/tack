@@ -7,6 +7,7 @@ members = [
   "crates/sdk/cli",
   "crates/sdk/grants",
   "crates/sdk/macros",
+  "crates/sdk/telemetry",
   "crates/tack",
   "fixtures/filesystem",
   "fixtures/note-check",

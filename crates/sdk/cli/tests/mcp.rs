@@ -55,6 +55,7 @@ fn tools_list_names_each_granted_tool_with_its_description() {
             ])
             .register(support::Refuse),
         &file,
+        tack_plugin_telemetry::SpanLog::new(None),
     )
     .expect("a valid plugin");
     let requests = [

@@ -15,6 +15,7 @@ sha2 = { version = "0.10", default-features = false }
 tack_core = { path = "../../core" }
 tack_plugin = { path = "../sdk" }
 tack_plugin_grants = { path = "../grants" }
+tack_plugin_telemetry = { path = "../telemetry" }
 tokio = { workspace = true, features = ["process", "rt", "sync"] }
 
 [dev-dependencies]

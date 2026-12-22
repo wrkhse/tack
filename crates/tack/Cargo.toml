@@ -16,6 +16,7 @@ tack_core = { path = "../core" }
 tack_plugin = { path = "../sdk/sdk" }
 tack_plugin_cli = { path = "../sdk/cli" }
 tack_plugin_grants = { path = "../sdk/grants" }
+tack_plugin_telemetry = { path = "../sdk/telemetry" }
 tack_sandbox = { path = "../extensions/sandbox", optional = true }
 
 [lints]

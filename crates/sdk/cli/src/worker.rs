@@ -21,6 +21,8 @@ use tokio::process::{Child, Command};
 use tokio::runtime::Runtime;
 use tokio::sync::Semaphore;
 
+use crate::spans::Recorder;
+
 /// The argument that starts the plugin binary as a worker.
 pub const WORKER_FLAG: &str = "--tack-worker";
 
@@ -82,12 +84,18 @@ impl Front {
         }
     }
 
-    pub fn forward(isolation: Box<dyn Isolation>, grants: &Grants, tools: &[Tool]) -> Forward {
+    pub fn forward(
+        isolation: Box<dyn Isolation>,
+        grants: &Grants,
+        tools: &[Tool],
+        recorder: Recorder,
+    ) -> Forward {
         let front = Arc::new(Self::new(isolation, grants, tools, &[]));
 
         Arc::new(move |tool, args| {
             let front = Arc::clone(&front);
-            Box::pin(async move { front.call(tool, args).await })
+            let recorder = recorder.clone();
+            Box::pin(async move { recorder.tool(tool, front.call(tool, args)).await })
         })
     }
 

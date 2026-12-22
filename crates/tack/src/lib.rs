@@ -11,6 +11,7 @@ pub use tack_plugin::{
 };
 pub use tack_plugin_cli::{CHECK_FLAG, HOOK_FLAG, ServeError, cli, serve};
 pub use tack_plugin_grants::{GrantError, Grants, GrantsFile};
+pub use tack_plugin_telemetry::SpanLog;
 
 /// The sandbox each call runs in: `.register(sandbox())`.
 #[cfg(feature = "sandbox")]

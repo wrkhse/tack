@@ -20,9 +20,11 @@ export default async function (pi) {
     });
   }
   if (answers("ToolBefore")) {
-    pi.on("tool_call", async (event) => {
+    pi.on("tool_call", async (event, ctx) => {
       const payload = { tool: event.toolName, input: event.input };
-      const verdict = await ask("ToolBefore", payload, true);
+      const session = ctx.sessionManager.getSessionId();
+      const call = { session, id: event.toolCallId };
+      const verdict = await ask("ToolBefore", payload, true, call);
       if (verdict.verdict === "deny")
         return { block: true, reason: verdict.reason };
       if (verdict.verdict === "rewrite") {
@@ -33,10 +35,12 @@ export default async function (pi) {
     });
   }
   if (answers("ToolAfter")) {
-    pi.on("tool_result", async (event) => {
+    pi.on("tool_result", async (event, ctx) => {
       const result = { content: event.content, isError: event.isError };
       const payload = { tool: event.toolName, input: event.input, result };
-      const verdict = await ask("ToolAfter", payload, true);
+      const session = ctx.sessionManager.getSessionId();
+      const call = { session, id: event.toolCallId };
+      const verdict = await ask("ToolAfter", payload, true, call);
       if (verdict.verdict === "deny")
         return {
           content: [{ type: "text", text: verdict.reason }],

@@ -5,12 +5,16 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tack_core::{HookName, Verdict};
 
-use super::Event;
+use super::{Call, Event};
 use crate::install::Harness;
 
 #[derive(Deserialize)]
 struct Received {
     hook_event_name: String,
+    #[serde(default)]
+    session_id: Option<String>,
+    #[serde(default)]
+    tool_use_id: Option<String>,
     #[serde(default)]
     tool_name: Option<String>,
     #[serde(default)]
@@ -43,6 +47,11 @@ pub fn event(hook: HookName, input: &str) -> Option<Event> {
     if !event_names(hook).contains(&input.hook_event_name.as_str()) {
         return None;
     }
+    let call = input
+        .session_id
+        .clone()
+        .zip(input.tool_use_id.clone())
+        .map(|(session, id)| Call { session, id });
     let payload = match hook {
         HookName::ToolBefore | HookName::Ask => {
             json!({ "tool": input.tool_name?, "input": input.tool_input })
@@ -57,7 +66,11 @@ pub fn event(hook: HookName, input: &str) -> Option<Event> {
         HookName::Idle => json!({}),
         HookName::ToolList | HookName::Models => return None,
     };
-    Some(Event { hook, payload })
+    Some(Event {
+        hook,
+        payload,
+        call,
+    })
 }
 
 fn message(input: Received) -> Option<Value> {

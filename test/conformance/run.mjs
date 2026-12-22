@@ -369,6 +369,32 @@ function expectations() {
   return lines;
 }
 
+// What is wrong with the spans note-check kept: a call's ToolBefore and
+// ToolAfter share a trace, two calls do not, and no span holds content.
+function spanFailures(file) {
+  const text = existsSync(file) ? readFileSync(file, "utf8") : "";
+  const spans = text
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+  const before = spans.filter((span) => span.name === "ToolBefore");
+  const denied = before.find((span) => span.outcome === "deny");
+  const allowed = before.find((span) => span.outcome === "allow");
+  const wrong = [];
+  if (!denied || !allowed || denied.trace_id === allowed.trace_id)
+    wrong.push("two calls have two traces");
+  if (
+    !spans.some(
+      (span) =>
+        span.name === "ToolAfter" && span.trace_id === allowed?.trace_id,
+    )
+  )
+    wrong.push("a call's ToolBefore and ToolAfter share one trace");
+  if (/protected|ok\.md|read-only/.test(text))
+    wrong.push("no span holds content");
+  return wrong;
+}
+
 async function main() {
   if (!existsSync(noteCheck))
     throw new Error(
@@ -419,12 +445,19 @@ async function main() {
       console.log(
         "PASS " + harness + ": the write-only ToolBefore skips shell calls",
       );
+    const spanFile = path.join(dirs.state, "note-check", "spans.jsonl");
+    const wrong = spanFailures(spanFile);
+    failures.push(...wrong);
+    if (wrong.length === 0)
+      console.log("PASS " + harness + ": each call's hooks share one trace");
     if (existsSync(path.join(dirs.project, "protected", "a.md")))
       failures.push("protected/a.md was written");
     if (!existsSync(path.join(dirs.project, "ok.md")))
       failures.push("ok.md was not written");
     if (failures.length > 0) {
       console.error("hooks.log:\n" + log);
+      if (existsSync(spanFile))
+        console.error("spans.jsonl:\n" + readFileSync(spanFile, "utf8"));
       for (const turn of turns)
         console.error("turn exit " + turn.code + ":\n" + turn.output);
     }

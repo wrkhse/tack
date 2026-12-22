@@ -159,7 +159,8 @@ export default {
     if (answers("ToolBefore")) {
       await ctx.tool.hook("execute.before", async (event) => {
         const payload = { tool: event.tool, input: event.input };
-        const verdict = await ask("ToolBefore", payload, true);
+        const call = { session: event.sessionID, id: event.id };
+        const verdict = await ask("ToolBefore", payload, true, call);
         if (verdict.verdict === "deny") throw new Error(verdict.reason);
         if (verdict.verdict === "rewrite") event.input = verdict.payload.input;
       });
@@ -169,7 +170,8 @@ export default {
         const done = event.status === "completed";
         const result = done ? event.result : { error: event.error };
         const payload = { tool: event.tool, input: event.input, result };
-        const verdict = await ask("ToolAfter", payload, true);
+        const call = { session: event.sessionID, id: event.id };
+        const verdict = await ask("ToolAfter", payload, true, call);
         if (verdict.verdict === "deny") throw new Error(verdict.reason);
         if (verdict.verdict === "rewrite" && done)
           event.result = verdict.payload.result;
