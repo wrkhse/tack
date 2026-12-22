@@ -7,7 +7,8 @@ model, and reads note-check's `hooks.log` and `spans.jsonl` back. No request lea
 machine and no account is used.
 
 The turn writes into `protected/` (`ToolBefore` denies it), writes
-`ok.md` (allowed; `ToolAfter` sees it) and makes a shell call that
+`ok.md` (allowed; `ToolAfter` sees it), calls note-check's own tool, whose
+span joins the harness's call, and makes a shell call that
 note-check's write-only `ToolBefore` skips and its `Ask` refuses. A second
 prompt holding `#blocked` is refused by `Prompt`. Each harness must log
 every hook it has: `ToolBefore`, `ToolAfter`, `Prompt`, `Message` (user and

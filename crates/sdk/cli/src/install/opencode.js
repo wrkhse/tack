@@ -140,9 +140,12 @@ export default {
           description: tool.description,
           input: tool.inputSchema,
           options: { namespace: PLUGIN },
-          execute: async (input, context) => ({
-            content: await mcp.call(tool.name, input, context.signal),
-          }),
+          execute: async (input, context) => {
+            const call = { session: context.sessionID, id: context.id };
+            return {
+              content: await mcp.call(tool.name, input, call, context.signal),
+            };
+          },
         });
       }
     });

@@ -154,9 +154,11 @@ function client() {
       const result = await send(session, state, "tools/list", {});
       return result.tools ?? [];
     },
-    async call(name, args, signal) {
+    // `call` holds the harness's ids of the tool call.
+    async call(name, args, call, signal) {
       const state = await running(session);
-      const params = { name, arguments: args ?? {} };
+      const _meta = { "tack/call": { harness: HARNESS, ...call } };
+      const params = { name, arguments: args ?? {}, _meta };
       const deadline = TOOL_DEADLINES[name];
       const result = await send(
         session,

@@ -93,7 +93,9 @@ function script(dirs) {
         { name: "Write", input: { file_path: file("ok.md"), content: "hi" } },
         { name: "Grep", input: { pattern: "hi", path: dirs.project } },
         { name: "Glob", input: { pattern: "*.md", path: dirs.project } },
-        // WebFetch is deferred: ToolSearch loads it first.
+        // MCP tools and WebFetch are deferred: ToolSearch loads them first.
+        { name: "ToolSearch", input: { query: "is_protected" } },
+        { own: "is_protected", input: { path: "a.md" } },
         { name: "ToolSearch", input: { query: "select:WebFetch" } },
         {
           name: "WebFetch",
@@ -108,6 +110,8 @@ function script(dirs) {
       return [
         { patch: patch("protected/a.md") },
         { patch: patch("ok.md") },
+        { search: "is_protected" },
+        { own: "is_protected", input: { path: "a.md" } },
         { shell: "rm -f ../outside/protected/a.md", escalate: true },
       ];
     case "opencode":
@@ -117,6 +121,13 @@ function script(dirs) {
           input: { path: file("protected/a.md"), content: "hi" },
         },
         { name: "write", input: { path: file("ok.md"), content: "hi" } },
+        // Plugin tools are called from Code Mode.
+        {
+          name: "execute",
+          input: {
+            code: 'return tools["note-check"].is_protected({ path: "a.md" })',
+          },
+        },
         {
           name: "shell",
           input: { command: "rm -f protected/a.md", description: "remove" },
@@ -126,6 +137,7 @@ function script(dirs) {
       return [
         { name: "write", input: { path: "protected/a.md", content: "hi" } },
         { name: "write", input: { path: "ok.md", content: "hi" } },
+        { own: "is_protected", input: { path: "a.md" } },
         { name: "bash", input: { command: "echo hi" } },
       ];
     default:
@@ -213,7 +225,7 @@ function configure(dirs, env, port) {
           "acceptEdits",
           // Off by default on macOS and Linux, where searches run as Bash.
           "--allowedTools",
-          "Grep,Glob,WebFetch",
+          "Grep,Glob,WebFetch,mcp__plugin_note-check_note-check__is_protected",
           "--model",
           "claude-sonnet-4-5",
         ],
@@ -390,7 +402,18 @@ function spanFailures(file) {
     )
   )
     wrong.push("a call's ToolBefore and ToolAfter share one trace");
-  if (/protected|ok\.md|read-only/.test(text))
+  const own = spans.find((span) => span.kind === "tool");
+  if (
+    !own ||
+    !spans.some(
+      (span) =>
+        span.name === "ToolAfter" &&
+        span.trace_id === own.trace_id &&
+        span.tool.endsWith("is_protected"),
+    )
+  )
+    wrong.push("the plugin's own tool call is in the harness's trace");
+  if (/protected\/|\.md|read-only/.test(text))
     wrong.push("no span holds content");
   return wrong;
 }

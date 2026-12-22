@@ -13,8 +13,9 @@ export default async function (pi) {
       label: `${PLUGIN} ${tool.name}`,
       description: tool.description,
       parameters: tool.inputSchema,
-      async execute(_id, params, signal) {
-        const text = await mcp.call(tool.name, params, signal);
+      async execute(id, params, signal, _onUpdate, ctx) {
+        const call = { session: ctx.sessionManager.getSessionId(), id };
+        const text = await mcp.call(tool.name, params, call, signal);
         return { content: [{ type: "text", text }], details: {} };
       },
     });

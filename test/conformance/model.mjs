@@ -6,7 +6,8 @@
 // argv: <script.json> [request log]
 // The script is a list of tool calls, each { name, input }; for Codex also
 // { patch } and { shell, escalate } (see codexCall). A request carrying n
-// tool results gets call n + 1, then the text "done".
+// tool results gets call n + 1, then the text "done". A step { own, input }
+// calls the plugin's own tool `own`, by the name the harness offers it under.
 
 import { appendFileSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -35,6 +36,7 @@ function progress(path, body) {
     if (item?.role === "tool") results += 1;
     if (item?.type === "function_call_output") results += 1;
     if (item?.type === "custom_tool_call_output") results += 1;
+    if (item?.type === "tool_search_output") results += 1;
     if (item?.role === "user" && Array.isArray(item.content))
       results += item.content.filter(
         (part) => part?.type === "tool_result",
@@ -44,6 +46,21 @@ function progress(path, body) {
     (tool) => tool?.name ?? tool?.function?.name ?? tool?.type,
   );
   return { results, tools };
+}
+
+// The name, and in Codex the namespace, the harness offers the plugin's tool
+// `own` under: in the request's tools, or in what Codex's tool search found.
+function ownTool(own, body, offered) {
+  const name = offered.find((tool) => tool?.endsWith(own));
+  if (name) return { name };
+  const found = (Array.isArray(body.input) ? body.input : [])
+    .filter((item) => item?.type === "tool_search_output")
+    .flatMap((item) => item.tools ?? []);
+  for (const space of found) {
+    const tool = space.tools?.find((entry) => entry?.name?.endsWith(own));
+    if (tool) return { name: tool.name, namespace: space.name };
+  }
+  throw new Error("the harness does not offer " + own);
 }
 
 function sse(event, data) {
@@ -90,7 +107,8 @@ function anthropic(step) {
 }
 
 // Codex's own tools as it offers them: `{ patch }` is apply_patch, freeform
-// or a function; `{ shell, escalate }` is its shell tool, by whichever name.
+// or a function; `{ shell, escalate }` is its shell tool, by whichever name;
+// `{ search }` is its tool search, which loads a plugin's tools.
 function codexCall(step, offered) {
   const call_id = "call_" + handled;
   const function_call = (name, args) => ({
@@ -130,7 +148,15 @@ function codexCall(step, offered) {
       ...escalation,
     });
   }
-  return function_call(step.name, step.input);
+  if (step.search !== undefined)
+    return {
+      type: "tool_search_call",
+      call_id,
+      execution: "client",
+      arguments: { query: step.search },
+    };
+  const call = function_call(step.name, step.input);
+  return step.namespace ? { ...call, namespace: step.namespace } : call;
 }
 
 function responses(step, body) {
@@ -206,6 +232,7 @@ function reply(path, body) {
   // "{PAGE}" in a step is GET /page: over HTTPS when it is served.
   const step =
     planned && JSON.parse(JSON.stringify(planned).replaceAll("{PAGE}", page()));
+  if (step?.own) Object.assign(step, ownTool(step.own, body, tools));
   log({ request: handled, path, results, tools, step: step ?? "done" });
   return SPEAKERS[path](step, body);
 }

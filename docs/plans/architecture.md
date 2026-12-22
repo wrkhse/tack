@@ -891,9 +891,12 @@ again and no mount is left behind.
 
 ## Telemetry
 
-Every call is traced. The frame carries a W3C `traceparent`, so one trace
-follows a tool call from the harness through the native plugin, the plugin, and any
-hook it runs in another plugin. Each call, hook and task is a span, and
+Every call is traced. One trace follows a tool call from the harness through
+the native plugin, the plugin, and any hook it runs in another plugin. A
+harness calls each plugin on its own, so its trace id is a hash of the
+harness, the session and the call's id, and every plugin that sees the call
+derives the same one. A call one tack process makes to another carries a W3C
+`traceparent` in its frame. Each call, hook and task is a span, and
 `cx.span(name)` adds a child span.
 
 A span records what ran: its hook or tool, timing, verdict, plugin and trace

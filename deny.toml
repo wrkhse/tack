@@ -46,4 +46,8 @@ allow-wildcard-paths = true
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-allow-git = ["https://github.com/wrkhse/barn.git"]
+allow-git = [
+  "https://github.com/wrkhse/barn.git",
+  # incur 0.11.0 with `_meta` for commands, until a release has it.
+  "https://github.com/wrkhse/incur.git",
+]

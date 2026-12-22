@@ -11,7 +11,7 @@ default = ["sandbox"]
 sandbox = ["dep:tack_sandbox"]
 
 [dependencies]
-incur = "0.11"
+incur.workspace = true
 tack_core = { path = "../core" }
 tack_plugin = { path = "../sdk/sdk" }
 tack_plugin_cli = { path = "../sdk/cli" }

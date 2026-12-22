@@ -683,8 +683,7 @@ dependencies = [
 [[package]]
 name = "incur"
 version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7c1cd289094cb71cc21587906f116b78dcc2cbbe11f8d17703c1ccad7b6c069"
+source = "git+https://github.com/wrkhse/incur.git?rev=bfab2e93f7c3203db61925edc6b06d293f4e61c0#bfab2e93f7c3203db61925edc6b06d293f4e61c0"
 dependencies = [
  "bytes",
  "futures-channel",
@@ -705,8 +704,7 @@ dependencies = [
 [[package]]
 name = "incur-macros"
 version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "de62e1e308cc37f554d6acdf59f44f35ac0c827c83fcd824dea9e05400f31a38"
+source = "git+https://github.com/wrkhse/incur.git?rev=bfab2e93f7c3203db61925edc6b06d293f4e61c0#bfab2e93f7c3203db61925edc6b06d293f4e61c0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -890,6 +888,8 @@ dependencies = [
 name = "note-check"
 version = "0.1.0-rc.6"
 dependencies = [
+ "incur",
+ "serde",
  "serde_json",
  "tack",
  "tokio",

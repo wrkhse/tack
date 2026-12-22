@@ -17,13 +17,13 @@ use serde_json::{Value, json};
 use tack_core::{Content, Deny};
 use tack_plugin::{Cx, handler, plugin, tool};
 use tack_plugin_grants::GrantsFile;
-use tack_plugin_telemetry::SpanLog;
+use tack_plugin_telemetry::{SpanLog, Trace};
 
 use support::Script;
 
-struct NoInput(VecDeque<String>);
+struct Lines(VecDeque<String>);
 
-impl Stream for NoInput {
+impl Stream for Lines {
     type Item = String;
 
     fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<String>> {
@@ -54,6 +54,11 @@ impl State {
 
     /// Runs `p <args> --json` with a worker that runs `script`.
     fn run(&self, script: &'static str, args: &[&str]) -> Value {
+        self.serve(script, args, &[])
+    }
+
+    /// As `run`, with `lines` on standard input.
+    fn serve(&self, script: &'static str, args: &[&str], lines: &[Value]) -> Value {
         let file = GrantsFile::locate("p", |key| {
             (key == "HOME").then(|| "/nonexistent/tack-logs-test".into())
         })
@@ -66,7 +71,7 @@ impl State {
         .expect("a valid plugin");
         let mut line: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
         line.push("--json".to_owned());
-        let mut stdin = NoInput(VecDeque::new());
+        let mut stdin = Lines(lines.iter().map(Value::to_string).collect());
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
         let mut io = incur::Io {
             env: &|_| None,
@@ -129,6 +134,37 @@ fn logs_lists_one_trace_when_asked() {
     let one = state.run(REPLIES, &["logs", "--trace", trace]);
 
     assert_eq!(one, json!([all[1]]));
+}
+
+#[test]
+fn a_tool_call_joins_the_trace_of_the_harness_s_call() {
+    let state = State::new("joined");
+    let call = |id: u8, meta: Value| {
+        json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {
+            "name": "say", "arguments": {"text": "a"}, "_meta": meta,
+        }})
+    };
+    let harness = json!({"tack/call": {"harness": "pi", "session": "s1", "id": "c1"}});
+    let requests = [
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        }}),
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        call(2, harness),
+        call(3, json!({})),
+    ];
+
+    state.serve(REPLIES, &["--mcp"], &requests);
+
+    let joined = Trace::of_call("pi", "s1", "c1").id().to_string();
+    let rows = state.run(REPLIES, &["logs"]);
+    let rows = rows.as_array().expect("rows");
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    let in_trace: Vec<&Value> = rows.iter().filter(|row| row["trace"] == joined).collect();
+    assert_eq!(in_trace.len(), 1, "{rows:?}");
+    assert_eq!(in_trace[0]["harness"], "pi");
 }
 
 #[test]

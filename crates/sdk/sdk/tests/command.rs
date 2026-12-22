@@ -76,7 +76,7 @@ fn block_on<F: std::future::Future>(future: F) -> Option<F::Output> {
 fn the_command_forwards_the_tool_name_and_its_arguments() {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&seen);
-    let forward: Forward = Arc::new(move |name, args| {
+    let forward: Forward = Arc::new(move |name, args, _| {
         log.lock().expect("log").push((name, args));
         Box::pin(async { Ok(Content::text("forwarded")) })
     });
@@ -94,7 +94,7 @@ fn the_command_forwards_the_tool_name_and_its_arguments() {
 #[test]
 fn a_forwarded_error_reaches_the_caller_by_code() {
     let forward: Forward =
-        Arc::new(|_, _| Box::pin(async { Err(incur::Error::new("fs_denied", "fs_denied /x")) }));
+        Arc::new(|_, _, _| Box::pin(async { Err(incur::Error::new("fs_denied", "fs_denied /x")) }));
 
     let (code, output) = run(tool!(greet), forward, &["greet", "--name", "ada"]);
 

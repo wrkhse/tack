@@ -1,10 +1,11 @@
 //! The hook proof plugin: refuses any harness write into a `protected/`
 //! folder, in every harness it is installed into.
 
+use serde::Deserialize;
 use tack::sandbox::sandbox;
 use tack::{
-    Ask, Cx, Deny, Gate, Idle, Message, Plugin, Prompt, ToolAfter, ToolBefore, ToolKind, Verdict,
-    hook, plugin,
+    Ask, Content, Cx, Deny, Gate, Idle, Message, Plugin, Prompt, Schema, ToolAfter, ToolBefore,
+    ToolKind, Verdict, handler, hook, plugin, tool,
 };
 
 /// The folder whose files no agent writes.
@@ -16,6 +17,7 @@ pub fn definition() -> Plugin {
     plugin("note-check")
         .version(env!("CARGO_PKG_VERSION"))
         .describe("Keeps protected/ notes unwritten")
+        .tools([tool!(is_protected)])
         .hooks([
             hook!(note_check).only([ToolKind::Write, ToolKind::Edit]),
             hook!(note_ran).observe(),
@@ -25,6 +27,19 @@ pub fn definition() -> Plugin {
             hook!(note_ask),
         ])
         .register(sandbox())
+}
+
+/// The arguments of `is_protected`.
+#[derive(Deserialize, Schema)]
+struct Note {
+    /// The note's path.
+    path: String,
+}
+
+/// Says whether a note is kept unwritten
+#[handler]
+async fn is_protected(note: Note, _cx: Cx) -> Result<Content, Deny> {
+    Ok(Content::text(note.path.contains(PROTECTED).to_string()))
 }
 
 /// Denies a write or edit whose input names a file in `protected/`; no

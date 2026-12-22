@@ -7,6 +7,7 @@ mod grant;
 mod hooks;
 mod install;
 mod manifest;
+mod origin;
 mod skills;
 mod spans;
 #[cfg(test)]

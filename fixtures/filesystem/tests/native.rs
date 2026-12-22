@@ -270,7 +270,7 @@ fn codex_gets_a_local_marketplace_added_through_its_own_cli() {
         json!({
             "command": binary(),
             "args": ["--mcp"],
-            "env_vars": ["HOME", "XDG_CONFIG_HOME"],
+            "env_vars": ["HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"],
             "tool_timeout_sec": 75,
         })
     );
