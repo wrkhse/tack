@@ -830,19 +830,21 @@ if let Some(changes) = call.changes() {
 }
 ```
 
-| Concern           | Rule                                                                  |
-| ----------------- | --------------------------------------------------------------------- |
-| When it commits   | after every call, before `ToolAfter` handlers run                     |
-| Overlapping calls | calls that overlap in one workspace share their changes, marked so    |
-| Subagents         | each gets its own workspace, forked from its parent's                 |
-| Merging           | by line; a conflict is refused, names its files and changes nothing   |
-| Landing           | writes a git branch; never the user's checked-out files               |
-| Build output      | files git ignores stay out of the changes and out of what lands       |
-| Grants and trust  | name the project's real folder and hold in each of its workspaces     |
-| Git inside        | read only: log, diff and blame; commits go through `land`             |
-| Denied calls      | keep their changes, unless the plugin asks for an undo                |
-| Reads             | not recorded                                                          |
-| Mount fails       | `open` stops with `workspace_unavailable`; it never uses the checkout |
+| Concern           | Rule                                                                     |
+| ----------------- | ------------------------------------------------------------------------ |
+| When it commits   | after every call, before `ToolAfter` handlers run                        |
+| Overlapping calls | calls that overlap in one workspace share their changes, marked so       |
+| Subagents         | each gets its own workspace, forked from its parent's                    |
+| Merging           | by line; a conflict is refused, names its files and changes nothing      |
+| Landing           | writes a git branch; never the user's checked-out files                  |
+| Files copied in   | tracked, untracked and ignored files, `.env` included; no build output   |
+| Build output      | folders with a `CACHEDIR.TAG`, such as `target/`, and any the user names |
+| Ignored files     | stay out of the changes and out of what lands                            |
+| Grants and trust  | name the project's real folder and hold in each of its workspaces        |
+| Git inside        | read only: log, diff and blame; commits go through `land`                |
+| Denied calls      | keep their changes, unless the plugin asks for an undo                   |
+| Reads             | not recorded                                                             |
+| Mount fails       | `open` stops with `workspace_unavailable`; it never uses the checkout    |
 
 `tack-workspaces` links `layerfs-api` from a Cargo workspace of its own,
 because LayerFS pins exact versions that clash with tack's. LayerFS's own
@@ -873,6 +875,9 @@ and tack's own 244 tracked files.
   and it stops new mounts in that LayerFS store.
 - **Shared failure.** One LayerFS daemon serves every workspace in a store, so
   each project gets its own store.
+- **Secrets in history.** An ignored `.env` is copied in, so LayerFS's store
+  holds its contents and every agent in the workspace can read it. The store is
+  readable by the user alone and never leaves the machine.
 - **Slower builds.** Build output goes to a folder outside the mount where the
   build tool allows it.
 
@@ -1772,8 +1777,6 @@ conformance jobs then test the native plugins `install` writes.
 
 ## Open questions
 
-- Which files git ignores a workspace needs, such as `.env` and installed
-  dependencies, and who chooses them.
 - How a harness that is already running moves into a workspace.
 - LayerFS as a production dependency from GitHub, which `deny.toml` must allow,
   and whether stuck mounts are fixed upstream or in a fork.
