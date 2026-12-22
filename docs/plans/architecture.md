@@ -839,6 +839,8 @@ if let Some(changes) = call.changes() {
 | Landing           | writes a git branch; never the user's checked-out files               |
 | Build output      | files git ignores stay out of the changes and out of what lands       |
 | Grants and trust  | name the project's real folder and hold in each of its workspaces     |
+| Git inside        | read only: log, diff and blame; commits go through `land`             |
+| Denied calls      | keep their changes, unless the plugin asks for an undo                |
 | Reads             | not recorded                                                          |
 | Mount fails       | `open` stops with `workspace_unavailable`; it never uses the checkout |
 
@@ -1770,12 +1772,9 @@ conformance jobs then test the native plugins `install` writes.
 
 ## Open questions
 
-- Whether a workspace holds `.git`, so an agent can run git in it, or only the
-  project's files.
 - Which files git ignores a workspace needs, such as `.env` and installed
   dependencies, and who chooses them.
 - How a harness that is already running moves into a workspace.
-- Whether a `ToolAfter` deny undoes the call's changes.
 - LayerFS as a production dependency from GitHub, which `deny.toml` must allow,
   and whether stuck mounts are fixed upstream or in a fork.
 - Whether `ui` components are XML-style tags, needing a small parser over
