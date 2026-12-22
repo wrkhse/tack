@@ -1,15 +1,7 @@
 [workspace]
 members = [
-  "crates/protocol",
-  "crates/luau",
   "crates/daemon",
-  "crates/sdk-old",
-  "adapters/opencode",
-  "adapters/claude",
-  "adapters/pi",
-  "adapters/codex",
   "crates/bin/build",
-  "crates/hook",
   "crates/core",
   "crates/sdk/sdk",
   "crates/sdk/cli",
@@ -44,7 +36,6 @@ tokio = { version = "1", features = [
   "time",
   "macros",
 ] }
-mlua = { version = "0.12", features = ["luau"] }
 nono = { version = "=0.82.0", default-features = false }
 
 [workspace.lints.rust]

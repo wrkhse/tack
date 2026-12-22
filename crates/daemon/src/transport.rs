@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::wire::{self, MAX_PENDING, PROTOCOL_VERSION, Reply, ReplyError, Request};
 use rustix::process::geteuid;
-use tack_protocol::wire::{self, MAX_PENDING, PROTOCOL_VERSION, Reply, ReplyError, Request};
 use tokio::io::AsyncReadExt;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::task::JoinSet;
@@ -549,7 +549,7 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use tack_protocol::wire::{Content, MAX_FRAME_BYTES, Outcome, ReplyError, ToolCall};
+    use crate::wire::{Content, MAX_FRAME_BYTES, Outcome, ReplyError, ToolCall};
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader as AsyncBufReader};
 
     use super::*;
@@ -620,7 +620,6 @@ mod tests {
                 content: vec![],
             },
             Request::Control { .. } => error_reply(ReplyError::UnsupportedHook, "control denied"),
-            _ => error_reply(ReplyError::UnsupportedHook, "unsupported request"),
         }
     }
 
@@ -1230,7 +1229,6 @@ mod tests {
             Request::Tool { id, .. } => large(id),
             hook @ Request::Hook { .. } => allow_all(&hook),
             control @ Request::Control { .. } => allow_all(&control),
-            _ => error_reply(ReplyError::UnsupportedHook, "unsupported request"),
         }));
 
         let full = wire::encode_line(&large(9)).unwrap();
