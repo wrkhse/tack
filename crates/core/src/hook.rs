@@ -1,0 +1,209 @@
+//! Hooks: events a harness raises, the payload each carries, and the verdict
+//! a plugin answers with.
+
+use std::fmt;
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// Every core hook, by name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum HookName {
+    /// Before a harness tool runs.
+    ToolBefore,
+}
+
+impl HookName {
+    /// Every core hook.
+    pub const ALL: [Self; 1] = [Self::ToolBefore];
+
+    /// The hook's name as tack writes it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ToolBefore => "ToolBefore",
+        }
+    }
+
+    /// The hook named `name`, as `as_str` writes it.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|hook| hook.as_str() == name)
+    }
+}
+
+impl fmt::Display for HookName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// A hook's payload: what the harness's event carries. Each payload type
+/// names one hook, so a handler's first parameter chooses the hook it answers.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a hook payload",
+    label = "a hook handler's first parameter names its hook",
+    note = "use a core hook's payload, such as `ToolBefore`"
+)]
+pub trait Hook: Serialize + DeserializeOwned + Send + 'static {
+    /// The hook this payload belongs to.
+    const NAME: HookName;
+}
+
+/// A harness tool about to run.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolBefore {
+    /// The tool's name in the harness, such as `Bash` or `mcp__fs__read`.
+    pub tool: String,
+    /// The tool's arguments as the harness gives them.
+    pub input: Value,
+}
+
+impl Hook for ToolBefore {
+    const NAME: HookName = HookName::ToolBefore;
+}
+
+/// A plugin's answer to a hook.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "verdict", rename_all = "snake_case")]
+pub enum Verdict {
+    /// The event goes on unchanged.
+    Allow,
+    /// The event is refused, and the agent is told why.
+    Deny {
+        /// Why, as the agent reads it.
+        reason: String,
+    },
+    /// The event goes on with `payload` in place of the harness's own.
+    Rewrite {
+        /// The hook whose payload this replaces.
+        hook: HookName,
+        /// The replacement payload.
+        payload: Value,
+    },
+}
+
+impl Verdict {
+    /// The event goes on unchanged.
+    #[must_use]
+    pub const fn allow() -> Self {
+        Self::Allow
+    }
+
+    /// The event is refused for `reason`.
+    #[must_use]
+    pub fn deny(reason: impl Into<String>) -> Self {
+        Self::Deny {
+            reason: reason.into(),
+        }
+    }
+
+    /// The event goes on with `payload` in place of the harness's own.
+    #[must_use]
+    pub fn rewrite<H: Hook>(payload: H) -> Self {
+        match serde_json::to_value(payload) {
+            Ok(payload) => Self::Rewrite {
+                hook: H::NAME,
+                payload,
+            },
+            Err(error) => Self::deny(format!("rewrite_failed {error}")),
+        }
+    }
+
+    /// The replacement payload for `H`, when this verdict rewrites `H`.
+    ///
+    /// # Errors
+    ///
+    /// A message naming the mismatch when the verdict rewrites another hook,
+    /// or its payload does not fit `H`.
+    pub fn rewritten<H: Hook>(&self) -> Result<Option<H>, String> {
+        let Self::Rewrite { hook, payload } = self else {
+            return Ok(None);
+        };
+        if *hook != H::NAME {
+            return Err(format!("rewrite_mismatch {hook} answered {}", H::NAME));
+        }
+
+        serde_json::from_value(payload.clone())
+            .map(Some)
+            .map_err(|error| format!("rewrite_invalid {error}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn round_trip(verdict: &Verdict) -> Option<Verdict> {
+        serde_json::to_string(verdict)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+    }
+
+    fn call() -> ToolBefore {
+        ToolBefore {
+            tool: "Bash".to_owned(),
+            input: json!({ "command": "ls" }),
+        }
+    }
+
+    #[test]
+    fn each_verdict_round_trips_through_json() {
+        let verdicts = [
+            Verdict::allow(),
+            Verdict::deny("no"),
+            Verdict::rewrite(call()),
+        ];
+
+        for verdict in verdicts {
+            assert_eq!(round_trip(&verdict).as_ref(), Some(&verdict));
+        }
+    }
+
+    #[test]
+    fn verdicts_are_written_by_name() {
+        let written = [
+            serde_json::to_value(Verdict::allow()).ok(),
+            serde_json::to_value(Verdict::deny("no")).ok(),
+            serde_json::to_value(Verdict::rewrite(call())).ok(),
+        ];
+
+        assert_eq!(
+            written,
+            [
+                Some(json!({ "verdict": "allow" })),
+                Some(json!({ "verdict": "deny", "reason": "no" })),
+                Some(json!({
+                    "verdict": "rewrite",
+                    "hook": "ToolBefore",
+                    "payload": { "tool": "Bash", "input": { "command": "ls" } },
+                })),
+            ]
+        );
+    }
+
+    #[test]
+    fn rewritten_gives_the_payload_of_its_own_hook_only() {
+        let rewrite = Verdict::rewrite(call());
+        let foreign = Verdict::Rewrite {
+            hook: HookName::ToolBefore,
+            payload: json!({ "tool": 1 }),
+        };
+
+        assert_eq!(rewrite.rewritten::<ToolBefore>(), Ok(Some(call())));
+        assert_eq!(Verdict::allow().rewritten::<ToolBefore>(), Ok(None));
+        assert!(foreign.rewritten::<ToolBefore>().is_err());
+    }
+
+    #[test]
+    fn hook_names_parse_as_they_are_written() {
+        for hook in HookName::ALL {
+            assert_eq!(HookName::parse(hook.as_str()), Some(hook));
+            assert_eq!(hook.to_string(), hook.as_str());
+        }
+        assert_eq!(HookName::parse("toolbefore"), None);
+    }
+}
