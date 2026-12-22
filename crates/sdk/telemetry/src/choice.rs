@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use tack_core::SecretName;
 
 use crate::sink::{Sink, SinkError, expanded, file};
 
@@ -22,19 +23,50 @@ pub struct Choice {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     sqlite: BTreeSet<PathBuf>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    otlp: BTreeSet<String>,
+    axiom: BTreeSet<String>,
+    /// By URL.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    otlp: BTreeMap<String, Collector>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Collector {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    secret: Option<SecretName>,
+}
+
+/// The sinks one `telemetry` command names, as the user typed them.
+#[derive(Clone, Debug, Default)]
+pub struct Named {
+    pub file: Vec<String>,
+    pub sqlite: Vec<String>,
+    pub otlp: Vec<String>,
+    /// The secret that holds the token of each collector in `otlp`.
+    pub secret: Option<String>,
+    /// Axiom datasets.
+    pub axiom: Vec<String>,
 }
 
 impl Choice {
-    /// The files and SQLite databases at the paths, and the collectors at the
-    /// URLs, in `otlp`.
+    /// The sinks `named`.
     ///
     /// # Errors
     ///
     /// `sink_path` for a path that is neither absolute nor under `~/`,
-    /// `sink_url` for what is no collector's URL, and `sink_unavailable` for a
-    /// kind this plugin was built without.
-    pub fn of(file: &[String], sqlite: &[String], otlp: &[String]) -> Result<Self, SinkError> {
+    /// `sink_url` for what is no collector's URL, `sink_dataset` for what is no
+    /// Axiom dataset, `grant_secret` for what is no secret's name,
+    /// `invalid_args` for a secret with no collector, and `sink_unavailable`
+    /// for a kind this plugin was built without.
+    pub fn of(named: Named) -> Result<Self, SinkError> {
+        if named.secret.is_some() && named.otlp.is_empty() {
+            return Err(SinkError::new("invalid_args", "--secret goes with --otlp"));
+        }
+        let secret = named
+            .secret
+            .map(SecretName::new)
+            .transpose()
+            .map_err(|_| SinkError::new("grant_secret", "not a secret's name"))?;
         let paths = |paths: &[String]| {
             paths
                 .iter()
@@ -42,14 +74,27 @@ impl Choice {
                 .collect::<Result<_, _>>()
         };
         let choice = Self {
-            file: paths(file)?,
-            sqlite: paths(sqlite)?,
-            otlp: otlp.iter().cloned().collect(),
+            file: paths(&named.file)?,
+            sqlite: paths(&named.sqlite)?,
+            axiom: named.axiom.into_iter().collect(),
+            otlp: named
+                .otlp
+                .into_iter()
+                .map(|url| {
+                    let secret = secret.clone();
+                    (url, Collector { secret })
+                })
+                .collect(),
         };
         choice.available()?;
         #[cfg(feature = "otlp")]
-        for url in &choice.otlp {
-            crate::otlp::endpoint(url)?;
+        {
+            for (url, collector) in &choice.otlp {
+                crate::otlp::endpoint(url, collector.secret.is_some())?;
+            }
+            for name in &choice.axiom {
+                crate::otlp::dataset(name)?;
+            }
         }
         Ok(choice)
     }
@@ -58,7 +103,11 @@ impl Choice {
     fn available(&self) -> Result<(), SinkError> {
         for (kind, built, unused) in [
             ("sqlite", cfg!(feature = "sqlite"), self.sqlite.is_empty()),
-            ("otlp", cfg!(feature = "otlp"), self.otlp.is_empty()),
+            (
+                "otlp",
+                cfg!(feature = "otlp"),
+                self.otlp.is_empty() && self.axiom.is_empty(),
+            ),
         ] {
             if !built && !unused {
                 return Err(SinkError::new(
@@ -73,7 +122,10 @@ impl Choice {
     /// Whether it names no sink.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.file.is_empty() && self.sqlite.is_empty() && self.otlp.is_empty()
+        self.file.is_empty()
+            && self.sqlite.is_empty()
+            && self.axiom.is_empty()
+            && self.otlp.is_empty()
     }
 
     fn sinks(&self) -> Vec<Arc<dyn Sink>> {
@@ -82,7 +134,15 @@ impl Choice {
         #[cfg(feature = "sqlite")]
         sinks.extend(self.sqlite.iter().map(crate::sqlite::sqlite));
         #[cfg(feature = "otlp")]
-        sinks.extend(self.otlp.iter().map(crate::otlp::otlp));
+        {
+            sinks.extend(self.axiom.iter().map(crate::otlp::axiom));
+            sinks.extend(self.otlp.iter().map(|(url, collector)| {
+                collector.secret.clone().map_or_else(
+                    || crate::otlp::otlp(url),
+                    |secret| crate::otlp::otlp_with(url, secret),
+                )
+            }));
+        }
         sinks.into_iter().map(Arc::from).collect()
     }
 }
@@ -137,6 +197,7 @@ impl Sinks {
         let mut choice = self.load()?.unwrap_or_default();
         choice.file.extend(more.file);
         choice.sqlite.extend(more.sqlite);
+        choice.axiom.extend(more.axiom);
         choice.otlp.extend(more.otlp);
         self.save(&choice)
     }
@@ -154,8 +215,11 @@ impl Sinks {
         for path in &gone.sqlite {
             taken(choice.sqlite.remove(path), "sqlite", &path.display())?;
         }
-        for url in &gone.otlp {
-            taken(choice.otlp.remove(url), "otlp", url)?;
+        for name in &gone.axiom {
+            taken(choice.axiom.remove(name), "axiom", name)?;
+        }
+        for url in gone.otlp.keys() {
+            taken(choice.otlp.remove(url).is_some(), "otlp", url)?;
         }
         self.save(&choice)
     }
@@ -259,7 +323,7 @@ fn read(path: &Path) -> io::Result<String> {
 mod tests {
     use std::fs;
 
-    use super::{By, Choice, Sinks};
+    use super::{By, Choice, Named, Sinks};
     use crate::file;
     use crate::testing::Scratch;
 
@@ -269,8 +333,11 @@ mod tests {
     }
 
     fn choice(paths: &[&str]) -> Choice {
-        let paths: Vec<String> = paths.iter().map(|path| (*path).to_owned()).collect();
-        Choice::of(&paths, &[], &[]).expect("absolute paths")
+        let named = Named {
+            file: paths.iter().map(|path| (*path).to_owned()).collect(),
+            ..Named::default()
+        };
+        Choice::of(named).expect("absolute paths")
     }
 
     #[test]
@@ -303,16 +370,26 @@ mod tests {
     fn a_kind_of_sink_is_chosen_only_when_built_in() {
         let scratch = Scratch::new("kinds");
         let sinks = Sinks::new(Vec::new(), scratch.0.clone());
-        let url = || vec!["https://a.b".to_owned()];
+        let sqlite = Named {
+            sqlite: vec!["/a.db".to_owned()],
+            ..Named::default()
+        };
+        let otlp = Named {
+            otlp: vec!["https://a.b".to_owned()],
+            secret: Some("grafana".to_owned()),
+            ..Named::default()
+        };
+        let axiom = Named {
+            axiom: vec!["traces".to_owned()],
+            ..Named::default()
+        };
 
-        for (built, choice) in [
-            (
-                cfg!(feature = "sqlite"),
-                Choice::of(&[], &["/a.db".to_owned()], &[]),
-            ),
-            (cfg!(feature = "otlp"), Choice::of(&[], &[], &url())),
+        for (built, named) in [
+            (cfg!(feature = "sqlite"), sqlite),
+            (cfg!(feature = "otlp"), otlp),
+            (cfg!(feature = "otlp"), axiom),
         ] {
-            match choice {
+            match Choice::of(named) {
                 Ok(choice) => {
                     assert!(built);
                     sinks.add(choice.clone()).expect("add");
@@ -323,6 +400,34 @@ mod tests {
                 Err(error) => assert_eq!((built, error.code()), (false, "sink_unavailable")),
             }
         }
+    }
+
+    #[cfg(feature = "otlp")]
+    #[test]
+    fn a_collector_named_again_takes_the_new_secret() {
+        let scratch = Scratch::new("secret");
+        let sinks = Sinks::new(Vec::new(), scratch.0.clone());
+        let add = |secret: Option<&str>| {
+            let named = Named {
+                otlp: vec!["https://a.b".to_owned()],
+                secret: secret.map(str::to_owned),
+                ..Named::default()
+            };
+            sinks.add(Choice::of(named)?)?;
+            let (_, chosen) = sinks.chosen()?;
+            assert_eq!(chosen.len(), 1);
+            Ok(chosen.iter().find_map(|sink| sink.secret()))
+        };
+
+        assert_eq!(add(None), Ok(None));
+        assert_eq!(
+            add(Some("grafana")),
+            Ok(Some(tack_core::secret!("grafana")))
+        );
+        // Someone may paste the token in place of the secret's name.
+        let refused: crate::SinkError = add(Some("glc_Token==")).expect_err("no name");
+        assert_eq!(refused.code(), "grant_secret");
+        assert!(!refused.to_string().contains("glc_"));
     }
 
     #[test]
@@ -338,8 +443,20 @@ mod tests {
         fs::write(&path, "files = []").expect("a misspelt key");
         assert_eq!(code(), Err("telemetry_parse"));
         assert_eq!(
-            Choice::of(&["traces.jsonl".to_owned()], &[], &[]).map_err(|error| error.code()),
+            Choice::of(Named {
+                file: vec!["traces.jsonl".to_owned()],
+                ..Named::default()
+            })
+            .map_err(|error| error.code()),
             Err("sink_path")
+        );
+        assert_eq!(
+            Choice::of(Named {
+                secret: Some("axiom".to_owned()),
+                ..Named::default()
+            })
+            .map_err(|error| error.code()),
+            Err("invalid_args")
         );
     }
 }

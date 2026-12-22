@@ -164,6 +164,21 @@ fn grant_host_gives_a_host_and_takes_it_away() {
 }
 
 #[test]
+fn grant_secret_gives_a_name_and_refuses_what_may_be_a_value() {
+    let home = Home::new("secret");
+
+    let (code, given) = home.run(&["grant", "--secret", "axiom"]);
+    let (_, refused) = home.run(&["grant", "--secret", "xaat-1F.hunter2"]);
+    let (_, taken) = home.run(&["grant", "--secret", "axiom", "--remove"]);
+
+    assert_eq!(code, 0, "{given}");
+    assert_eq!(rows(&given), json!([{"need": "Secret", "secret": "axiom"}]));
+    assert_eq!(rows(&refused)["code"], "grant_secret", "{refused}");
+    assert!(!refused.contains("hunter2"), "{refused}");
+    assert_eq!(rows(&taken), json!([]));
+}
+
+#[test]
 fn a_refused_grant_carries_its_code_and_message() {
     let home = Home::new("refused");
 

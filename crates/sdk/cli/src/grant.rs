@@ -1,6 +1,6 @@
 use incur::{Command, Context, Schema};
 use serde::{Deserialize, Serialize};
-use tack_plugin_grants::{GrantError, Grants, GrantsFile};
+use tack_plugin_grants::{Asked, GrantError, Grants, GrantsFile};
 
 /// The arguments of `grant`.
 #[derive(Deserialize, Schema)]
@@ -13,12 +13,15 @@ struct Options {
     exec: Option<Vec<String>>,
     /// A host to grant to reach, such as api.github.com; repeat for more.
     host: Option<Vec<String>>,
-    /// Take away what is given with --read, --write, --exec and --host.
+    /// The name of a secret to grant to use; repeat for more. Its value stays
+    /// in Keychain.
+    secret: Option<Vec<String>>,
+    /// Take away what is given with the other options.
     #[serde(default)]
     remove: bool,
 }
 
-/// One granted folder, program or host, as `grant` lists it.
+/// One granted folder, program, host or secret, as `grant` lists it.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 struct Row {
     need: &'static str,
@@ -26,28 +29,44 @@ struct Row {
     path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     host: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    secret: Option<String>,
 }
 
-/// `grant` lists the grants; `--read`, `--write`, `--exec` and `--host`
-/// add to them first, and with `--remove` take them away.
+impl Row {
+    const fn of(need: &'static str) -> Self {
+        Self {
+            need,
+            path: None,
+            host: None,
+            secret: None,
+        }
+    }
+}
+
+/// `grant` lists the grants; `--read`, `--write`, `--exec`, `--host` and
+/// `--secret` add to them first, and with `--remove` take them away.
 pub fn command(file: GrantsFile) -> Command {
     Command::new()
         .description(
-            "List granted folders, programs and hosts; --read, --write, --exec and --host grant more, --remove takes them away",
+            "List granted folders, programs, hosts and secrets; --read, --write, --exec, --host and --secret grant more, --remove takes them away",
         )
         .mcp(false)
         .run(
             move |c: Context<(), Options>| -> Result<Vec<Row>, incur::Error> {
-                let read = c.options.read.unwrap_or_default();
-                let write = c.options.write.unwrap_or_default();
-                let exec = c.options.exec.unwrap_or_default();
-                let hosts = c.options.host.unwrap_or_default();
-                let grants = if [&read, &write, &exec, &hosts].iter().all(|named| named.is_empty()) {
+                let asked = Asked {
+                    read: c.options.read.unwrap_or_default(),
+                    write: c.options.write.unwrap_or_default(),
+                    exec: c.options.exec.unwrap_or_default(),
+                    hosts: c.options.host.unwrap_or_default(),
+                    secrets: c.options.secret.unwrap_or_default(),
+                };
+                let grants = if asked == Asked::default() {
                     file.load()
                 } else if c.options.remove {
-                    file.take(&read, &write, &exec, &hosts)
+                    file.take(&asked)
                 } else {
-                    file.give(&read, &write, &exec, &hosts)
+                    file.give(&asked)
                 };
 
                 grants
@@ -65,14 +84,16 @@ fn rows(grants: &Grants) -> Vec<Row> {
     read.chain(write)
         .chain(exec)
         .map(|(need, path)| Row {
-            need,
             path: Some(path.display().to_string()),
-            host: None,
+            ..Row::of(need)
         })
         .chain(grants.hosts().iter().map(|host| Row {
-            need: "Net",
-            path: None,
             host: Some(host.clone()),
+            ..Row::of("Net")
+        }))
+        .chain(grants.secrets().iter().map(|name| Row {
+            secret: Some(name.as_str().to_owned()),
+            ..Row::of("Secret")
         }))
         .collect()
 }

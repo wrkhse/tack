@@ -2,10 +2,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use tack_core::{SecretName, secret};
 use ureq::Agent;
-use ureq::http::Uri;
+use ureq::http::{HeaderValue, Uri};
 use ureq::tls::{RootCerts, TlsConfig};
 
+use crate::keychain;
 use crate::{Id, Outcome, Sink, SinkError, Span};
 
 /// How long one request may take in all.
@@ -14,33 +16,88 @@ const LIMIT: Duration = Duration::from_secs(10);
 /// Where a collector takes traces, below its base URL.
 const TRACES: &str = "/v1/traces";
 
+/// Where Axiom takes a dataset's spans, in its default region.
+const AXIOM: &str = "https://us-east-1.aws.edge.axiom.co/v1/ingest";
+
+/// The most bytes in the name of an Axiom dataset.
+const MAX_DATASET: usize = 80;
+
 /// Sends spans to the OpenTelemetry collector at `url`, as OTLP JSON. The URL
-/// is a collector's base, or already ends in `/v1/traces`. The user must grant
+/// is a collector's base, or already ends in `/traces`. The user must grant
 /// its host.
 #[must_use]
 pub fn otlp(url: impl Into<String>) -> Box<dyn Sink> {
-    Box::new(Otlp { url: url.into() })
+    Box::new(Otlp {
+        to: To::Collector(url.into()),
+        secret: None,
+    })
+}
+
+/// `otlp`, with the collector's token from `secret`, which the user must grant
+/// too. It is sent as a bearer token, unless it names its own scheme, as in
+/// `Basic dXNlcjpwYXNz`.
+#[must_use]
+pub fn otlp_with(url: impl Into<String>, secret: SecretName) -> Box<dyn Sink> {
+    Box::new(Otlp {
+        to: To::Collector(url.into()),
+        secret: Some(secret),
+    })
+}
+
+/// Sends spans to the Axiom dataset `dataset`, with the token from the `axiom`
+/// secret. The user must grant both that secret and Axiom's host. A dataset
+/// outside US East 1 needs `otlp_with` and its own URL.
+#[must_use]
+pub fn axiom(dataset: impl Into<String>) -> Box<dyn Sink> {
+    Box::new(Otlp {
+        to: To::Axiom(dataset.into()),
+        secret: Some(secret!("axiom")),
+    })
 }
 
 struct Otlp {
-    url: String,
+    to: To,
+    secret: Option<SecretName>,
+}
+
+enum To {
+    Collector(String),
+    Axiom(String),
+}
+
+impl Otlp {
+    /// The URL it posts spans to.
+    fn endpoint(&self) -> Result<String, SinkError> {
+        match &self.to {
+            To::Collector(url) => endpoint(url, self.secret.is_some()),
+            To::Axiom(name) => dataset(name),
+        }
+    }
 }
 
 impl Sink for Otlp {
     fn name(&self) -> String {
-        format!("otlp {}", self.url)
+        match &self.to {
+            To::Collector(url) => format!("otlp {url}"),
+            To::Axiom(dataset) => format!("axiom {dataset}"),
+        }
     }
 
     fn host(&self) -> Option<String> {
-        self.url
-            .parse::<Uri>()
-            .ok()?
-            .host()
-            .map(str::to_ascii_lowercase)
+        let url = match &self.to {
+            To::Collector(url) => url,
+            To::Axiom(_) => AXIOM,
+        };
+        url.parse::<Uri>().ok()?.host().map(str::to_ascii_lowercase)
+    }
+
+    fn secret(&self) -> Option<SecretName> {
+        self.secret.clone()
     }
 
     fn send(&self, spans: &[Span]) -> Result<(), SinkError> {
-        let url = endpoint(&self.url)?;
+        let url = self.endpoint()?;
+        let token = self.secret.as_ref().map(authorization).transpose()?;
         let failed = |error: &dyn std::fmt::Display| SinkError::new("sink_unreachable", error);
         let body = serde_json::to_vec(&request(spans)).map_err(|error| failed(&error))?;
 
@@ -59,11 +116,11 @@ impl Sink for Otlp {
             )
             .build()
             .into();
-        let response = agent
-            .post(&url)
-            .content_type("application/json")
-            .send(&body)
-            .map_err(|error| failed(&error))?;
+        let mut post = agent.post(&url).content_type("application/json");
+        if let Some(token) = token {
+            post = post.header("authorization", token);
+        }
+        let response = post.send(&body).map_err(|error| failed(&error))?;
 
         // A collector can take a batch and drop some of its spans. OTLP
         // forbids sending those again, so that counts as taken.
@@ -75,14 +132,63 @@ impl Sink for Otlp {
     }
 }
 
-/// The URL a collector at `url` takes traces at.
+/// The `Authorization` header that carries the secret `name`.
+fn authorization(name: &SecretName) -> Result<HeaderValue, SinkError> {
+    let value = keychain::value(name)?;
+    header(&value).ok_or_else(|| {
+        SinkError::new(
+            "secret_invalid",
+            format!("{}: it holds what no header can", name.as_str()),
+        )
+    })
+}
+
+fn header(value: &str) -> Option<HeaderValue> {
+    let scheme = if value.contains(' ') { "" } else { "Bearer " };
+    let mut header = HeaderValue::from_str(&format!("{scheme}{value}")).ok()?;
+    header.set_sensitive(true);
+    Some(header)
+}
+
+/// The URL Axiom takes spans for the dataset `name` at.
 ///
 /// # Errors
 ///
-/// `sink_url` when it is not a plain http or https URL. The error does not
-/// quote it: it may hold a password.
-pub fn endpoint(url: &str) -> Result<String, SinkError> {
-    let plain = url.parse::<Uri>().is_ok_and(|uri| {
+/// `sink_dataset` when it is no dataset's name.
+pub fn dataset(name: &str) -> Result<String, SinkError> {
+    let plain = |byte: u8| byte.is_ascii_alphanumeric();
+    let named = name.len() <= MAX_DATASET
+        && name.bytes().all(|b| plain(b) || b"-_.".contains(&b))
+        && name.bytes().next().is_some_and(plain)
+        && name.bytes().last().is_some_and(plain);
+    if named {
+        Ok(format!("{AXIOM}/{name}/traces"))
+    } else {
+        Err(SinkError::new("sink_dataset", format!("{name:?}")))
+    }
+}
+
+/// The URL a collector at `url` takes traces at. With `secret`, it is sent
+/// one.
+///
+/// # Errors
+///
+/// `sink_url` when it is not a plain http or https URL, or would carry a
+/// secret over the network unencrypted. The error does not quote it: it may
+/// hold a password.
+pub fn endpoint(url: &str, secret: bool) -> Result<String, SinkError> {
+    let uri = url.parse::<Uri>();
+    let exposed = |uri: &Uri| {
+        uri.scheme_str() == Some("http")
+            && !matches!(uri.host(), Some("localhost" | "127.0.0.1" | "[::1]"))
+    };
+    if secret && uri.as_ref().is_ok_and(exposed) {
+        return Err(SinkError::new(
+            "sink_url",
+            "a secret is sent only over https",
+        ));
+    }
+    let plain = uri.is_ok_and(|uri| {
         matches!(uri.scheme_str(), Some("http" | "https"))
             && uri.host().is_some_and(|host| !host.is_empty())
             && uri
@@ -97,8 +203,11 @@ pub fn endpoint(url: &str) -> Result<String, SinkError> {
         ));
     }
     let base = url.trim_end_matches('/');
-    let base = base.strip_suffix(TRACES).unwrap_or(base);
-    Ok(format!("{base}{TRACES}"))
+    if base.ends_with("/traces") {
+        Ok(base.to_owned())
+    } else {
+        Ok(format!("{base}{TRACES}"))
+    }
 }
 
 /// `spans` as an OTLP trace request, one resource for each run of spans by
@@ -165,7 +274,7 @@ mod tests {
 
     use serde_json::json;
 
-    use super::{endpoint, otlp, request};
+    use super::{axiom, dataset, endpoint, header, otlp, request};
     use crate::testing::span;
     use crate::{Kind, Outcome, SinkError, Trace};
 
@@ -217,8 +326,12 @@ mod tests {
             ("https://a.b", "https://a.b/v1/traces"),
             ("https://a.b/otlp/", "https://a.b/otlp/v1/traces"),
             ("http://a.b:4318/v1/traces", "http://a.b:4318/v1/traces"),
+            (
+                "https://a.b/v1/ingest/d/traces",
+                "https://a.b/v1/ingest/d/traces",
+            ),
         ] {
-            assert_eq!(endpoint(url).as_deref(), Ok(at));
+            assert_eq!(endpoint(url, false).as_deref(), Ok(at));
         }
         for url in [
             "a.b",
@@ -227,7 +340,7 @@ mod tests {
             "https://u:hunter2@a.b",
             "https://a.b?key=hunter2",
         ] {
-            let refused = endpoint(url).expect_err(url);
+            let refused = endpoint(url, false).expect_err(url);
             assert_eq!(refused.code(), "sink_url");
             assert!(!refused.to_string().contains("hunter2"));
         }
@@ -235,6 +348,50 @@ mod tests {
             otlp("https://API.a.b:1/x").host().as_deref(),
             Some("api.a.b")
         );
+    }
+
+    #[test]
+    fn a_secret_is_a_bearer_token_unless_it_names_its_scheme() {
+        let sent = |value| header(value).map(|header| header.as_bytes().to_vec());
+
+        assert_eq!(sent("xaat-1"), Some(b"Bearer xaat-1".to_vec()));
+        assert_eq!(sent("Basic dTpw"), Some(b"Basic dTpw".to_vec()));
+        assert_eq!(sent("a\nb"), None);
+        // Debug output is where a header would leak.
+        assert!(!format!("{:?}", header("xaat-1")).contains("xaat"));
+    }
+
+    #[test]
+    fn a_secret_crosses_the_network_only_over_https() {
+        for url in ["https://a.b", "http://localhost:4318", "http://127.0.0.1:1"] {
+            assert!(endpoint(url, true).is_ok(), "{url}");
+        }
+        for url in ["http://a.b", "http://127.0.0.1.a.b", "http://localhost.a.b"] {
+            assert_eq!(
+                endpoint(url, true).map_err(|error| error.code()),
+                Err("sink_url"),
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn axiom_takes_a_dataset_s_name_and_nothing_else() {
+        let sink = axiom("sourcefed");
+
+        assert_eq!(sink.name(), "axiom sourcefed");
+        assert_eq!(sink.host().as_deref(), Some("us-east-1.aws.edge.axiom.co"));
+        assert_eq!(
+            dataset("a-b_c.1").as_deref(),
+            Ok("https://us-east-1.aws.edge.axiom.co/v1/ingest/a-b_c.1/traces")
+        );
+        for name in ["", "../x", "a/b", "a b", "a?b", "-a", "a.", &"a".repeat(81)] {
+            assert_eq!(
+                dataset(name).map_err(|error| error.code()),
+                Err("sink_dataset"),
+                "{name}"
+            );
+        }
     }
 
     #[test]

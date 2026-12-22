@@ -923,7 +923,9 @@ plugin("sourcefed").telemetry([
     sqlite("~/.local/state/sourcefed/traces.db"),
     // An OpenTelemetry collector, such as Grafana's or Axiom's.
     otlp("https://otlp.example.com/v1/traces"),
-    // Axiom, with the token from the axiom secret.
+    // The same, with its token from a secret.
+    otlp_with("https://otlp.grafana.net/otlp", GRAFANA),
+    // Axiom in US East 1, with the token from the axiom secret.
     axiom("sourcefed"),
     // Anything the plugin implements as a Sink.
     Box::new(MySink),
@@ -941,7 +943,8 @@ The user can replace the plugin's choice from its CLI, and the choice lands in
 `grants.toml`.
 
 ```bash
-sourcefed telemetry --otlp https://otlp.grafana.net/otlp
+sourcefed telemetry --otlp https://otlp.grafana.net/otlp --secret grafana
+sourcefed telemetry --axiom sourcefed
 sourcefed telemetry --sqlite ~/traces.db --remove
 # Only the log.
 sourcefed telemetry --off
@@ -955,7 +958,9 @@ network therefore needs a `Net` grant for its host, as any request does.
 
 `sqlite` and `otlp` are Cargo features of `tack`, so a plugin that uses neither
 carries no SQLite and no TLS. A URL that holds a password is refused: a
-collector's token comes from a secret.
+collector's token comes from a secret, granted by name like any other. Until
+`secrets` lands in S5, a sink reads it from macOS Keychain only, from the item
+with the service `tack` and the secret's name as its account.
 
 ### Friction
 

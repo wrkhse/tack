@@ -3,7 +3,8 @@
 pub use incur::Schema;
 pub use tack_core::{
     Ask, Change, CodeMode, Content, Deny, Gate, Hook, HookName, Idle, Limit, Message, ModelEntry,
-    Models, Need, Prompt, Role, ToolAfter, ToolBefore, ToolEntry, ToolKind, ToolList, Verdict,
+    Models, Need, Prompt, Role, SecretName, ToolAfter, ToolBefore, ToolEntry, ToolKind, ToolList,
+    Verdict, secret,
 };
 pub use tack_plugin::{
     BuildError, Built, CallError, Cx, Entry, Exec, Fs, HookHandler, Isolation, IsolationError,
@@ -15,11 +16,11 @@ pub use tack_plugin_telemetry::SpanLog;
 
 /// Where a plugin's spans go: `.telemetry([file("~/traces.jsonl")])`.
 pub mod telemetry {
-    #[cfg(feature = "otlp")]
-    pub use tack_plugin_telemetry::otlp;
     #[cfg(feature = "sqlite")]
     pub use tack_plugin_telemetry::sqlite;
     pub use tack_plugin_telemetry::{Id, Kind, Outcome, Sink, SinkError, Span, file};
+    #[cfg(feature = "otlp")]
+    pub use tack_plugin_telemetry::{axiom, otlp, otlp_with};
 }
 
 /// The sandbox each call runs in: `.register(sandbox())`.

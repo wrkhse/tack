@@ -4,6 +4,8 @@ use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
+use tack_core::SecretName;
+
 use crate::Span;
 
 /// Somewhere a plugin's spans go beside its log.
@@ -19,6 +21,12 @@ pub trait Sink: Send + Sync {
     /// The host it sends spans to, if they leave this machine's files. The
     /// user must have granted it, or the sink is given nothing.
     fn host(&self) -> Option<String> {
+        None
+    }
+
+    /// The secret it sends with its spans. The user must have granted it, or
+    /// the sink is given nothing. Only tack's own sinks can read its value.
+    fn secret(&self) -> Option<SecretName> {
         None
     }
 

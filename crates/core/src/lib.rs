@@ -5,6 +5,7 @@
 mod grants;
 mod hook;
 mod isolation;
+mod secret;
 
 use std::{fmt, io};
 
@@ -16,6 +17,7 @@ pub use hook::{
     Role, ToolAfter, ToolBefore, ToolEntry, ToolKind, ToolList, Verdict,
 };
 pub use isolation::{Isolation, IsolationError};
+pub use secret::{MAX_SECRET_BYTES, SecretName};
 
 /// A capability a tool needs before it may run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

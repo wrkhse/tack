@@ -3,16 +3,17 @@
 What a plugin did, kept in its state folder: one span per tool call and hook
 run. The CLI records them, and `<plugin> logs` lists them.
 
-| Module      | Holds                                                           |
-| ----------- | --------------------------------------------------------------- |
-| `trace.rs`  | `Trace`: a new one, or the one a harness's tool call belongs to |
-| `span.rs`   | `Running` and `Span`: what ran, when, how long, how it ended    |
-| `log.rs`    | `SpanLog`: `spans.jsonl`, appended to and read back             |
-| `sink.rs`   | `Sink`, somewhere spans go beside the log, and `file`           |
-| `sqlite.rs` | `sqlite`: a row per span; the `sqlite` feature                  |
-| `otlp.rs`   | `otlp`: an OpenTelemetry collector; the `otlp` feature          |
-| `choice.rs` | `Sinks`: the plugin's, or the user's in `telemetry.toml`        |
-| `export.rs` | `Exporter`: sends each sink the logged spans it has not had     |
+| Module        | Holds                                                            |
+| ------------- | ---------------------------------------------------------------- |
+| `trace.rs`    | `Trace`: a new one, or the one a harness's tool call belongs to  |
+| `span.rs`     | `Running` and `Span`: what ran, when, how long, how it ended     |
+| `log.rs`      | `SpanLog`: `spans.jsonl`, appended to and read back              |
+| `sink.rs`     | `Sink`, somewhere spans go beside the log, and `file`            |
+| `sqlite.rs`   | `sqlite`: a row per span; the `sqlite` feature                   |
+| `otlp.rs`     | `otlp` and `axiom`: OpenTelemetry collectors; the `otlp` feature |
+| `keychain.rs` | A secret's value, from macOS Keychain                            |
+| `choice.rs`   | `Sinks`: the plugin's, or the user's in `telemetry.toml`         |
+| `export.rs`   | `Exporter`: sends each sink the logged spans it has not had      |
 
 ```mermaid
 flowchart LR
@@ -50,6 +51,21 @@ filesystem logs --trace 9f2c4e0b1d7a4c5e8f3a6b2d1c0e9f8a
   tack's feature of the same name, so a plugin without them carries neither
   SQLite nor TLS.
 - **A sink on the network** gets nothing until the user grants its host:
-  `<plugin> grant --host otlp.example.com`. It sends no credentials yet.
+  `<plugin> grant --host otlp.example.com`. A plain
+  `otlp` sends no credentials.
+- **A sink's token** is a secret: a Keychain item with the service `tack` and
+  the secret's name as its account. The sink reads it as it sends, once the
+  user grants the name, and nothing writes it to a file. It goes only over
+  https, or to this machine. macOS only so far.
+
+```bash
+security add-generic-password -U -s tack -a axiom -w   # asks for the token
+sourcefed telemetry --axiom sourcefed
+sourcefed grant --host us-east-1.aws.edge.axiom.co --secret axiom
+
+# Any other collector. A value such as "Basic dXNlcjpwYXNz" names its own scheme.
+sourcefed telemetry --otlp https://otlp.grafana.net/otlp --secret grafana
+```
+
 - **Best effort:** a span that cannot be written is dropped, and the call goes
   on.

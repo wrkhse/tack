@@ -2,67 +2,72 @@ use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use tack_core::{GrantRule, Grants};
+use tack_core::{GrantRule, Grants, SecretName};
 
 use crate::GrantError;
 
-/// `grants` with folders, programs and hosts added, as given to `grant
-/// --read`, `--write`, `--exec` and `--host`: `~` expands to `home`, each folder must be an
-/// existing folder and each program an existing file. Symlinks are resolved,
-/// so the grant names the real path.
+/// What one `grant` command names, as the user typed it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Asked {
+    pub read: Vec<String>,
+    pub write: Vec<String>,
+    pub exec: Vec<String>,
+    pub hosts: Vec<String>,
+    pub secrets: Vec<String>,
+}
+
+/// `grants` with what `asked` names added: `~` expands to `home`, each folder
+/// must be an existing folder and each program an existing file. Symlinks are
+/// resolved, so the grant names the real path.
 ///
 /// # Errors
 ///
 /// `grant_relative`, `grant_parent`, `grant_missing`, `grant_not_folder`
 /// or `grant_not_file` naming the path, `grant_io` when it cannot be
-/// resolved for another reason, `grant_host` for what is no host name, and
-/// `grant_limit` past the bounds.
-pub fn give(
-    grants: &Grants,
-    home: &Path,
-    read: &[String],
-    write: &[String],
-    exec: &[String],
-    hosts: &[String],
-) -> Result<Grants, GrantError> {
+/// resolved for another reason, `grant_host` for what is no host name,
+/// `grant_secret` for what is no secret's name, and `grant_limit` past the
+/// bounds.
+pub fn give(grants: &Grants, home: &Path, asked: &Asked) -> Result<Grants, GrantError> {
     let folder = |raw: &str| resolve(home, raw);
+    let mut secrets = grants.secrets().clone();
+    for name in &asked.secrets {
+        secrets.insert(SecretName::new(name.clone())?);
+    }
 
     Ok(Grants::new(
-        added(grants.read(), read, folder)?,
-        added(grants.write(), write, folder)?,
-        added(grants.exec(), exec, |raw| resolve_program(home, raw))?,
+        added(grants.read(), &asked.read, folder)?,
+        added(grants.write(), &asked.write, folder)?,
+        added(grants.exec(), &asked.exec, |raw| resolve_program(home, raw))?,
     )?
-    .with_hosts(grants.hosts().iter().chain(hosts).cloned().collect())?)
+    .with_hosts(grants.hosts().iter().chain(&asked.hosts).cloned().collect())?
+    .with_secrets(secrets)?)
 }
 
-/// `grants` without the folders, programs and hosts the same `grant` arguments
-/// give. A path that no longer exists is matched as written, and one not
+/// `grants` without what `asked` names. A path that no longer exists is matched as written, and one not
 /// granted is no error.
 ///
 /// # Errors
 ///
 /// `grant_relative`, `grant_parent` or `grant_limit` naming the path, and
-/// `grant_host` for what is no host name.
-pub fn take(
-    grants: &Grants,
-    home: &Path,
-    read: &[String],
-    write: &[String],
-    exec: &[String],
-    hosts: &[String],
-) -> Result<Grants, GrantError> {
-    let mut kept = grants.hosts().clone();
-    for host in hosts {
+/// `grant_host` or `grant_secret` for what is no name of one.
+pub fn take(grants: &Grants, home: &Path, asked: &Asked) -> Result<Grants, GrantError> {
+    let mut hosts = grants.hosts().clone();
+    for host in &asked.hosts {
         Grants::check_host(host)?;
-        kept.remove(host);
+        hosts.remove(host);
+    }
+    let mut secrets = grants.secrets().clone();
+    for name in &asked.secrets {
+        secrets.remove(&SecretName::new(name.clone())?);
     }
 
     Ok(Grants::new(
-        removed(grants.read(), home, read)?,
-        removed(grants.write(), home, write)?,
-        removed(grants.exec(), home, exec)?,
+        removed(grants.read(), home, &asked.read)?,
+        removed(grants.write(), home, &asked.write)?,
+        removed(grants.exec(), home, &asked.exec)?,
     )?
-    .with_hosts(kept)?)
+    .with_hosts(hosts)?
+    .with_secrets(secrets)?)
 }
 
 fn added(
@@ -155,10 +160,11 @@ mod tests {
         let given = give(
             &Grants::default(),
             &home,
-            &["~".to_owned()],
-            &["~/work".to_owned(), "~//work".to_owned()],
-            &[],
-            &[],
+            &Asked {
+                read: vec!["~".to_owned()],
+                write: vec!["~/work".to_owned(), "~//work".to_owned()],
+                ..Asked::default()
+            },
         )
         .expect("tilde folders");
 
@@ -168,10 +174,10 @@ mod tests {
             give(
                 &Grants::default(),
                 &home,
-                &["~work".to_owned()],
-                &[],
-                &[],
-                &[]
+                &Asked {
+                    read: vec!["~work".to_owned()],
+                    ..Asked::default()
+                }
             )
             .map_err(|error| error.code()),
             Err("grant_relative")
@@ -193,10 +199,10 @@ mod tests {
         let given = give(
             &Grants::default(),
             &home,
-            &[inside.display().to_string()],
-            &[],
-            &[],
-            &[],
+            &Asked {
+                read: vec![inside.display().to_string()],
+                ..Asked::default()
+            },
         );
 
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).expect("chmod");

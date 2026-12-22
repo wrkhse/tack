@@ -1,6 +1,6 @@
 # Grants
 
-The folders a user granted a plugin, kept in its config folder and written by
+The folders, programs, hosts and secrets a user granted a plugin, kept in its config folder and written by
 its `grant` command. The CLI serves only the tools these grants allow, and the
 sandbox (`crates/extensions/sandbox`) confines the worker to them.
 
