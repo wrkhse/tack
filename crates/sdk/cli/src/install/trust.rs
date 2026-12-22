@@ -13,6 +13,8 @@ use std::fmt::Write as _;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use super::CommandHook;
+
 /// One bundled command hook as Codex trusts it.
 pub struct Trust {
     /// The state key, without quotes.
@@ -22,18 +24,19 @@ pub struct Trust {
 }
 
 impl Trust {
-    /// The trust for the only handler of `event`'s only group, in the hooks
+    /// The trust for `hook`, the only handler of its group, in the hooks
     /// file of plugin `id`.
-    pub fn new(id: &str, event: &str, command: &str, timeout: u64) -> Self {
+    pub fn new(id: &str, hook: &CommandHook, timeout: u64) -> Self {
+        let event = label(hook.event);
         Self {
-            key: format!("{id}:hooks/hooks.json:{}:0:0", label(event)),
+            key: format!("{id}:hooks/hooks.json:{event}:{}:0", hook.group),
             hash: fingerprint(json!({
-                "event_name": label(event),
+                "event_name": event,
                 "hooks": [{
                     "type": "command",
-                    "command": command,
+                    "command": hook.command,
                     "timeout": timeout,
-                    "async": false,
+                    "async": hook.observe,
                 }],
             })),
         }
@@ -128,9 +131,14 @@ mod tests {
     #[test]
     fn the_hash_is_the_one_codex_wrote_when_trusting_by_hand() {
         // Codex 0.175's /hooks "trust all" wrote this hash for this command.
-        let command = "'/Users/stevenjohn/.local/share/opencode/worktree/tack/s2/dist/note-check' --tack-hook codex";
+        let hook = CommandHook {
+            event: "PreToolUse",
+            group: 0,
+            command: "'/Users/stevenjohn/.local/share/opencode/worktree/tack/s2/dist/note-check' --tack-hook codex".to_owned(),
+            observe: false,
+        };
 
-        let trust = Trust::new("note-check@tack-note-check", "PreToolUse", command, 75);
+        let trust = Trust::new("note-check@tack-note-check", &hook, 75);
 
         assert_eq!(
             trust.key,
@@ -144,7 +152,16 @@ mod tests {
 
     #[test]
     fn add_replaces_its_own_table_and_keeps_every_other_line() {
-        let trust = Trust::new("p@m", "PreToolUse", "x", 1);
+        let trust = Trust::new(
+            "p@m",
+            &CommandHook {
+                event: "PreToolUse",
+                group: 0,
+                command: "x".to_owned(),
+                observe: false,
+            },
+            1,
+        );
         let config = "model = \"a\"\n\n[hooks.state.\"p@m:hooks/hooks.json:pre_tool_use:0:0\"]\ntrusted_hash = \"old\"\n\n[tui]\nx = 1";
 
         let added = add(config, std::slice::from_ref(&trust));
@@ -158,7 +175,16 @@ mod tests {
 
     #[test]
     fn add_starts_a_new_line_only_after_unfinished_text() {
-        let trust = Trust::new("p@m", "PreToolUse", "x", 1);
+        let trust = Trust::new(
+            "p@m",
+            &CommandHook {
+                event: "PreToolUse",
+                group: 0,
+                command: "x".to_owned(),
+                observe: false,
+            },
+            1,
+        );
         let table = format!(
             "\n{}\ntrusted_hash = {}\n",
             trust.header(),
