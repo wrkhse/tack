@@ -280,6 +280,20 @@ fn written(before: &Entries, after: &Entries) -> io::Result<(u64, u64)> {
     Ok((count, bytes))
 }
 
+/// The plugin's span log.
+const SPANS: &str = "spans.jsonl";
+
+/// The bytes of the span log `text` without the digits of its durations,
+/// whose number changes with how long a call took.
+fn untimed_len(text: &str) -> u64 {
+    let digits: usize = text
+        .split("\"duration_us\":")
+        .skip(1)
+        .map(|rest| rest.bytes().take_while(u8::is_ascii_digit).count())
+        .sum();
+    u64::try_from(text.len().saturating_sub(digits)).unwrap_or(u64::MAX)
+}
+
 /// Every entry under `root`, failing past `max`.
 fn entries(root: &Path, max: usize) -> io::Result<Entries> {
     let mut found = Entries::new();
@@ -291,9 +305,14 @@ fn entries(root: &Path, max: usize) -> io::Result<Entries> {
             if meta.is_dir() {
                 pending.push(item.path());
             }
+            let len = if item.file_name() == SPANS {
+                untimed_len(&fs::read_to_string(item.path())?)
+            } else {
+                meta.len()
+            };
             let entry = Entry {
                 file: meta.is_file(),
-                len: meta.len(),
+                len,
                 modified: meta.modified()?,
             };
             found.insert(item.path(), entry);
@@ -475,6 +494,24 @@ mod tests {
         after.insert("work/new.md".into(), entry(true, 6, 2));
         after.insert("work/made".into(), entry(false, 0, 2));
         assert_eq!(written(&before, &after).expect("counted"), (3, 11));
+    }
+
+    #[test]
+    fn a_span_log_counts_the_same_however_long_its_calls_took() {
+        let root =
+            std::env::temp_dir().join(format!("tack-perf-test-spans-{}", std::process::id()));
+        fs::create_dir_all(&root).expect("folder");
+        let len = |text: &str| {
+            fs::write(root.join(SPANS), text).expect("spans");
+            entries(&root, 1).expect("walked")[&root.join(SPANS)].len
+        };
+
+        let quick = len("{\"duration_us\":7,\"a\":1}\n{\"duration_us\":8}\n");
+        let slow = len("{\"duration_us\":70000,\"a\":1}\n{\"duration_us\":800}\n");
+        let more = len("{\"duration_us\":7,\"a\":12}\n{\"duration_us\":8}\n");
+
+        assert_eq!((quick, slow, more), (40, 40, 41));
+        fs::remove_dir_all(root).expect("clean up");
     }
 
     #[test]

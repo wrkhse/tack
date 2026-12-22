@@ -1,15 +1,15 @@
 # Peak RSS in KiB, the lowest of five runs; within 10%.
 # front: filesystem --mcp with tack-exec and the sandboxed worker; worker: the worker alone, unsandboxed.
-cold_start.front.peak_rss_kib = 6268
-create_directory.front.peak_rss_kib = 6048
-create_directory.worker.peak_rss_kib = 4508
-edit_file.front.peak_rss_kib = 6052
-edit_file.worker.peak_rss_kib = 4624
-list_directory.front.peak_rss_kib = 6204
-list_directory.worker.peak_rss_kib = 4780
-read_text_file.front.peak_rss_kib = 6160
-read_text_file.worker.peak_rss_kib = 4628
-search_files.front.peak_rss_kib = 6140
-search_files.worker.peak_rss_kib = 5412
-write_file.front.peak_rss_kib = 6164
-write_file.worker.peak_rss_kib = 4700
+cold_start.front.peak_rss_kib = 6324
+create_directory.front.peak_rss_kib = 6196
+create_directory.worker.peak_rss_kib = 4400
+edit_file.front.peak_rss_kib = 6132
+edit_file.worker.peak_rss_kib = 4660
+list_directory.front.peak_rss_kib = 6236
+list_directory.worker.peak_rss_kib = 4440
+read_text_file.front.peak_rss_kib = 6280
+read_text_file.worker.peak_rss_kib = 4552
+search_files.front.peak_rss_kib = 6260
+search_files.worker.peak_rss_kib = 5200
+write_file.front.peak_rss_kib = 6272
+write_file.worker.peak_rss_kib = 4452

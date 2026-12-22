@@ -87,6 +87,7 @@ fn handed(file: &GrantsFile, command: &str) -> Value {
             ])
             .register(Echo),
         file,
+        tack_plugin_telemetry::SpanLog::new(None),
     )
     .expect("a valid plugin");
     let mut stdin = NoInput(VecDeque::new());

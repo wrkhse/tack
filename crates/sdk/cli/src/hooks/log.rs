@@ -3,7 +3,6 @@
 //! Writing it is best effort: a hook never fails because its log could not
 //! be written.
 
-use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
@@ -23,19 +22,11 @@ pub struct Log {
 }
 
 impl Log {
-    /// The log of plugin `name`, from the environment `env` reads. Without
-    /// an absolute state folder or home, nothing is logged.
-    pub fn locate(name: &str, env: impl Fn(&str) -> Option<OsString>) -> Self {
-        let absolute = |key| {
-            env(key)
-                .map(PathBuf::from)
-                .filter(|path| path.is_absolute())
-        };
-        let state = absolute("XDG_STATE_HOME")
-            .or_else(|| absolute("HOME").map(|home| home.join(".local/state")));
-
+    /// The log in the plugin's state folder `state`; without one, nothing is
+    /// logged.
+    pub fn new(state: Option<PathBuf>) -> Self {
         Self {
-            path: state.map(|state| state.join(name).join("hooks.log")),
+            path: state.map(|state| state.join("hooks.log")),
         }
     }
 

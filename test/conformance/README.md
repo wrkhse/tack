@@ -3,7 +3,7 @@
 `run.mjs <harness>` installs the generated note-check plugin
 (`tack build fixtures/note-check --target mcp --out dist`) into one harness
 in a scratch HOME, plays a scripted turn against `model.mjs`, a loopback
-model, and reads note-check's `hooks.log` back. No request leaves the
+model, and reads note-check's `hooks.log` and `spans.jsonl` back. No request leaves the
 machine and no account is used.
 
 The turn writes into `protected/` (`ToolBefore` denies it), writes

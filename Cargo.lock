@@ -1536,6 +1536,7 @@ dependencies = [
  "tack_plugin",
  "tack_plugin_cli",
  "tack_plugin_grants",
+ "tack_plugin_telemetry",
  "tack_sandbox",
 ]
 
@@ -1611,6 +1612,7 @@ dependencies = [
  "tack_core",
  "tack_plugin",
  "tack_plugin_grants",
+ "tack_plugin_telemetry",
  "tokio",
 ]
 
@@ -1632,6 +1634,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "tack_plugin_telemetry"
+version = "0.1.0-rc.6"
+dependencies = [
+ "getrandom 0.4.3",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

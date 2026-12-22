@@ -29,6 +29,8 @@ cold start (`--mcp`, initialize and list the tools) and one call of each tool.
   covers the whole tree, the sandboxed worker included.
 - **worker** is the same call's worker, `filesystem --tack-worker`, run
   directly without the sandbox.
+- **bytes written** counts the plugin's span log without the digits of its
+  durations, since those change with the runner's speed.
 
 | Module            | Role                                                              |
 | ----------------- | ----------------------------------------------------------------- |

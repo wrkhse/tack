@@ -17,6 +17,7 @@ use serde_json::Value;
 use tack_core::{Content, Deny};
 use tack_plugin::{Cx, Isolation, handler, plugin, tool};
 use tack_plugin_grants::GrantsFile;
+use tack_plugin_telemetry::SpanLog;
 
 use support::{Refuse, Script};
 
@@ -46,8 +47,12 @@ fn call(isolation: impl Isolation + 'static) -> (i32, Value) {
         (key == "HOME").then(|| "/nonexistent/tack-front-test".into())
     })
     .expect("an absolute home");
-    let cli = tack_plugin_cli::cli(plugin("p").tools([tool!(greet)]).register(isolation), &file)
-        .expect("a valid plugin");
+    let cli = tack_plugin_cli::cli(
+        plugin("p").tools([tool!(greet)]).register(isolation),
+        &file,
+        SpanLog::new(None),
+    )
+    .expect("a valid plugin");
     let mut stdin = NoInput(VecDeque::new());
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
     let mut io = incur::Io {
@@ -176,8 +181,12 @@ fn say_over_mcp(text: &str) -> Value {
     })
     .expect("an absolute home");
     let worker = Script(r#"read -r request; printf '{"ok":{"text":"%s"}}\n' "${#request}""#);
-    let cli = tack_plugin_cli::cli(plugin("p").tools([tool!(say)]).register(worker), &file)
-        .expect("a valid plugin");
+    let cli = tack_plugin_cli::cli(
+        plugin("p").tools([tool!(say)]).register(worker),
+        &file,
+        SpanLog::new(None),
+    )
+    .expect("a valid plugin");
     let requests = [
         serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
             "protocolVersion": "2025-06-18", "capabilities": {},

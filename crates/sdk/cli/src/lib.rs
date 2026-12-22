@@ -8,6 +8,7 @@ mod hooks;
 mod install;
 mod manifest;
 mod skills;
+mod spans;
 #[cfg(test)]
 mod testing;
 mod worker;
@@ -21,8 +22,10 @@ use incur::Cli;
 use incur::mcp::{Discovery, Mcp};
 use tack_plugin::{BuildError, Built, Plugin};
 use tack_plugin_grants::{GrantError, GrantsFile};
+use tack_plugin_telemetry::{SpanLog, state_dir};
 
 use manifest::{Homes, HookInfo, Manifest, ToolInfo};
+use spans::Recorder;
 
 pub use hooks::{HOOK_FLAG, MAX_LOG};
 pub use worker::{MAX_MESSAGE, MAX_WORKERS, WORKER_FLAG};
@@ -31,21 +34,21 @@ pub use worker::{MAX_MESSAGE, MAX_WORKERS, WORKER_FLAG};
 /// built plugin with it, and a failed check exits 1 naming the problem.
 pub const CHECK_FLAG: &str = "--tack-check";
 
-/// The plugin as a CLI, with `grant`, `skills`, `install` and its granted
-/// tools.
+/// The plugin as a CLI, with `grant`, `logs`, `skills`, `install` and its
+/// granted tools. Each call leaves a span in `spans`.
 ///
 /// Each tool whose needs the grants in `file` meet is a command. A call
 /// checks its arguments here, then runs in a worker the plugin's isolation
 /// confines to the grants. `--mcp` serves the same tools over stdio MCP,
 /// each listed by its command name with its full schema; `grant` is not
-/// served there, so an agent cannot widen its own grants, nor are `skills`
-/// and `install`.
+/// served there, so an agent cannot widen its own grants, nor are `logs`,
+/// `skills` and `install`.
 ///
 /// # Errors
 ///
 /// `ServeError::Build` when the definition is invalid, and
 /// `ServeError::Grants` when the grants file is refused.
-pub fn cli(plugin: Plugin, file: &GrantsFile) -> Result<Cli, ServeError> {
+pub fn cli(plugin: Plugin, file: &GrantsFile, spans: SpanLog) -> Result<Cli, ServeError> {
     let mut cli = Cli::new(plugin.name())
         .mcp(Mcp::new().discovery(Discovery::Direct))
         .sync(false);
@@ -76,7 +79,8 @@ pub fn cli(plugin: Plugin, file: &GrantsFile) -> Result<Cli, ServeError> {
         hooks: HookInfo::of(&hooks),
         homes: Homes::locate(file, |key| std::env::var_os(key)),
     });
-    let forward = worker::Front::forward(isolation, &grants, &tools);
+    let recorder = Recorder::new(name, spans.clone());
+    let forward = worker::Front::forward(isolation, &grants, &tools, recorder);
 
     for (tool, info) in tools.into_iter().zip(&manifest.tools) {
         if info.granted {
@@ -86,6 +90,7 @@ pub fn cli(plugin: Plugin, file: &GrantsFile) -> Result<Cli, ServeError> {
 
     Ok(cli
         .command("grant", grant::command(file.clone()))
+        .command("logs", spans::command(spans))
         .group(skills::group(Arc::clone(&manifest)))
         .command("install", install::command(manifest)))
 }
@@ -120,7 +125,9 @@ pub fn serve(plugin: Plugin) -> Result<(), ServeError> {
 
     let file = GrantsFile::locate(plugin.name(), |key| std::env::var_os(key))?;
 
-    cli(plugin, &file)?.serve();
+    let spans = SpanLog::new(state_dir(plugin.name(), |key| std::env::var_os(key)));
+
+    cli(plugin, &file, spans)?.serve();
     Ok(())
 }
 

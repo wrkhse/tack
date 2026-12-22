@@ -181,6 +181,28 @@ fn pi_and_opencode_get_tack_verdicts() {
 }
 
 #[test]
+fn a_call_s_hooks_leave_spans_in_one_trace() {
+    let scratch = Scratch::new("spans");
+    let mut call = pre_tool_use("Write", Path::new("/w/protected/a.md"));
+    call["session_id"] = json!("s1");
+    call["tool_use_id"] = json!("toolu_1");
+    stdout(&scratch.hook(&["claude", "ToolBefore"], &call));
+    stdout(&scratch.hook(&["claude", "ToolBefore"], &call));
+
+    let kept =
+        fs::read_to_string(scratch.0.join("state/note-check/spans.jsonl")).unwrap_or_default();
+
+    let spans: Vec<Value> = kept
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    assert_eq!(spans.len(), 2, "{kept}");
+    assert_eq!(spans[0]["trace_id"], spans[1]["trace_id"], "{kept}");
+    assert_eq!(spans[0]["outcome"], "deny", "{kept}");
+    assert!(!kept.contains("protected"), "{kept}");
+}
+
+#[test]
 fn an_unknown_harness_is_refused_by_name() {
     let scratch = Scratch::new("usage");
 

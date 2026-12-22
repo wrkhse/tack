@@ -51,6 +51,7 @@ fn answer(
         seen = Some(Event {
             hook: event.hook,
             payload: event.payload.clone(),
+            call: event.call.clone(),
         });
         outcome
     });
@@ -92,6 +93,7 @@ fn claude_and_codex_tool_events_reach_their_hooks_with_tool_input_and_result() {
                     "kinds": kinds,
                     "input": { "file_path": "/a" },
                 }),
+                call: None,
             })
         );
         assert_eq!(
@@ -104,6 +106,7 @@ fn claude_and_codex_tool_events_reach_their_hooks_with_tool_input_and_result() {
                     "input": { "file_path": "/a" },
                     "result": { "success": true },
                 }),
+                call: None,
             })
         );
     }
@@ -307,6 +310,7 @@ fn a_log_line_names_the_harness_hook_tool_and_answer() {
     let event = Event {
         hook: BEFORE,
         payload: json!({ "tool": "Write", "kinds": ["write"], "input": {} }),
+        call: None,
     };
 
     assert_eq!(
@@ -334,13 +338,12 @@ fn an_event_is_read_up_to_the_message_cap_and_no_further() {
 #[test]
 fn the_log_keeps_appending_below_its_cap_and_starts_again_past_it() {
     let folder = crate::testing::Scratch::new("hook-log");
-    let log = super::log::Log::locate("fs", |key| {
-        (key == "XDG_STATE_HOME").then(|| folder.0.clone().into_os_string())
-    });
+    let log = super::log::Log::new(Some(folder.0.join("fs")));
     let path = folder.0.join("fs/hooks.log");
     let event = Event {
         hook: HookName::ToolBefore,
         payload: json!({ "tool": "Write" }),
+        call: None,
     };
     std::fs::create_dir_all(folder.0.join("fs")).expect("folder");
 
@@ -374,6 +377,7 @@ fn a_log_line_without_kinds_names_none() {
     let event = Event {
         hook: BEFORE,
         payload: json!({ "tool": "mcp_x", "kinds": [], "input": {} }),
+        call: None,
     };
 
     assert_eq!(
@@ -471,6 +475,7 @@ fn a_failing_event_hook_keeps_the_event() {
     let event = Event {
         hook: HookName::Idle,
         payload: json!({}),
+        call: None,
     };
 
     assert_eq!(
@@ -530,10 +535,77 @@ fn a_hook_runs_only_once_the_user_grants_what_it_needs() {
 }
 
 #[test]
+fn two_plugins_that_see_one_call_share_its_trace_and_keep_none_of_its_content() {
+    let folder = crate::testing::Scratch::new("trace");
+    let input = json!({
+        "hook_event_name": "PreToolUse",
+        "session_id": "s1",
+        "tool_use_id": "toolu_1",
+        "tool_name": "Write",
+        "tool_input": { "file_path": "/secret-path", "content": "secret-text" },
+    })
+    .to_string();
+    let spans = |plugin: &'static str| {
+        let log = tack_plugin_telemetry::SpanLog::new(Some(folder.0.join(plugin)));
+        let recorder = crate::spans::Recorder::new(plugin, log.clone());
+        respond(
+            Harness::Claude,
+            Some(BEFORE),
+            &input,
+            &answering(BEFORE),
+            |event| {
+                recorder
+                    .hook(Harness::Claude, event, || {
+                        Ok(Verdict::deny("no /secret-path"))
+                    })
+                    .map_err(|error| error.to_string())
+            },
+        );
+        log.last(9, |_| true).expect("spans")
+    };
+
+    let [one, two] = ["one", "two"].map(|plugin| spans(plugin).pop().expect("one span"));
+
+    assert_eq!(one.trace_id, two.trace_id);
+    assert_eq!(one.parent_id, two.parent_id);
+    assert_ne!(one.span_id, two.span_id);
+    assert_eq!(
+        (one.name.as_str(), one.tool.as_deref(), &one.outcome),
+        (
+            "ToolBefore",
+            Some("Write"),
+            &tack_plugin_telemetry::Outcome::Deny
+        )
+    );
+    let kept = std::fs::read_to_string(folder.0.join("one/spans.jsonl")).expect("log");
+    assert!(!kept.contains("secret"), "{kept}");
+}
+
+#[test]
+fn a_script_s_event_carries_its_call_s_ids() {
+    let event = |text: &str| serde_json::from_str::<Event>(text).ok();
+
+    let tool = event(
+        r#"{"hook":"ToolAfter","payload":{"tool":"read"},"call":{"session":"ses_1","id":"c1"}}"#,
+    );
+    let idle = event(r#"{"hook":"Idle","payload":{}}"#);
+
+    assert_eq!(
+        tool.and_then(|event| event.call),
+        Some(super::Call {
+            session: "ses_1".to_owned(),
+            id: "c1".to_owned(),
+        })
+    );
+    assert_eq!(idle.map(|event| event.call), Some(None));
+}
+
+#[test]
 fn a_skipped_hook_is_logged_with_what_it_needs() {
     let event = Event {
         hook: HookName::ToolAfter,
         payload: json!({ "tool": "read" }),
+        call: None,
     };
 
     assert_eq!(

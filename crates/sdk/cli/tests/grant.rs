@@ -49,8 +49,12 @@ impl Home {
 
     /// Runs `p <args> --json`; returns its code and output.
     fn run(&self, args: &[&str]) -> (i32, String) {
-        let cli = tack_plugin_cli::cli(plugin("p").register(support::Refuse), &self.file())
-            .expect("a valid plugin");
+        let cli = tack_plugin_cli::cli(
+            plugin("p").register(support::Refuse),
+            &self.file(),
+            tack_plugin_telemetry::SpanLog::new(None),
+        )
+        .expect("a valid plugin");
         let mut command_line: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
         command_line.push("--json".to_owned());
         let mut stdin = NoInput(VecDeque::new());

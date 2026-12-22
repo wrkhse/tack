@@ -20,10 +20,12 @@ use serde_json::Value;
 use tack_core::{Grants, HookName, Need, ToolKind, Verdict};
 use tack_plugin::{Built, Plugin};
 use tack_plugin_grants::GrantsFile;
+use tack_plugin_telemetry::{SpanLog, state_dir};
 
 use crate::ServeError;
 use crate::install::Harness;
 use crate::manifest::HookInfo;
+use crate::spans::Recorder;
 use crate::worker::{Front, MAX_MESSAGE};
 
 pub use command::event_names;
@@ -37,6 +39,16 @@ pub const HOOK_FLAG: &str = "--tack-hook";
 pub struct Event {
     pub hook: HookName,
     pub payload: Value,
+    /// The tool call it is about, when the harness names one.
+    #[serde(default)]
+    pub call: Option<Call>,
+}
+
+/// A tool call, by the ids its harness gave it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Call {
+    pub session: String,
+    pub id: String,
 }
 
 /// Runs the hook the event on standard input names, for `harness`. Claude
@@ -72,7 +84,9 @@ pub fn serve(
     let grants = file.load()?;
     let front = Front::new(isolation, &grants, &tools, &hooks);
     let answered = HookInfo::of(&hooks);
-    let log = Log::locate(name, |key| std::env::var_os(key));
+    let state = state_dir(name, |key| std::env::var_os(key));
+    let recorder = Recorder::new(name, SpanLog::new(state.clone()));
+    let log = Log::new(state);
 
     let input = read(io::stdin().lock()).map_err(|error| failed(&error))?;
     let answer = respond(harness, hook, &input, &answered, |event| {
@@ -81,7 +95,9 @@ pub fn serve(
             log.skipped(harness, event, &ungranted);
             return Ok(Verdict::allow());
         }
-        let outcome = run(&front, event);
+        let outcome = recorder
+            .hook(harness, event, || run(&front, event))
+            .map_err(|error| error.to_string());
         log.record(harness, event, &outcome);
         outcome
     });
@@ -229,15 +245,13 @@ fn ungranted(hooks: &[tack_plugin::HookHandler], grants: &Grants, hook: HookName
         .collect()
 }
 
-fn run(front: &Front, event: &Event) -> Outcome {
+fn run(front: &Front, event: &Event) -> Result<Verdict, incur::Error> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| incur::Error::new("hook_failed", format!("hook_failed {error}")))?;
 
-    runtime
-        .block_on(front.hook(event.hook, event.payload.clone()))
-        .map_err(|error| error.to_string())
+    runtime.block_on(front.hook(event.hook, event.payload.clone()))
 }
 
 fn read(input: impl BufRead) -> io::Result<String> {
