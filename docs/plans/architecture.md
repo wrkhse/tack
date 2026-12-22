@@ -783,6 +783,101 @@ follow from distance:
 - **Project files.** A remote daemon has no project layer: it cannot read
   `.chauffeur/` in the user's checkout.
 
+## Workspaces
+
+Agents work in a workspace by default: a mounted, writable copy of the project
+on a branch of its own, served by
+[LayerFS](https://github.com/Ephemeral-AI-Lab/layerfs). Whatever writes a file,
+a tool, `sed`, Python or a kernel, the workspace holds the change, so tack
+knows what each call wrote without guessing from the tool's name.
+
+`workspaces` is a plugin that comes with tack. Its daemon is the only process
+that talks to LayerFS, and every other plugin sees workspaces through hooks.
+`<plugin> install <harness>` installs it too; `--no-workspaces` leaves it out.
+
+```bash
+# Mounts a workspace of this project and starts the harness in it.
+workspaces open opencode
+# What each call changed.
+workspaces changes
+# Puts back the files as they were before a call.
+workspaces undo <call>
+# Merges the workspace into a git branch of the real checkout.
+workspaces land --branch fix-titles
+```
+
+```mermaid
+sequenceDiagram
+    participant H as Harness<br/>in the workspace
+    participant W as workspaces daemon
+    participant P as another plugin
+    H->>H: shell "sed -i … notes.md"
+    H->>W: call ends
+    W->>W: commit, list changed files
+    W->>P: ToolAfter, changed notes.md
+    P-->>H: verdict
+```
+
+`ToolAfter` carries the changed files. They are absent, not empty, when the
+session has no workspace, so a plugin works in both.
+
+```rust
+if let Some(changes) = call.changes() {
+    for change in changes {
+        // The path in the project, and added, modified or removed.
+        check(change.path(), change.kind())?;
+    }
+}
+```
+
+| Concern           | Rule                                                                  |
+| ----------------- | --------------------------------------------------------------------- |
+| When it commits   | after every call, before `ToolAfter` handlers run                     |
+| Overlapping calls | calls that overlap in one workspace share their changes, marked so    |
+| Subagents         | each gets its own workspace, forked from its parent's                 |
+| Merging           | by line; a conflict is refused, names its files and changes nothing   |
+| Landing           | writes a git branch; never the user's checked-out files               |
+| Build output      | files git ignores stay out of the changes and out of what lands       |
+| Grants and trust  | name the project's real folder and hold in each of its workspaces     |
+| Reads             | not recorded                                                          |
+| Mount fails       | `open` stops with `workspace_unavailable`; it never uses the checkout |
+
+`tack-workspaces` links `layerfs-api` from a Cargo workspace of its own,
+because LayerFS pins exact versions that clash with tack's. LayerFS's own
+daemon runs beside it.
+
+### LayerFS checks
+
+Run on macOS with a debug build of LayerFS 2.0.0 at `0530e7a`, its host mode
+and tack's own 244 tracked files.
+
+| Check                                          | Result                                              |
+| ---------------------------------------------- | --------------------------------------------------- |
+| project in and out, untouched                  | no git diff                                         |
+| two OpenCode agents edit `README.md` at once   | merged by line, committed to a git branch           |
+| both change one line; a stale branch publishes | both refused                                        |
+| commit after each of 20 calls                  | 35 ms median, 40 ms at most                         |
+| `cargo check -p tack_core`, one run each       | 9 s in the workspace, 3 s in a folder               |
+| daemon killed, committed work                  | all 20 commits kept                                 |
+| daemon killed, uncommitted work                | all 1909 files lost, each confirmed by `fsync`      |
+| mount again after a kill                       | works once; the second time `umount` hangs for good |
+
+### Known risks
+
+- **Lost work.** A daemon crash loses what is written since the last commit,
+  so a long call risks everything it writes. LayerFS claims no guarantee
+  against power loss.
+- **Stuck mounts.** On macOS a dead mount can hang until the computer restarts,
+  and it stops new mounts in that LayerFS store.
+- **Shared failure.** One LayerFS daemon serves every workspace in a store, so
+  each project gets its own store.
+- **Slower builds.** Build output goes to a folder outside the mount where the
+  build tool allows it.
+
+The slice is done when a test kills the daemon during a call 20 times on macOS
+and on Linux, and each time committed work is intact, the workspace mounts
+again and no mount is left behind.
+
 ## Telemetry
 
 Every call is traced. The frame carries a W3C `traceparent`, so one trace
@@ -1620,6 +1715,9 @@ slices of their own.
 | [S10: Chauffeur, rebuilt with full parity](https://github.com/wrkhse/tack/issues/197)     | Chauffeur, with bench                        | Planned     |
 | [S11: transports, remote, js, python, signing](https://github.com/wrkhse/tack/issues/189) |                                              | Held        |
 
+Workspaces are a slice of their own, proposed after S4, whose daemons they
+need, and before S10, whose bench forks each trial from one commit.
+
 S2 also takes out the code the native plugins replace: `adapters/`,
 `crates/hook`, `crates/protocol`, `crates/sdk-old`, `crates/luau` (S6
 builds Luau again as an extension), `fixtures/safe-push` and `tack build`'s
@@ -1663,6 +1761,7 @@ conformance jobs then test the native plugins `install` writes.
 | Refused file access | the OS refuses; `cx.fs()` returns the named deny `fs_denied`     |
 | Worker network      | `nono`'s `proxy_only(port)`, to the egress proxy                 |
 | Sandbox             | `nono` behind `Launcher`, in its own binary                      |
+| Workspaces          | on by default, through LayerFS, in the `workspaces` plugin       |
 | Extensions          | one `Extension` trait; modules inside sdk, extensions outside    |
 | CLI framework       | incur, inside `sdk`; dependency approved                         |
 | MCP                 | a connection from S1; every tool listed by name                  |
@@ -1671,6 +1770,14 @@ conformance jobs then test the native plugins `install` writes.
 
 ## Open questions
 
+- Whether a workspace holds `.git`, so an agent can run git in it, or only the
+  project's files.
+- Which files git ignores a workspace needs, such as `.env` and installed
+  dependencies, and who chooses them.
+- How a harness that is already running moves into a workspace.
+- Whether a `ToolAfter` deny undoes the call's changes.
+- LayerFS as a production dependency from GitHub, which `deny.toml` must allow,
+  and whether stuck mounts are fixed upstream or in a fork.
 - Whether `ui` components are XML-style tags, needing a small parser over
   MiniJinja, or Jinja calls only.
 - MiniJinja as a production dependency of `ui`.
