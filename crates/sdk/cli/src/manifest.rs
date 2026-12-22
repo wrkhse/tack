@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 use serde_json::Value;
-use tack_plugin::{HookHandler, HookName, Tool};
+use tack_plugin::{HookHandler, HookName, Tool, ToolKind};
 use tack_plugin_grants::GrantsFile;
 
 /// The plugin as agents see it.
@@ -62,6 +62,8 @@ pub struct HookInfo {
     pub hook: HookName,
     /// The harness does not wait for it.
     pub observe: bool,
+    /// The kinds of tool that reach it, or `None` for every tool.
+    pub only: Option<Vec<ToolKind>>,
 }
 
 impl HookInfo {
@@ -72,6 +74,7 @@ impl HookInfo {
             .map(|handler| Self {
                 hook: handler.hook(),
                 observe: handler.observed(),
+                only: handler.kinds().map(<[ToolKind]>::to_vec),
             })
             .collect()
     }
