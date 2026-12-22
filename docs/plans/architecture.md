@@ -865,7 +865,7 @@ and tack's own 244 tracked files.
 | daemon killed, committed work                  | all 20 commits kept                                 |
 | daemon killed, uncommitted work                | all 1909 files lost, each confirmed by `fsync`      |
 | mount again after a kill                       | 33 of 34 within 8 s; once `umount` hung for minutes |
-| daemon killed 20 times, a commit each second   | loses the last 0.6 to 3 s of writes; no commit lost |
+| daemon killed 20 times, a commit each second   | loses the last 0.6 to 3 s of writes                 |
 
 ### Known risks
 
