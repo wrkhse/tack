@@ -9,7 +9,7 @@ use incur::schema::Type;
 use incur::{Command, Context, Schema};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use tack_core::{Content, Deny, Need};
 
 use crate::Cx;
@@ -18,10 +18,14 @@ use crate::limit::{self, DEFAULT_LIMIT};
 /// A boxed future that can move between threads.
 pub type Pending<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
-/// Sends one call, the tool's name and its arguments as JSON, to where the
-/// tool's code runs, and returns its result.
+/// The `_meta` of the MCP request a call came in, which none has from the
+/// command line.
+pub type Meta = Option<Arc<Map<String, Value>>>;
+
+/// Sends one call, the tool's name, its arguments as JSON and its request's
+/// `_meta`, to where the tool's code runs, and returns its result.
 pub type Forward =
-    Arc<dyn Fn(&'static str, Value) -> Pending<Result<Content, incur::Error>> + Send + Sync>;
+    Arc<dyn Fn(&'static str, Value, Meta) -> Pending<Result<Content, incur::Error>> + Send + Sync>;
 
 type Handler = Box<dyn Fn(Value, Cx) -> Pending<Result<Content, CallError>> + Send + Sync>;
 
@@ -57,7 +61,7 @@ impl Tool {
         });
         let front: Front = Box::new(move |forward| {
             Command::new().run(move |c: Context<(), Raw<A>>| {
-                let call = forward(name, c.options.value);
+                let call = forward(name, c.options.value, c.meta);
                 async move { call.await.map(|content| content.as_text().to_owned()) }
             })
         });

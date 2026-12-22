@@ -28,6 +28,9 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+# 0.11.0 and one commit: a command reads the `_meta` of its MCP call. Back to
+# crates.io once a release has it.
+incur = { git = "https://github.com/wrkhse/incur.git", rev = "bfab2e93f7c3203db61925edc6b06d293f4e61c0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = [

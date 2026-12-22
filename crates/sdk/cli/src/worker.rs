@@ -21,6 +21,7 @@ use tokio::process::{Child, Command};
 use tokio::runtime::Runtime;
 use tokio::sync::Semaphore;
 
+use crate::origin::{CLAUDE_SESSION, Origin};
 use crate::spans::Recorder;
 
 /// The argument that starts the plugin binary as a worker.
@@ -92,10 +93,16 @@ impl Front {
     ) -> Forward {
         let front = Arc::new(Self::new(isolation, grants, tools, &[]));
 
-        Arc::new(move |tool, args| {
+        Arc::new(move |tool, args, meta| {
             let front = Arc::clone(&front);
             let recorder = recorder.clone();
-            Box::pin(async move { recorder.tool(tool, front.call(tool, args)).await })
+            let origin =
+                meta.and_then(|meta| Origin::of(&meta, std::env::var(CLAUDE_SESSION).ok()));
+            Box::pin(async move {
+                recorder
+                    .tool(tool, origin.as_ref(), front.call(tool, args))
+                    .await
+            })
         })
     }
 

@@ -7,8 +7,9 @@ use serde_json::Value;
 use tack_core::{Content, Verdict};
 use tack_plugin_telemetry::{Kind, Outcome, Running, Span, SpanLog, Trace, What};
 
-use crate::hooks::Event;
+use crate::hooks::{Call, Event};
 use crate::install::Harness;
+use crate::origin::Origin;
 
 /// How many spans `logs` lists when not told.
 const DEFAULT_ROWS: usize = 50;
@@ -28,19 +29,21 @@ impl Recorder {
         Self { plugin, log }
     }
 
-    /// Runs `call`, a call of the plugin's tool `tool`, and keeps its span.
+    /// Runs `call`, a call of the plugin's tool `tool`, and keeps its span,
+    /// in the trace of the harness's call it came from.
     pub async fn tool(
         &self,
         tool: &str,
+        origin: Option<&Origin>,
         call: impl Future<Output = Result<Content, incur::Error>>,
     ) -> Result<Content, incur::Error> {
         let running = Running::start(
-            None,
+            origin.map(|origin| trace(origin.harness, &origin.call)),
             What {
                 plugin: self.plugin,
                 kind: Kind::Tool,
                 name: tool,
-                harness: None,
+                harness: origin.map(|origin| origin.harness.as_str()),
                 tool: None,
             },
         );
@@ -60,12 +63,8 @@ impl Recorder {
         event: &Event,
         answer: impl FnOnce() -> Result<Verdict, incur::Error>,
     ) -> Result<Verdict, incur::Error> {
-        let trace = event
-            .call
-            .as_ref()
-            .map(|call| Trace::of_call(harness.as_str(), &call.session, &call.id));
         let running = Running::start(
-            trace,
+            event.call.as_ref().map(|call| trace(harness, call)),
             What {
                 plugin: self.plugin,
                 kind: Kind::Hook,
@@ -89,6 +88,10 @@ impl Recorder {
             self.log.append(&running.finish(outcome()));
         }
     }
+}
+
+fn trace(harness: Harness, call: &Call) -> Trace {
+    Trace::of_call(harness.as_str(), &call.session, &call.id)
 }
 
 /// The arguments of `logs`.

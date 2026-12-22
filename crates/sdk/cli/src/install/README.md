@@ -44,7 +44,11 @@ filesystem install opencode --remove
 - The tools are listed from `<plugin> --mcp` when the harness loads the
   script, so a `grant` shows in the next session without a new `install`.
 - Codex starts MCP servers with a reduced environment; the bundled server
-  passes on `HOME` and `XDG_CONFIG_HOME` so it reads the same grants.
+  passes on `HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME`, so it reads the
+  same grants and keeps its spans in the same log.
+- A tool call joins the harness's trace by the ids in its request's `_meta`:
+  `tack/call` from the scripts, Claude Code's and Codex's own keys from them.
+  `../origin.rs` reads them.
 - Hooks: Claude Code's plugin manifest and Codex's bundled `hooks/hooks.json`
   run `<plugin> --tack-hook claude|codex` as a command hook for each event a
   hook of the plugin answers; `OpenCode` and Pi's scripts run
