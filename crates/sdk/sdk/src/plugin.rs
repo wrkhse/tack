@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::fmt;
 
 use tack_core::{HookName, Isolation};
+use tack_plugin_telemetry::Sink;
 
 use crate::{HookHandler, Tool};
 
@@ -14,6 +15,7 @@ pub const fn plugin(name: &'static str) -> Plugin {
         description: None,
         tools: Vec::new(),
         hooks: Vec::new(),
+        sinks: Vec::new(),
         isolation: None,
     }
 }
@@ -26,6 +28,7 @@ pub struct Plugin {
     description: Option<&'static str>,
     tools: Vec<Tool>,
     hooks: Vec<HookHandler>,
+    sinks: Vec<Box<dyn Sink>>,
     isolation: Option<Box<dyn Isolation>>,
 }
 
@@ -56,6 +59,14 @@ impl Plugin {
     #[must_use]
     pub fn hooks(mut self, hooks: impl IntoIterator<Item = HookHandler>) -> Self {
         self.hooks.extend(hooks);
+        self
+    }
+
+    /// Sends the plugin's spans to `sinks` beside its log, until its user
+    /// chooses others: `.telemetry([file("~/traces.jsonl")])`.
+    #[must_use]
+    pub fn telemetry(mut self, sinks: impl IntoIterator<Item = Box<dyn Sink>>) -> Self {
+        self.sinks.extend(sinks);
         self
     }
 
@@ -104,6 +115,7 @@ impl Plugin {
         Ok(Built {
             tools: self.tools,
             hooks: self.hooks,
+            sinks: self.sinks,
             isolation,
         })
     }
@@ -134,6 +146,8 @@ pub struct Built {
     pub tools: Vec<Tool>,
     /// The hook handlers, each answering a distinct hook.
     pub hooks: Vec<HookHandler>,
+    /// Where its spans go beside its log.
+    pub sinks: Vec<Box<dyn Sink>>,
     /// Where the tools' and hooks' code runs.
     pub isolation: Box<dyn Isolation>,
 }

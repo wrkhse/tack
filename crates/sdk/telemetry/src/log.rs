@@ -41,6 +41,11 @@ impl SpanLog {
         Self { folder }
     }
 
+    /// The folder it is in, if spans are kept.
+    pub(crate) fn folder(&self) -> Option<&Path> {
+        self.folder.as_deref()
+    }
+
     /// Appends `span` as one line, in one write.
     pub fn append(&self, span: &Span) {
         if let Some(folder) = &self.folder {
@@ -121,39 +126,8 @@ mod tests {
     use std::path::PathBuf;
 
     use super::{MAX_SPANS, SpanLog, state_dir};
-    use crate::{Kind, Outcome, Running, Span, What};
-
-    struct Scratch(PathBuf);
-
-    impl Scratch {
-        fn new(name: &str) -> Self {
-            let id = crate::Id::random::<8>().expect("randomness");
-            Self(std::env::temp_dir().join(format!("tack-spans-{name}-{id}")))
-        }
-
-        fn log(&self) -> SpanLog {
-            SpanLog::new(Some(self.0.clone()))
-        }
-    }
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
-    fn span(name: &str) -> Span {
-        let what = What {
-            plugin: "p",
-            kind: Kind::Tool,
-            name,
-            harness: None,
-            tool: None,
-        };
-        Running::start(None, what)
-            .expect("randomness")
-            .finish(Outcome::Ok)
-    }
+    use crate::Span;
+    use crate::testing::{Scratch, span};
 
     fn names(spans: &[Span]) -> Vec<&str> {
         spans.iter().map(|span| span.name.as_str()).collect()

@@ -1597,6 +1597,7 @@ dependencies = [
  "serde_json",
  "tack_core",
  "tack_plugin_macros",
+ "tack_plugin_telemetry",
  "tokio",
 ]
 
@@ -1644,6 +1645,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "toml",
 ]
 
 [[package]]

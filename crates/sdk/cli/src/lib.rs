@@ -10,6 +10,7 @@ mod manifest;
 mod origin;
 mod skills;
 mod spans;
+mod telemetry;
 #[cfg(test)]
 mod testing;
 mod worker;
@@ -23,27 +24,29 @@ use incur::Cli;
 use incur::mcp::{Discovery, Mcp};
 use tack_plugin::{BuildError, Built, Plugin};
 use tack_plugin_grants::{GrantError, GrantsFile};
-use tack_plugin_telemetry::{SpanLog, state_dir};
+use tack_plugin_telemetry::{Sinks, SpanLog, state_dir};
 
 use manifest::{Homes, HookInfo, Manifest, ToolInfo};
 use spans::Recorder;
+use telemetry::Outlet;
 
 pub use hooks::{HOOK_FLAG, MAX_LOG};
+pub use telemetry::EXPORT_FLAG;
 pub use worker::{MAX_MESSAGE, MAX_WORKERS, WORKER_FLAG};
 
 /// The argument that only checks the definition: `tack build` runs the
 /// built plugin with it, and a failed check exits 1 naming the problem.
 pub const CHECK_FLAG: &str = "--tack-check";
 
-/// The plugin as a CLI, with `grant`, `logs`, `skills`, `install` and its
-/// granted tools. Each call leaves a span in `spans`.
+/// The plugin as a CLI, with `grant`, `logs`, `telemetry`, `skills`,
+/// `install` and its granted tools. Each call leaves a span in `spans`.
 ///
 /// Each tool whose needs the grants in `file` meet is a command. A call
 /// checks its arguments here, then runs in a worker the plugin's isolation
 /// confines to the grants. `--mcp` serves the same tools over stdio MCP,
 /// each listed by its command name with its full schema; `grant` is not
 /// served there, so an agent cannot widen its own grants, nor are `logs`,
-/// `skills` and `install`.
+/// `telemetry`, `skills` and `install`.
 ///
 /// # Errors
 ///
@@ -66,6 +69,7 @@ pub fn cli(plugin: Plugin, file: &GrantsFile, spans: SpanLog) -> Result<Cli, Ser
     let Built {
         tools,
         hooks,
+        sinks,
         isolation,
     } = plugin.build()?;
     let grants = file.load()?;
@@ -80,7 +84,8 @@ pub fn cli(plugin: Plugin, file: &GrantsFile, spans: SpanLog) -> Result<Cli, Ser
         hooks: HookInfo::of(&hooks),
         homes: Homes::locate(file, |key| std::env::var_os(key)),
     });
-    let recorder = Recorder::new(name, spans.clone());
+    let outlet = Outlet::new(spans.clone(), Sinks::new(sinks, file.folder().to_owned()));
+    let recorder = Recorder::new(name, outlet.clone());
     let forward = worker::Front::forward(isolation, &grants, &tools, recorder);
 
     for (tool, info) in tools.into_iter().zip(&manifest.tools) {
@@ -92,6 +97,7 @@ pub fn cli(plugin: Plugin, file: &GrantsFile, spans: SpanLog) -> Result<Cli, Ser
     Ok(cli
         .command("grant", grant::command(file.clone()))
         .command("logs", spans::command(spans))
+        .command("telemetry", telemetry::command(outlet))
         .group(skills::group(Arc::clone(&manifest)))
         .command("install", install::command(manifest)))
 }
@@ -143,11 +149,13 @@ fn check(plugin: Plugin) -> Result<(), ServeError> {
     Ok(())
 }
 
-/// A run of the plugin binary that only tack starts: a worker, or a hook.
+/// A run of the plugin binary that only tack starts: a worker, a hook, or an
+/// export of its spans.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Internal {
     Worker,
     Hook,
+    Export,
 }
 
 impl Internal {
@@ -155,6 +163,7 @@ impl Internal {
         match first?.to_str()? {
             WORKER_FLAG => Some(Self::Worker),
             HOOK_FLAG => Some(Self::Hook),
+            EXPORT_FLAG => Some(Self::Export),
             _ => None,
         }
     }
@@ -175,8 +184,25 @@ impl Internal {
                 let (harness, hook) = (args.next(), args.next());
                 hooks::serve(plugin, harness.as_deref(), hook.as_deref())
             }
+            Self::Export => export(plugin),
         }
     }
+}
+
+/// Sends the plugin's logged spans to its sinks. The grants are read for the
+/// checks of their folder, which holds the user's choice of sinks too.
+fn export(plugin: Plugin) -> Result<(), ServeError> {
+    let name = plugin.name();
+    let file = GrantsFile::locate(name, |key| std::env::var_os(key))?;
+    file.load()?;
+    let log = SpanLog::new(state_dir(name, |key| std::env::var_os(key)));
+    let sinks = Sinks::new(plugin.build()?.sinks, file.folder().to_owned());
+    Outlet::new(log, sinks)
+        .export()
+        .map_err(|error| ServeError::Failed {
+            code: "export_failed",
+            reason: error.to_string(),
+        })
 }
 
 /// Why a plugin could not be served.
@@ -225,7 +251,7 @@ impl std::error::Error for ServeError {}
 
 #[cfg(test)]
 mod tests {
-    use super::{HOOK_FLAG, Internal, WORKER_FLAG};
+    use super::{EXPORT_FLAG, HOOK_FLAG, Internal, WORKER_FLAG};
 
     #[test]
     fn only_tack_s_own_flags_start_a_worker_or_a_hook() {
@@ -233,6 +259,7 @@ mod tests {
 
         assert_eq!(parse(WORKER_FLAG), Some(Internal::Worker));
         assert_eq!(parse(HOOK_FLAG), Some(Internal::Hook));
+        assert_eq!(parse(EXPORT_FLAG), Some(Internal::Export));
         assert_eq!(parse("--mcp"), None);
         assert_eq!(Internal::parse(None), None);
     }

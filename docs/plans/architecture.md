@@ -903,8 +903,8 @@ A span records what ran: its hook or tool, timing, verdict, plugin and trace
 ids. It holds no message, payload or file content unless the plugin adds it
 with `cx.span(name).content(…)`, so a remote sink receives no transcripts.
 
-A plugin chooses where its spans and logs go with `.telemetry`. With none
-chosen, they go to the plugin's log file, read with `logs`.
+Every span goes to the plugin's log file, read with `logs`. A plugin sends its
+spans on to other sinks with `.telemetry`.
 
 ```rust
 use tack::telemetry::{otlp, sqlite};
@@ -917,8 +917,6 @@ plugin("sourcefed").telemetry([
 
 ```rust
 plugin("sourcefed").telemetry([
-    // The plugin's log file; the default.
-    log(),
     // JSON lines, one span or log record each.
     file("~/traces.jsonl"),
     // One table for spans and one for logs.
@@ -932,6 +930,12 @@ plugin("sourcefed").telemetry([
 ])
 ```
 
+Sinks are fed from the log by a short process of their own, so no call waits
+for a sink. It starts after a call, waits a second to gather a burst, and sends
+each sink what it has not had, in batches. A sink that fails gets the same
+spans after the plugin's next call, until the log rotates, and `telemetry`
+shows why it failed.
+
 The user can replace the plugin's choice from its CLI, and the choice lands in
 `telemetry.toml` in the plugin's home, the second reserved name beside
 `grants.toml`.
@@ -939,6 +943,10 @@ The user can replace the plugin's choice from its CLI, and the choice lands in
 ```bash
 sourcefed telemetry --otlp https://otlp.grafana.net/otlp
 sourcefed telemetry --sqlite ~/traces.db --remove
+# Only the log.
+sourcefed telemetry --off
+# The plugin's own choice again.
+sourcefed telemetry --remove
 ```
 
 Sinks run in the plugin's tack code, outside the sandbox, so a span's

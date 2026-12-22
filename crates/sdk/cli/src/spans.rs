@@ -10,6 +10,7 @@ use tack_plugin_telemetry::{Kind, Outcome, Running, Span, SpanLog, Trace, What};
 use crate::hooks::{Call, Event};
 use crate::install::Harness;
 use crate::origin::Origin;
+use crate::telemetry::Outlet;
 
 /// How many spans `logs` lists when not told.
 const DEFAULT_ROWS: usize = 50;
@@ -18,15 +19,15 @@ const DEFAULT_ROWS: usize = 50;
 const MAX_ROWS: usize = 1000;
 
 /// Keeps one plugin's spans.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Recorder {
     plugin: &'static str,
-    log: SpanLog,
+    outlet: Outlet,
 }
 
 impl Recorder {
-    pub const fn new(plugin: &'static str, log: SpanLog) -> Self {
-        Self { plugin, log }
+    pub const fn new(plugin: &'static str, outlet: Outlet) -> Self {
+        Self { plugin, outlet }
     }
 
     /// Runs `call`, a call of the plugin's tool `tool`, and keeps its span,
@@ -85,7 +86,7 @@ impl Recorder {
 
     fn keep(&self, running: Option<Running>, outcome: impl FnOnce() -> Outcome) {
         if let Some(running) = running {
-            self.log.append(&running.finish(outcome()));
+            self.outlet.keep(&running.finish(outcome()));
         }
     }
 }

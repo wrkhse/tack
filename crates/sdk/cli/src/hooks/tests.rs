@@ -547,7 +547,13 @@ fn two_plugins_that_see_one_call_share_its_trace_and_keep_none_of_its_content() 
     .to_string();
     let spans = |plugin: &'static str| {
         let log = tack_plugin_telemetry::SpanLog::new(Some(folder.0.join(plugin)));
-        let recorder = crate::spans::Recorder::new(plugin, log.clone());
+        let recorder = crate::spans::Recorder::new(
+            plugin,
+            crate::telemetry::Outlet::new(
+                log.clone(),
+                tack_plugin_telemetry::Sinks::new(Vec::new(), folder.0.clone()),
+            ),
+        );
         respond(
             Harness::Claude,
             Some(BEFORE),

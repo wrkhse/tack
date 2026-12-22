@@ -13,6 +13,11 @@ pub use tack_plugin_cli::{CHECK_FLAG, HOOK_FLAG, ServeError, cli, serve};
 pub use tack_plugin_grants::{GrantError, Grants, GrantsFile};
 pub use tack_plugin_telemetry::SpanLog;
 
+/// Where a plugin's spans go: `.telemetry([file("~/traces.jsonl")])`.
+pub mod telemetry {
+    pub use tack_plugin_telemetry::{Id, Kind, Outcome, Sink, SinkError, Span, file};
+}
+
 /// The sandbox each call runs in: `.register(sandbox())`.
 #[cfg(feature = "sandbox")]
 pub mod sandbox {
