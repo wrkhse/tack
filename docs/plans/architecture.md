@@ -832,7 +832,7 @@ if let Some(changes) = call.changes() {
 
 | Concern           | Rule                                                                     |
 | ----------------- | ------------------------------------------------------------------------ |
-| When it commits   | after every call, before `ToolAfter` handlers run                        |
+| When it commits   | each second during a call, and after it, before `ToolAfter` handlers run |
 | Overlapping calls | calls that overlap in one workspace share their changes, marked so       |
 | Subagents         | each gets its own workspace, forked from its parent's                    |
 | Merging           | by line; a conflict is refused, names its files and changes nothing      |
@@ -864,15 +864,19 @@ and tack's own 244 tracked files.
 | `cargo check -p tack_core`, one run each       | 9 s in the workspace, 3 s in a folder               |
 | daemon killed, committed work                  | all 20 commits kept                                 |
 | daemon killed, uncommitted work                | all 1909 files lost, each confirmed by `fsync`      |
-| mount again after a kill                       | works once; the second time `umount` hangs for good |
+| mount again after a kill                       | 33 of 34 within 8 s; once `umount` hung for minutes |
+| daemon killed 20 times, a commit each second   | loses the last 0.6 to 3 s of writes; no commit lost |
 
 ### Known risks
 
-- **Lost work.** A daemon crash loses what is written since the last commit,
-  so a long call risks everything it writes. LayerFS claims no guarantee
-  against power loss.
-- **Stuck mounts.** On macOS a dead mount can hang until the computer restarts,
-  and it stops new mounts in that LayerFS store.
+- **Lost work.** LayerFS keeps uncommitted files in a store it discards after a
+  crash, by design, so a crash loses what is written since the last commit. It
+  claims no guarantee against power loss.
+- **Half-written files.** A commit made during a call can hold a file the call
+  is still writing. Only the commit after the call feeds `ToolAfter`.
+- **Stuck mounts.** On macOS a dead mount can hang for minutes before it clears
+  by itself, and it stops new mounts in that LayerFS store meanwhile. Its cause
+  is unknown.
 - **Shared failure.** One LayerFS daemon serves every workspace in a store, so
   each project gets its own store.
 - **Secrets in history.** An ignored `.env` is copied in, so LayerFS's store
