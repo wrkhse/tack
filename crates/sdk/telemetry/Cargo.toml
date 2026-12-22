@@ -13,6 +13,8 @@ serde.workspace = true
 serde_json.workspace = true
 # Plugins that see one harness call derive its trace id from the call's id.
 sha2 = { version = "0.10", default-features = false }
+# The user's choice of sinks, `telemetry.toml`.
+toml = "1.2.3"
 
 [lints]
 workspace = true

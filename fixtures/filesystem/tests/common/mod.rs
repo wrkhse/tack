@@ -48,7 +48,8 @@ impl Scratch {
         let mut command = Command::new(binary);
         command
             .env("HOME", self.home())
-            .env_remove("XDG_CONFIG_HOME");
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("XDG_STATE_HOME");
         command
     }
 

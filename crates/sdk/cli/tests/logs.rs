@@ -15,9 +15,9 @@ use incur::Schema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tack_core::{Content, Deny};
-use tack_plugin::{Cx, handler, plugin, tool};
+use tack_plugin::{Cx, Plugin, handler, plugin, tool};
 use tack_plugin_grants::GrantsFile;
-use tack_plugin_telemetry::{SpanLog, Trace};
+use tack_plugin_telemetry::{SpanLog, Trace, file};
 
 use support::Script;
 
@@ -59,16 +59,17 @@ impl State {
 
     /// As `run`, with `lines` on standard input.
     fn serve(&self, script: &'static str, args: &[&str], lines: &[Value]) -> Value {
+        let p = plugin("p").tools([tool!(say)]).register(Script(script));
+        self.serve_plugin(p, args, lines)
+    }
+
+    fn serve_plugin(&self, plugin: Plugin, args: &[&str], lines: &[Value]) -> Value {
         let file = GrantsFile::locate("p", |key| {
             (key == "HOME").then(|| "/nonexistent/tack-logs-test".into())
         })
         .expect("an absolute home");
-        let cli = tack_plugin_cli::cli(
-            plugin("p").tools([tool!(say)]).register(Script(script)),
-            &file,
-            SpanLog::new(Some(self.0.clone())),
-        )
-        .expect("a valid plugin");
+        let cli = tack_plugin_cli::cli(plugin, &file, SpanLog::new(Some(self.0.clone())))
+            .expect("a valid plugin");
         let mut line: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
         line.push("--json".to_owned());
         let mut stdin = Lines(lines.iter().map(Value::to_string).collect());
@@ -89,6 +90,22 @@ impl Drop for State {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+#[test]
+fn telemetry_lists_the_sinks_the_plugin_chose() {
+    let state = State::new("sinks");
+    let p = || {
+        plugin("p")
+            .tools([tool!(say)])
+            .register(Script(REPLIES))
+            .telemetry([file("/own.jsonl")])
+    };
+
+    assert_eq!(
+        state.serve_plugin(p(), &["telemetry"], &[]),
+        json!([{"sink": "file /own.jsonl", "chosen_by": "plugin", "state": "ok"}])
+    );
 }
 
 const REPLIES: &str = r#"read request; printf '{"ok":{"text":"secret-result"}}\n'"#;
