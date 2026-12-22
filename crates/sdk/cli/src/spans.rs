@@ -131,13 +131,7 @@ impl From<Span> for Row {
             ran: span.name,
             harness: span.harness,
             tool: span.tool,
-            outcome: match span.outcome {
-                Outcome::Ok => "ok".to_owned(),
-                Outcome::Allow => "allow".to_owned(),
-                Outcome::Deny => "deny".to_owned(),
-                Outcome::Rewrite => "rewrite".to_owned(),
-                Outcome::Failed(code) => code,
-            },
+            outcome: span.outcome.as_str().to_owned(),
             ms: span.duration_us / 1000,
             trace: span.trace_id.to_string(),
         }

@@ -4,11 +4,12 @@
 #![cfg(test)]
 
 use std::fs;
-use std::io::Write;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
@@ -30,12 +31,10 @@ impl Scratch {
     /// `note-check --tack-hook harness` with `input` on standard input.
     fn hook(&self, harness: &[&str], input: &Value) -> Output {
         tack_exec();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_note-check"))
+        let mut child = self
+            .note_check()
             .arg("--tack-hook")
             .args(harness)
-            .env("HOME", self.0.join("home"))
-            .env("XDG_STATE_HOME", self.0.join("state"))
-            .env_remove("XDG_CONFIG_HOME")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -51,6 +50,27 @@ impl Scratch {
             assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe, "{error}");
         }
         child.wait_with_output().expect("note-check output")
+    }
+
+    /// The built plugin, with this scratch folder's home.
+    fn note_check(&self) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_note-check"));
+        command
+            .env("HOME", self.0.join("home"))
+            .env("XDG_STATE_HOME", self.0.join("state"))
+            .env_remove("XDG_CONFIG_HOME");
+        command
+    }
+
+    /// What `note-check <args> --json` prints.
+    fn json(&self, args: &[&str]) -> Value {
+        let out = self
+            .note_check()
+            .args(args)
+            .arg("--json")
+            .output()
+            .expect("run note-check");
+        serde_json::from_str(&stdout(&out)).expect("JSON")
     }
 
     fn log(&self) -> String {
@@ -200,6 +220,83 @@ fn a_call_s_hooks_leave_spans_in_one_trace() {
     assert_eq!(spans[0]["trace_id"], spans[1]["trace_id"], "{kept}");
     assert_eq!(spans[0]["outcome"], "deny", "{kept}");
     assert!(!kept.contains("protected"), "{kept}");
+}
+
+/// Takes one request, answers it, and returns its body.
+fn collect(server: &TcpListener) -> Value {
+    let (mut stream, _) = server.accept().expect("a request");
+    let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+    let mut length = 0;
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).expect("header");
+        if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            length = value.trim().parse().expect("length");
+        }
+        if line == "\r\n" {
+            break;
+        }
+    }
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).expect("body");
+    write!(stream, "HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n").expect("answer");
+    serde_json::from_slice(&body).expect("JSON")
+}
+
+#[test]
+fn a_collector_gets_spans_only_once_its_host_is_granted() {
+    let scratch = Scratch::new("sinks");
+    let database = scratch.0.join("traces.db");
+    let named = database.to_str().expect("UTF-8");
+    let server = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let url = format!("http://{}", server.local_addr().expect("address"));
+    let call = pre_tool_use("Write", Path::new("/w/protected/a.md"));
+    let hook = || stdout(&scratch.hook(&["claude", "ToolBefore"], &call));
+    scratch.json(&["telemetry", "--otlp", &url, "--sqlite", named]);
+
+    hook();
+    let began = Instant::now();
+    let rows = loop {
+        let rows = scratch.json(&["telemetry"]);
+        if rows[0]["state"] == "ok" || began.elapsed() > Duration::from_secs(20) {
+            break rows;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(
+        rows,
+        json!([
+            {"sink": format!("sqlite {named}"), "chosen_by": "user", "state": "ok"},
+            {
+                "sink": format!("otlp {url}"),
+                "chosen_by": "user",
+                "state": "net_denied 127.0.0.1: allow it with grant --host 127.0.0.1; 1 waiting",
+            },
+        ])
+    );
+    // The collector's turn comes right after the database's.
+    std::thread::sleep(Duration::from_millis(500));
+    server.set_nonblocking(true).expect("nonblocking");
+    assert!(server.accept().is_err(), "sent without a grant");
+    server.set_nonblocking(false).expect("blocking");
+
+    scratch.json(&["grant", "--host", "127.0.0.1"]);
+    hook();
+    let sent = collect(&server);
+    let spans = sent["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        .as_array()
+        .expect("spans");
+    let logged = scratch.json(&["logs"]);
+    let logged = logged.as_array().expect("rows");
+    assert_eq!(spans.len(), 2, "{sent}");
+    assert!(
+        spans
+            .iter()
+            .zip(logged)
+            .all(|(span, row)| span["traceId"] == row["trace"]),
+        "{sent}"
+    );
+    assert!(!sent.to_string().contains("protected"), "{sent}");
 }
 
 #[test]

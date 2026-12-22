@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
@@ -16,33 +17,73 @@ const MAX_BYTES: u64 = 64 * 1024;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Choice {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     file: BTreeSet<PathBuf>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    sqlite: BTreeSet<PathBuf>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    otlp: BTreeSet<String>,
 }
 
 impl Choice {
-    /// The files at `paths`.
+    /// The files and SQLite databases at the paths, and the collectors at the
+    /// URLs, in `otlp`.
     ///
     /// # Errors
     ///
-    /// `sink_path` for one that is neither absolute nor under `~/`.
-    pub fn of(paths: &[String]) -> Result<Self, SinkError> {
-        Ok(Self {
-            file: paths
+    /// `sink_path` for a path that is neither absolute nor under `~/`,
+    /// `sink_url` for what is no collector's URL, and `sink_unavailable` for a
+    /// kind this plugin was built without.
+    pub fn of(file: &[String], sqlite: &[String], otlp: &[String]) -> Result<Self, SinkError> {
+        let paths = |paths: &[String]| {
+            paths
                 .iter()
                 .map(|path| expanded(Path::new(path)))
-                .collect::<Result<_, _>>()?,
-        })
+                .collect::<Result<_, _>>()
+        };
+        let choice = Self {
+            file: paths(file)?,
+            sqlite: paths(sqlite)?,
+            otlp: otlp.iter().cloned().collect(),
+        };
+        choice.available()?;
+        #[cfg(feature = "otlp")]
+        for url in &choice.otlp {
+            crate::otlp::endpoint(url)?;
+        }
+        Ok(choice)
+    }
+
+    /// Refuses a kind of sink whose Cargo feature is off.
+    fn available(&self) -> Result<(), SinkError> {
+        for (kind, built, unused) in [
+            ("sqlite", cfg!(feature = "sqlite"), self.sqlite.is_empty()),
+            ("otlp", cfg!(feature = "otlp"), self.otlp.is_empty()),
+        ] {
+            if !built && !unused {
+                return Err(SinkError::new(
+                    "sink_unavailable",
+                    format!("the plugin was built without tack's {kind} feature"),
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Whether it names no sink.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.file.is_empty()
+        self.file.is_empty() && self.sqlite.is_empty() && self.otlp.is_empty()
     }
 
     fn sinks(&self) -> Vec<Arc<dyn Sink>> {
-        self.file.iter().map(|path| Arc::from(file(path))).collect()
+        let mut sinks: Vec<Box<dyn Sink>> = Vec::new();
+        sinks.extend(self.file.iter().map(file));
+        #[cfg(feature = "sqlite")]
+        sinks.extend(self.sqlite.iter().map(crate::sqlite::sqlite));
+        #[cfg(feature = "otlp")]
+        sinks.extend(self.otlp.iter().map(crate::otlp::otlp));
+        sinks.into_iter().map(Arc::from).collect()
     }
 }
 
@@ -77,7 +118,8 @@ impl Sinks {
     /// # Errors
     ///
     /// `telemetry_io` or `telemetry_parse` when `telemetry.toml` exists and
-    /// cannot be used.
+    /// cannot be used, and `sink_unavailable` when it names a kind this plugin
+    /// was built without.
     pub fn chosen(&self) -> Result<(By, Vec<Arc<dyn Sink>>), SinkError> {
         Ok(self.load()?.map_or_else(
             || (By::Plugin, self.own.clone()),
@@ -94,6 +136,8 @@ impl Sinks {
     pub fn add(&self, more: Choice) -> Result<(), SinkError> {
         let mut choice = self.load()?.unwrap_or_default();
         choice.file.extend(more.file);
+        choice.sqlite.extend(more.sqlite);
+        choice.otlp.extend(more.otlp);
         self.save(&choice)
     }
 
@@ -105,12 +149,13 @@ impl Sinks {
     pub fn take(&self, gone: &Choice) -> Result<(), SinkError> {
         let mut choice = self.load()?.unwrap_or_default();
         for path in &gone.file {
-            if !choice.file.remove(path) {
-                return Err(SinkError::new(
-                    "sink_not_chosen",
-                    format!("file {}", path.display()),
-                ));
-            }
+            taken(choice.file.remove(path), "file", &path.display())?;
+        }
+        for path in &gone.sqlite {
+            taken(choice.sqlite.remove(path), "sqlite", &path.display())?;
+        }
+        for url in &gone.otlp {
+            taken(choice.otlp.remove(url), "otlp", url)?;
         }
         self.save(&choice)
     }
@@ -154,12 +199,14 @@ impl Sinks {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(self.io(&error)),
         };
-        toml::from_str(&text).map(Some).map_err(|error| {
+        let choice: Choice = toml::from_str(&text).map_err(|error| {
             SinkError::new(
                 "telemetry_parse",
                 format!("{}: {}", self.path().display(), error.message()),
             )
-        })
+        })?;
+        choice.available()?;
+        Ok(Some(choice))
     }
 
     // Written beside the file and renamed over it, so a reader never sees a
@@ -173,6 +220,14 @@ impl Sinks {
             .create(&self.folder)
             .and_then(|()| replace(&self.path(), text.as_bytes()))
             .map_err(|error| self.io(&error))
+    }
+}
+
+fn taken(chosen: bool, kind: &str, sink: &dyn fmt::Display) -> Result<(), SinkError> {
+    if chosen {
+        Ok(())
+    } else {
+        Err(SinkError::new("sink_not_chosen", format!("{kind} {sink}")))
     }
 }
 
@@ -215,7 +270,7 @@ mod tests {
 
     fn choice(paths: &[&str]) -> Choice {
         let paths: Vec<String> = paths.iter().map(|path| (*path).to_owned()).collect();
-        Choice::of(&paths).expect("absolute paths")
+        Choice::of(&paths, &[], &[]).expect("absolute paths")
     }
 
     #[test]
@@ -245,6 +300,32 @@ mod tests {
     }
 
     #[test]
+    fn a_kind_of_sink_is_chosen_only_when_built_in() {
+        let scratch = Scratch::new("kinds");
+        let sinks = Sinks::new(Vec::new(), scratch.0.clone());
+        let url = || vec!["https://a.b".to_owned()];
+
+        for (built, choice) in [
+            (
+                cfg!(feature = "sqlite"),
+                Choice::of(&[], &["/a.db".to_owned()], &[]),
+            ),
+            (cfg!(feature = "otlp"), Choice::of(&[], &[], &url())),
+        ] {
+            match choice {
+                Ok(choice) => {
+                    assert!(built);
+                    sinks.add(choice.clone()).expect("add");
+                    assert_eq!(names(&sinks).1.len(), 1);
+                    sinks.take(&choice).expect("take");
+                    assert_eq!(names(&sinks).1.len(), 0);
+                }
+                Err(error) => assert_eq!((built, error.code()), (false, "sink_unavailable")),
+            }
+        }
+    }
+
+    #[test]
     fn a_choice_that_cannot_be_used_is_refused_by_name() {
         let scratch = Scratch::new("refused");
         let sinks = Sinks::new(Vec::new(), scratch.0.clone());
@@ -257,7 +338,7 @@ mod tests {
         fs::write(&path, "files = []").expect("a misspelt key");
         assert_eq!(code(), Err("telemetry_parse"));
         assert_eq!(
-            Choice::of(&["traces.jsonl".to_owned()]).map_err(|error| error.code()),
+            Choice::of(&["traces.jsonl".to_owned()], &[], &[]).map_err(|error| error.code()),
             Err("sink_path")
         );
     }

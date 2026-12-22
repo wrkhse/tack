@@ -953,6 +953,10 @@ Sinks run in the plugin's tack code, outside the sandbox, so a span's
 attributes could carry what a handler read. A sink that sends over the
 network therefore needs a `Net` grant for its host, as any request does.
 
+`sqlite` and `otlp` are Cargo features of `tack`, so a plugin that uses neither
+carries no SQLite and no TLS. A URL that holds a password is refused: a
+collector's token comes from a secret.
+
 ### Friction
 
 Friction is where a plugin is harder to use than it should be. Telemetry finds

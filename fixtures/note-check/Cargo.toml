@@ -9,7 +9,7 @@ publish.workspace = true
 [dependencies]
 incur.workspace = true
 serde.workspace = true
-tack = { path = "../../crates/tack" }
+tack = { path = "../../crates/tack", features = ["otlp", "sqlite"] }
 
 [dev-dependencies]
 serde_json.workspace = true

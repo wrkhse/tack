@@ -9,15 +9,18 @@ use crate::Need;
 /// Maximum folders in each of `read` and `write`.
 pub const MAX_FOLDERS: usize = 64;
 
+/// Maximum length of one granted host's name, in bytes: DNS's own.
+pub const MAX_HOST_BYTES: usize = 253;
+
 /// Maximum length of one granted folder's path, in bytes.
 pub const MAX_PATH_BYTES: usize = 4096;
 
-/// The folders and programs a user granted a plugin. Empty grants nothing.
+/// The folders, programs and hosts a user granted a plugin. Empty grants nothing.
 ///
 /// Every path is absolute, with no `.` or `..` component, within the
 /// bounds: a value that breaks a rule cannot be built or decoded. The sandbox
 /// gives `read` folders read access, `write` folders read-write access,
-/// and lets `exec` programs run.
+/// and lets `exec` programs run. A host is a lowercase name or IPv4 address.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "Folders")]
 pub struct Grants {
@@ -25,6 +28,8 @@ pub struct Grants {
     write: BTreeSet<PathBuf>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     exec: BTreeSet<PathBuf>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    hosts: BTreeSet<String>,
 }
 
 /// The wire form of `Grants`, checked before it becomes one.
@@ -37,13 +42,15 @@ struct Folders {
     write: BTreeSet<PathBuf>,
     #[serde(default)]
     exec: BTreeSet<PathBuf>,
+    #[serde(default)]
+    hosts: BTreeSet<String>,
 }
 
 impl TryFrom<Folders> for Grants {
     type Error = GrantRule;
 
     fn try_from(folders: Folders) -> Result<Self, GrantRule> {
-        Self::new(folders.read, folders.write, folders.exec)
+        Self::new(folders.read, folders.write, folders.exec)?.with_hosts(folders.hosts)
     }
 }
 
@@ -71,7 +78,54 @@ impl Grants {
             }
         }
 
-        Ok(Self { read, write, exec })
+        Ok(Self {
+            read,
+            write,
+            exec,
+            hosts: BTreeSet::new(),
+        })
+    }
+
+    /// These grants with `hosts` in place of their own.
+    ///
+    /// # Errors
+    ///
+    /// `grant_host` naming the first that is no host name, and `grant_limit`
+    /// past the bounds.
+    pub fn with_hosts(self, hosts: BTreeSet<String>) -> Result<Self, GrantRule> {
+        if hosts.len() > MAX_FOLDERS {
+            return Err(GrantRule::Limit {
+                cause: "hosts",
+                limit: MAX_FOLDERS,
+            });
+        }
+        for host in &hosts {
+            Self::check_host(host)?;
+        }
+
+        Ok(Self { hosts, ..self })
+    }
+
+    /// Checks one host: a lowercase name or IPv4 address alone, with no
+    /// scheme, port or path.
+    ///
+    /// # Errors
+    ///
+    /// `grant_host` naming it.
+    pub fn check_host(host: &str) -> Result<(), GrantRule> {
+        let label = |label: &str| {
+            !label.is_empty()
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        };
+        if host.len() <= MAX_HOST_BYTES && host.split('.').all(label) {
+            Ok(())
+        } else {
+            Err(GrantRule::Host {
+                host: host.to_owned(),
+            })
+        }
     }
 
     /// Checks one folder's path: absolute, plain names, within the length
@@ -128,6 +182,12 @@ impl Grants {
         &self.exec
     }
 
+    /// Hosts granted to reach.
+    #[must_use]
+    pub const fn hosts(&self) -> &BTreeSet<String> {
+        &self.hosts
+    }
+
     /// Whether every need has a grant: `FsWrite` a write folder, `FsRead`
     /// any folder, since a write folder is also readable, and `Exec` a
     /// program.
@@ -142,7 +202,8 @@ impl Grants {
 
     /// The part of these grants a tool with `needs` uses: write folders only
     /// with `FsWrite`, every other granted folder read-only with `FsRead`,
-    /// programs only with `Exec`, and nothing for a tool that needs none.
+    /// programs only with `Exec`, and nothing for a tool that needs none. No
+    /// tool can need a host yet, so none gets one.
     #[must_use]
     pub fn narrowed(&self, needs: &[Need]) -> Self {
         let write = kept(needs, Need::FsWrite, || self.write.clone());
@@ -158,6 +219,7 @@ impl Grants {
             read,
             write,
             exec: kept(needs, Need::Exec, || self.exec.clone()),
+            hosts: BTreeSet::new(),
         }
     }
 }
@@ -182,6 +244,8 @@ pub enum GrantRule {
     Limit { cause: &'static str, limit: usize },
     /// A folder is not an absolute, plain path: `cause` is its name.
     Folder { cause: &'static str, path: String },
+    /// Not a host name.
+    Host { host: String },
 }
 
 impl GrantRule {
@@ -200,6 +264,7 @@ impl GrantRule {
         match self {
             Self::Limit { .. } => "grant_limit",
             Self::Folder { cause, .. } => cause,
+            Self::Host { .. } => "grant_host",
         }
     }
 }
@@ -209,6 +274,7 @@ impl fmt::Display for GrantRule {
         match self {
             Self::Limit { cause, limit } => write!(f, "grant_limit {cause} {limit}"),
             Self::Folder { cause, path } => write!(f, "{cause} {path}"),
+            Self::Host { host } => write!(f, "grant_host {host}"),
         }
     }
 }
@@ -281,6 +347,32 @@ mod tests {
         );
         let text = serde_json::to_string(&exec).expect("json");
         assert_eq!(serde_json::from_str::<Grants>(&text).ok(), Some(exec));
+    }
+
+    #[test]
+    fn a_host_is_a_plain_name_and_reaches_no_tool() {
+        let with = |hosts: &[&str]| {
+            Grants::default().with_hosts(hosts.iter().map(|host| (*host).to_owned()).collect())
+        };
+        let granted = with(&["api.github.com", "127.0.0.1", "localhost"]).expect("hosts");
+        let long = "a".repeat(MAX_HOST_BYTES + 1);
+
+        for host in [
+            "",
+            "API.github.com",
+            "https://a.b",
+            "a.b:443",
+            "a.b/c",
+            "*.a.b",
+            "a..b",
+            &long,
+        ] {
+            assert_eq!(with(&[host]).map_err(|e| e.code()), Err("grant_host"));
+        }
+        assert_eq!(granted.narrowed(&[Need::Exec]).hosts(), &BTreeSet::new());
+        let text = serde_json::to_string(&granted).expect("json");
+        assert_eq!(serde_json::from_str::<Grants>(&text).ok(), Some(granted));
+        assert!(serde_json::from_str::<Grants>(r#"{"hosts":["a b"]}"#).is_err());
     }
 
     #[test]

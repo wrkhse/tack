@@ -143,6 +143,27 @@ fn grant_exec_gives_programs_kept_beside_folders_and_takes_them_away() {
 }
 
 #[test]
+fn grant_host_gives_a_host_and_takes_it_away() {
+    let home = Home::new("host");
+    let work = home.work();
+
+    let (code, given) = home.run(&["grant", "--read", &work, "--host", "otel.example.com"]);
+    let (_, refused) = home.run(&["grant", "--host", "https://otel.example.com"]);
+    let (_, taken) = home.run(&["grant", "--host", "otel.example.com", "--remove"]);
+
+    assert_eq!(code, 0, "{given}");
+    assert_eq!(
+        rows(&given),
+        json!([
+            {"need": "FsRead", "path": work},
+            {"need": "Net", "host": "otel.example.com"},
+        ])
+    );
+    assert_eq!(rows(&refused)["code"], "grant_host", "{refused}");
+    assert_eq!(rows(&taken), json!([{"need": "FsRead", "path": work}]));
+}
+
+#[test]
 fn a_refused_grant_carries_its_code_and_message() {
     let home = Home::new("refused");
 

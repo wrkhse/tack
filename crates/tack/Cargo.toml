@@ -8,7 +8,10 @@ publish.workspace = true
 
 [features]
 default = ["sandbox"]
+# The telemetry sinks of the same names.
+otlp = ["tack_plugin_telemetry/otlp"]
 sandbox = ["dep:tack_sandbox"]
+sqlite = ["tack_plugin_telemetry/sqlite"]
 
 [dependencies]
 incur.workspace = true
