@@ -28,6 +28,105 @@ async function askPermission(ctx, data) {
   });
 }
 
+// How long OpenCode's synchronous transforms wait for ToolList and Models.
+const TRANSFORM_DEADLINE_MS = 10_000;
+
+// A transform hook that gave no verdict in time; the list stays as built.
+class HookTimeout extends Error {
+  constructor(name) {
+    super(
+      `${PLUGIN}: hook ${name} gave no verdict within ${TRANSFORM_DEADLINE_MS / 1000}s`,
+    );
+    this.name = "HookTimeout";
+  }
+}
+
+// Runs hook `name` before returning: OpenCode's transforms are synchronous
+// and replay on every registry reload, so each replay asks again. A hook
+// that fails keeps the list; one past the deadline throws HookTimeout.
+function askNow(name, payload) {
+  const run = spawnSync(BIN, ["--tack-hook", HARNESS], {
+    input: JSON.stringify({ hook: name, payload }),
+    encoding: "utf8",
+    timeout: TRANSFORM_DEADLINE_MS,
+    maxBuffer: MAX_VERDICT,
+    stdio: ["pipe", "pipe", "ignore"],
+  });
+  if (run.error?.code === "ETIMEDOUT") throw new HookTimeout(name);
+  try {
+    return JSON.parse(run.stdout);
+  } catch {
+    return { verdict: "allow" };
+  }
+}
+
+const TOOL_OPTIONS = ["namespace", "codemode", "pinned"];
+
+function toolList(editor) {
+  return editor.list().map((tool) => ({
+    id: tool.id,
+    namespace: tool.options?.namespace,
+    codemode: tool.options?.codemode,
+    pinned: tool.options?.pinned,
+  }));
+}
+
+// A rewrite is the list the agent gets: a tool left out is removed, and an
+// option it changes is set, or removed when the rewrite leaves it out.
+function applyToolList(editor, verdict) {
+  if (verdict.verdict !== "rewrite") return;
+  const wanted = new Map(verdict.payload.tools.map((tool) => [tool.id, tool]));
+  for (const tool of editor.list()) {
+    const want = wanted.get(tool.id);
+    if (!want) {
+      editor.remove(tool.id);
+      continue;
+    }
+    const same = (key) =>
+      JSON.stringify(tool.options?.[key]) === JSON.stringify(want[key]);
+    const changed = TOOL_OPTIONS.filter((key) => !same(key));
+    if (changed.length === 0) continue;
+    editor.update(tool.id, (draft) => {
+      const options = { ...draft.options };
+      for (const key of changed) {
+        if (want[key] === undefined) delete options[key];
+        else options[key] = want[key];
+      }
+      draft.options = options;
+    });
+  }
+}
+
+function models(editor) {
+  return editor.list().map((model) => {
+    const provider = String(model.providerID);
+    const id = String(model.id);
+    const source = editor.provider.get(provider)?.models.get(id)?.limit;
+    return { provider, id, limit: model.limit, source };
+  });
+}
+
+// A rewrite is the catalog: a model left out is removed, and a changed limit
+// is set.
+function applyModels(editor, verdict) {
+  if (verdict.verdict !== "rewrite") return;
+  const key = (model) => `${model.provider}/${model.id}`;
+  const wanted = new Map(
+    verdict.payload.models.map((model) => [key(model), model]),
+  );
+  for (const model of models(editor)) {
+    const want = wanted.get(key(model));
+    if (!want) {
+      editor.remove(model.provider, model.id);
+      continue;
+    }
+    if (JSON.stringify(want.limit) === JSON.stringify(model.limit)) continue;
+    editor.update(model.provider, model.id, (draft) => {
+      draft.limit = { ...want.limit };
+    });
+  }
+}
+
 export default {
   id: PLUGIN,
   async setup(ctx) {
@@ -47,6 +146,14 @@ export default {
         });
       }
     });
+    if (answers("ToolList"))
+      await ctx.tool.transform((editor) =>
+        applyToolList(editor, askNow("ToolList", { tools: toolList(editor) })),
+      );
+    if (answers("Models"))
+      await ctx.model.transform((editor) =>
+        applyModels(editor, askNow("Models", { models: models(editor) })),
+      );
     // A thrown error refuses the call, or fails it once it ran; the agent
     // reads its message.
     if (answers("ToolBefore")) {

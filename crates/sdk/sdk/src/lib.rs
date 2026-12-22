@@ -3,17 +3,20 @@
 
 mod cx;
 mod hook;
+mod limit;
 mod path;
 mod plugin;
 mod tool;
 
-pub use cx::{Cx, Entry, Fs, Kind, MAX_ENTRIES, MAX_READ};
+pub use cx::{Cx, Entry, Exec, Fs, Kind, MAX_ENTRIES, MAX_READ, Stat};
 pub use hook::HookHandler;
+pub use limit::{DEFAULT_LIMIT, MAX_LIMIT_SECS};
 pub use path::Path;
 pub use plugin::{BuildError, Built, Plugin, plugin};
 pub use tack_core::{
-    Ask, Gate, Hook, HookName, Idle, Isolation, IsolationError, Message, Prompt, Role, ToolAfter,
-    ToolBefore, ToolKind, Verdict,
+    Ask, Change, CodeMode, Gate, Hook, HookName, Idle, Isolation, IsolationError, Limit, Message,
+    ModelEntry, Models, Prompt, Role, ToolAfter, ToolBefore, ToolEntry, ToolKind, ToolList,
+    Verdict,
 };
 pub use tack_plugin_macros::handler;
 pub use tool::{CallError, Forward, Pending, Tool};
