@@ -100,7 +100,7 @@ impl Front {
                 meta.and_then(|meta| Origin::of(&meta, std::env::var(CLAUDE_SESSION).ok()));
             Box::pin(async move {
                 recorder
-                    .tool(tool, origin.as_ref(), front.call(tool, args))
+                    .tool(tool, origin.as_ref(), args, |args| front.call(tool, args))
                     .await
             })
         })

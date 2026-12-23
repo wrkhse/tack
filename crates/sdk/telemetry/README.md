@@ -8,6 +8,7 @@ run. The CLI records them, and `<plugin> logs` lists them.
 | `trace.rs`    | `Trace`: a new one, or the one a harness's tool call belongs to  |
 | `span.rs`     | `Running` and `Span`: what ran, when, how long, how it ended     |
 | `log.rs`      | `SpanLog`: `spans.jsonl`, appended to and read back              |
+| `mark.rs`     | `Marks`: whether two runs had the same arguments, never which    |
 | `sink.rs`     | `Sink`, somewhere spans go beside the log, and `file`            |
 | `sqlite.rs`   | `sqlite`: a row per span; the `sqlite` feature                   |
 | `otlp.rs`     | `otlp` and `axiom`: OpenTelemetry collectors; the `otlp` feature |
@@ -46,6 +47,9 @@ filesystem logs --trace 9f2c4e0b1d7a4c5e8f3a6b2d1c0e9f8a
   names no call, such as `Idle` or `Ask`.
 - **No content:** a span holds names, times and codes. It never holds an
   argument, a result, a message or a deny's reason.
+- **Marks:** beside a span, the log alone keeps short hashes of the session, the
+  arguments and a deny's reason, to tell repeats apart. They are made with a
+  random key, `marks.key` in the state folder. No sink is given them.
 - **Where:** `$XDG_STATE_HOME/<plugin>/spans.jsonl`, or `~/.local/state`,
   readable by this user alone. At 1 MiB it becomes `spans.1.jsonl`, which
   replaces the one before it.

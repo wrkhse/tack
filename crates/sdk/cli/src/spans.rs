@@ -5,7 +5,7 @@ use incur::{Command, Context, Schema};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tack_core::{Content, Verdict};
-use tack_plugin_telemetry::{Kind, Outcome, Running, Span, SpanLog, Trace, What};
+use tack_plugin_telemetry::{Kind, Marker, Marks, Outcome, Running, Span, SpanLog, Trace, What};
 
 use crate::hooks::{Call, Event};
 use crate::install::Harness;
@@ -30,14 +30,19 @@ impl Recorder {
         Self { plugin, outlet }
     }
 
-    /// Runs `call`, a call of the plugin's tool `tool`, and keeps its span,
-    /// in the trace of the harness's call it came from.
-    pub async fn tool(
+    /// Runs `call` with `args`, a call of the plugin's tool `tool`, and keeps
+    /// its span, in the trace of the harness's call it came from.
+    pub async fn tool<Fut: Future<Output = Result<Content, incur::Error>>>(
         &self,
         tool: &str,
         origin: Option<&Origin>,
-        call: impl Future<Output = Result<Content, incur::Error>>,
+        args: Value,
+        call: impl FnOnce(Value) -> Fut,
     ) -> Result<Content, incur::Error> {
+        let marks = self.outlet.marker().map_or_default(|marker| {
+            let call = origin.map(|origin| (origin.harness, &origin.call));
+            marks(&marker, call, Some(&args))
+        });
         let running = Running::start(
             origin.map(|origin| trace(origin.harness, &origin.call)),
             What {
@@ -48,8 +53,8 @@ impl Recorder {
                 tool: None,
             },
         );
-        let result = call.await;
-        self.keep(running, || match &result {
+        let result = call(args).await;
+        self.keep(running, &marks, || match &result {
             Ok(_) => Outcome::Ok,
             Err(error) => Outcome::Failed(error.code.clone()),
         });
@@ -75,7 +80,18 @@ impl Recorder {
             },
         );
         let result = answer();
-        self.keep(running, || match &result {
+        let marks = self.outlet.marker().map_or_default(|marker| Marks {
+            reason: match &result {
+                Ok(Verdict::Deny { reason }) => Some(marker.reason(reason)),
+                _ => None,
+            },
+            ..marks(
+                &marker,
+                event.call.as_ref().map(|call| (harness, call)),
+                event.payload.get("input"),
+            )
+        });
+        self.keep(running, &marks, || match &result {
             Ok(Verdict::Allow) => Outcome::Allow,
             Ok(Verdict::Deny { .. }) => Outcome::Deny,
             Ok(Verdict::Rewrite { .. }) => Outcome::Rewrite,
@@ -84,10 +100,18 @@ impl Recorder {
         result
     }
 
-    fn keep(&self, running: Option<Running>, outcome: impl FnOnce() -> Outcome) {
+    fn keep(&self, running: Option<Running>, marks: &Marks, outcome: impl FnOnce() -> Outcome) {
         if let Some(running) = running {
-            self.outlet.keep(&running.finish(outcome()));
+            self.outlet.keep(&running.finish(outcome()), marks);
         }
+    }
+}
+
+fn marks(marker: &Marker, call: Option<(Harness, &Call)>, input: Option<&Value>) -> Marks {
+    Marks {
+        session: call.map(|(harness, call)| marker.session(harness.as_str(), &call.session)),
+        input: input.map(|input| marker.input(input)),
+        reason: None,
     }
 }
 
