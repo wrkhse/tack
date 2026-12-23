@@ -551,7 +551,9 @@ fn two_plugins_that_see_one_call_share_its_trace_and_keep_none_of_its_content() 
             plugin,
             crate::telemetry::Outlet::new(
                 log.clone(),
-                tack_plugin_telemetry::Sinks::new(Vec::new(), folder.0.clone()),
+                Vec::new(),
+                tack_plugin_grants::GrantsFile::locate("p", |_| Some(folder.0.clone().into()))
+                    .expect("a home"),
             ),
         );
         respond(

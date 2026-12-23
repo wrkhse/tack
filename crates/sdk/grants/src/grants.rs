@@ -6,8 +6,8 @@ use tack_core::{GrantRule, Grants};
 
 use crate::GrantError;
 
-/// `grants` with folders and programs added, as given to `grant --read`,
-/// `--write` and `--exec`: `~` expands to `home`, each folder must be an
+/// `grants` with folders, programs and hosts added, as given to `grant
+/// --read`, `--write`, `--exec` and `--host`: `~` expands to `home`, each folder must be an
 /// existing folder and each program an existing file. Symlinks are resolved,
 /// so the grant names the real path.
 ///
@@ -15,13 +15,15 @@ use crate::GrantError;
 ///
 /// `grant_relative`, `grant_parent`, `grant_missing`, `grant_not_folder`
 /// or `grant_not_file` naming the path, `grant_io` when it cannot be
-/// resolved for another reason, and `grant_limit` past the bounds.
+/// resolved for another reason, `grant_host` for what is no host name, and
+/// `grant_limit` past the bounds.
 pub fn give(
     grants: &Grants,
     home: &Path,
     read: &[String],
     write: &[String],
     exec: &[String],
+    hosts: &[String],
 ) -> Result<Grants, GrantError> {
     let folder = |raw: &str| resolve(home, raw);
 
@@ -29,28 +31,38 @@ pub fn give(
         added(grants.read(), read, folder)?,
         added(grants.write(), write, folder)?,
         added(grants.exec(), exec, |raw| resolve_program(home, raw))?,
-    )?)
+    )?
+    .with_hosts(grants.hosts().iter().chain(hosts).cloned().collect())?)
 }
 
-/// `grants` without the folders and programs the same `grant` arguments
+/// `grants` without the folders, programs and hosts the same `grant` arguments
 /// give. A path that no longer exists is matched as written, and one not
 /// granted is no error.
 ///
 /// # Errors
 ///
-/// `grant_relative`, `grant_parent` or `grant_limit` naming the path.
+/// `grant_relative`, `grant_parent` or `grant_limit` naming the path, and
+/// `grant_host` for what is no host name.
 pub fn take(
     grants: &Grants,
     home: &Path,
     read: &[String],
     write: &[String],
     exec: &[String],
+    hosts: &[String],
 ) -> Result<Grants, GrantError> {
+    let mut kept = grants.hosts().clone();
+    for host in hosts {
+        Grants::check_host(host)?;
+        kept.remove(host);
+    }
+
     Ok(Grants::new(
         removed(grants.read(), home, read)?,
         removed(grants.write(), home, write)?,
         removed(grants.exec(), home, exec)?,
-    )?)
+    )?
+    .with_hosts(kept)?)
 }
 
 fn added(
@@ -146,14 +158,22 @@ mod tests {
             &["~".to_owned()],
             &["~/work".to_owned(), "~//work".to_owned()],
             &[],
+            &[],
         )
         .expect("tilde folders");
 
         assert_eq!(given.read().iter().collect::<Vec<_>>(), [&home]);
         assert_eq!(given.write().iter().collect::<Vec<_>>(), [&work]);
         assert_eq!(
-            give(&Grants::default(), &home, &["~work".to_owned()], &[], &[])
-                .map_err(|error| error.code()),
+            give(
+                &Grants::default(),
+                &home,
+                &["~work".to_owned()],
+                &[],
+                &[],
+                &[]
+            )
+            .map_err(|error| error.code()),
             Err("grant_relative")
         );
 
@@ -174,6 +194,7 @@ mod tests {
             &Grants::default(),
             &home,
             &[inside.display().to_string()],
+            &[],
             &[],
             &[],
         );

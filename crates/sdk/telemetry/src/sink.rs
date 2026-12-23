@@ -16,6 +16,12 @@ pub trait Sink: Send + Sync {
     /// distinct among the plugin's sinks, and the same each run.
     fn name(&self) -> String;
 
+    /// The host it sends spans to, if they leave this machine's files. The
+    /// user must have granted it, or the sink is given nothing.
+    fn host(&self) -> Option<String> {
+        None
+    }
+
     /// Takes `spans`, oldest first.
     ///
     /// # Errors

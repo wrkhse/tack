@@ -6,15 +6,34 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+otlp = ["dep:rustls", "dep:ureq"]
+sqlite = ["dep:rusqlite"]
+
 [dependencies]
 # Span ids, and trace ids no harness call gives.
 getrandom = "0.4"
+# The `sqlite` sink, with its own SQLite so a plugin needs none installed.
+rusqlite = { version = "0.44", default-features = false, features = [
+  "bundled",
+], optional = true }
+# The `otlp` sink's TLS.
+rustls = { version = "0.23", default-features = false, features = [
+  "aws_lc_rs",
+  "std",
+  "tls12",
+], optional = true }
 serde.workspace = true
 serde_json.workspace = true
 # Plugins that see one harness call derive its trace id from the call's id.
 sha2 = { version = "0.10", default-features = false }
 # The user's choice of sinks, `telemetry.toml`.
 toml = "1.2.3"
+# The `otlp` sink's requests, checked against the system's certificates.
+ureq = { version = "3.6", default-features = false, features = [
+  "platform-verifier",
+  "rustls-no-provider",
+], optional = true }
 
 [lints]
 workspace = true

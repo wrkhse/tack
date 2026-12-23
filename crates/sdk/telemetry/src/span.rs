@@ -34,6 +34,31 @@ pub enum Outcome {
     Failed(String),
 }
 
+impl Kind {
+    /// The kind as the log writes it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Tool => "tool",
+            Self::Hook => "hook",
+        }
+    }
+}
+
+impl Outcome {
+    /// The outcome in one word: a failure's is its code.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Ok => "ok",
+            Self::Allow => "allow",
+            Self::Deny => "deny",
+            Self::Rewrite => "rewrite",
+            Self::Failed(code) => code,
+        }
+    }
+}
+
 /// What is about to run.
 #[derive(Clone, Copy, Debug)]
 pub struct What<'a> {

@@ -20,7 +20,7 @@ use serde_json::Value;
 use tack_core::{Grants, HookName, Need, ToolKind, Verdict};
 use tack_plugin::{Built, Plugin};
 use tack_plugin_grants::GrantsFile;
-use tack_plugin_telemetry::{Sinks, SpanLog, state_dir};
+use tack_plugin_telemetry::{SpanLog, state_dir};
 
 use crate::ServeError;
 use crate::install::Harness;
@@ -87,10 +87,7 @@ pub fn serve(
     let front = Front::new(isolation, &grants, &tools, &hooks);
     let answered = HookInfo::of(&hooks);
     let state = state_dir(name, |key| std::env::var_os(key));
-    let outlet = Outlet::new(
-        SpanLog::new(state.clone()),
-        Sinks::new(sinks, file.folder().to_owned()),
-    );
+    let outlet = Outlet::new(SpanLog::new(state.clone()), sinks, file);
     let recorder = Recorder::new(name, outlet);
     let log = Log::new(state);
 

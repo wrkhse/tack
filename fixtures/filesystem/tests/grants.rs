@@ -330,7 +330,7 @@ fn malformed_grants_toml_is_refused_by_name() {
     scratch.grant_write();
 
     for (text, named) in [
-        ("hosts = []\n", "grant_parse"),
+        ("host = []\n", "grant_parse"),
         ("write = [\"relative\"]\n", "grant_relative relative"),
         ("write = [\"/a/../b\"]\n", "grant_parent /a/../b"),
     ] {

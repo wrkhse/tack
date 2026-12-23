@@ -4,10 +4,12 @@
 use std::io;
 use std::os::unix::process::CommandExt;
 use std::process::{Command as Process, Stdio};
+use std::sync::Arc;
 
 use incur::{Command, Context, Schema};
 use serde::{Deserialize, Serialize};
-use tack_plugin_telemetry::{By, Choice, Exporter, SinkError, Sinks, Span, SpanLog, Status};
+use tack_plugin_grants::GrantsFile;
+use tack_plugin_telemetry::{By, Choice, Exporter, Sink, SinkError, Sinks, Span, SpanLog, Status};
 
 /// The argument that starts the plugin binary to send its logged spans.
 pub const EXPORT_FLAG: &str = "--tack-export";
@@ -17,11 +19,15 @@ pub const EXPORT_FLAG: &str = "--tack-export";
 pub struct Outlet {
     log: SpanLog,
     sinks: Sinks,
+    file: GrantsFile,
 }
 
 impl Outlet {
-    pub const fn new(log: SpanLog, sinks: Sinks) -> Self {
-        Self { log, sinks }
+    /// Keeps spans in `log` and `own`, the plugin's sinks, unless the user
+    /// chose others beside the grants in `file`.
+    pub fn new(log: SpanLog, own: Vec<Box<dyn Sink>>, file: GrantsFile) -> Self {
+        let sinks = Sinks::new(own, file.folder().to_owned());
+        Self { log, sinks, file }
     }
 
     /// Logs `span`, and starts an export of it unless one is about to run or
@@ -39,8 +45,51 @@ impl Outlet {
 
     /// Sends what is logged and not yet sent: the export process's work.
     pub fn export(&self) -> io::Result<()> {
-        Exporter::new(self.log.clone())
-            .run(|| self.sinks.chosen().map_or_default(|(_, sinks)| sinks))
+        Exporter::new(self.log.clone()).run(|| {
+            self.sinks
+                .chosen()
+                .map_or_default(|(_, sinks)| sinks)
+                .into_iter()
+                .map(|sink| match self.denied(sink.as_ref()) {
+                    Some(error) => Arc::new(Denied {
+                        name: sink.name(),
+                        error,
+                    }),
+                    None => sink,
+                })
+                .collect()
+        })
+    }
+
+    /// Why `sink` may not send, when the user has not granted its host.
+    fn denied(&self, sink: &dyn Sink) -> Option<SinkError> {
+        let host = sink.host()?;
+        let granted = self
+            .file
+            .load()
+            .is_ok_and(|grants| grants.hosts().contains(&host));
+        (!granted).then(|| {
+            SinkError::new(
+                "net_denied",
+                format!("{host}: allow it with grant --host {host}"),
+            )
+        })
+    }
+}
+
+/// Stands in for a sink that may not send.
+struct Denied {
+    name: String,
+    error: SinkError,
+}
+
+impl Sink for Denied {
+    fn name(&self) -> String {
+        self.name.clone()
+    }
+
+    fn send(&self, _: &[Span]) -> Result<(), SinkError> {
+        Err(self.error.clone())
     }
 }
 
@@ -65,6 +114,11 @@ fn start() -> io::Result<()> {
 struct Options {
     /// A file to append spans to, as JSON lines; repeat for more.
     file: Option<Vec<String>>,
+    /// A SQLite database to keep spans in; repeat for more.
+    sqlite: Option<Vec<String>>,
+    /// The URL of an OpenTelemetry collector to send spans to; repeat for
+    /// more. Its host must be granted with grant --host.
+    otlp: Option<Vec<String>>,
     /// Take away the given sinks; with none given, go back to the plugin's
     /// own.
     #[serde(default)]
@@ -82,12 +136,12 @@ struct Row {
     state: String,
 }
 
-/// `telemetry` lists the sinks; `--file` adds one first, in place of the
-/// plugin's own.
+/// `telemetry` lists the sinks; `--file`, `--sqlite` and `--otlp` add one
+/// first, in place of the plugin's own.
 pub fn command(outlet: Outlet) -> Command {
     Command::new()
         .description(
-            "List where the plugin's spans go beside its log; --file adds a file, --remove takes it away, --off leaves only the log",
+            "List where the plugin's spans go beside its log; --file, --sqlite and --otlp add one, --remove takes it away, --off leaves only the log",
         )
         .mcp(false)
         .run(
@@ -100,7 +154,11 @@ pub fn command(outlet: Outlet) -> Command {
 }
 
 fn choose(sinks: &Sinks, options: &Options) -> Result<(), SinkError> {
-    let given = Choice::of(options.file.as_deref().unwrap_or_default())?;
+    let given = Choice::of(
+        options.file.as_deref().unwrap_or_default(),
+        options.sqlite.as_deref().unwrap_or_default(),
+        options.otlp.as_deref().unwrap_or_default(),
+    )?;
     match (options.off, options.remove, given.is_empty()) {
         (false, false, true) => Ok(()),
         (false, false, false) => sinks.add(given),
@@ -124,13 +182,16 @@ fn rows(outlet: &Outlet) -> Result<Vec<Row>, SinkError> {
     sinks
         .iter()
         .map(|sink| {
-            let sink = sink.name();
-            let status = exporter
-                .status(&sink)
+            let name = sink.name();
+            let mut status = exporter
+                .status(&name)
                 .map_err(|error| SinkError::new("logs_unreadable", error))?;
+            if let Some(error) = outlet.denied(sink.as_ref()) {
+                status.failed = Some(error.to_string());
+            }
             Ok(Row {
                 state: state(status),
-                sink,
+                sink: name,
                 chosen_by,
             })
         })

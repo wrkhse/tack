@@ -11,25 +11,29 @@ struct Options {
     write: Option<Vec<String>>,
     /// A program to grant to run; repeat for more.
     exec: Option<Vec<String>>,
-    /// Take away the folders and programs given with --read, --write and
-    /// --exec.
+    /// A host to grant to reach, such as api.github.com; repeat for more.
+    host: Option<Vec<String>>,
+    /// Take away what is given with --read, --write, --exec and --host.
     #[serde(default)]
     remove: bool,
 }
 
-/// One granted folder or program, as `grant` lists it.
+/// One granted folder, program or host, as `grant` lists it.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 struct Row {
     need: &'static str,
-    path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    host: Option<String>,
 }
 
-/// `grant` lists the grants; `--read`, `--write` and `--exec` add folders
-/// and programs first, and with `--remove` take them away.
+/// `grant` lists the grants; `--read`, `--write`, `--exec` and `--host`
+/// add to them first, and with `--remove` take them away.
 pub fn command(file: GrantsFile) -> Command {
     Command::new()
         .description(
-            "List granted folders and programs; --read, --write and --exec grant more, --remove takes them away",
+            "List granted folders, programs and hosts; --read, --write, --exec and --host grant more, --remove takes them away",
         )
         .mcp(false)
         .run(
@@ -37,12 +41,13 @@ pub fn command(file: GrantsFile) -> Command {
                 let read = c.options.read.unwrap_or_default();
                 let write = c.options.write.unwrap_or_default();
                 let exec = c.options.exec.unwrap_or_default();
-                let grants = if [&read, &write, &exec].iter().all(|named| named.is_empty()) {
+                let hosts = c.options.host.unwrap_or_default();
+                let grants = if [&read, &write, &exec, &hosts].iter().all(|named| named.is_empty()) {
                     file.load()
                 } else if c.options.remove {
-                    file.take(&read, &write, &exec)
+                    file.take(&read, &write, &exec, &hosts)
                 } else {
-                    file.give(&read, &write, &exec)
+                    file.give(&read, &write, &exec, &hosts)
                 };
 
                 grants
@@ -61,8 +66,14 @@ fn rows(grants: &Grants) -> Vec<Row> {
         .chain(exec)
         .map(|(need, path)| Row {
             need,
-            path: path.display().to_string(),
+            path: Some(path.display().to_string()),
+            host: None,
         })
+        .chain(grants.hosts().iter().map(|host| Row {
+            need: "Net",
+            path: None,
+            host: Some(host.clone()),
+        }))
         .collect()
 }
 

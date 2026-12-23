@@ -18,6 +18,10 @@ allow = [
   "Apache-2.0",
   "MIT",
   "Unicode-3.0",
+  # subtle, through rustls, and part of aws-lc-sys, its crypto: the `otlp` sink.
+  "BSD-3-Clause",
+  # Part of aws-lc-sys.
+  "MIT-0",
   # foldhash, through serde_json's preserve_order, which incur enables.
   "Zlib",
   # rustls-webpki and untrusted, through nono 0.82's sigstore-verify, which is

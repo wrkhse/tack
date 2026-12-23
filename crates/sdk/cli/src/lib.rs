@@ -24,7 +24,7 @@ use incur::Cli;
 use incur::mcp::{Discovery, Mcp};
 use tack_plugin::{BuildError, Built, Plugin};
 use tack_plugin_grants::{GrantError, GrantsFile};
-use tack_plugin_telemetry::{Sinks, SpanLog, state_dir};
+use tack_plugin_telemetry::{SpanLog, state_dir};
 
 use manifest::{Homes, HookInfo, Manifest, ToolInfo};
 use spans::Recorder;
@@ -84,7 +84,7 @@ pub fn cli(plugin: Plugin, file: &GrantsFile, spans: SpanLog) -> Result<Cli, Ser
         hooks: HookInfo::of(&hooks),
         homes: Homes::locate(file, |key| std::env::var_os(key)),
     });
-    let outlet = Outlet::new(spans.clone(), Sinks::new(sinks, file.folder().to_owned()));
+    let outlet = Outlet::new(spans.clone(), sinks, file.clone());
     let recorder = Recorder::new(name, outlet.clone());
     let forward = worker::Front::forward(isolation, &grants, &tools, recorder);
 
@@ -196,8 +196,7 @@ fn export(plugin: Plugin) -> Result<(), ServeError> {
     let file = GrantsFile::locate(name, |key| std::env::var_os(key))?;
     file.load()?;
     let log = SpanLog::new(state_dir(name, |key| std::env::var_os(key)));
-    let sinks = Sinks::new(plugin.build()?.sinks, file.folder().to_owned());
-    Outlet::new(log, sinks)
+    Outlet::new(log, plugin.build()?.sinks, file)
         .export()
         .map_err(|error| ServeError::Failed {
             code: "export_failed",
