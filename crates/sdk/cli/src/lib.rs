@@ -1,8 +1,9 @@
 //! Serves a plugin as an incur CLI: each granted tool is a command, beside
-//! `grant`, `skills add` and `install`. The CLI is the front;
+//! `grant`, `logs`, `telemetry`, `friction`, `skills add` and `install`. The CLI is the front;
 //! each call runs in a worker, the plugin binary started again through the
 //! plugin's isolation.
 
+mod friction;
 mod grant;
 mod hooks;
 mod install;
@@ -22,10 +23,12 @@ use std::sync::Arc;
 
 use incur::Cli;
 use incur::mcp::{Discovery, Mcp};
-use tack_plugin::{BuildError, Built, Plugin};
+use tack_plugin::{BuildError, Built, Plugin, Tool};
+use tack_plugin_friction::FrictionLog;
 use tack_plugin_grants::{GrantError, GrantsFile};
 use tack_plugin_telemetry::{SpanLog, state_dir};
 
+use friction::Friction;
 use manifest::{Homes, HookInfo, Manifest, ToolInfo};
 use spans::Recorder;
 use telemetry::Outlet;
@@ -38,7 +41,7 @@ pub use worker::{MAX_MESSAGE, MAX_WORKERS, WORKER_FLAG};
 /// built plugin with it, and a failed check exits 1 naming the problem.
 pub const CHECK_FLAG: &str = "--tack-check";
 
-/// The plugin as a CLI, with `grant`, `logs`, `telemetry`, `skills`,
+/// The plugin as a CLI, with `grant`, `logs`, `telemetry`, `friction`, `skills`,
 /// `install` and its granted tools. Each call leaves a span in `spans`.
 ///
 /// Each tool whose needs the grants in `file` meet is a command. A call
@@ -46,16 +49,14 @@ pub const CHECK_FLAG: &str = "--tack-check";
 /// confines to the grants. `--mcp` serves the same tools over stdio MCP,
 /// each listed by its command name with its full schema; `grant` is not
 /// served there, so an agent cannot widen its own grants, nor are `logs`,
-/// `telemetry`, `skills` and `install`.
+/// `telemetry`, `friction`, `skills` and `install`.
 ///
 /// # Errors
 ///
 /// `ServeError::Build` when the definition is invalid, and
 /// `ServeError::Grants` when the grants file is refused.
 pub fn cli(plugin: Plugin, file: &GrantsFile, spans: SpanLog) -> Result<Cli, ServeError> {
-    let mut cli = Cli::new(plugin.name())
-        .mcp(Mcp::new().discovery(Discovery::Direct))
-        .sync(false);
+    let mut cli = Cli::new(plugin.name()).sync(false);
     let (name, version, description) =
         (plugin.name(), plugin.version_number(), plugin.description());
 
@@ -70,6 +71,7 @@ pub fn cli(plugin: Plugin, file: &GrantsFile, spans: SpanLog) -> Result<Cli, Ser
         tools,
         hooks,
         sinks,
+        rules,
         isolation,
     } = plugin.build()?;
     let grants = file.load()?;
@@ -85,17 +87,37 @@ pub fn cli(plugin: Plugin, file: &GrantsFile, spans: SpanLog) -> Result<Cli, Ser
         homes: Homes::locate(file, |key| std::env::var_os(key)),
     });
     let outlet = Outlet::new(spans.clone(), sinks, file.clone());
-    let recorder = Recorder::new(name, outlet.clone());
+    let friction = Friction::new(spans.clone(), rules, version);
+    let recorder = Recorder::new(name, outlet.clone(), friction);
+    let refused = recorder.refused();
     let forward = worker::Front::forward(isolation, &grants, &tools, recorder);
+
+    // Over MCP incur refuses arguments before a command's middleware, which
+    // reports those from the command line.
+    let (names, refused_mcp) = (
+        tools.iter().map(Tool::name).collect::<Vec<_>>(),
+        Arc::clone(&refused),
+    );
+    cli = cli.mcp(
+        Mcp::new()
+            .discovery(Discovery::Direct)
+            .on_invalid_input(move |tool, meta| {
+                if let Some(name) = names.iter().find(|name| **name == tool) {
+                    refused_mcp(name, meta);
+                }
+            }),
+    );
 
     for (tool, info) in tools.into_iter().zip(&manifest.tools) {
         if info.granted {
-            cli = cli.command(tool.command_name(), tool.into_command(forward.clone()));
+            let command = tool.command_name();
+            cli = cli.command(command, tool.into_command(forward.clone(), refused.clone()));
         }
     }
 
     Ok(cli
         .command("grant", grant::command(file.clone()))
+        .command("friction", friction::command(FrictionLog::beside(&spans)))
         .command("logs", spans::command(spans))
         .command("telemetry", telemetry::command(outlet))
         .group(skills::group(Arc::clone(&manifest)))

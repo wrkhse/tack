@@ -14,6 +14,12 @@ pub use tack_plugin_cli::{CHECK_FLAG, HOOK_FLAG, ServeError, cli, serve};
 pub use tack_plugin_grants::{GrantError, Grants, GrantsFile};
 pub use tack_plugin_telemetry::SpanLog;
 
+/// When a finished run is friction:
+/// `.friction([Rule::repeated_calls(5).except("wait")])`.
+pub mod friction {
+    pub use tack_plugin_friction::Rule;
+}
+
 /// Where a plugin's spans go: `.telemetry([file("~/traces.jsonl")])`.
 pub mod telemetry {
     #[cfg(feature = "d1")]

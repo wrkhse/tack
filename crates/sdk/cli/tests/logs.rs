@@ -1,4 +1,5 @@
-//! Each tool call leaves a span, and `logs` lists them.
+//! Each tool call leaves a span, which `logs` lists, and friction, which
+//! `friction` does.
 
 #![cfg(test)]
 
@@ -63,6 +64,20 @@ impl State {
         self.serve_plugin(p, args, lines)
     }
 
+    /// Sends `calls` to `p --mcp`.
+    fn mcp(&self, script: &'static str, calls: impl IntoIterator<Item = Value>) {
+        let mut requests = vec![
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "test", "version": "1"},
+            }}),
+            json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        ];
+        requests.extend(calls);
+        self.serve(script, &["--mcp"], &requests);
+    }
+
     fn serve_plugin(&self, plugin: Plugin, args: &[&str], lines: &[Value]) -> Value {
         let file = GrantsFile::locate("p", |key| {
             (key == "HOME").then(|| "/nonexistent/tack-logs-test".into())
@@ -84,6 +99,18 @@ impl State {
         cli.serve_with(&line, &mut io);
         serde_json::from_slice(&stdout).unwrap_or(Value::Null)
     }
+}
+
+/// A `tools/call` of `say`.
+fn call(id: u8, arguments: &Value, meta: &Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {
+        "name": "say", "arguments": arguments, "_meta": meta,
+    }})
+}
+
+/// The `_meta` of call `id` in Pi's session `s1`.
+fn in_session(id: u8) -> Value {
+    json!({"tack/call": {"harness": "pi", "session": "s1", "id": id.to_string()}})
 }
 
 impl Drop for State {
@@ -156,24 +183,10 @@ fn logs_lists_one_trace_when_asked() {
 #[test]
 fn a_tool_call_joins_the_trace_of_the_harness_s_call() {
     let state = State::new("joined");
-    let call = |id: u8, meta: Value| {
-        json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {
-            "name": "say", "arguments": {"text": "a"}, "_meta": meta,
-        }})
-    };
+    let call = |id, meta| call(id, &json!({"text": "a"}), &meta);
     let harness = json!({"tack/call": {"harness": "pi", "session": "s1", "id": "c1"}});
-    let requests = [
-        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-            "protocolVersion": "2025-06-18",
-            "capabilities": {},
-            "clientInfo": {"name": "test", "version": "1"},
-        }}),
-        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
-        call(2, harness),
-        call(3, json!({})),
-    ];
 
-    state.serve(REPLIES, &["--mcp"], &requests);
+    state.mcp(REPLIES, [call(2, harness), call(3, json!({}))]);
 
     let joined = Trace::of_call("pi", "s1", "c1").id().to_string();
     let rows = state.run(REPLIES, &["logs"]);
@@ -182,6 +195,85 @@ fn a_tool_call_joins_the_trace_of_the_harness_s_call() {
     let in_trace: Vec<&Value> = rows.iter().filter(|row| row["trace"] == joined).collect();
     assert_eq!(in_trace.len(), 1, "{rows:?}");
     assert_eq!(in_trace[0]["harness"], "pi");
+}
+
+#[test]
+fn arguments_the_schema_refuses_leave_a_span_and_friction() {
+    let state = State::new("rejected");
+    state.mcp(
+        REPLIES,
+        [call(2, &json!({"txet": "secret"}), &in_session(2))],
+    );
+    state.run(REPLIES, &["say"]);
+
+    let rows = state.run(REPLIES, &["logs"]);
+    let outcomes: Vec<(&Value, &Value)> = rows
+        .as_array()
+        .expect("rows")
+        .iter()
+        .map(|row| (&row["outcome"], &row["harness"]))
+        .collect();
+    let rejected = json!("args_rejected");
+    assert_eq!(
+        outcomes,
+        [(&rejected, &json!("pi")), (&rejected, &Value::Null)]
+    );
+    let friction = state.run(REPLIES, &["friction"]);
+    assert_eq!(friction.as_array().map(Vec::len), Some(1), "{friction}");
+    assert_eq!(friction[0]["count"], 2);
+    let id = friction[0]["id"].as_str().expect("an id");
+    assert!(id.ends_with("-rejected-arguments"), "{id}");
+}
+
+#[test]
+fn a_call_repeated_in_a_session_is_friction_and_one_from_the_command_line_is_not() {
+    let state = State::new("repeated");
+    for _ in 0..6 {
+        state.run(REPLIES, &["say", "--text", "secret"]);
+    }
+    assert_eq!(state.run(REPLIES, &["friction"]), json!([]));
+
+    let same = json!({"text": "secret"});
+    for id in 2..6 {
+        state.mcp(REPLIES, [call(id, &same, &in_session(id))]);
+    }
+    assert_eq!(state.run(REPLIES, &["friction"]), json!([]));
+    state.mcp(REPLIES, [call(6, &same, &in_session(6))]);
+
+    let friction = state.run(REPLIES, &["friction"]);
+    let id = friction[0]["id"].as_str().expect("an id");
+    assert!(id.ends_with("-repeated-calls"), "{id}");
+    let kept = fs::read_to_string(state.0.join("friction").join(id).join("friction.md"));
+    assert!(!kept.expect("friction.md").contains("secret"));
+}
+
+#[test]
+fn friction_shows_a_fault_until_it_is_removed() {
+    let state = State::new("fault");
+    state.run(REFUSES, &["say", "--text", "a"]);
+    state.run(REFUSES, &["say", "--text", "b"]);
+
+    let listed = state.run(REPLIES, &["friction"]);
+    let id = listed[0]["id"].as_str().expect("an id");
+    assert_eq!(
+        listed,
+        json!([{
+            "id": id,
+            "severity": "major",
+            "count": 2,
+            "version": null,
+            "title": "`say` failed with `fs_denied`",
+        }])
+    );
+    let one = state.run(REPLIES, &["friction", id]);
+    let body = one["body"].as_str().expect("a body");
+    assert!(body.starts_with("## Expected Behavior"), "{body}");
+
+    let kept = state.run(REPLIES, &["friction", "--remove"]);
+    assert_eq!(kept["code"], "invalid_args", "{kept}");
+    assert_eq!(state.run(REPLIES, &["friction", id, "--remove"]), json!([]));
+    let gone = state.run(REPLIES, &["friction", id]);
+    assert_eq!(gone["code"], "unknown_friction", "{gone}");
 }
 
 #[test]

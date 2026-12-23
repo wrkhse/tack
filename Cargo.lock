@@ -765,7 +765,7 @@ dependencies = [
 [[package]]
 name = "incur"
 version = "0.11.0"
-source = "git+https://github.com/wrkhse/incur.git?rev=bfab2e93f7c3203db61925edc6b06d293f4e61c0#bfab2e93f7c3203db61925edc6b06d293f4e61c0"
+source = "git+https://github.com/wrkhse/incur.git?rev=65cd3af471db60e6ea7c13bae1e28355c21baf22#65cd3af471db60e6ea7c13bae1e28355c21baf22"
 dependencies = [
  "bytes",
  "futures-channel",
@@ -786,7 +786,7 @@ dependencies = [
 [[package]]
 name = "incur-macros"
 version = "0.11.0"
-source = "git+https://github.com/wrkhse/incur.git?rev=bfab2e93f7c3203db61925edc6b06d293f4e61c0#bfab2e93f7c3203db61925edc6b06d293f4e61c0"
+source = "git+https://github.com/wrkhse/incur.git?rev=65cd3af471db60e6ea7c13bae1e28355c21baf22#65cd3af471db60e6ea7c13bae1e28355c21baf22"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1822,6 +1822,7 @@ dependencies = [
  "tack_core",
  "tack_plugin",
  "tack_plugin_cli",
+ "tack_plugin_friction",
  "tack_plugin_grants",
  "tack_plugin_telemetry",
  "tack_sandbox",
@@ -1883,6 +1884,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tack_core",
+ "tack_plugin_friction",
  "tack_plugin_macros",
  "tack_plugin_telemetry",
  "tokio",
@@ -1899,9 +1901,19 @@ dependencies = [
  "sha2 0.10.9",
  "tack_core",
  "tack_plugin",
+ "tack_plugin_friction",
  "tack_plugin_grants",
  "tack_plugin_telemetry",
  "tokio",
+]
+
+[[package]]
+name = "tack_plugin_friction"
+version = "0.1.0-rc.6"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tack_plugin_telemetry",
 ]
 
 [[package]]

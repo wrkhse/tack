@@ -972,17 +972,22 @@ it with rules matched against spans as they finish, and records each match as
 an entry in [frog](https://github.com/wevm/frog)'s format. It only records:
 it never blocks, slows or stops a call.
 
-| Rule               | Matches                                                    |
-| ------------------ | ---------------------------------------------------------- |
-| plugin fault       | a panic, timeout, sandbox refusal or upstream error        |
-| recurring deny     | the same named deny again and again in one session         |
-| rejected arguments | arguments that fail the tool's schema                      |
-| repeated call      | the same calls in a cycle, within one trace or across them |
-| the plugin's own   | a condition the plugin adds with `.friction(rule)`         |
+| Rule               | Matches                                               |
+| ------------------ | ----------------------------------------------------- |
+| plugin fault       | a panic, timeout, sandbox refusal or upstream error   |
+| recurring deny     | the same named deny 3 times in one session            |
+| rejected arguments | arguments that fail the tool's schema                 |
+| repeated call      | the same call 5 times in one session, also in a cycle |
+| the plugin's own   | a condition the plugin adds with `.friction(rule)`    |
 
 ```rust
 plugin("chauffeur").friction([Rule::repeated_calls(5).except("monitor_status")])
 ```
+
+The first four are on in every plugin. A plugin's own rule replaces the one of
+the same name. Repeats are matched by short hashes of the arguments, session
+and deny reason, made with a random key that stays in the plugin's state
+folder.
 
 The agent reports what it notices with `friction_log`, a tool every plugin
 has. Both kinds go to the `friction` sink:
@@ -991,14 +996,15 @@ has. Both kinds go to the `friction` sink:
   goes to the plugin's state folder. frog publishes it to the plugin's repo
   only where that repo has opted in.
 - Repeats are one entry with a count, keyed by plugin version, tool and
-  error code.
+  error code. It stays until it is removed, even when a newer version no
+  longer matches.
 - An entry holds no arguments or output unless the plugin includes them, and
   secrets are always removed.
 - Rule matches also reach every other sink as span events.
 
 ```bash
 chauffeur friction
-chauffeur friction 20261207-repeated-calls --remove
+chauffeur friction 20261207101500-repeated-calls --remove
 ```
 
 ## Modules
@@ -1824,11 +1830,5 @@ conformance jobs then test the native plugins `install` writes.
   with grants enforced on `fetch`.
 - Signed plugins and their keys.
 - Whether a plugin can ship hand-written skills beside the generated ones.
-- Which friction rules are on by default, and whether a recurring deny or
-  rejected arguments count as friction for every plugin.
-- Whether an automatic friction entry resolves itself once a newer plugin
-  version stops matching, or only when its issue closes.
-- Which frog version's entry format `friction` writes, read from frog's
-  source before S3 builds it.
 - Whether every tool is a client method and a command, or a plugin also needs
   methods only programs see.

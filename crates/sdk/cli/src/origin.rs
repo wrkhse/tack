@@ -3,6 +3,7 @@
 
 use serde::Deserialize;
 use serde_json::{Map, Value};
+use tack_plugin::Meta;
 
 use crate::hooks::Call;
 use crate::install::Harness;
@@ -17,7 +18,7 @@ const CLAUDE: &str = "claudecode/toolUseId";
 const CODEX: &str = "x-codex-turn-metadata";
 
 /// The variable Claude Code names its session in, for the servers it starts.
-pub const CLAUDE_SESSION: &str = "CLAUDE_CODE_SESSION_ID";
+const CLAUDE_SESSION: &str = "CLAUDE_CODE_SESSION_ID";
 
 /// A harness's tool call.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -28,8 +29,15 @@ pub struct Origin {
 }
 
 impl Origin {
+    /// The call the request with `meta` came from, in the harness that started
+    /// this process.
+    pub fn running(meta: Meta) -> Option<Self> {
+        let meta = meta?;
+        Self::of(&meta, std::env::var(CLAUDE_SESSION).ok())
+    }
+
     /// The call `meta` names; `claude_session` is Claude Code's session.
-    pub fn of(meta: &Map<String, Value>, claude_session: Option<String>) -> Option<Self> {
+    fn of(meta: &Map<String, Value>, claude_session: Option<String>) -> Option<Self> {
         if let Some(call) = meta.get(TACK) {
             return Self::deserialize(call).ok();
         }

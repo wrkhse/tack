@@ -19,4 +19,4 @@ pub use tack_core::{
     Verdict,
 };
 pub use tack_plugin_macros::handler;
-pub use tool::{CallError, Forward, Meta, Pending, Tool};
+pub use tool::{CallError, Forward, Meta, Pending, Refused, Tool};
