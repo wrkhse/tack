@@ -7,6 +7,8 @@
 
 mod choice;
 mod export;
+#[cfg(feature = "otlp")]
+mod keychain;
 mod log;
 #[cfg(feature = "otlp")]
 mod otlp;
@@ -18,11 +20,11 @@ mod sqlite;
 mod testing;
 mod trace;
 
-pub use choice::{By, Choice, Sinks};
+pub use choice::{By, Choice, Named, Sinks};
 pub use export::{Exporter, Status};
 pub use log::{MAX_SPANS, SpanLog, state_dir};
 #[cfg(feature = "otlp")]
-pub use otlp::otlp;
+pub use otlp::{axiom, otlp, otlp_with};
 pub use sink::{Sink, SinkError, file};
 pub use span::{Kind, MAX_NAME, Outcome, Running, Span, What};
 #[cfg(feature = "sqlite")]

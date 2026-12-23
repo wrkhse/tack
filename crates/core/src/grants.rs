@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::Need;
+use crate::{MAX_SECRET_BYTES, Need, SecretName};
 
 /// Maximum folders in each of `read` and `write`.
 pub const MAX_FOLDERS: usize = 64;
@@ -15,7 +15,7 @@ pub const MAX_HOST_BYTES: usize = 253;
 /// Maximum length of one granted folder's path, in bytes.
 pub const MAX_PATH_BYTES: usize = 4096;
 
-/// The folders, programs and hosts a user granted a plugin. Empty grants nothing.
+/// The folders, programs, hosts and secrets a user granted a plugin. Empty grants nothing.
 ///
 /// Every path is absolute, with no `.` or `..` component, within the
 /// bounds: a value that breaks a rule cannot be built or decoded. The sandbox
@@ -30,6 +30,8 @@ pub struct Grants {
     exec: BTreeSet<PathBuf>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     hosts: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    secrets: BTreeSet<SecretName>,
 }
 
 /// The wire form of `Grants`, checked before it becomes one.
@@ -44,13 +46,17 @@ struct Folders {
     exec: BTreeSet<PathBuf>,
     #[serde(default)]
     hosts: BTreeSet<String>,
+    #[serde(default)]
+    secrets: BTreeSet<SecretName>,
 }
 
 impl TryFrom<Folders> for Grants {
     type Error = GrantRule;
 
     fn try_from(folders: Folders) -> Result<Self, GrantRule> {
-        Self::new(folders.read, folders.write, folders.exec)?.with_hosts(folders.hosts)
+        Self::new(folders.read, folders.write, folders.exec)?
+            .with_hosts(folders.hosts)?
+            .with_secrets(folders.secrets)
     }
 }
 
@@ -83,6 +89,7 @@ impl Grants {
             write,
             exec,
             hosts: BTreeSet::new(),
+            secrets: BTreeSet::new(),
         })
     }
 
@@ -104,6 +111,22 @@ impl Grants {
         }
 
         Ok(Self { hosts, ..self })
+    }
+
+    /// These grants with `secrets` in place of their own.
+    ///
+    /// # Errors
+    ///
+    /// `grant_limit` past the bound.
+    pub fn with_secrets(self, secrets: BTreeSet<SecretName>) -> Result<Self, GrantRule> {
+        if secrets.len() > MAX_FOLDERS {
+            return Err(GrantRule::Limit {
+                cause: "secrets",
+                limit: MAX_FOLDERS,
+            });
+        }
+
+        Ok(Self { secrets, ..self })
     }
 
     /// Checks one host: a lowercase name or IPv4 address alone, with no
@@ -188,6 +211,12 @@ impl Grants {
         &self.hosts
     }
 
+    /// Secrets granted to use, by name.
+    #[must_use]
+    pub const fn secrets(&self) -> &BTreeSet<SecretName> {
+        &self.secrets
+    }
+
     /// Whether every need has a grant: `FsWrite` a write folder, `FsRead`
     /// any folder, since a write folder is also readable, and `Exec` a
     /// program.
@@ -203,7 +232,7 @@ impl Grants {
     /// The part of these grants a tool with `needs` uses: write folders only
     /// with `FsWrite`, every other granted folder read-only with `FsRead`,
     /// programs only with `Exec`, and nothing for a tool that needs none. No
-    /// tool can need a host yet, so none gets one.
+    /// tool can need a host or a secret yet, so none gets one.
     #[must_use]
     pub fn narrowed(&self, needs: &[Need]) -> Self {
         let write = kept(needs, Need::FsWrite, || self.write.clone());
@@ -220,6 +249,7 @@ impl Grants {
             write,
             exec: kept(needs, Need::Exec, || self.exec.clone()),
             hosts: BTreeSet::new(),
+            secrets: BTreeSet::new(),
         }
     }
 }
@@ -246,6 +276,8 @@ pub enum GrantRule {
     Folder { cause: &'static str, path: String },
     /// Not a host name.
     Host { host: String },
+    /// Not a secret's name, which is not repeated: it may be the value.
+    Secret,
 }
 
 impl GrantRule {
@@ -265,6 +297,7 @@ impl GrantRule {
             Self::Limit { .. } => "grant_limit",
             Self::Folder { cause, .. } => cause,
             Self::Host { .. } => "grant_host",
+            Self::Secret => "grant_secret",
         }
     }
 }
@@ -275,6 +308,10 @@ impl fmt::Display for GrantRule {
             Self::Limit { cause, limit } => write!(f, "grant_limit {cause} {limit}"),
             Self::Folder { cause, path } => write!(f, "{cause} {path}"),
             Self::Host { host } => write!(f, "grant_host {host}"),
+            Self::Secret => write!(
+                f,
+                "grant_secret a name is at most {MAX_SECRET_BYTES} lowercase letters, digits, - and _, starting with a letter"
+            ),
         }
     }
 }

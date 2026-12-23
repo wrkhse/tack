@@ -17,7 +17,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tack_core::{Content, Deny, Grants, Isolation, IsolationError, Need};
 use tack_plugin::{Cx, handler, plugin, tool};
-use tack_plugin_grants::GrantsFile;
+use tack_plugin_grants::{Asked, GrantsFile};
 
 struct NoInput(VecDeque<String>);
 
@@ -72,12 +72,11 @@ fn granted(name: &str) -> (PathBuf, GrantsFile) {
         (key == "HOME").then(|| env_home.clone().into())
     })
     .expect("a home");
-    file.give(
-        &["~/reference".to_owned()],
-        &["~/work".to_owned()],
-        &[],
-        &[],
-    )
+    file.give(&Asked {
+        read: vec!["~/reference".to_owned()],
+        write: vec!["~/work".to_owned()],
+        ..Asked::default()
+    })
     .expect("grant");
     (home, file)
 }

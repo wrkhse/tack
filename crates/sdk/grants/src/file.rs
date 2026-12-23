@@ -10,9 +10,9 @@ use rustix::io::Errno;
 use rustix::process::geteuid;
 use serde::Deserialize;
 
-use tack_core::{GrantRule, Grants};
+use tack_core::{GrantRule, Grants, SecretName};
 
-use crate::GrantError;
+use crate::{Asked, GrantError};
 
 /// Maximum bytes read from `grants.toml`, sized for the folder bounds.
 pub const MAX_FILE_BYTES: usize = 1024 * 1024;
@@ -140,47 +140,34 @@ impl GrantsFile {
         parse(&read_bounded(file, &self.path())?)
     }
 
-    /// Adds folders, programs and hosts to the grants and saves them, as
-    /// `grant --read --write --exec --host`.
+    /// Adds what `asked` names to the grants and saves them, as `grant`.
     ///
     /// # Errors
     ///
     /// Any error of `load` or of resolving a folder, and `grant_io` when the file
     /// cannot be written.
-    pub fn give(
-        &self,
-        read: &[String],
-        write: &[String],
-        exec: &[String],
-        hosts: &[String],
-    ) -> Result<Grants, GrantError> {
+    pub fn give(&self, asked: &Asked) -> Result<Grants, GrantError> {
         DirBuilder::new()
             .recursive(true)
             .mode(0o700)
             .create(&self.folder)
             .map_err(|error| GrantError::io(&self.folder, &error))?;
 
-        let grants = crate::grants::give(&self.load()?, &self.home, read, write, exec, hosts)?;
+        let grants = crate::grants::give(&self.load()?, &self.home, asked)?;
         self.save(&grants)?;
 
         Ok(grants)
     }
 
-    /// Takes folders, programs and hosts away from the grants and saves them,
-    /// as `grant --read --write --exec --host --remove`.
+    /// Takes what `asked` names away from the grants and saves them, as
+    /// `grant --remove`.
     ///
     /// # Errors
     ///
     /// Any error of `load`, a folder rule the arguments break, and
     /// `grant_io` when the file cannot be written.
-    pub fn take(
-        &self,
-        read: &[String],
-        write: &[String],
-        exec: &[String],
-        hosts: &[String],
-    ) -> Result<Grants, GrantError> {
-        let grants = crate::grants::take(&self.load()?, &self.home, read, write, exec, hosts)?;
+    pub fn take(&self, asked: &Asked) -> Result<Grants, GrantError> {
+        let grants = crate::grants::take(&self.load()?, &self.home, asked)?;
         if self.path().exists() {
             self.save(&grants)?;
         }
@@ -255,6 +242,8 @@ struct Document {
     exec: BTreeSet<PathBuf>,
     #[serde(default)]
     hosts: BTreeSet<String>,
+    #[serde(default)]
+    secrets: BTreeSet<SecretName>,
 }
 
 fn parse(text: &str) -> Result<Grants, GrantError> {
@@ -262,7 +251,9 @@ fn parse(text: &str) -> Result<Grants, GrantError> {
         reason: error.message().to_owned(),
     })?;
 
-    Ok(Grants::new(document.read, document.write, document.exec)?.with_hosts(document.hosts)?)
+    Ok(Grants::new(document.read, document.write, document.exec)?
+        .with_hosts(document.hosts)?
+        .with_secrets(document.secrets)?)
 }
 
 fn open_error(path: &Path, error: &io::Error) -> GrantError {
@@ -384,10 +375,13 @@ mod tests {
         let home = scratch_home("staged");
         let file = file_in(&home);
         let work = home.join("work").display().to_string();
-        file.give(&[], &[], &[], &[]).expect("make the folder");
+        file.give(&Asked::default()).expect("make the folder");
         fs::write(home.join(".config/p/.grants.toml.new"), "stale").expect("stale");
 
-        let given = file.give(&[], &[work], &[], &[]);
+        let given = file.give(&Asked {
+            write: vec![work],
+            ..Asked::default()
+        });
 
         let staged_left = home.join(".config/p/.grants.toml.new").exists();
         fs::remove_dir_all(&home).expect("clean up");
@@ -399,7 +393,7 @@ mod tests {
     fn the_file_byte_bound_is_exact() {
         let home = scratch_home("bytes");
         let file = file_in(&home);
-        file.give(&[], &[], &[], &[]).expect("make the folder");
+        file.give(&Asked::default()).expect("make the folder");
         let mut text = "# padding\n".to_owned();
         text.push_str(&" ".repeat(MAX_FILE_BYTES - text.len()));
 
@@ -425,7 +419,7 @@ mod tests {
         let file = file_in(&home);
 
         let no_folder = file.load();
-        file.give(&[], &[], &[], &[]).expect("make the folder");
+        file.give(&Asked::default()).expect("make the folder");
         let no_file = file.load();
 
         fs::remove_dir_all(&home).expect("clean up");
@@ -439,7 +433,11 @@ mod tests {
         let file = file_in(&home);
         let folder = home.join(".config/p");
         let work = home.join("work").display().to_string();
-        file.give(&[], &[work], &[], &[]).expect("grant");
+        file.give(&Asked {
+            write: vec![work],
+            ..Asked::default()
+        })
+        .expect("grant");
         let loose = |path: &std::path::Path, mode| {
             fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("chmod");
             file.load()
@@ -468,7 +466,7 @@ mod tests {
     fn an_unreadable_file_is_an_io_error_naming_it_not_an_owner_fault() {
         let home = scratch_home("unreadable");
         let file = file_in(&home);
-        file.give(&[], &[], &[], &[]).expect("make the folder");
+        file.give(&Asked::default()).expect("make the folder");
         fs::write(file.path(), "").expect("grants");
         fs::set_permissions(file.path(), fs::Permissions::from_mode(0o000)).expect("chmod");
 

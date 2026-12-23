@@ -7,4 +7,5 @@ mod grants;
 
 pub use error::GrantError;
 pub use file::{GrantsFile, MAX_FILE_BYTES};
+pub use grants::Asked;
 pub use tack_core::{GrantRule, Grants, MAX_FOLDERS, MAX_PATH_BYTES};

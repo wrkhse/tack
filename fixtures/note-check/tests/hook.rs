@@ -222,11 +222,11 @@ fn a_call_s_hooks_leave_spans_in_one_trace() {
     assert!(!kept.contains("protected"), "{kept}");
 }
 
-/// Takes one request, answers it, and returns its body.
-fn collect(server: &TcpListener) -> Value {
+/// Takes one request, answers it, and returns its head and body.
+fn collect(server: &TcpListener) -> (String, Value) {
     let (mut stream, _) = server.accept().expect("a request");
     let mut reader = BufReader::new(stream.try_clone().expect("clone"));
-    let mut length = 0;
+    let (mut head, mut length) = (String::new(), 0);
     loop {
         let mut line = String::new();
         reader.read_line(&mut line).expect("header");
@@ -236,11 +236,98 @@ fn collect(server: &TcpListener) -> Value {
         if line == "\r\n" {
             break;
         }
+        head.push_str(&line);
     }
     let mut body = vec![0; length];
     reader.read_exact(&mut body).expect("body");
     write!(stream, "HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n").expect("answer");
-    serde_json::from_slice(&body).expect("JSON")
+    (head, serde_json::from_slice(&body).expect("JSON"))
+}
+
+/// Runs `security` with the Keychains of `scratch`'s home, not the user's.
+#[cfg(target_os = "macos")]
+fn security(scratch: &Scratch, args: &[&str]) {
+    let out = Command::new("/usr/bin/security")
+        .args(args)
+        .env("HOME", scratch.0.join("home"))
+        .output()
+        .expect("run security");
+    assert!(out.status.success(), "{args:?}: {out:?}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_collector_gets_its_secret_from_keychain_only_once_granted() {
+    const TOKEN: &str = "token-for-a-test";
+    let scratch = Scratch::new("secret");
+    let server = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let url = format!("http://{}", server.local_addr().expect("address"));
+    let call = pre_tool_use("Write", Path::new("/w/protected/a.md"));
+    let hook = || stdout(&scratch.hook(&["claude", "ToolBefore"], &call));
+    let state = |wanted: &str| {
+        let began = Instant::now();
+        loop {
+            let rows = scratch.json(&["telemetry"]);
+            let state = rows[0]["state"].as_str().unwrap_or_default().to_owned();
+            if state.starts_with(wanted) {
+                break;
+            }
+            assert!(began.elapsed() < Duration::from_secs(20), "{rows}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let keychains = scratch.0.join("home/Library/Keychains");
+    fs::create_dir_all(&keychains).expect("a Keychain folder");
+    fs::create_dir_all(scratch.0.join("home/Library/Preferences")).expect("preferences");
+    let keychain = keychains.join("test.keychain-db");
+    let keychain = keychain.to_str().expect("UTF-8");
+    security(&scratch, &["create-keychain", "-p", "test", keychain]);
+    security(&scratch, &["list-keychains", "-d", "user", "-s", keychain]);
+
+    scratch.json(&["telemetry", "--otlp", &url, "--secret", "grafana"]);
+    scratch.json(&["grant", "--host", "127.0.0.1"]);
+    hook();
+    state("secret_denied grafana: allow it with grant --secret grafana");
+    scratch.json(&["grant", "--secret", "grafana"]);
+    hook();
+    state("secret_missing grafana: add it with security add-generic-password");
+    security(
+        &scratch,
+        &[
+            "add-generic-password",
+            "-s",
+            "tack",
+            "-a",
+            "grafana",
+            "-w",
+            TOKEN,
+            keychain,
+        ],
+    );
+    server.set_nonblocking(true).expect("nonblocking");
+    assert!(server.accept().is_err(), "sent without its secret");
+    server.set_nonblocking(false).expect("blocking");
+    hook();
+    let (head, sent) = collect(&server);
+    state("ok");
+
+    assert!(
+        head.lines()
+            .any(|line| line.eq_ignore_ascii_case(&format!("authorization: Bearer {TOKEN}"))),
+        "{head}"
+    );
+    assert!(!sent.to_string().contains(TOKEN));
+    for folder in ["state/note-check", "home/.config/note-check"] {
+        for file in fs::read_dir(scratch.0.join(folder)).expect(folder) {
+            let file = file.expect("entry").path();
+            let kept = fs::read(&file).expect("a file");
+            assert!(
+                !String::from_utf8_lossy(&kept).contains(TOKEN),
+                "{}",
+                file.display()
+            );
+        }
+    }
 }
 
 #[test]
@@ -282,7 +369,7 @@ fn a_collector_gets_spans_only_once_its_host_is_granted() {
 
     scratch.json(&["grant", "--host", "127.0.0.1"]);
     hook();
-    let sent = collect(&server);
+    let (_, sent) = collect(&server);
     let spans = sent["resourceSpans"][0]["scopeSpans"][0]["spans"]
         .as_array()
         .expect("spans");

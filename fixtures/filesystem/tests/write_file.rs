@@ -114,7 +114,7 @@ fn help_names_the_plugin_and_its_tools() {
         ("write-file", "Create a file, or overwrite one"),
         (
             "grant",
-            "List granted folders, programs and hosts; --read, --write, --exec and --host grant more, --remove takes them away",
+            "List granted folders, programs, hosts and secrets; --read, --write, --exec, --host and --secret grant more, --remove takes them away",
         ),
         ("skills", "Agent skills for the plugin's tools"),
         (

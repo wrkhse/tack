@@ -9,7 +9,9 @@ use std::sync::Arc;
 use incur::{Command, Context, Schema};
 use serde::{Deserialize, Serialize};
 use tack_plugin_grants::GrantsFile;
-use tack_plugin_telemetry::{By, Choice, Exporter, Sink, SinkError, Sinks, Span, SpanLog, Status};
+use tack_plugin_telemetry::{
+    By, Choice, Exporter, Named, Sink, SinkError, Sinks, Span, SpanLog, Status,
+};
 
 /// The argument that starts the plugin binary to send its logged spans.
 pub const EXPORT_FLAG: &str = "--tack-export";
@@ -61,19 +63,27 @@ impl Outlet {
         })
     }
 
-    /// Why `sink` may not send, when the user has not granted its host.
+    /// Why `sink` may not send, when the user has not granted its host or its
+    /// secret.
     fn denied(&self, sink: &dyn Sink) -> Option<SinkError> {
-        let host = sink.host()?;
-        let granted = self
-            .file
-            .load()
-            .is_ok_and(|grants| grants.hosts().contains(&host));
-        (!granted).then(|| {
-            SinkError::new(
+        let (host, secret) = (sink.host(), sink.secret());
+        if host.is_none() && secret.is_none() {
+            return None;
+        }
+        // Grants that cannot be read grant nothing.
+        let grants = self.file.load().unwrap_or_default();
+        if let Some(host) = host.filter(|host| !grants.hosts().contains(host)) {
+            return Some(SinkError::new(
                 "net_denied",
                 format!("{host}: allow it with grant --host {host}"),
-            )
-        })
+            ));
+        }
+        let secret = secret.filter(|secret| !grants.secrets().contains(secret))?;
+        let name = secret.as_str();
+        Some(SinkError::new(
+            "secret_denied",
+            format!("{name}: allow it with grant --secret {name}"),
+        ))
     }
 }
 
@@ -119,6 +129,12 @@ struct Options {
     /// The URL of an OpenTelemetry collector to send spans to; repeat for
     /// more. Its host must be granted with grant --host.
     otlp: Option<Vec<String>>,
+    /// The name of the secret that holds the token of the --otlp collectors.
+    /// It must be granted with grant --secret.
+    secret: Option<String>,
+    /// An Axiom dataset to send spans to, with the token from the axiom secret;
+    /// repeat for more.
+    axiom: Option<Vec<String>>,
     /// Take away the given sinks; with none given, go back to the plugin's
     /// own.
     #[serde(default)]
@@ -136,29 +152,31 @@ struct Row {
     state: String,
 }
 
-/// `telemetry` lists the sinks; `--file`, `--sqlite` and `--otlp` add one
-/// first, in place of the plugin's own.
+/// `telemetry` lists the sinks; `--file`, `--sqlite`, `--otlp` and `--axiom`
+/// add one first, in place of the plugin's own.
 pub fn command(outlet: Outlet) -> Command {
     Command::new()
         .description(
-            "List where the plugin's spans go beside its log; --file, --sqlite and --otlp add one, --remove takes it away, --off leaves only the log",
+            "List where the plugin's spans go beside its log; --file, --sqlite, --otlp and --axiom add one, --remove takes it away, --off leaves only the log",
         )
         .mcp(false)
         .run(
             move |c: Context<(), Options>| -> Result<Vec<Row>, incur::Error> {
-                choose(&outlet.sinks, &c.options)
+                choose(&outlet.sinks, c.options)
                     .and_then(|()| rows(&outlet))
                     .map_err(|error| incur::Error::new(error.code(), error.to_string()))
             },
         )
 }
 
-fn choose(sinks: &Sinks, options: &Options) -> Result<(), SinkError> {
-    let given = Choice::of(
-        options.file.as_deref().unwrap_or_default(),
-        options.sqlite.as_deref().unwrap_or_default(),
-        options.otlp.as_deref().unwrap_or_default(),
-    )?;
+fn choose(sinks: &Sinks, options: Options) -> Result<(), SinkError> {
+    let given = Choice::of(Named {
+        file: options.file.unwrap_or_default(),
+        sqlite: options.sqlite.unwrap_or_default(),
+        otlp: options.otlp.unwrap_or_default(),
+        secret: options.secret,
+        axiom: options.axiom.unwrap_or_default(),
+    })?;
     match (options.off, options.remove, given.is_empty()) {
         (false, false, true) => Ok(()),
         (false, false, false) => sinks.add(given),
