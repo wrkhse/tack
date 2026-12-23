@@ -6,22 +6,8 @@ use std::path::PathBuf;
 use rusqlite::{Connection, OpenFlags, params};
 
 use crate::sink::expanded;
+use crate::table::TABLE;
 use crate::{Id, Outcome, Sink, SinkError, Span};
-
-const TABLE: &str = "CREATE TABLE IF NOT EXISTS spans (
-    span_id TEXT PRIMARY KEY,
-    trace_id TEXT NOT NULL,
-    parent_id TEXT,
-    plugin TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    name TEXT NOT NULL,
-    harness TEXT,
-    tool TEXT,
-    start_ms INTEGER NOT NULL,
-    duration_us INTEGER NOT NULL,
-    outcome TEXT NOT NULL,
-    failed INTEGER NOT NULL
-)";
 
 const INSERT: &str = "INSERT OR IGNORE INTO spans
     (span_id, trace_id, parent_id, plugin, kind, name, harness, tool,

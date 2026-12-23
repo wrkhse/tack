@@ -135,6 +135,10 @@ struct Options {
     /// An Axiom dataset to send spans to, with the token from the axiom secret;
     /// repeat for more.
     axiom: Option<Vec<String>>,
+    /// A Cloudflare D1 database to keep spans in, as its account's id, a slash
+    /// and its own id, with the token from the cloudflare secret; repeat for
+    /// more.
+    d1: Option<Vec<String>>,
     /// Take away the given sinks; with none given, go back to the plugin's
     /// own.
     #[serde(default)]
@@ -152,12 +156,12 @@ struct Row {
     state: String,
 }
 
-/// `telemetry` lists the sinks; `--file`, `--sqlite`, `--otlp` and `--axiom`
-/// add one first, in place of the plugin's own.
+/// `telemetry` lists the sinks; `--file`, `--sqlite`, `--otlp`, `--axiom` and
+/// `--d1` add one first, in place of the plugin's own.
 pub fn command(outlet: Outlet) -> Command {
     Command::new()
         .description(
-            "List where the plugin's spans go beside its log; --file, --sqlite, --otlp and --axiom add one, --remove takes it away, --off leaves only the log",
+            "List where the plugin's spans go beside its log; --file, --sqlite, --otlp, --axiom and --d1 add one, --remove takes it away, --off leaves only the log",
         )
         .mcp(false)
         .run(
@@ -176,6 +180,7 @@ fn choose(sinks: &Sinks, options: Options) -> Result<(), SinkError> {
         otlp: options.otlp.unwrap_or_default(),
         secret: options.secret,
         axiom: options.axiom.unwrap_or_default(),
+        d1: options.d1.unwrap_or_default(),
     })?;
     match (options.off, options.remove, given.is_empty()) {
         (false, false, true) => Ok(()),
