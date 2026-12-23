@@ -181,14 +181,19 @@ fn opencode_and_pi_get_a_script_that_lists_the_granted_tools_live() {
     }
 
     if let Some(names) = loaded(&scratch, &files[1].1) {
-        let read_only = ["list_directory", "read_text_file", "search_files"];
+        let read_only = [
+            "friction_log",
+            "list_directory",
+            "read_text_file",
+            "search_files",
+        ];
         assert_eq!(names, read_only.map(|name| format!("filesystem_{name}")));
 
         scratch.grant_write();
         let all = loaded(&scratch, &files[1].1).expect("node ran before");
         assert_eq!(
             all.len(),
-            6,
+            7,
             "a write grant shows without a new install: {all:?}"
         );
     }

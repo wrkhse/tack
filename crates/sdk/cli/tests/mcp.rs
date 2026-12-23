@@ -93,8 +93,8 @@ fn tools_list_names_each_granted_tool_with_its_description() {
         .iter()
         .map(|tool| (tool["name"].clone(), tool["description"].clone()))
         .collect();
-    assert_eq!(
-        names,
-        [(json!("read_text_file"), json!("Read a file as UTF-8 text"))]
-    );
+    let read = (json!("read_text_file"), json!("Read a file as UTF-8 text"));
+    assert!(names.contains(&read), "{names:?}");
+    let names: Vec<_> = names.iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["friction_log", "read_text_file"]);
 }

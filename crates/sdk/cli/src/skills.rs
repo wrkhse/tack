@@ -188,6 +188,11 @@ fn render(plugin: &str, binary: &Path, tool: &ToolInfo) -> String {
         "\nIt prints the result. `code: fs_denied` with a path means the operating system refused it because the folder is not granted: ask the user to run `{} grant --read <folder>` or `--write <folder>`. Never grant folders yourself.\n",
         binary.display()
     );
+    let _ = write!(
+        text,
+        "\nIf the command itself is hard to use, report it, without file content or secrets:\n\n    {} friction-log --title <title> --expected <text> --actual <text>\n",
+        binary.display()
+    );
     text
 }
 
@@ -307,6 +312,7 @@ mod tests {
         );
         assert!(text.contains("through `/bin/fs --mcp`"), "{text}");
         assert!(text.contains("`/bin/fs grant --read <folder>`"), "{text}");
+        assert!(text.contains("    /bin/fs friction-log --title"), "{text}");
     }
 
     #[test]

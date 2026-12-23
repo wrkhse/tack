@@ -28,7 +28,7 @@ use tack_plugin_friction::FrictionLog;
 use tack_plugin_grants::{GrantError, GrantsFile};
 use tack_plugin_telemetry::{SpanLog, state_dir};
 
-use friction::Friction;
+use friction::{FRICTION_LOG, Friction};
 use manifest::{Homes, HookInfo, Manifest, ToolInfo};
 use spans::Recorder;
 use telemetry::Outlet;
@@ -46,7 +46,8 @@ pub const CHECK_FLAG: &str = "--tack-check";
 ///
 /// Each tool whose needs the grants in `file` meet is a command. A call
 /// checks its arguments here, then runs in a worker the plugin's isolation
-/// confines to the grants. `--mcp` serves the same tools over stdio MCP,
+/// confines to the grants. `friction_log` is a tool of every plugin, and runs
+/// here. `--mcp` serves the same tools over stdio MCP,
 /// each listed by its command name with its full schema; `grant` is not
 /// served there, so an agent cannot widen its own grants, nor are `logs`,
 /// `telemetry`, `friction`, `skills` and `install`.
@@ -89,13 +90,18 @@ pub fn cli(plugin: Plugin, file: &GrantsFile, spans: SpanLog) -> Result<Cli, Ser
     let outlet = Outlet::new(spans.clone(), sinks, file.clone());
     let friction = Friction::new(spans.clone(), rules, version);
     let recorder = Recorder::new(name, outlet.clone(), friction);
+    let friction_log = friction::tool(FrictionLog::beside(&spans), recorder.clone(), name, version);
     let refused = recorder.refused();
     let forward = worker::Front::forward(isolation, &grants, &tools, recorder);
 
     // Over MCP incur refuses arguments before a command's middleware, which
     // reports those from the command line.
     let (names, refused_mcp) = (
-        tools.iter().map(Tool::name).collect::<Vec<_>>(),
+        tools
+            .iter()
+            .map(Tool::name)
+            .chain([FRICTION_LOG])
+            .collect::<Vec<_>>(),
         Arc::clone(&refused),
     );
     cli = cli.mcp(
@@ -117,6 +123,7 @@ pub fn cli(plugin: Plugin, file: &GrantsFile, spans: SpanLog) -> Result<Cli, Ser
 
     Ok(cli
         .command("grant", grant::command(file.clone()))
+        .command("friction-log", friction_log)
         .command("friction", friction::command(FrictionLog::beside(&spans)))
         .command("logs", spans::command(spans))
         .command("telemetry", telemetry::command(outlet))

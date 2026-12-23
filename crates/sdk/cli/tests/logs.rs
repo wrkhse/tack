@@ -103,8 +103,12 @@ impl State {
 
 /// A `tools/call` of `say`.
 fn call(id: u8, arguments: &Value, meta: &Value) -> Value {
+    call_of("say", id, arguments, meta)
+}
+
+fn call_of(tool: &str, id: u8, arguments: &Value, meta: &Value) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {
-        "name": "say", "arguments": arguments, "_meta": meta,
+        "name": tool, "arguments": arguments, "_meta": meta,
     }})
 }
 
@@ -274,6 +278,83 @@ fn friction_shows_a_fault_until_it_is_removed() {
     assert_eq!(state.run(REPLIES, &["friction", id, "--remove"]), json!([]));
     let gone = state.run(REPLIES, &["friction", id]);
     assert_eq!(gone["code"], "unknown_friction", "{gone}");
+}
+
+#[test]
+fn friction_log_keeps_what_an_agent_noticed_and_its_words_leave_no_span() {
+    let state = State::new("noticed");
+    let words = json!({
+        "title": "no way to say it twice", "expected": "a count", "actual": "once", "tool": "say",
+    });
+    state.mcp(
+        REFUSES,
+        [call_of("friction_log", 2, &words, &in_session(2))],
+    );
+    let again = state.run(
+        REFUSES,
+        &[
+            "friction-log",
+            "--title",
+            "no way to say it twice",
+            "--expected",
+            "x",
+            "--actual",
+            "y",
+            "--tool",
+            "say",
+        ],
+    );
+
+    let listed = state.run(REPLIES, &["friction"]);
+    let id = listed[0]["id"].as_str().expect("an id");
+    assert_eq!(again, json!(format!("kept as {id}")));
+    assert_eq!(
+        listed,
+        json!([{
+            "id": id,
+            "severity": "minor",
+            "count": 2,
+            "version": null,
+            "title": "no way to say it twice",
+        }])
+    );
+    let one = state.run(REPLIES, &["friction", id]);
+    assert_eq!(
+        one["body"],
+        "## Expected Behavior\n\na count\n\n## Current Behavior\n\nonce"
+    );
+    let logs = state.run(REPLIES, &["logs"]);
+    assert_eq!(logs[0]["ran"], "friction_log");
+    assert_eq!(logs[0]["harness"], "pi");
+    let kept = fs::read_to_string(state.0.join("spans.jsonl")).expect("spans");
+    assert!(!kept.contains("twice"), "{kept}");
+}
+
+#[test]
+fn friction_log_refuses_a_blank_or_endless_report() {
+    let state = State::new("noticed-refused");
+    let long = "é".repeat(4001);
+    let report = |title: &str, actual: &str| {
+        let args = [
+            "friction-log",
+            "--title",
+            title,
+            "--expected",
+            "x",
+            "--actual",
+            actual,
+        ];
+        state.run(REPLIES, &args)
+    };
+
+    assert_eq!(report(" ", "y")["message"], "invalid_args title is empty");
+    assert_eq!(
+        report("t", &long)["message"],
+        "invalid_args actual is over 4000 characters"
+    );
+    assert_eq!(state.run(REPLIES, &["friction"]), json!([]));
+    let most: String = long.chars().skip(1).collect();
+    assert!(report("t", &most).is_string());
 }
 
 #[test]

@@ -103,11 +103,12 @@ pub struct Entry {
 }
 
 impl Entry {
-    pub(crate) fn new(id: String, rule: &Rule, kind: Kind, seen: Seen) -> Self {
+    /// The entry of `seen`, which `rule` matched, not yet named.
+    pub(crate) fn new(rule: &Rule, kind: Kind, seen: Seen) -> Self {
         let (title, expected) = described(kind, &seen);
         let body = format!("## Expected Behavior\n\n{expected}\n\n## Current Behavior\n\n{title}.");
         Self {
-            id,
+            id: String::new(),
             title,
             severity: rule.severity(),
             seen,
