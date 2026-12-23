@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
+d1 = ["dep:rustls", "dep:ureq"]
 otlp = ["dep:rustls", "dep:ureq"]
 sqlite = ["dep:rusqlite"]
 
@@ -17,7 +18,7 @@ getrandom = "0.4"
 rusqlite = { version = "0.44", default-features = false, features = [
   "bundled",
 ], optional = true }
-# The `otlp` sink's TLS.
+# The `d1` and `otlp` sinks' TLS.
 rustls = { version = "0.23", default-features = false, features = [
   "aws_lc_rs",
   "std",
@@ -30,7 +31,7 @@ sha2 = { version = "0.10", default-features = false }
 tack_core = { path = "../../core" }
 # The user's choice of sinks, `telemetry.toml`.
 toml = "1.2.3"
-# The `otlp` sink's requests, checked against the system's certificates.
+# The `d1` and `otlp` sinks' requests, checked against the system's certificates.
 ureq = { version = "3.6", default-features = false, features = [
   "platform-verifier",
   "rustls-no-provider",

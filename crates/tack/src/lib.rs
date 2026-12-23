@@ -16,6 +16,8 @@ pub use tack_plugin_telemetry::SpanLog;
 
 /// Where a plugin's spans go: `.telemetry([file("~/traces.jsonl")])`.
 pub mod telemetry {
+    #[cfg(feature = "d1")]
+    pub use tack_plugin_telemetry::d1;
     #[cfg(feature = "sqlite")]
     pub use tack_plugin_telemetry::sqlite;
     pub use tack_plugin_telemetry::{Id, Kind, Outcome, Sink, SinkError, Span, file};

@@ -1,17 +1,8 @@
-use std::sync::Arc;
-use std::time::Duration;
-
 use serde_json::{Value, json};
 use tack_core::{SecretName, secret};
-use ureq::Agent;
-use ureq::http::{HeaderValue, Uri};
-use ureq::tls::{RootCerts, TlsConfig};
+use ureq::http::Uri;
 
-use crate::keychain;
-use crate::{Id, Outcome, Sink, SinkError, Span};
-
-/// How long one request may take in all.
-const LIMIT: Duration = Duration::from_secs(10);
+use crate::{Id, Outcome, Sink, SinkError, Span, http};
 
 /// Where a collector takes traces, below its base URL.
 const TRACES: &str = "/v1/traces";
@@ -97,30 +88,7 @@ impl Sink for Otlp {
 
     fn send(&self, spans: &[Span]) -> Result<(), SinkError> {
         let url = self.endpoint()?;
-        let token = self.secret.as_ref().map(authorization).transpose()?;
-        let failed = |error: &dyn std::fmt::Display| SinkError::new("sink_unreachable", error);
-        let body = serde_json::to_vec(&request(spans)).map_err(|error| failed(&error))?;
-
-        // No redirect is followed: the user granted this host, not the next.
-        let agent: Agent = Agent::config_builder()
-            .timeout_global(Some(LIMIT))
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .tls_config(
-                TlsConfig::builder()
-                    .root_certs(RootCerts::PlatformVerifier)
-                    .unversioned_rustls_crypto_provider(Arc::new(
-                        rustls::crypto::aws_lc_rs::default_provider(),
-                    ))
-                    .build(),
-            )
-            .build()
-            .into();
-        let mut post = agent.post(&url).content_type("application/json");
-        if let Some(token) = token {
-            post = post.header("authorization", token);
-        }
-        let response = post.send(&body).map_err(|error| failed(&error))?;
+        let response = http::post(&url, self.secret.as_ref(), &request(spans))?;
 
         // A collector can take a batch and drop some of its spans. OTLP
         // forbids sending those again, so that counts as taken.
@@ -130,24 +98,6 @@ impl Sink for Otlp {
             Err(SinkError::new("sink_refused", response.status()))
         }
     }
-}
-
-/// The `Authorization` header that carries the secret `name`.
-fn authorization(name: &SecretName) -> Result<HeaderValue, SinkError> {
-    let value = keychain::value(name)?;
-    header(&value).ok_or_else(|| {
-        SinkError::new(
-            "secret_invalid",
-            format!("{}: it holds what no header can", name.as_str()),
-        )
-    })
-}
-
-fn header(value: &str) -> Option<HeaderValue> {
-    let scheme = if value.contains(' ') { "" } else { "Bearer " };
-    let mut header = HeaderValue::from_str(&format!("{scheme}{value}")).ok()?;
-    header.set_sensitive(true);
-    Some(header)
 }
 
 /// The URL Axiom takes spans for the dataset `name` at.
@@ -274,7 +224,7 @@ mod tests {
 
     use serde_json::json;
 
-    use super::{axiom, dataset, endpoint, header, otlp, request};
+    use super::{axiom, dataset, endpoint, otlp, request};
     use crate::testing::span;
     use crate::{Kind, Outcome, SinkError, Trace};
 
@@ -348,17 +298,6 @@ mod tests {
             otlp("https://API.a.b:1/x").host().as_deref(),
             Some("api.a.b")
         );
-    }
-
-    #[test]
-    fn a_secret_is_a_bearer_token_unless_it_names_its_scheme() {
-        let sent = |value| header(value).map(|header| header.as_bytes().to_vec());
-
-        assert_eq!(sent("xaat-1"), Some(b"Bearer xaat-1".to_vec()));
-        assert_eq!(sent("Basic dTpw"), Some(b"Basic dTpw".to_vec()));
-        assert_eq!(sent("a\nb"), None);
-        // Debug output is where a header would leak.
-        assert!(!format!("{:?}", header("xaat-1")).contains("xaat"));
     }
 
     #[test]

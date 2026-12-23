@@ -11,6 +11,9 @@ run. The CLI records them, and `<plugin> logs` lists them.
 | `sink.rs`     | `Sink`, somewhere spans go beside the log, and `file`            |
 | `sqlite.rs`   | `sqlite`: a row per span; the `sqlite` feature                   |
 | `otlp.rs`     | `otlp` and `axiom`: OpenTelemetry collectors; the `otlp` feature |
+| `d1.rs`       | `d1`: a row per span in Cloudflare D1; the `d1` feature          |
+| `table.rs`    | The table `sqlite` and `d1` keep                                 |
+| `http.rs`     | The request `otlp` and `d1` send, with its token                 |
 | `keychain.rs` | A secret's value, from macOS Keychain                            |
 | `choice.rs`   | `Sinks`: the plugin's, or the user's in `telemetry.toml`         |
 | `export.rs`   | `Exporter`: sends each sink the logged spans it has not had      |
@@ -47,7 +50,7 @@ filesystem logs --trace 9f2c4e0b1d7a4c5e8f3a6b2d1c0e9f8a
   readable by this user alone. At 1 MiB it becomes `spans.1.jsonl`, which
   replaces the one before it.
 - **Sinks:** a plugin sends its spans on with `.telemetry([…])`, and its user
-  replaces that with `<plugin> telemetry`. `sqlite` and `otlp` each need
+  replaces that with `<plugin> telemetry`. `sqlite`, `otlp` and `d1` each need
   tack's feature of the same name, so a plugin without them carries neither
   SQLite nor TLS.
 - **A sink on the network** gets nothing until the user grants its host:
@@ -65,7 +68,16 @@ sourcefed grant --host us-east-1.aws.edge.axiom.co --secret axiom
 
 # Any other collector. A value such as "Basic dXNlcjpwYXNz" names its own scheme.
 sourcefed telemetry --otlp https://otlp.grafana.net/otlp --secret grafana
+
+# Cloudflare D1, with a token that has its account's D1 Edit permission.
+security add-generic-password -U -s tack -a cloudflare -w
+sourcefed telemetry --d1 "$ACCOUNT_ID/$DATABASE_ID"
+sourcefed grant --host api.cloudflare.com --secret cloudflare
 ```
+
+- **D1** has no permission for a single database: the token can edit every D1
+  database in its account. Nothing deletes old spans, so clear them with
+  `DELETE FROM spans WHERE start_ms < …`.
 
 - **Best effort:** a span that cannot be written is dropped, and the call goes
   on.

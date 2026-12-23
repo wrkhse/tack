@@ -24,6 +24,8 @@ pub struct Choice {
     sqlite: BTreeSet<PathBuf>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     axiom: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    d1: BTreeSet<String>,
     /// By URL.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     otlp: BTreeMap<String, Collector>,
@@ -46,6 +48,8 @@ pub struct Named {
     pub secret: Option<String>,
     /// Axiom datasets.
     pub axiom: Vec<String>,
+    /// Cloudflare D1 databases, each `<account id>/<database id>`.
+    pub d1: Vec<String>,
 }
 
 impl Choice {
@@ -55,7 +59,7 @@ impl Choice {
     ///
     /// `sink_path` for a path that is neither absolute nor under `~/`,
     /// `sink_url` for what is no collector's URL, `sink_dataset` for what is no
-    /// Axiom dataset, `grant_secret` for what is no secret's name,
+    /// Axiom dataset, `sink_database` for what is no D1 database, `grant_secret` for what is no secret's name,
     /// `invalid_args` for a secret with no collector, and `sink_unavailable`
     /// for a kind this plugin was built without.
     pub fn of(named: Named) -> Result<Self, SinkError> {
@@ -77,6 +81,7 @@ impl Choice {
             file: paths(&named.file)?,
             sqlite: paths(&named.sqlite)?,
             axiom: named.axiom.into_iter().collect(),
+            d1: named.d1.into_iter().collect(),
             otlp: named
                 .otlp
                 .into_iter()
@@ -87,6 +92,10 @@ impl Choice {
                 .collect(),
         };
         choice.available()?;
+        #[cfg(feature = "d1")]
+        for database in &choice.d1 {
+            crate::d1::endpoint(database)?;
+        }
         #[cfg(feature = "otlp")]
         {
             for (url, collector) in &choice.otlp {
@@ -102,6 +111,7 @@ impl Choice {
     /// Refuses a kind of sink whose Cargo feature is off.
     fn available(&self) -> Result<(), SinkError> {
         for (kind, built, unused) in [
+            ("d1", cfg!(feature = "d1"), self.d1.is_empty()),
             ("sqlite", cfg!(feature = "sqlite"), self.sqlite.is_empty()),
             (
                 "otlp",
@@ -125,6 +135,7 @@ impl Choice {
         self.file.is_empty()
             && self.sqlite.is_empty()
             && self.axiom.is_empty()
+            && self.d1.is_empty()
             && self.otlp.is_empty()
     }
 
@@ -133,6 +144,8 @@ impl Choice {
         sinks.extend(self.file.iter().map(file));
         #[cfg(feature = "sqlite")]
         sinks.extend(self.sqlite.iter().map(crate::sqlite::sqlite));
+        #[cfg(feature = "d1")]
+        sinks.extend(self.d1.iter().map(crate::d1::d1));
         #[cfg(feature = "otlp")]
         {
             sinks.extend(self.axiom.iter().map(crate::otlp::axiom));
@@ -198,6 +211,7 @@ impl Sinks {
         choice.file.extend(more.file);
         choice.sqlite.extend(more.sqlite);
         choice.axiom.extend(more.axiom);
+        choice.d1.extend(more.d1);
         choice.otlp.extend(more.otlp);
         self.save(&choice)
     }
@@ -217,6 +231,9 @@ impl Sinks {
         }
         for name in &gone.axiom {
             taken(choice.axiom.remove(name), "axiom", name)?;
+        }
+        for database in &gone.d1 {
+            taken(choice.d1.remove(database), "d1", database)?;
         }
         for url in gone.otlp.keys() {
             taken(choice.otlp.remove(url).is_some(), "otlp", url)?;
@@ -384,7 +401,13 @@ mod tests {
             ..Named::default()
         };
 
+        let d1 = Named {
+            d1: vec![format!("{}/{}", "a".repeat(32), "b".repeat(36))],
+            ..Named::default()
+        };
+
         for (built, named) in [
+            (cfg!(feature = "d1"), d1),
             (cfg!(feature = "sqlite"), sqlite),
             (cfg!(feature = "otlp"), otlp),
             (cfg!(feature = "otlp"), axiom),
