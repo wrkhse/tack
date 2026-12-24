@@ -104,20 +104,34 @@ impl SpanLog {
     ///
     /// The error reading a log that exists.
     pub fn last(&self, limit: usize, wanted: impl Fn(&Span) -> bool) -> io::Result<Vec<Span>> {
+        self.last_marked(limit, |run| wanted(&run.span))
+            .map(|runs| runs.into_iter().map(|run| run.span).collect())
+    }
+
+    /// As `last`, with each span's marks. No sink may be given them.
+    ///
+    /// # Errors
+    ///
+    /// The error reading a log that exists.
+    pub fn last_marked(
+        &self,
+        limit: usize,
+        wanted: impl Fn(&Marked) -> bool,
+    ) -> io::Result<Vec<Marked>> {
         let Some(folder) = &self.folder else {
             return Ok(Vec::new());
         };
-        let mut spans = Vec::new();
+        let mut runs = Vec::new();
         for path in [earlier(folder), current(folder)] {
             let text = read(&path, MAX_SPANS.saturating_mul(2))?;
-            spans.extend(
+            runs.extend(
                 text.lines()
-                    .filter_map(|line| serde_json::from_str::<Span>(line).ok())
+                    .filter_map(|line| serde_json::from_str::<Marked>(line).ok())
                     .filter(&wanted),
             );
         }
-        let extra = spans.len().saturating_sub(limit);
-        Ok(spans.split_off(extra))
+        let extra = runs.len().saturating_sub(limit);
+        Ok(runs.split_off(extra))
     }
 
     /// The spans in the last `RECENT` bytes with their marks, oldest first:

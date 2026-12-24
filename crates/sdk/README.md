@@ -74,7 +74,8 @@ fn main() -> Result<(), tack::ServeError> {
   native in `opencode`, `claude`, `codex` or `pi`. See
   [cli/src/install/README.md](cli/src/install/README.md).
 - `logs` lists the plugin's latest tool calls and hook runs, with how long
-  each took and its trace. See [telemetry/README.md](telemetry/README.md).
+  each took and its trace; `--hook`, `--outcome`, `--session` and `--trace`
+  narrow it. See [telemetry/README.md](telemetry/README.md).
 - `friction` lists where the plugin was hard to use, as its rules found. See
   [friction/README.md](friction/README.md).
 - `grant`, `logs`, `telemetry`, `friction`, `skills` and `install` are not

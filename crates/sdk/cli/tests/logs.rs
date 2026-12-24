@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use tack_core::{Content, Deny};
 use tack_plugin::{Cx, Plugin, handler, plugin, tool};
 use tack_plugin_grants::GrantsFile;
-use tack_plugin_telemetry::{SpanLog, Trace, file};
+use tack_plugin_telemetry::{Kind, Outcome, Running, SpanLog, Trace, What, file};
 
 use support::Script;
 
@@ -182,6 +182,66 @@ fn logs_lists_one_trace_when_asked() {
     let one = state.run(REPLIES, &["logs", "--trace", trace]);
 
     assert_eq!(one, json!([all[1]]));
+}
+
+#[test]
+fn logs_lists_one_session_by_the_harness_s_id_or_the_one_a_row_shows() {
+    let state = State::new("session");
+    let text = json!({"text": "a"});
+    let other = json!({"tack/call": {"harness": "pi", "session": "s2", "id": "9"}});
+    state.mcp(REPLIES, [call(2, &text, &in_session(2))]);
+    state.mcp(REPLIES, [call(3, &text, &other)]);
+    state.mcp(REFUSES, [call(4, &text, &in_session(4))]);
+    state.run(REPLIES, &["say", "--text", "a"]);
+
+    let all = state.run(REPLIES, &["logs"]);
+    let by_id = state.run(REPLIES, &["logs", "--session", "s1"]);
+    let shown = all[0]["session"].as_str().expect("a session");
+    let by_shown = state.run(REPLIES, &["logs", "--session", shown]);
+
+    assert_eq!(by_id, json!([all[0], all[2]]));
+    assert_eq!(by_shown, by_id);
+    assert_ne!(shown, "s1");
+    assert_eq!(all[3]["session"], Value::Null);
+    let failed = ["logs", "--session", "s1", "--outcome", "fs_denied"];
+    assert_eq!(state.run(REPLIES, &failed), json!([all[2]]));
+    assert_eq!(state.run(REPLIES, &["logs", "--session", "s3"]), json!([]));
+}
+
+#[test]
+fn logs_lists_a_hook_s_runs_by_how_they_ended() {
+    let state = State::new("hook");
+    let log = SpanLog::new(Some(state.0.clone()));
+    let ran = |kind, name, outcome| {
+        let what = What {
+            plugin: "p",
+            kind,
+            name,
+            harness: None,
+            tool: None,
+        };
+        log.append(
+            &Running::start(None, what)
+                .expect("randomness")
+                .finish(outcome),
+        );
+    };
+    ran(Kind::Hook, "ToolBefore", Outcome::Deny);
+    ran(Kind::Hook, "ToolBefore", Outcome::Allow);
+    ran(Kind::Hook, "ToolAfter", Outcome::Deny);
+    ran(Kind::Tool, "ToolBefore", Outcome::Ok);
+
+    let all = state.run(REPLIES, &["logs"]);
+    let of = |args: &[&str]| state.run(REPLIES, &[&["logs"], args].concat());
+
+    assert_eq!(of(&["--hook", "ToolBefore"]), json!([all[0], all[1]]));
+    assert_eq!(of(&["--outcome", "deny"]), json!([all[0], all[2]]));
+    assert_eq!(
+        of(&["--hook", "ToolBefore", "--outcome", "deny", "--limit", "1"]),
+        json!([all[0]])
+    );
+    let unknown = of(&["--hook", "toolbefore"]);
+    assert_eq!(unknown["code"], "invalid_args", "{unknown}");
 }
 
 #[test]

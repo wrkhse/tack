@@ -38,7 +38,14 @@ log.append(&running.finish(Outcome::Allow));
 ```bash
 filesystem logs
 filesystem logs --trace 9f2c4e0b1d7a4c5e8f3a6b2d1c0e9f8a
+note-check logs --hook ToolBefore --outcome deny
+filesystem logs --session "$CLAUDE_CODE_SESSION_ID" --outcome fs_denied
 ```
+
+`logs` lists the spans every given option accepts. It reads the plugin's own
+log, which has every span whatever the sinks, until the log rotates. A row's
+`session` is a mark, not the harness's id; `--session` takes either. A run
+with no tool call behind it, such as `Idle`, has no session.
 
 `scripts/record-s3.sh trace` records two plugins in one trace, in an
 OpenTelemetry viewer:

@@ -18,6 +18,14 @@ const KEY: usize = 32;
 #[serde(transparent)]
 pub struct Mark(Id);
 
+impl Mark {
+    /// The mark as hex.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
 /// What the log keeps beside a span to match runs with one another. A sink
 /// takes only spans, so none is ever given a mark.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
