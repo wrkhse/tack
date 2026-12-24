@@ -227,6 +227,13 @@ fn arguments_the_schema_refuses_leave_a_span_and_friction() {
     assert_eq!(friction[0]["count"], 2);
     let id = friction[0]["id"].as_str().expect("an id");
     assert!(id.ends_with("-rejected-arguments"), "{id}");
+    let kept = fs::read_to_string(state.0.join("spans.jsonl")).expect("spans");
+    assert_eq!(
+        kept.matches("\"friction\":[\"rejected-arguments\"]")
+            .count(),
+        2,
+        "{kept}"
+    );
 }
 
 #[test]

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use rusqlite::{Connection, OpenFlags, params};
 
 use crate::sink::expanded;
-use crate::table::TABLE;
+use crate::table::{FRICTION, TABLE};
 use crate::{Id, Outcome, Sink, SinkError, Span};
 
 const INSERT: &str = "INSERT OR IGNORE INTO spans
@@ -14,9 +14,14 @@ const INSERT: &str = "INSERT OR IGNORE INTO spans
      start_ms, duration_us, outcome, failed)
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)";
 
-/// Keeps each span as a row of the table `spans` in the SQLite database at
-/// `path`, which several plugins can share. The path is absolute or starts
-/// with `~/`, and its folder must exist.
+const INSERT_FRICTION: &str = "INSERT OR IGNORE INTO friction (span_id, rule) VALUES (?1, ?2)";
+
+/// Keeps spans in the SQLite database at `path`, which several plugins can
+/// share.
+///
+/// Each is a row of the table `spans`, and each friction rule it matched one
+/// of `friction`. The path is absolute or starts with `~/`, and its folder must
+/// exist.
 #[must_use]
 pub fn sqlite(path: impl Into<PathBuf>) -> Box<dyn Sink> {
     Box::new(Sqlite { path: path.into() })
@@ -52,8 +57,10 @@ impl Sink for Sqlite {
 
 fn insert(database: &mut Connection, spans: &[Span]) -> rusqlite::Result<()> {
     database.execute(TABLE, [])?;
+    database.execute(FRICTION, [])?;
     let transaction = database.transaction()?;
     let mut row = transaction.prepare(INSERT)?;
+    let mut friction = transaction.prepare(INSERT_FRICTION)?;
     for span in spans {
         row.execute(params![
             span.span_id.as_str(),
@@ -69,8 +76,11 @@ fn insert(database: &mut Connection, spans: &[Span]) -> rusqlite::Result<()> {
             span.outcome.as_str(),
             matches!(span.outcome, Outcome::Failed(_)),
         ])?;
+        for rule in &span.friction {
+            friction.execute(params![span.span_id.as_str(), rule])?;
+        }
     }
-    drop(row);
+    drop((row, friction));
     transaction.commit()
 }
 
@@ -92,10 +102,13 @@ mod tests {
         let path = scratch.0.join("traces.db");
         let (first, mut second) = (span("a"), span("b"));
         second.outcome = Outcome::Failed("fs_denied".to_owned());
+        second.friction = vec!["plugin-fault".to_owned(), "mine".to_owned()];
 
         let sink = sqlite(&path);
         sink.send(std::slice::from_ref(&first)).expect("sent");
-        sink.send(&[first, second]).expect("sent again");
+        sink.send(&[first.clone(), second.clone()])
+            .expect("sent again");
+        sink.send(&[first, second]).expect("sent a third time");
 
         let mode = fs::metadata(&path).expect("file").permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
@@ -112,6 +125,20 @@ mod tests {
             [
                 ("a".to_owned(), "ok".to_owned(), false),
                 ("b".to_owned(), "fs_denied".to_owned(), true),
+            ]
+        );
+        let matched: Vec<(String, String)> = database
+            .prepare("SELECT name, rule FROM friction JOIN spans USING (span_id) ORDER BY rule")
+            .expect("table")
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .expect("query")
+            .collect::<Result<_, _>>()
+            .expect("rows");
+        assert_eq!(
+            matched,
+            [
+                ("b".to_owned(), "mine".to_owned()),
+                ("b".to_owned(), "plugin-fault".to_owned()),
             ]
         );
     }

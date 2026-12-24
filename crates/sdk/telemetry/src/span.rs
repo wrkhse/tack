@@ -92,6 +92,9 @@ pub struct Span {
     pub start_ms: u64,
     pub duration_us: u64,
     pub outcome: Outcome,
+    /// The names of the friction rules it matched.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub friction: Vec<String>,
 }
 
 /// A run that has not finished.
@@ -129,6 +132,7 @@ impl Running {
                 start_ms,
                 duration_us: 0,
                 outcome: Outcome::Ok,
+                friction: Vec::new(),
             },
             began: Instant::now(),
         })

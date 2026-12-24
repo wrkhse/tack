@@ -2,7 +2,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tack_core::{SecretName, secret};
 
-use crate::table::TABLE;
+use crate::table::{FRICTION, TABLE};
 use crate::{Id, Outcome, Sink, SinkError, Span, http};
 
 /// Where Cloudflare's API is.
@@ -21,8 +21,14 @@ const INSERT: &str = "INSERT OR IGNORE INTO spans
            value ->> 10, value ->> 11
     FROM json_each(?1)";
 
-/// Keeps each span as a row of the table `spans` in a Cloudflare D1 database,
-/// which several plugins can share. `database` is `<account id>/<database id>`.
+const INSERT_FRICTION: &str = "INSERT OR IGNORE INTO friction (span_id, rule)
+    SELECT value ->> 0, value ->> 1 FROM json_each(?1)";
+
+/// Keeps spans in a Cloudflare D1 database, which several plugins can share.
+/// `database` is `<account id>/<database id>`.
+///
+/// Each is a row of the table `spans`, and each friction rule it matched one
+/// of `friction`.
 ///
 /// The token comes from the `cloudflare` secret and needs D1's Edit
 /// permission. The user must grant both that secret and
@@ -113,10 +119,21 @@ pub fn endpoint(database: &str) -> Result<String, SinkError> {
     }
 }
 
-/// The table and the rows go in one batch, which D1 runs as a transaction.
+/// The tables and the rows go in one batch, which D1 runs as a transaction.
 fn request(spans: &[Span]) -> Value {
     let rows = Value::from_iter(spans.iter().map(row)).to_string();
-    json!({"batch": [{"sql": TABLE}, {"sql": INSERT, "params": [rows]}]})
+    let friction = Value::from_iter(spans.iter().flat_map(|span| {
+        span.friction
+            .iter()
+            .map(|rule| json!([span.span_id.as_str(), rule]))
+    }))
+    .to_string();
+    json!({"batch": [
+        {"sql": TABLE},
+        {"sql": FRICTION},
+        {"sql": INSERT, "params": [rows]},
+        {"sql": INSERT_FRICTION, "params": [friction]},
+    ]})
 }
 
 /// The values of `INSERT`'s columns, in order.
@@ -181,14 +198,38 @@ mod tests {
 
         let (first, mut second) = (span("it's \"a\""), span("b"));
         second.outcome = Outcome::Failed("fs_denied".to_owned());
+        second.friction = vec!["plugin-fault".to_owned()];
         let database = Connection::open_in_memory().expect("open");
-        for spans in [&[first.clone()][..], &[first.clone(), second]] {
+        for spans in [
+            &[first.clone()][..],
+            &[first.clone(), second.clone()],
+            &[second.clone()],
+        ] {
             let request = request(spans);
             let sql = |i: usize| request["batch"][i]["sql"].as_str().expect("sql");
-            let rows = request["batch"][1]["params"][0].as_str().expect("rows");
-            database.execute(sql(0), []).expect("table");
-            database.execute(sql(1), [rows]).expect("insert");
+            let rows = |i: usize| request["batch"][i]["params"][0].as_str().expect("rows");
+            for table in [0, 1] {
+                database.execute(sql(table), []).expect("table");
+            }
+            for insert in [2, 3] {
+                database
+                    .execute(sql(insert), [rows(insert)])
+                    .expect("insert");
+            }
         }
+        let matched: (String, String, i64) = database
+            .query_row("SELECT span_id, rule, count(*) FROM friction", [], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .expect("friction");
+        assert_eq!(
+            matched,
+            (
+                second.span_id.as_str().to_owned(),
+                "plugin-fault".to_owned(),
+                1
+            )
+        );
 
         let rows: Vec<(String, Option<String>, u64, String, bool)> = database
             .prepare("SELECT name, tool, start_ms, outcome, failed FROM spans ORDER BY name")
