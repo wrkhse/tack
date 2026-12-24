@@ -4,7 +4,8 @@ Adds a PDF's text, read by `indra-ocr`, to what a harness's `read`
 returns for it: `ToolAfter`, `.only([Read])`, needing `FsRead`,
 `FsWrite` and `Exec`, and a 5-minute limit, as the original's OCR timeout.
 The text is cached in `$XDG_CACHE_HOME/pdf-ocr`.
-`pdf-ocr logs` lists each read, and under it how long `indra-ocr` ran, as `ocr`.
+`pdf-ocr logs` lists each read, and under it how long `indra-ocr` ran and
+whether it failed, as `ocr`.
 Until the user grants all three, the hook does not run, and its log says so.
 
 ```bash

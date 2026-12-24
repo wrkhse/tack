@@ -56,7 +56,10 @@ impl Cx {
     /// is dropped: `let _ocr = cx.span("ocr");`. It is a child span in the
     /// call's trace. A call that is killed keeps none.
     ///
-    /// It holds only its name and times. `cx.span("poll").content(text)` adds
+    /// `cx.span("ocr").end(result)` ends it with a `Result`, which it returns:
+    /// a deny makes it a failed step.
+    ///
+    /// It holds only its name, times and a deny's code. `cx.span("poll").content(text)` adds
     /// `text`, which goes to every sink.
     pub fn span(&self, name: &str) -> OpenStep {
         OpenStep::new(name, self.steps.clone())

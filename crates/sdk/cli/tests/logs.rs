@@ -173,7 +173,7 @@ fn logs_lists_each_call_with_its_outcome_and_none_of_its_content() {
 
 /// A worker that sends 33 steps, one more than is kept.
 const STEPS: &str = r#"read request; printf '{"err":{"code":"fs_denied","message":"no"},"steps":['
-for i in $(seq 32); do printf '{"name":"poll","start_ms":5,"duration_us":7000,"content":"page %s"},' $i; done
+for i in $(seq 32); do printf '{"name":"poll","start_ms":5,"duration_us":7000,"content":"page %s","failed":"exec_failed"},' $i; done
 printf '{"name":"extra","start_ms":5,"duration_us":7000}]}\n'"#;
 
 #[test]
@@ -190,7 +190,7 @@ fn a_call_s_steps_are_spans_below_it_with_their_content_in_one_trace() {
     );
     assert_eq!(
         (&rows[1]["ms"], &rows[1]["outcome"]),
-        (&json!(7), &json!("ok"))
+        (&json!(7), &json!("exec_failed"))
     );
     for key in ["trace", "session", "harness"] {
         assert_eq!(rows[1][key], rows[0][key], "{key}");
@@ -206,7 +206,9 @@ fn a_call_s_steps_are_spans_below_it_with_their_content_in_one_trace() {
         .last(33, |_| true)
         .expect("spans");
     assert_eq!(spans[1].parent_id.as_ref(), Some(&spans[0].span_id));
-    // The call is a fault; its steps are not.
+    let failed = state.run(REPLIES, &["logs", "--outcome", "exec_failed"]);
+    assert_eq!(failed.as_array().map(Vec::len), Some(32), "{failed}");
+    // The call is a fault; its failed steps are not.
     assert_eq!(state.run(REPLIES, &["friction"])[0]["count"], 1);
 }
 
