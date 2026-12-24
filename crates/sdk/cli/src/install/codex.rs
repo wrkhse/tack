@@ -97,11 +97,17 @@ fn write_plugin(plan: &Plan<'_>) -> Result<Vec<Row>, incur::Error> {
         }))?,
     )?);
     // Codex starts MCP servers with a reduced environment: pass on what
-    // locates the grants and the span log, so the server shares both with the
-    // user's shell and the hooks.
+    // locates the grants, the span log and the plugin's own files, so the
+    // server shares them with the user's shell and the hooks.
     let mut servers = plan.servers()?;
     if let Some(server) = servers.get_mut(name) {
-        server["env_vars"] = json!(["HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"]);
+        server["env_vars"] = json!([
+            "HOME",
+            "XDG_CACHE_HOME",
+            "XDG_CONFIG_HOME",
+            "XDG_DATA_HOME",
+            "XDG_STATE_HOME"
+        ]);
         // Codex gives up on a tool call after 60 s unless told otherwise.
         server["tool_timeout_sec"] = json!(plan.tool_wait_sec());
     }

@@ -1,0 +1,25 @@
+[package]
+name = "todos"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+incur.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11"
+tack = { path = "../../crates/tack" }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }
+
+# The Schema derive, re-exported by tack, expands to `::incur` paths, so the
+# crate must be a direct dependency though no source line names it.
+[package.metadata.cargo-shear]
+ignored = ["incur"]
+
+[lints]
+workspace = true

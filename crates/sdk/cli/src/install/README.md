@@ -44,7 +44,7 @@ filesystem install opencode --remove
 - The tools are listed from `<plugin> --mcp` when the harness loads the
   script, so a `grant` shows in the next session without a new `install`.
 - Codex starts MCP servers with a reduced environment; the bundled server
-  passes on `HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME`, so it reads the
+  passes on `HOME` and the four `XDG_*_HOME` folders, so it reads the
   same grants and keeps its spans in the same log.
 - A tool call joins the harness's trace by the ids in its request's `_meta`:
   `tack/call` from the scripts, Claude Code's and Codex's own keys from them.

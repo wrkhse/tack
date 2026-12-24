@@ -7,8 +7,8 @@ pub use tack_core::{
     ToolList, Verdict, secret,
 };
 pub use tack_plugin::{
-    BuildError, Built, CallError, Cx, Entry, Exec, Fs, HookHandler, Isolation, IsolationError,
-    Kind, Path, Plugin, Stat, Tool, handler, hook, plugin, tool,
+    BuildError, Built, Call, CallError, Cx, Entry, Exec, Fs, HookHandler, Isolation,
+    IsolationError, Kind, Path, Plugin, Stat, Tool, handler, hook, plugin, tool,
 };
 pub use tack_plugin_cli::{CHECK_FLAG, HOOK_FLAG, ServeError, cli, serve};
 pub use tack_plugin_grants::{GrantError, Grants, GrantsFile};

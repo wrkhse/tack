@@ -8,7 +8,7 @@ mod path;
 mod plugin;
 mod tool;
 
-pub use cx::{Cx, Entry, Exec, Fs, Kind, MAX_ENTRIES, MAX_READ, Stat};
+pub use cx::{Call, Cx, Entry, Exec, Fs, Kind, MAX_ENTRIES, MAX_READ, Stat};
 pub use hook::HookHandler;
 pub use limit::{DEFAULT_LIMIT, MAX_LIMIT_SECS};
 pub use path::Path;

@@ -174,7 +174,7 @@ pub struct Options {
 ///
 /// Never: a failed OCR is a note in the result.
 pub async fn ocr_pdf_reads(call: ToolAfter, cx: Cx) -> Result<Verdict, Deny> {
-    let (Ok(cwd), Some(cache_dir)) = (std::env::current_dir(), cache_dir()) else {
+    let (Some(cwd), Some(cache_dir)) = (cx.call().project.clone(), cache_dir()) else {
         return Ok(Verdict::allow());
     };
     let runner = cx.clone();

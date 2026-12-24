@@ -15,6 +15,7 @@ members = [
   "fixtures/codemode-only",
   "fixtures/openai-context-limit",
   "fixtures/pdf-ocr",
+  "fixtures/todos",
   "crates/extensions/sandbox",
   "crates/bin/exec",
   "crates/perf",

@@ -14,6 +14,7 @@ mod log;
 
 use std::ffi::OsStr;
 use std::io::{self, BufRead, Read, Write};
+use std::path::PathBuf;
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -103,7 +104,7 @@ pub fn serve(
         }
         let outcome = recorder
             .hook(harness, event, || {
-                run(&front, event).map(|verdict| once(event, verdict))
+                run(&front, event, project(harness)).map(|verdict| once(event, verdict))
             })
             .map_err(|error| error.to_string());
         log.record(harness, event, &outcome);
@@ -242,6 +243,20 @@ fn settle(event: &Event, outcome: Outcome) -> Verdict {
     }
 }
 
+/// The folder `harness`'s session works in: the one it runs hooks in. Claude
+/// Code runs them where the agent last changed to, and names the session's
+/// folder in the environment.
+fn project(harness: Harness) -> Option<PathBuf> {
+    let named = match harness {
+        Harness::Claude => std::env::var_os("CLAUDE_PROJECT_DIR"),
+        Harness::Codex | Harness::Opencode | Harness::Pi => None,
+    };
+    // Resolved, as the working folder its tools run in is.
+    named
+        .and_then(|folder| PathBuf::from(folder).canonicalize().ok())
+        .or_else(|| std::env::current_dir().ok())
+}
+
 /// What `hook`'s handler needs that the grants do not give: until the user
 /// grants it, the hook does not run and the event goes on.
 fn ungranted(hooks: &[tack_plugin::HookHandler], grants: &Grants, hook: HookName) -> Vec<Need> {
@@ -262,13 +277,13 @@ fn once(event: &Event, verdict: Verdict) -> Verdict {
     }
 }
 
-fn run(front: &Front, event: &Event) -> Result<Verdict, incur::Error> {
+fn run(front: &Front, event: &Event, project: Option<PathBuf>) -> Result<Verdict, incur::Error> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|error| incur::Error::new("hook_failed", format!("hook_failed {error}")))?;
 
-    runtime.block_on(front.hook(event.hook, event.payload.clone()))
+    runtime.block_on(front.hook(event.hook, event.payload.clone(), project))
 }
 
 fn read(input: impl BufRead) -> io::Result<String> {
