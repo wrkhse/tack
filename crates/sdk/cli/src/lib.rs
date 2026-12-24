@@ -18,7 +18,9 @@ mod testing;
 mod worker;
 
 use std::fmt;
+use std::fs::File;
 use std::io;
+use std::os::fd::AsFd;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -211,13 +213,19 @@ impl Internal {
                     tasks,
                     ..
                 } = plugin.build()?;
-                let input = io::BufReader::new(io::stdin());
-                worker::serve(&tools, &hooks, &tasks, input, io::stdout().lock()).map_err(|error| {
-                    ServeError::Failed {
+                // `Stdin` has a buffer of its own, and its lock cannot move to
+                // the thread that watches a task's input.
+                io::stdin()
+                    .as_fd()
+                    .try_clone_to_owned()
+                    .map(|input| io::BufReader::new(File::from(input)))
+                    .and_then(|input| {
+                        worker::serve(&tools, &hooks, &tasks, input, io::stdout().lock())
+                    })
+                    .map_err(|error| ServeError::Failed {
                         code: "worker_failed",
                         reason: error.to_string(),
-                    }
-                })
+                    })
             }
             Self::Hook => {
                 let mut args = std::env::args_os().skip(2);

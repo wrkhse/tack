@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fmt;
 
 use tack_core::{HookName, Isolation};
@@ -185,25 +185,33 @@ impl Plugin {
     /// The first extension command whose name tack, a tool or an earlier
     /// extension has.
     fn taken(&self) -> Option<BuildError> {
-        let mut owners: HashMap<String, String> = RESERVED
+        self.commands
             .iter()
-            .map(|name| ((*name).to_owned(), "tack".to_owned()))
-            .chain(
-                self.tools
-                    .iter()
-                    .map(|tool| (tool.command_name(), format!("tool {}", tool.name()))),
-            )
-            .collect();
-
-        self.commands.iter().find_map(|command| {
-            let second = format!("extension {}", command.owner);
-            let first = owners.insert(command.name.to_owned(), second.clone())?;
-            Some(BuildError::DuplicateCommand {
-                plugin: self.name,
-                command: command.name,
-                owners: [first, second],
+            .enumerate()
+            .find_map(|(place, command)| {
+                let first = self.owner(command.name, place)?;
+                Some(BuildError::DuplicateCommand {
+                    plugin: self.name,
+                    command: command.name,
+                    owners: [first, format!("extension {}", command.owner)],
+                })
             })
-        })
+    }
+
+    /// What has the command `name` before the extension command at `place`.
+    fn owner(&self, name: &str, place: usize) -> Option<String> {
+        if RESERVED.contains(&name) {
+            return Some("tack".to_owned());
+        }
+        let tool = self.tools.iter().find(|tool| tool.command_name() == name);
+        let mut earlier = self.commands.iter().take(place);
+
+        tool.map(|tool| format!("tool {}", tool.name()))
+            .or_else(|| {
+                earlier
+                    .find(|command| command.name == name)
+                    .map(|command| format!("extension {}", command.owner))
+            })
     }
 }
 
