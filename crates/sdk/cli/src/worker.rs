@@ -8,6 +8,7 @@
 //! which kills the worker.
 
 use std::io::{self, BufRead, Write};
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,7 +16,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tack_core::{Content, Grants, HookName, Verdict};
-use tack_plugin::{Cx, Forward, HookHandler, Isolation, Tool};
+use tack_plugin::{Call, Cx, Forward, HookHandler, Isolation, Tool};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
 use tokio::runtime::Runtime;
@@ -33,10 +34,29 @@ pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 /// The most workers running at once; further calls wait their turn.
 pub const MAX_WORKERS: usize = 4;
 
-/// One call for a worker: a tool's arguments, or a hook's payload.
+/// One call for a worker, and the folder its session works in.
+#[derive(Debug, Serialize, Deserialize)]
+struct Request {
+    #[serde(flatten)]
+    run: Run,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    project: Option<PathBuf>,
+}
+
+impl Request {
+    fn new(run: Run, project: Option<PathBuf>) -> Self {
+        Self {
+            run,
+            // A path that is not UTF-8 has no JSON form.
+            project: project.filter(|path| path.to_str().is_some()),
+        }
+    }
+}
+
+/// What a worker runs: a tool with its arguments, or a hook with its payload.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(untagged)]
-enum Request {
+enum Run {
     Tool { tool: String, args: Value },
     Hook { hook: HookName, payload: Value },
 }
@@ -111,10 +131,11 @@ impl Front {
             .iter()
             .find(|(name, ..)| *name == tool)
             .ok_or_else(|| incur::Error::new("unknown_tool", format!("unknown_tool {tool}")))?;
-        let request = Request::Tool {
+        let run = Run::Tool {
             tool: tool.to_owned(),
             args,
         };
+        let request = Request::new(run, std::env::current_dir().ok());
 
         match self.send(grants, *limit, &request).await? {
             Reply::Ok { text } => Ok(Content::text(text)),
@@ -123,20 +144,25 @@ impl Front {
         }
     }
 
-    /// Runs `hook`'s handler with `payload` in a worker confined to the
-    /// part of the grants its needs name.
+    /// Runs `hook`'s handler with `payload`, for a session in `project`, in
+    /// a worker confined to the part of the grants its needs name.
     ///
     /// # Errors
     ///
     /// `unknown_hook` for a hook the plugin does not answer, the worker's
     /// error, or the handler's deny, by code.
-    pub async fn hook(&self, hook: HookName, payload: Value) -> Result<Verdict, incur::Error> {
+    pub async fn hook(
+        &self,
+        hook: HookName,
+        payload: Value,
+        project: Option<PathBuf>,
+    ) -> Result<Verdict, incur::Error> {
         let (_, grants, limit) = self
             .hooks
             .iter()
             .find(|(answered, ..)| *answered == hook)
             .ok_or_else(|| incur::Error::new("unknown_hook", format!("unknown_hook {hook}")))?;
-        let request = Request::Hook { hook, payload };
+        let request = Request::new(Run::Hook { hook, payload }, project);
 
         match self.send(grants, *limit, &request).await? {
             Reply::Verdict { verdict } => Ok(verdict),
@@ -264,17 +290,32 @@ fn reply(
     request: Result<Request, String>,
     runtime: &Runtime,
 ) -> Reply {
-    match request {
-        Ok(Request::Tool { tool, args }) => run(tools, &tool, args, runtime),
-        Ok(Request::Hook { hook, payload }) => answer(hooks, hook, payload, runtime),
-        Err(reason) => Reply::Err {
-            code: "bad_request".to_owned(),
-            message: format!("bad_request {reason}"),
-        },
+    let request = match request {
+        Ok(request) => request,
+        Err(reason) => {
+            return Reply::Err {
+                code: "bad_request".to_owned(),
+                message: format!("bad_request {reason}"),
+            };
+        }
+    };
+    let cx = Cx::of(Call {
+        project: request.project,
+    });
+
+    match request.run {
+        Run::Tool { tool, args } => run(tools, &tool, args, cx, runtime),
+        Run::Hook { hook, payload } => answer(hooks, hook, payload, cx, runtime),
     }
 }
 
-fn answer(hooks: &[HookHandler], hook: HookName, payload: Value, runtime: &Runtime) -> Reply {
+fn answer(
+    hooks: &[HookHandler],
+    hook: HookName,
+    payload: Value,
+    cx: Cx,
+    runtime: &Runtime,
+) -> Reply {
     let Some(handler) = hooks.iter().find(|handler| handler.hook() == hook) else {
         return Reply::Err {
             code: "unknown_hook".to_owned(),
@@ -286,7 +327,7 @@ fn answer(hooks: &[HookHandler], hook: HookName, payload: Value, runtime: &Runti
             verdict: Verdict::allow(),
         };
     }
-    match runtime.block_on(handler.call(payload, Cx::new())) {
+    match runtime.block_on(handler.call(payload, cx)) {
         Ok(verdict) => Reply::Verdict { verdict },
         Err(error) => Reply::Err {
             code: error.code().to_owned(),
@@ -295,14 +336,14 @@ fn answer(hooks: &[HookHandler], hook: HookName, payload: Value, runtime: &Runti
     }
 }
 
-fn run(tools: &[Tool], name: &str, args: Value, runtime: &Runtime) -> Reply {
+fn run(tools: &[Tool], name: &str, args: Value, cx: Cx, runtime: &Runtime) -> Reply {
     let Some(tool) = tools.iter().find(|tool| tool.name() == name) else {
         return Reply::Err {
             code: "unknown_tool".to_owned(),
             message: format!("unknown_tool {name}"),
         };
     };
-    match runtime.block_on(tool.call(args, Cx::new())) {
+    match runtime.block_on(tool.call(args, cx)) {
         Ok(content) => Reply::Ok {
             text: content.as_text().to_owned(),
         },
@@ -332,6 +373,12 @@ mod tests {
         Ok(Content::text(format!("hello {}", args.name)))
     }
 
+    /// Names the project folder
+    #[handler]
+    async fn place(_: Greet, cx: Cx) -> Result<Content, Deny> {
+        Ok(Content::text(format!("{:?}", cx.call().project)))
+    }
+
     /// Refuses
     #[handler]
     async fn refuse(_: Greet, _: Cx) -> Result<Content, Deny> {
@@ -353,7 +400,7 @@ mod tests {
     fn reply(input: &[u8]) -> Option<(String, Reply)> {
         let mut output = Vec::new();
         serve(
-            &[tool!(greet), tool!(refuse)],
+            &[tool!(greet), tool!(place), tool!(refuse)],
             &[hook!(gate)],
             input,
             &mut output,
@@ -384,6 +431,20 @@ mod tests {
                 }
             ))
         );
+    }
+
+    #[test]
+    fn a_call_knows_the_project_its_request_names() {
+        let named = reply(br#"{"tool":"place","args":{"name":"a"},"project":"/work"}"#);
+        let unnamed = reply(br#"{"tool":"place","args":{"name":"a"}}"#);
+        let text = |text: &str| {
+            Some(Reply::Ok {
+                text: text.to_owned(),
+            })
+        };
+
+        assert_eq!(named.map(|(_, r)| r), text("Some(\"/work\")"));
+        assert_eq!(unnamed.map(|(_, r)| r), text("None"));
     }
 
     #[test]
@@ -503,7 +564,7 @@ mod tests {
         let front = Front::new(Box::new(Slow), &Grants::default(), &tools, &hooks);
 
         let (tool, tool_took) = timed(front.call("greet", serde_json::json!({ "name": "x" })));
-        let (hook, hook_took) = timed(front.hook(HookName::Idle, serde_json::json!({})));
+        let (hook, hook_took) = timed(front.hook(HookName::Idle, serde_json::json!({}), None));
 
         assert_eq!(tool, "worker_failed no reply within 1s");
         assert_eq!(hook, "worker_failed no reply within 1s");

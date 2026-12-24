@@ -234,7 +234,11 @@ fn codex_installs_through_its_cli_and_uninstalls_without_it() {
         json!({
             "command": BIN,
             "args": ["--mcp"],
-            "env_vars": ["HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"],
+            "env_vars": ["HOME",
+            "XDG_CACHE_HOME",
+            "XDG_CONFIG_HOME",
+            "XDG_DATA_HOME",
+            "XDG_STATE_HOME"],
             "tool_timeout_sec": 75,
         })
     );

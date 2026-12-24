@@ -78,6 +78,11 @@ impl Scratch {
 
     /// The same for a read that returned `result`.
     fn read_with(&self, file: &str, result: &Value) -> Value {
+        self.read_in("docs", file, result)
+    }
+
+    /// The same in a session whose project is `folder`.
+    fn read_in(&self, folder: &str, file: &str, result: &Value) -> Value {
         tack_exec();
         let event = json!({
             "hook": "ToolAfter",
@@ -89,7 +94,7 @@ impl Scratch {
         });
         let mut child = Command::new(env!("CARGO_BIN_EXE_pdf-ocr"))
             .args(["--tack-hook", "opencode"])
-            .current_dir(self.0.join("docs"))
+            .current_dir(self.0.join(folder))
             .env("HOME", self.0.join("home"))
             .env("XDG_CONFIG_HOME", self.0.join("config"))
             .env("XDG_STATE_HOME", self.0.join("state"))
@@ -224,6 +229,21 @@ fn ocrs_a_pdf_prepends_text_then_serves_the_cache() {
         json!({ "type": "text", "text": "# OCR text\n" })
     );
     assert_eq!(again["output"]["ocr"], "# OCR text\n");
+}
+
+/// The sandbox refuses a worker its own folder when that is not granted.
+#[test]
+fn a_granted_pdf_is_read_from_a_project_that_is_not_granted() {
+    let scratch = Scratch::new("elsewhere");
+    scratch.grant();
+    let pdf = scratch.0.join("docs/doc.pdf");
+
+    let verdict = scratch.read_in("home", &pdf.display().to_string(), &orig());
+
+    assert_eq!(
+        verdict["payload"]["result"]["output"]["ocr"], "# OCR text\n",
+        "{verdict}"
+    );
 }
 
 #[test]

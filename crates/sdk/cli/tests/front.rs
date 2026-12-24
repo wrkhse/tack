@@ -82,13 +82,18 @@ fn the_reply_is_the_result_and_the_handler_does_not_run_in_the_front() {
 }
 
 #[test]
-fn the_worker_receives_one_request_line_naming_the_tool() {
+fn the_worker_receives_one_request_line_naming_the_tool_and_the_project() {
     let (code, output) = call(Script(
         r#"read request; printf '{"ok":{"text":"%s"}}\n' "$(printf %s "$request" | tr '"' "'")""#,
     ));
 
     assert_eq!(code, 0, "{output}");
-    assert_eq!(output, "{'tool':'greet','args':{}}", "{output}");
+    let project = env!("CARGO_MANIFEST_DIR");
+    assert_eq!(
+        output,
+        format!("{{'tool':'greet','args':{{}},'project':'{project}'}}"),
+        "{output}"
+    );
 }
 
 #[test]
@@ -217,7 +222,10 @@ fn say_over_mcp(text: &str) -> Value {
 
 /// The text that makes the request line, newline included, `len` bytes long.
 fn text_for_request_of(len: usize) -> String {
-    let empty = r#"{"tool":"say","args":{"text":""}}"#.len().saturating_add(1);
+    let project = env!("CARGO_MANIFEST_DIR");
+    let empty = format!(r#"{{"tool":"say","args":{{"text":""}},"project":"{project}"}}"#)
+        .len()
+        .saturating_add(1);
     "a".repeat(len.saturating_sub(empty))
 }
 

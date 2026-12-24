@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use tack_core::Deny;
 use tokio::io::AsyncReadExt;
 
@@ -13,14 +15,28 @@ pub const MAX_ENTRIES: usize = 100_000;
 /// The context a tool runs with: the only way it reaches the outside world.
 #[derive(Clone, Debug, Default)]
 pub struct Cx {
-    _private: (),
+    call: Call,
 }
 
 impl Cx {
     /// A context for one call.
     #[must_use]
     pub const fn new() -> Self {
-        Self { _private: () }
+        Self {
+            call: Call { project: None },
+        }
+    }
+
+    /// A context for `call`.
+    #[must_use]
+    pub const fn of(call: Call) -> Self {
+        Self { call }
+    }
+
+    /// What the call is part of.
+    #[must_use]
+    pub const fn call(&self) -> &Call {
+        &self.call
     }
 
     /// File access. Refusals come back as named denies.
@@ -34,6 +50,15 @@ impl Cx {
     pub const fn exec(&self) -> Exec {
         Exec { _private: () }
     }
+}
+
+/// What a call is part of.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Call {
+    /// The folder the session works in, or a command was run in. It needs no
+    /// grant to be named: the sandbox keeps a worker from asking the operating
+    /// system for it. `None` when it cannot be read or is not UTF-8.
+    pub project: Option<PathBuf>,
 }
 
 /// A file's size and when it last changed.
