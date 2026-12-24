@@ -119,6 +119,16 @@ impl Scratch {
         serde_json::from_slice(&out.stdout).expect("a verdict")
     }
 
+    /// What each span of the plugin's log names, oldest first.
+    fn ran(&self) -> Vec<String> {
+        fs::read_to_string(self.0.join("state/pdf-ocr/spans.jsonl"))
+            .expect("spans")
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter_map(|span| span["name"].as_str().map(str::to_owned))
+            .collect()
+    }
+
     fn log(&self) -> String {
         fs::read_to_string(self.0.join("state/pdf-ocr/hooks.log")).unwrap_or_default()
     }
@@ -229,6 +239,8 @@ fn ocrs_a_pdf_prepends_text_then_serves_the_cache() {
         json!({ "type": "text", "text": "# OCR text\n" })
     );
     assert_eq!(again["output"]["ocr"], "# OCR text\n");
+    // Only the first read ran the program, which its span shows.
+    assert_eq!(scratch.ran(), ["ToolAfter", "ocr", "ToolAfter"]);
 }
 
 /// The sandbox refuses a worker its own folder when that is not granted.

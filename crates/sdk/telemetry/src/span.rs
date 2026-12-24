@@ -2,7 +2,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Id, Trace};
+use crate::{Id, Step, Trace};
 
 /// The longest name a span keeps, in characters: a harness's tool name is
 /// the harness's to choose.
@@ -16,13 +16,15 @@ pub enum Kind {
     Tool,
     /// One of the plugin's hook handlers.
     Hook,
+    /// A part of either, which the plugin named with `cx.span`.
+    Step,
 }
 
 /// How a run ended.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
-    /// The tool replied.
+    /// The tool replied, or the step ended.
     Ok,
     /// The hook let the event go on.
     Allow,
@@ -43,6 +45,7 @@ impl Kind {
         match self {
             Self::Tool => "tool",
             Self::Hook => "hook",
+            Self::Step => "step",
         }
     }
 }
@@ -77,7 +80,7 @@ pub struct What<'a> {
     pub tool: Option<&'a str>,
 }
 
-/// One finished run.
+/// One finished run, or a step of one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Span {
     pub trace_id: Id,
@@ -98,6 +101,33 @@ pub struct Span {
     /// The names of the friction rules it matched.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub friction: Vec<String>,
+    /// What the plugin chose to say of a step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
+}
+
+impl Span {
+    /// The span of `step`, a part of this run. `None` when the system gives
+    /// no randomness to name it with.
+    #[must_use]
+    pub fn step(&self, step: Step) -> Option<Self> {
+        let step = step.clipped();
+        Some(Self {
+            trace_id: self.trace_id.clone(),
+            span_id: Id::random::<8>()?,
+            parent_id: Some(self.span_id.clone()),
+            plugin: self.plugin.clone(),
+            kind: Kind::Step,
+            name: step.name,
+            harness: self.harness.clone(),
+            tool: None,
+            start_ms: step.start_ms,
+            duration_us: step.duration_us,
+            outcome: Outcome::Ok,
+            friction: Vec::new(),
+            content: step.content,
+        })
+    }
 }
 
 /// A run that has not finished.
@@ -116,11 +146,6 @@ impl Running {
             Some(trace) => trace,
             None => Trace::new_root()?,
         };
-        let start_ms = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| {
-                u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
-            });
 
         Some(Self {
             span: Span {
@@ -132,10 +157,11 @@ impl Running {
                 name: clipped(what.name),
                 harness: what.harness.map(clipped),
                 tool: what.tool.map(clipped),
-                start_ms,
+                start_ms: now_ms(),
                 duration_us: 0,
                 outcome: Outcome::Ok,
                 friction: Vec::new(),
+                content: None,
             },
             began: Instant::now(),
         })
@@ -145,15 +171,28 @@ impl Running {
     #[must_use]
     pub fn finish(self, outcome: Outcome) -> Span {
         Span {
-            duration_us: u64::try_from(self.began.elapsed().as_micros()).unwrap_or(u64::MAX),
+            duration_us: elapsed_us(self.began),
             outcome,
             ..self.span
         }
     }
 }
 
-fn clipped(name: &str) -> String {
+pub fn clipped(name: &str) -> String {
     name.chars().take(MAX_NAME).collect()
+}
+
+/// Now, in milliseconds since the Unix epoch.
+pub fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        })
+}
+
+pub fn elapsed_us(began: Instant) -> u64 {
+    u64::try_from(began.elapsed().as_micros()).unwrap_or(u64::MAX)
 }
 
 #[cfg(test)]

@@ -20,3 +20,10 @@ pub const FRICTION: &str = "CREATE TABLE IF NOT EXISTS friction (
     rule TEXT NOT NULL,
     PRIMARY KEY (span_id, rule)
 )";
+
+/// What a plugin said of its steps, a row for each that has content. It is no
+/// column of `spans`: a database made before steps would lack it.
+pub const CONTENT: &str = "CREATE TABLE IF NOT EXISTS content (
+    span_id TEXT PRIMARY KEY,
+    text TEXT NOT NULL
+)";

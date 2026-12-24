@@ -1,12 +1,13 @@
 # Telemetry
 
-What a plugin did, kept in its state folder: one span per tool call and hook
-run. The CLI records them, and `<plugin> logs` lists them.
+What a plugin did, kept in its state folder: one span per tool call, hook run
+and step. The CLI records them, and `<plugin> logs` lists them.
 
 | Module        | Holds                                                            |
 | ------------- | ---------------------------------------------------------------- |
 | `trace.rs`    | `Trace`: a new one, or the one a harness's tool call belongs to  |
 | `span.rs`     | `Running` and `Span`: what ran, when, how long, how it ended     |
+| `step.rs`     | `OpenStep` and `Steps`: what `cx.span` times inside a run        |
 | `log.rs`      | `SpanLog`: `spans.jsonl`, appended to and read back              |
 | `mark.rs`     | `Marks`: whether two runs had the same arguments, never which    |
 | `sink.rs`     | `Sink`, somewhere spans go beside the log, and `file`            |
@@ -47,6 +48,14 @@ log, which has every span whatever the sinks, until the log rotates. A row's
 `session` is a mark, not the harness's id; `--session` takes either. A run
 with no tool call behind it, such as `Idle`, has no session.
 
+A plugin times a part of a call with `cx.span`, until the value is dropped:
+
+```rust,ignore
+let ocr = cx.span("ocr").content(format!("{pages} pages"));
+let text = cx.exec().run("indra-ocr", &[&file]).await?;
+drop(ocr);
+```
+
 `scripts/record-s3.sh trace` records two plugins in one trace, in an
 OpenTelemetry viewer:
 
@@ -61,7 +70,13 @@ OpenTelemetry viewer:
   send each as a span event named `friction`, with the rule in `tack.rule`;
   `sqlite` and `d1` keep each as a row of the table `friction`.
 - **No content:** a span holds names, times and codes. It never holds an
-  argument, a result, a message or a deny's reason.
+  argument, a result, a message or a deny's reason. A step's `content` is the
+  one exception, and only the plugin can add it. Every sink gets it: `otlp` as
+  `tack.content`, `sqlite` and `d1` in the table `content`. `logs` shows it
+  with `--trace`.
+- **Steps:** each is a span below its call's, listed after it. A call keeps its
+  first 32 to end, and 2,000 characters of content each. A call that is killed
+  or times out keeps none. A step has no outcome of its own: it is `ok`.
 - **Marks:** beside a span, the log alone keeps short hashes of the session, the
   arguments and a deny's reason, to tell repeats apart. They are made with a
   random key, `marks.key` in the state folder. No sink is given them.

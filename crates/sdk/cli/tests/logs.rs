@@ -171,6 +171,45 @@ fn logs_lists_each_call_with_its_outcome_and_none_of_its_content() {
     assert!(!kept.contains("secret"), "{kept}");
 }
 
+/// A worker that sends 33 steps, one more than is kept.
+const STEPS: &str = r#"read request; printf '{"err":{"code":"fs_denied","message":"no"},"steps":['
+for i in $(seq 32); do printf '{"name":"poll","start_ms":5,"duration_us":7000,"content":"page %s"},' $i; done
+printf '{"name":"extra","start_ms":5,"duration_us":7000}]}\n'"#;
+
+#[test]
+fn a_call_s_steps_are_spans_below_it_with_their_content_in_one_trace() {
+    let state = State::new("steps");
+    state.mcp(STEPS, [call(2, &json!({"text": "a"}), &in_session(2))]);
+
+    let all = state.run(REPLIES, &["logs"]);
+    let rows = all.as_array().expect("rows");
+    assert_eq!(rows.len(), 33, "{all}");
+    assert_eq!(
+        (&rows[0]["ran"], &rows[1]["ran"]),
+        (&json!("say"), &json!("poll"))
+    );
+    assert_eq!(
+        (&rows[1]["ms"], &rows[1]["outcome"]),
+        (&json!(7), &json!("ok"))
+    );
+    for key in ["trace", "session", "harness"] {
+        assert_eq!(rows[1][key], rows[0][key], "{key}");
+    }
+    assert!(!all.to_string().contains("page"), "{all}");
+    assert!(!all.to_string().contains("extra"), "{all}");
+
+    let trace = rows[0]["trace"].as_str().expect("a trace");
+    let one = state.run(REPLIES, &["logs", "--trace", trace]);
+    assert_eq!(one[0].get("content"), None);
+    assert_eq!(one[1]["content"], "page 1");
+    let spans = SpanLog::new(Some(state.0.clone()))
+        .last(33, |_| true)
+        .expect("spans");
+    assert_eq!(spans[1].parent_id.as_ref(), Some(&spans[0].span_id));
+    // The call is a fault; its steps are not.
+    assert_eq!(state.run(REPLIES, &["friction"])[0]["count"], 1);
+}
+
 #[test]
 fn logs_lists_one_trace_when_asked() {
     let state = State::new("trace");

@@ -600,7 +600,7 @@ fn two_plugins_that_see_one_call_share_its_trace_and_keep_none_of_its_content() 
             |event| {
                 recorder
                     .hook(Harness::Claude, event, || {
-                        Ok(Verdict::deny("no /secret-path"))
+                        Ok(Verdict::deny("no /secret-path")).into()
                     })
                     .map_err(|error| error.to_string())
             },

@@ -276,7 +276,7 @@ let text = cx.fs().read_to_string(&path).await?;
 let pr = cx.http().get(url).secret(GITHUB).send().await?;
 
 // A child span of the call's trace.
-let span = cx.span("poll");
+let span = cx.span("poll");   // ends when dropped
 
 // Documents of type Monitor; only with the store extension.
 let monitors = cx.store::<Monitor>().all().await?;
@@ -902,6 +902,8 @@ derives the same one. A call one tack process makes to another carries a W3C
 A span records what ran: its hook or tool, timing, verdict, plugin and trace
 ids. It holds no message, payload or file content unless the plugin adds it
 with `cx.span(name).content(…)`, so a remote sink receives no transcripts.
+A call keeps its first 32 child spans, with up to 2,000 characters of content
+each; one that is killed or times out keeps none.
 
 Every span goes to the plugin's log file, read with `logs`, which filters by
 `--hook`, `--outcome`, `--session` and `--trace`. A plugin sends its
