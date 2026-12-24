@@ -156,6 +156,7 @@ fn with_only_a_read_grant_the_write_tools_are_neither_listed_nor_callable() {
     assert_eq!(
         names(&scratch),
         [
+            json!("friction_log"),
             json!("list_directory"),
             json!("read_text_file"),
             json!("search_files")
@@ -201,6 +202,7 @@ fn with_a_write_grant_every_tool_is_listed_and_write_file_works() {
         [
             json!("create_directory"),
             json!("edit_file"),
+            json!("friction_log"),
             json!("list_directory"),
             json!("read_text_file"),
             json!("search_files"),

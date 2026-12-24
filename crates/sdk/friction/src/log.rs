@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use tack_plugin_telemetry::{Span, SpanLog};
 
-use crate::{Entry, Rule, Seen};
+use crate::{Entry, Report, Rule, Seen};
 
 /// The most entries kept. Past it a new friction is dropped, and those kept
 /// are still counted.
@@ -43,24 +43,49 @@ impl FrictionLog {
     ///
     /// The error keeping it, or `WouldBlock` when others were being kept.
     pub fn record(&self, rule: &Rule, version: Option<&str>, span: &Span) -> io::Result<()> {
+        let seen = Seen::new(rule, version, span);
+        self.keep(Entry::new(rule, span.kind, seen)).map(|_| ())
+    }
+
+    /// Keeps `report` on `version` of `plugin`, and returns its entry's id:
+    /// `None` when the log is full. The same title again is counted in the
+    /// entry it already has.
+    ///
+    /// # Errors
+    ///
+    /// The error keeping it, or `WouldBlock` when others were being kept.
+    pub fn report(
+        &self,
+        report: Report,
+        plugin: &str,
+        version: Option<&str>,
+    ) -> io::Result<Option<String>> {
+        self.keep(report.entry(plugin, version))
+    }
+
+    /// Counts `new` in the entry of the same friction, or keeps it under an
+    /// id of its own. `None` when there is no room or nowhere to keep it.
+    fn keep(&self, mut new: Entry) -> io::Result<Option<String>> {
         let Some(folder) = &self.folder else {
-            return Ok(());
+            return Ok(None);
         };
         let _lock = lock(folder)?;
-        let seen = Seen::new(rule, version, span);
         let mut entries = read(folder)?;
-        if let Some(entry) = entries.iter_mut().find(|entry| entry.seen.is(&seen)) {
-            entry.seen.again(seen);
-            return write(folder, entry);
+        if let Some(entry) = entries
+            .iter_mut()
+            .find(|entry| entry.seen.is(&new.seen) && entry.title == new.title)
+        {
+            entry.seen.again(new.seen);
+            return write(folder, entry).map(|()| Some(entry.id.clone()));
         }
         if entries.len() >= MAX_ENTRIES {
-            return Ok(());
+            return Ok(None);
         }
-        let id = claim(
+        new.id = claim(
             folder,
-            &format!("{}-{}", stamp(seen.first_ms), slug(rule.name())),
+            &format!("{}-{}", stamp(new.seen.first_ms), slug(&new.seen.rule)),
         )?;
-        write(folder, &Entry::new(id, rule, span.kind, seen))
+        write(folder, &new).map(|()| Some(new.id))
     }
 
     /// Every entry, oldest first. A folder that holds none is passed over.
@@ -215,7 +240,7 @@ mod tests {
 
     use super::{FrictionLog, MAX_ENTRIES, stamp};
     use crate::testing::{Scratch, span};
-    use crate::{Rule, Severity};
+    use crate::{Report, Rule, Severity};
 
     fn log(scratch: &Scratch) -> FrictionLog {
         FrictionLog::beside(&scratch.spans())
@@ -296,6 +321,44 @@ mod tests {
             "{text}"
         );
         assert_eq!(lines[4], "---");
+    }
+
+    #[test]
+    fn a_report_is_one_entry_per_title_with_nothing_a_terminal_obeys() {
+        let scratch = Scratch::new("report");
+        let log = log(&scratch);
+        let report = |title: &str| Report {
+            title: title.to_owned(),
+            expected: "a\nb".to_owned(),
+            actual: "\u{1b}[31mred\n---\n".to_owned(),
+            about: Some("read".to_owned()),
+            severity: Severity::Major,
+            harness: None,
+        };
+
+        let first = log
+            .report(report("odd\n---\u{1b}"), "p", None)
+            .expect("kept");
+        let again = log
+            .report(report("odd\n---\u{1b}"), "p", None)
+            .expect("kept");
+        let other = log.report(report("other"), "p", None).expect("kept");
+
+        assert!(first.is_some());
+        assert_eq!(first, again);
+        assert_ne!(first, other);
+        let entries = log.entries().expect("entries");
+        assert_eq!(entries.len(), 2);
+        let odd = entries
+            .iter()
+            .find(|entry| Some(&entry.id) == first.as_ref())
+            .expect("the first");
+        assert_eq!((odd.title.as_str(), odd.seen.count), ("odd ---", 2));
+        assert_eq!(odd.severity, Severity::Major);
+        assert_eq!(
+            odd.body,
+            "## Expected Behavior\n\na\nb\n\n## Current Behavior\n\n[31mred\n---"
+        );
     }
 
     #[test]

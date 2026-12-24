@@ -63,6 +63,24 @@ fn duplicate_tool_fails_the_build_by_name() {
 }
 
 #[test]
+fn a_tool_named_as_a_command_every_plugin_has_fails_the_build_by_name() {
+    for name in ["friction_log", "grant"] {
+        let result = plugin("filesystem")
+            .tools([tool!(write_file), Tool::new(name, write_file)])
+            .register(Unconfined)
+            .build();
+
+        let Err(error) = result else {
+            panic!("{name} must not build");
+        };
+        assert_eq!(
+            error.to_string(),
+            format!("filesystem: tool {name} has the name of a command every plugin has")
+        );
+    }
+}
+
+#[test]
 fn a_plugin_without_a_sandbox_fails_the_build_by_name() {
     let result = plugin("filesystem")
         .tools([tool!(write_file).needs([Need::FsWrite])])

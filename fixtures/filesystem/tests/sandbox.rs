@@ -168,5 +168,5 @@ fn listing_tools_starts_no_worker() {
     );
 
     let tools = responses[1]["result"]["tools"].as_array().map(Vec::len);
-    assert_eq!(tools, Some(6), "{}", responses[1]);
+    assert_eq!(tools, Some(7), "{}", responses[1]);
 }

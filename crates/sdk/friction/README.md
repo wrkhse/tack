@@ -1,14 +1,16 @@
 # Friction
 
 Where a plugin is harder to use than it should be. Rules match its tool calls
-and hook runs as they finish, and each match is counted in an entry that
-`<plugin> friction` lists. It only records: no call is blocked or changed.
+and hook runs as they finish, an agent reports the rest with `friction_log`,
+and each is counted in an entry that `<plugin> friction` lists. It only
+records: no call is blocked or changed.
 
-| Module     | Holds                                                                   |
-| ---------- | ----------------------------------------------------------------------- |
-| `rule.rs`  | `Rule` and `Rules`: which finished spans are friction                   |
-| `entry.rs` | `Entry`: one friction, in [frog](https://github.com/wevm/frog)'s format |
-| `log.rs`   | `FrictionLog`: the entries in the plugin's state folder                 |
+| Module      | Holds                                                                   |
+| ----------- | ----------------------------------------------------------------------- |
+| `rule.rs`   | `Rule` and `Rules`: which finished spans are friction                   |
+| `entry.rs`  | `Entry`: one friction, in [frog](https://github.com/wevm/frog)'s format |
+| `report.rs` | `Report`: a friction someone noticed, in their own words                |
+| `log.rs`    | `FrictionLog`: the entries in the plugin's state folder                 |
 
 Every plugin has these rules:
 
@@ -38,12 +40,24 @@ chauffeur friction 20261207101500-repeated-calls
 chauffeur friction 20261207101500-repeated-calls --remove
 ```
 
-- **One entry, counted:** the same rule, version, tool and code is one entry.
+An agent reports what no rule can see with `friction_log`, a tool every plugin
+has over MCP and on its command line:
+
+```bash
+chauffeur friction-log --tool search --title "No way to search one folder" \
+  --expected "A path option" --actual "It always searches the whole project"
+```
+
+- **One entry, counted:** the same rule, version, tool and code is one entry,
+  and so is a report with the same title.
   A new version of the plugin starts a new one.
 - **Until removed:** an entry stays until `--remove`, even when a newer version
   no longer matches. At most 200 are kept; past that, new ones are dropped.
-- **No content:** an entry holds names, codes, times and a count. Repeats are
-  found with the span log's marks, so it never holds an argument.
+- **No content from rules:** a rule's entry holds names, codes, times and a
+  count. Repeats are found with the span log's marks, so it never holds an
+  argument.
+  A report holds what the agent wrote: the tool's description asks it to leave
+  out file content and secrets, and nothing checks that it did.
 - **A session is needed** to count repeats, so calls from the command line are
   never repeats.
 - **Where:** `friction/<id>/friction.md` beside the spans, readable by this

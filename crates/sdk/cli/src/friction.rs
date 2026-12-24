@@ -1,12 +1,28 @@
-//! Holds each finished run to the plugin's friction rules, and `friction`, the
-//! command that lists what they matched.
+//! Holds each finished run to the plugin's friction rules; `friction_log`, the
+//! tool an agent reports friction with; and `friction`, the command that lists
+//! both.
 
+use std::future;
 use std::sync::Arc;
 
+use incur::mcp::{Annotations, Tool};
 use incur::{Command, Context, Schema};
 use serde::{Deserialize, Serialize};
-use tack_plugin_friction::{Entry, FrictionLog, Rule, Rules};
+use tack_core::Content;
+use tack_plugin_friction::{Entry, FrictionLog, MAX_ENTRIES, Report, Rule, Rules, Severity};
 use tack_plugin_telemetry::{Marks, Span, SpanLog};
+
+use crate::origin::Origin;
+use crate::spans::Recorder;
+
+/// The tool every plugin has, for friction no rule finds.
+pub const FRICTION_LOG: &str = "friction_log";
+
+/// The longest title or tool name a report takes, in characters.
+const MAX_TITLE: usize = 200;
+
+/// The longest account of what was expected, or of what happened.
+const MAX_TEXT: usize = 4000;
 
 /// Finds one plugin's friction.
 #[derive(Clone)]
@@ -37,6 +53,116 @@ impl Friction {
             let _ = self.log.record(rule, self.version, span);
         }
     }
+}
+
+/// The arguments of `friction_log`.
+#[derive(Deserialize, Serialize, Schema)]
+struct Noticed {
+    /// The problem in one line; the same title again is counted, not repeated.
+    title: String,
+    /// What you expected.
+    expected: String,
+    /// What happened instead.
+    actual: String,
+    /// The tool it is about.
+    tool: Option<String>,
+    /// It cost real time, rather than being a papercut.
+    #[serde(default)]
+    major: bool,
+}
+
+impl Noticed {
+    /// Why this is no report: a text that is blank or too long.
+    fn refused(&self) -> Option<incur::Error> {
+        let tool = self.tool.as_ref().map(|tool| ("tool", tool, MAX_TITLE));
+        [
+            ("title", &self.title, MAX_TITLE),
+            ("expected", &self.expected, MAX_TEXT),
+            ("actual", &self.actual, MAX_TEXT),
+        ]
+        .into_iter()
+        .chain(tool)
+        .find_map(|(name, text, most)| {
+            if text.trim().is_empty() {
+                Some(error("invalid_args", &format!("{name} is empty")))
+            } else if text.chars().nth(most).is_some() {
+                let reason = format!("{name} is over {most} characters");
+                Some(error("invalid_args", &reason))
+            } else {
+                None
+            }
+        })
+    }
+
+    fn report(self, harness: Option<&str>) -> Report {
+        Report {
+            title: self.title,
+            expected: self.expected,
+            actual: self.actual,
+            about: self.tool,
+            severity: if self.major {
+                Severity::Major
+            } else {
+                Severity::Minor
+            },
+            harness: harness.map(str::to_owned),
+        }
+    }
+}
+
+/// `friction_log` keeps what an agent noticed in `log`, for `version` of
+/// `plugin`. It runs here rather than in a worker, whose sandbox cannot write
+/// the plugin's state folder.
+pub fn tool(
+    log: FrictionLog,
+    recorder: Recorder,
+    plugin: &'static str,
+    version: Option<&'static str>,
+) -> Command {
+    Command::new()
+        .description(
+            "Report where this plugin was hard to use: an unclear description, a confusing result, a missing option. Give no file content or secrets",
+        )
+        .mcp(Tool::new().name(FRICTION_LOG).annotations(Annotations {
+            destructive_hint: Some(false),
+            open_world_hint: Some(false),
+            ..Annotations::default()
+        }))
+        .run(move |c: Context<(), Noticed>| {
+            let (log, recorder) = (log.clone(), recorder.clone());
+            async move {
+                let origin = Origin::running(c.meta);
+                let harness = origin.as_ref().map(|origin| origin.harness.as_str());
+                let args = serde_json::to_value(&c.options)
+                    .map_err(|failure| error("invalid_args", &failure))?;
+                recorder
+                    .tool(FRICTION_LOG, origin.as_ref(), args, |_| {
+                        future::ready(keep(&log, c.options, harness, plugin, version))
+                    })
+                    .await
+                    .map(|content| content.as_text().to_owned())
+            }
+        })
+}
+
+fn keep(
+    log: &FrictionLog,
+    noticed: Noticed,
+    harness: Option<&str>,
+    plugin: &str,
+    version: Option<&str>,
+) -> Result<Content, incur::Error> {
+    if let Some(refused) = noticed.refused() {
+        return Err(refused);
+    }
+    let id = log
+        .report(noticed.report(harness), plugin, version)
+        .map_err(|failure| error("friction_unwritable", &failure))?
+        .ok_or_else(|| {
+            let reason = format!("{MAX_ENTRIES} entries are kept: the user can remove some");
+            error("friction_full", &reason)
+        })?;
+    Ok(Content::text(format!("kept as {id}")))
 }
 
 /// The argument of `friction`.
@@ -94,7 +220,7 @@ impl From<Entry> for Row {
 pub fn command(log: FrictionLog) -> Command {
     Command::new()
         .description(
-            "List where the plugin was hard to use, as its rules found; an id shows one entry, --remove deletes it",
+            "List where the plugin was hard to use, as its rules and agents found; an id shows one entry, --remove deletes it",
         )
         .mcp(false)
         .run(
