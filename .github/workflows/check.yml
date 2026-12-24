@@ -229,7 +229,9 @@ jobs:
       - uses: taiki-e/install-action@4a76afe23f9e08d2d9550fb56e556444e8611d21 # v2
         with:
           tool: gungraun-runner@0.20.1
-      - run: cargo build --release --locked -p filesystem -p note-check -p tack-exec -p tack-perf
+      - run: cargo build --release --locked -p filesystem -p tack-exec -p tack-perf
+      # On its own: in one build, filesystem would get note-check's features.
+      - run: cargo build --release --locked -p note-check
       - name: Measure under Valgrind
         shell: bash
         run: |
