@@ -6,7 +6,9 @@ function piResult(result) {
 }
 
 export default async function (pi) {
-  const mcp = client();
+  const cwd = process.cwd();
+  const ask = asker(cwd);
+  const mcp = client(cwd);
   for (const tool of await mcp.tools()) {
     pi.registerTool({
       name: `${PLUGIN}_${tool.name}`,

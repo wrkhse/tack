@@ -1,13 +1,32 @@
+const RELAYED = [
+  "session.text.ended",
+  "session.execution.succeeded",
+  "permission.asked",
+];
+
+// Whether the session is in this plugin's project: OpenCode loads the plugin
+// once per open project, and each hears every session's events.
+async function isOurs(ctx, sessionID) {
+  try {
+    const session = await ctx.session.get({ sessionID });
+    return session.location.directory === ctx.location.directory;
+  } catch {
+    return false;
+  }
+}
+
 // Relays the session events tack's hooks read, until `signal` aborts.
-async function listen(ctx, signal) {
+async function listen(ctx, ask, signal) {
   try {
     for await (const event of ctx.event.subscribe({ signal })) {
+      if (!RELAYED.includes(event.type)) continue;
       const data = event.data ?? {};
+      if (!(await isOurs(ctx, data.sessionID))) continue;
       if (event.type === "session.text.ended" && data.text)
         ask("Message", { role: "assistant", text: data.text }, false);
       if (event.type === "session.execution.succeeded")
-        idle(ctx, data.sessionID).catch(() => {});
-      if (event.type === "permission.asked") askPermission(ctx, data);
+        idle(ctx, ask, data.sessionID).catch(() => {});
+      if (event.type === "permission.asked") askPermission(ctx, ask, data);
     }
   } catch {
     // The stream ends with the session.
@@ -19,7 +38,7 @@ const nudged = new Set();
 
 // A nudge gives the agent one more turn. A subagent's session is left to rest:
 // its own agent is waiting for the answer.
-async function idle(ctx, sessionID) {
+async function idle(ctx, ask, sessionID) {
   const payload = { nudged: nudged.has(sessionID) };
   const verdict = await ask("Idle", payload, false);
   if (verdict.verdict !== "annotate") return;
@@ -31,7 +50,7 @@ async function idle(ctx, sessionID) {
 }
 
 // A deny answers the question for the user; an allow leaves it to them.
-async function askPermission(ctx, data) {
+async function askPermission(ctx, ask, data) {
   const payload = {
     tool: data.action,
     input: { resources: data.resources, metadata: data.metadata },
@@ -61,8 +80,9 @@ class HookTimeout extends Error {
 // Runs hook `name` before returning: OpenCode's transforms are synchronous
 // and replay on every registry reload, so each replay asks again. A hook
 // that fails keeps the list; one past the deadline throws HookTimeout.
-function askNow(name, payload) {
+function askNow(cwd, name, payload) {
   const run = spawnSync(BIN, ["--tack-hook", HARNESS], {
+    cwd,
     input: JSON.stringify({ hook: name, payload }),
     encoding: "utf8",
     timeout: TRANSFORM_DEADLINE_MS,
@@ -147,7 +167,9 @@ function applyModels(editor, verdict) {
 export default {
   id: PLUGIN,
   async setup(ctx) {
-    const mcp = client();
+    const cwd = ctx.location?.directory;
+    const ask = asker(cwd);
+    const mcp = client(cwd);
     const tools = await mcp.tools();
     await ctx.tool.transform((editor) => {
       editor.namespace({ name: PLUGIN, description: DESCRIPTION });
@@ -168,11 +190,14 @@ export default {
     });
     if (answers("ToolList"))
       await ctx.tool.transform((editor) =>
-        applyToolList(editor, askNow("ToolList", { tools: toolList(editor) })),
+        applyToolList(
+          editor,
+          askNow(cwd, "ToolList", { tools: toolList(editor) }),
+        ),
       );
     if (answers("Models"))
       await ctx.model.transform((editor) =>
-        applyModels(editor, askNow("Models", { models: models(editor) })),
+        applyModels(editor, askNow(cwd, "Models", { models: models(editor) })),
       );
     // A thrown error refuses the call, or fails it once it ran; the agent
     // reads its message.
@@ -208,7 +233,7 @@ export default {
     }
     const events = new AbortController();
     if (answers("Message") || answers("Idle") || answers("Ask"))
-      listen(ctx, events.signal);
+      listen(ctx, ask, events.signal);
     return async () => {
       events.abort();
       await settled();

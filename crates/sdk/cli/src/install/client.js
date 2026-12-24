@@ -103,10 +103,13 @@ function send(session, state, method, params, signal, deadline = DEADLINE_MS) {
   });
 }
 
-// Starts `<plugin> --mcp` and initializes it.
+// Starts `<plugin> --mcp` in the session's folder and initializes it.
 function start(session) {
   session.starts += 1;
-  const proc = spawn(BIN, ["--mcp"], { stdio: ["pipe", "pipe", "pipe"] });
+  const proc = spawn(BIN, ["--mcp"], {
+    cwd: session.cwd,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
   const state = { proc, pending: new Map(), ready: null, stderr: "" };
   proc.stdin.on("error", () => {});
   proc.stderr.setEncoding("utf8");
@@ -145,8 +148,8 @@ async function running(session) {
 
 // One `<plugin> --mcp` process per session, started on the first request
 // and stopped when the session ends.
-function client() {
-  const session = { server: null, starts: 0, next: 1 };
+function client(cwd) {
+  const session = { cwd, server: null, starts: 0, next: 1 };
   return {
     // The tools the plugin serves now: those its grants allow.
     async tools() {

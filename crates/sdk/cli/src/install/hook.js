@@ -11,17 +11,17 @@ function settled() {
 }
 
 // Runs one hook of the plugin and tracks it until it settles.
-function hook(name, payload, tool, call) {
-  const run = runHook(name, payload, tool, call);
+function hook(cwd, name, payload, tool, call) {
+  const run = runHook(cwd, name, payload, tool, call);
   inFlight.add(run);
   run.finally(() => inFlight.delete(run));
   return run;
 }
 
-// Runs one hook of the plugin: `<plugin> --tack-hook <harness>` reads the
+// Runs one hook of the plugin in `cwd`: `<plugin> --tack-hook <harness>` reads the
 // event and writes the verdict. A hook that cannot be answered denies a tool
 // hook's call and keeps an event hook's event.
-function runHook(name, payload, tool, call) {
+function runHook(cwd, name, payload, tool, call) {
   return new Promise((resolve) => {
     const failed = (why) =>
       resolve(
@@ -35,6 +35,7 @@ function runHook(name, payload, tool, call) {
     // In its own process group: a harness that stops its children as it
     // exits does not stop a hook still answering the turn's last events.
     const proc = spawn(BIN, ["--tack-hook", HARNESS], {
+      cwd,
       stdio: ["pipe", "pipe", "ignore"],
       detached: true,
     });
@@ -71,17 +72,22 @@ function answers(name) {
   return HOOKS.find((entry) => entry.hook === name);
 }
 
+// The session's `ask`, whose hooks run in its project folder `cwd`.
+function asker(cwd) {
+  return (...event) => askIn(cwd, ...event);
+}
+
 // Runs hook `name` as the plugin declared it: a tool outside its `.only`
 // kinds never starts it, and an observed hook is started and not waited
 // for, its verdict ignored. `call` holds the harness's ids of a tool call.
-async function ask(name, payload, tool, call) {
+async function askIn(cwd, name, payload, tool, call) {
   const entry = answers(name);
   if (!entry) return { verdict: "allow" };
   if (entry.tools && !entry.tools.includes(payload.tool))
     return { verdict: "allow" };
   if (entry.observe) {
-    hook(name, payload, tool, call);
+    hook(cwd, name, payload, tool, call);
     return { verdict: "allow" };
   }
-  return hook(name, payload, tool, call);
+  return hook(cwd, name, payload, tool, call);
 }

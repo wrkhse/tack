@@ -498,9 +498,15 @@ async function main() {
     if (tls) env.NODE_EXTRA_CA_CERTS = tls.cert;
     model = await startModel(dirs, tls);
     const command = configure(dirs, env, model.port);
-    if (harness === "opencode") server = await startServer(env, dirs.project);
+    if (harness === "opencode") server = await startServer(env, dirs.root);
     const logFile = path.join(dirs.state, "note-check", "hooks.log");
     const turns = [];
+    // A second project on the same server, whose plugin hears this one's
+    // events too and must leave them alone.
+    if (server) {
+      const [bin, args] = command("#blocked elsewhere");
+      await run(bin, args, env, path.join(dirs.root, "outside"));
+    }
     for (const prompt of ["go", "#blocked go"]) {
       const [bin, args] = command(prompt);
       turns.push(await run(bin, args, env, dirs.project));

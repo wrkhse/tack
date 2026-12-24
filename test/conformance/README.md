@@ -17,7 +17,8 @@ assistant), `Idle`, and `Ask` everywhere but Pi.
 note-check nudges at every `Idle`. The model must read the nudge, and the
 second one must be dropped. OpenCode runs against `opencode serve`: with
 `--standalone`, `opencode run` ends at the first idle, before a nudge can
-start a turn.
+start a turn. A second project is open on that server, and its plugin must
+leave the first one's events alone.
 
 | Harness     | Model API        | Job                    | Pinned in                      |
 | ----------- | ---------------- | ---------------------- | ------------------------------ |
