@@ -11,7 +11,7 @@ incur.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11"
-tack = { path = "../../crates/tack" }
+tack = { path = "../../crates/tack", features = ["otlp"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt", "macros"] }

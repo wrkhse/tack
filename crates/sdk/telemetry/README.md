@@ -40,6 +40,11 @@ filesystem logs
 filesystem logs --trace 9f2c4e0b1d7a4c5e8f3a6b2d1c0e9f8a
 ```
 
+`scripts/record-s3.sh trace` records two plugins in one trace, in an
+OpenTelemetry viewer:
+
+![The agent calls todos' todo_write; the viewer shows that call and note-check's ToolAfter in one trace](../../../docs/media/s3-trace.gif)
+
 - **One trace across plugins:** a trace id is a hash of the harness, the
   session and the call's own id. The plugin whose tool is called and every
   plugin whose hook sees the call get the same one without talking to another.
