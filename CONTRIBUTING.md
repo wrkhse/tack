@@ -56,4 +56,5 @@ CI's `perf` job measures the `filesystem` plugin (instructions, heap, peak RSS,
 binary sizes, files written) and fails when a number leaves its tolerance. A change
 that moves one commits the updated file from the job's `perf-snapshots` artifact
 into `crates/perf/snapshots/`. [crates/perf/README.md](crates/perf/README.md) has
-the details and the local commands.
+the details and the local commands. The job's summary also reports each tool's
+latency by layer; no number there fails it.
