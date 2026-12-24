@@ -25,6 +25,10 @@ Rule::recurring_denies(3)
 Rule::repeated_calls(5)
 ```
 
+`scripts/record-s3.sh friction` records the third of them:
+
+![note-check denies the same write three times, and an entry appears in note-check friction](../../../docs/media/s3-friction.gif)
+
 A plugin replaces one by giving its own, and adds others:
 
 ```rust,ignore
