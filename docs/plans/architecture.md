@@ -903,7 +903,8 @@ A span records what ran: its hook or tool, timing, verdict, plugin and trace
 ids. It holds no message, payload or file content unless the plugin adds it
 with `cx.span(name).content(…)`, so a remote sink receives no transcripts.
 
-Every span goes to the plugin's log file, read with `logs`. A plugin sends its
+Every span goes to the plugin's log file, read with `logs`, which filters by
+`--hook`, `--outcome`, `--session` and `--trace`. A plugin sends its
 spans on to other sinks with `.telemetry`.
 
 ```rust

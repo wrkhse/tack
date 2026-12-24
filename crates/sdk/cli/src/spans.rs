@@ -6,9 +6,9 @@ use std::sync::Arc;
 use incur::{Command, Context, Schema};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tack_core::{Content, Verdict};
+use tack_core::{Content, HookName, Verdict};
 use tack_plugin::Refused;
-use tack_plugin_telemetry::{Kind, Marker, Marks, Outcome, Running, Span, SpanLog, Trace, What};
+use tack_plugin_telemetry::{Kind, Marked, Marker, Marks, Outcome, Running, SpanLog, Trace, What};
 
 use crate::friction::Friction;
 use crate::hooks::{Call, Event};
@@ -157,8 +157,79 @@ fn trace(harness: Harness, call: &Call) -> Trace {
 struct Options {
     /// List only the spans of this trace.
     trace: Option<String>,
+    /// List only the runs of this hook, such as `ToolBefore`.
+    hook: Option<String>,
+    /// List only the spans that ended this way: ok, allow, deny, rewrite,
+    /// annotate or a failure's code.
+    outcome: Option<String>,
+    /// List only the spans of this session: the harness's id for it, or the
+    /// session a row shows.
+    session: Option<String>,
     /// How many of the latest spans to list; 50 when unset, 1000 at most.
     limit: Option<usize>,
+}
+
+/// The spans `logs` was asked for: those every given option accepts.
+struct Wanted {
+    trace: Option<String>,
+    hook: Option<HookName>,
+    outcome: Option<String>,
+    /// The marks the session may have: the one given, and its mark in each
+    /// harness.
+    session: Option<Vec<String>>,
+}
+
+impl Wanted {
+    fn new(options: Options, log: &SpanLog) -> Result<Self, incur::Error> {
+        let hook = options
+            .hook
+            .map(|name| HookName::parse(&name).ok_or_else(|| unknown_hook(&name)))
+            .transpose()?;
+        let session = options.session.map(|session| {
+            let marker = log.marker();
+            let marks = marker.iter().flat_map(|marker| {
+                Harness::ALL.map(|harness| {
+                    let mark = marker.session(harness.as_str(), &session);
+                    mark.as_str().to_owned()
+                })
+            });
+            marks.chain([session.clone()]).collect()
+        });
+        Ok(Self {
+            trace: options.trace,
+            hook,
+            outcome: options.outcome,
+            session,
+        })
+    }
+
+    fn accepts(&self, run: &Marked) -> bool {
+        let span = &run.span;
+        self.trace
+            .as_ref()
+            .is_none_or(|trace| span.trace_id.as_str() == trace)
+            && self
+                .hook
+                .is_none_or(|hook| span.kind == Kind::Hook && span.name == hook.as_str())
+            && self
+                .outcome
+                .as_ref()
+                .is_none_or(|outcome| span.outcome.as_str() == outcome)
+            && self.session.as_ref().is_none_or(|marks| {
+                run.marks
+                    .session
+                    .as_ref()
+                    .is_some_and(|own| marks.iter().any(|mark| mark == own.as_str()))
+            })
+    }
+}
+
+fn unknown_hook(name: &str) -> incur::Error {
+    let known = HookName::ALL.map(HookName::as_str).join(", ");
+    incur::Error::new(
+        "invalid_args",
+        format!("invalid_args no hook {name}: one of {known}"),
+    )
 }
 
 /// One span, as `logs` lists it.
@@ -173,10 +244,12 @@ struct Row {
     outcome: String,
     ms: u64,
     trace: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session: Option<String>,
 }
 
-impl From<Span> for Row {
-    fn from(span: Span) -> Self {
+impl From<Marked> for Row {
+    fn from(Marked { span, marks }: Marked) -> Self {
         let seconds = span.start_ms / 1000;
         Self {
             time: format!(
@@ -191,6 +264,7 @@ impl From<Span> for Row {
             outcome: span.outcome.as_str().to_owned(),
             ms: span.duration_us / 1000,
             trace: span.trace_id.to_string(),
+            session: marks.session.map(|session| session.as_str().to_owned()),
         }
     }
 }
@@ -203,14 +277,9 @@ pub fn command(log: SpanLog) -> Command {
         .run(
             move |c: Context<(), Options>| -> Result<Vec<Row>, incur::Error> {
                 let limit = c.options.limit.unwrap_or(DEFAULT_ROWS).min(MAX_ROWS);
-                let trace = c.options.trace;
-                let wanted = |span: &Span| {
-                    trace
-                        .as_ref()
-                        .is_none_or(|trace| span.trace_id.as_str() == trace)
-                };
-                log.last(limit, wanted)
-                    .map(|spans| spans.into_iter().map(Row::from).collect())
+                let wanted = Wanted::new(c.options, &log)?;
+                log.last_marked(limit, |run| wanted.accepts(run))
+                    .map(|runs| runs.into_iter().map(Row::from).collect())
                     .map_err(|error| {
                         incur::Error::new("logs_unreadable", format!("logs_unreadable {error}"))
                     })
