@@ -1001,7 +1001,9 @@ has. Both kinds go to the `friction` sink:
 - An entry holds no arguments or output unless the plugin includes them, and
   secrets are always removed. Until `secrets` lands in S5, nothing removes one
   from a `friction_log` report: the tool only asks the agent to leave it out.
-- Rule matches also reach every other sink as span events.
+- Rule matches also reach every other sink: `otlp` and `axiom` as span events,
+  `file` in the span's line, `sqlite` and `d1` in a table named `friction`.
+  What an agent wrote in a report stays on the machine.
 
 ```bash
 chauffeur friction

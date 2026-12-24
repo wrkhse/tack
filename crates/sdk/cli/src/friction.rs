@@ -45,13 +45,18 @@ impl Friction {
         }
     }
 
-    /// Records each rule `span` matches. The span must not be logged yet, or
-    /// it is counted twice. Best effort, as spans are: the call goes on.
-    pub fn check(&self, span: &Span, marks: &Marks) {
+    /// Records each rule `span` matches, and returns their names. The span must
+    /// not be logged yet, or it is counted twice. Best effort, as spans are:
+    /// the call goes on.
+    pub fn check(&self, span: &Span, marks: &Marks) -> Vec<String> {
         let earlier = || self.spans.recent().unwrap_or_default();
-        for rule in self.rules.matched(span, marks, earlier) {
-            let _ = self.log.record(rule, self.version, span);
-        }
+        self.rules
+            .matched(span, marks, earlier)
+            .map(|rule| {
+                let _ = self.log.record(rule, self.version, span);
+                rule.name().to_owned()
+            })
+            .collect()
     }
 }
 

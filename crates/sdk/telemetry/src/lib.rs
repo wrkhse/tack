@@ -2,8 +2,9 @@
 //! plugin's state folder, read back by its `logs` command and sent on to the
 //! sinks the plugin or its user chose.
 //!
-//! A span names what ran, how long it took and how it ended. It holds no
-//! argument, result, message or path. The log alone also keeps a run's
+//! A span names what ran, how long it took and how it ended, and
+//! which friction rules it matched. It holds no argument, result, message or
+//! path. The log alone also keeps a run's
 //! `Marks`, which tell whether two runs were the same.
 
 mod choice;

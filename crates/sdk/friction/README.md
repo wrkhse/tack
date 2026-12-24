@@ -60,6 +60,8 @@ chauffeur friction-log --tool search --title "No way to search one folder" \
   out file content and secrets, and nothing checks that it did.
 - **A session is needed** to count repeats, so calls from the command line are
   never repeats.
+- **In every sink:** the span that matched names the rule, wherever the plugin's
+  spans go. A report's words stay on this machine.
 - **Where:** `friction/<id>/friction.md` beside the spans, readable by this
   user alone, never in the project being worked on.
 - **Best effort:** a match that cannot be written within about 50 ms is

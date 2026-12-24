@@ -13,3 +13,10 @@ pub const TABLE: &str = "CREATE TABLE IF NOT EXISTS spans (
     outcome TEXT NOT NULL,
     failed INTEGER NOT NULL
 )";
+
+/// The friction rules those spans matched, a row for each match.
+pub const FRICTION: &str = "CREATE TABLE IF NOT EXISTS friction (
+    span_id TEXT NOT NULL,
+    rule TEXT NOT NULL,
+    PRIMARY KEY (span_id, rule)
+)";

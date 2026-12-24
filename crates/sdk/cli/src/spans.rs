@@ -132,8 +132,8 @@ impl Recorder {
 
     fn keep(&self, running: Option<Running>, marks: &Marks, outcome: impl FnOnce() -> Outcome) {
         if let Some(running) = running {
-            let span = running.finish(outcome());
-            self.friction.check(&span, marks);
+            let mut span = running.finish(outcome());
+            span.friction = self.friction.check(&span, marks);
             self.outlet.keep(&span, marks);
         }
     }

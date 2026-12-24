@@ -203,6 +203,11 @@ fn encoded(span: &Span) -> Value {
             ("tack.tool", span.tool.as_deref()),
             ("error.type", failed),
         ]),
+        "events": span.friction.iter().map(|rule| json!({
+            "timeUnixNano": end.to_string(),
+            "name": "friction",
+            "attributes": attributes([("tack.rule", Some(rule))]),
+        })).collect::<Vec<_>>(),
         "status": status,
     })
 }
@@ -344,6 +349,7 @@ mod tests {
         failed.start_ms = 1_700_000_000_000;
         failed.duration_us = 1_500;
         failed.outcome = Outcome::Failed("fs_denied".to_owned());
+        failed.friction = vec!["plugin-fault".to_owned()];
         let mut other = span("b");
         other.plugin = "q".to_owned();
         let text = |key: &str, value: &str| json!({"key": key, "value": {"stringValue": value}});
@@ -369,11 +375,17 @@ mod tests {
                     text("tack.harness", "pi"),
                     text("error.type", "fs_denied"),
                 ],
+                "events": [{
+                    "timeUnixNano": "1700000000001500000",
+                    "name": "friction",
+                    "attributes": [text("tack.rule", "plugin-fault")],
+                }],
                 "status": {"code": 2, "message": "fs_denied"},
             }])
         );
         let passed = &sent["resourceSpans"][1]["scopeSpans"][0]["spans"][0];
         assert_eq!(passed["status"], json!({}));
+        assert_eq!(passed["events"], json!([]));
         assert_eq!(passed["parentSpanId"], "");
     }
 }

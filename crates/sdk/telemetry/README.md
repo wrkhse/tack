@@ -13,7 +13,7 @@ run. The CLI records them, and `<plugin> logs` lists them.
 | `sqlite.rs`   | `sqlite`: a row per span; the `sqlite` feature                   |
 | `otlp.rs`     | `otlp` and `axiom`: OpenTelemetry collectors; the `otlp` feature |
 | `d1.rs`       | `d1`: a row per span in Cloudflare D1; the `d1` feature          |
-| `table.rs`    | The table `sqlite` and `d1` keep                                 |
+| `table.rs`    | The tables `sqlite` and `d1` keep                                |
 | `http.rs`     | The request `otlp` and `d1` send, with its token                 |
 | `keychain.rs` | A secret's value, from macOS Keychain                            |
 | `choice.rs`   | `Sinks`: the plugin's, or the user's in `telemetry.toml`         |
@@ -45,6 +45,9 @@ filesystem logs --trace 9f2c4e0b1d7a4c5e8f3a6b2d1c0e9f8a
   plugin whose hook sees the call get the same one without talking to another.
 - **A new trace:** a tool run from the command line, and a hook whose event
   names no call, such as `Idle` or `Ask`.
+- **Friction:** a span names the friction rules it matched. `otlp` and `axiom`
+  send each as a span event named `friction`, with the rule in `tack.rule`;
+  `sqlite` and `d1` keep each as a row of the table `friction`.
 - **No content:** a span holds names, times and codes. It never holds an
   argument, a result, a message or a deny's reason.
 - **Marks:** beside a span, the log alone keeps short hashes of the session, the
