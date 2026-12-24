@@ -34,6 +34,7 @@ flowchart LR
 - The crate depends on `tack_core` and nono alone, never on an SDK crate: a plugin
   registers `sandbox()` through the core's `Isolation` contract.
 - The worker may execute only `Policy::executable`; `tack-exec` refuses any other program.
+- `/dev/null` needs no grant: a script may use `2>/dev/null`. No other device is added.
 - The network is blocked. On a Linux kernel without Landlock network rules (ABI v4), nono
   installs a seccomp filter in its place.
 

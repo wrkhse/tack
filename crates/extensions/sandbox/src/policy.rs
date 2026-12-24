@@ -17,6 +17,10 @@ use nono::{AccessMode, CapabilitySet, NonoError};
 use serde::{Deserialize, Serialize};
 use tack_core::Grants;
 
+/// What every worker may read and write: programs and shell scripts discard
+/// output there. It holds no data.
+const DEV_NULL: &str = "/dev/null";
+
 /// The network a worker may reach.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -44,6 +48,7 @@ impl Policy {
     /// Every path must be absolute. A write grant is read and write: a folder
     /// a worker may change is one it may read. The executable and each granted
     /// program are granted read, which nono's backends turn into execute.
+    /// `/dev/null` is always granted read and write.
     /// The macOS DNS resolver is always blocked.
     ///
     /// On Linux, an ELF64 executable's `PT_INTERP` names a dynamic loader; it
@@ -84,6 +89,12 @@ impl Policy {
             caps = allow_program(caps, path)?;
         }
 
+        let caps = caps
+            .allow_file(DEV_NULL, AccessMode::ReadWrite)
+            .map_err(|source| PolicyError::WritePath {
+                path: DEV_NULL.into(),
+                source,
+            })?;
         let caps = match self.network {
             Network::Blocked => caps.block_network(),
         };

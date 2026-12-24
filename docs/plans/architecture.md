@@ -525,7 +525,8 @@ secrets = ["github"]
 A sandboxed process reaches the network only through its daemon's egress
 proxy, so a plugin that declares `Net` has a daemon, and a host grant changes
 without a restart. Folders and programs are fixed in the sandbox when the
-process starts.
+process starts. `/dev/null` needs no grant, so a granted script can discard
+output.
 
 #### Asking for a grant
 
