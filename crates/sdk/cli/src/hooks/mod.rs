@@ -23,6 +23,7 @@ use tack_plugin_grants::GrantsFile;
 use tack_plugin_telemetry::{SpanLog, state_dir};
 
 use crate::ServeError;
+use crate::friction::Friction;
 use crate::install::Harness;
 use crate::manifest::HookInfo;
 use crate::spans::Recorder;
@@ -75,20 +76,22 @@ pub fn serve(
         Some(hook) => Some(hook.to_str().and_then(HookName::parse).ok_or_else(usage)?),
         None => None,
     };
-    let name = plugin.name();
+    let (name, version) = (plugin.name(), plugin.version_number());
     let file = GrantsFile::locate(name, |key| std::env::var_os(key))?;
     let Built {
         tools,
         hooks,
         sinks,
+        rules,
         isolation,
     } = plugin.build()?;
     let grants = file.load()?;
     let front = Front::new(isolation, &grants, &tools, &hooks);
     let answered = HookInfo::of(&hooks);
     let state = state_dir(name, |key| std::env::var_os(key));
-    let outlet = Outlet::new(SpanLog::new(state.clone()), sinks, file);
-    let recorder = Recorder::new(name, outlet);
+    let spans = SpanLog::new(state.clone());
+    let friction = Friction::new(spans.clone(), rules, version);
+    let recorder = Recorder::new(name, Outlet::new(spans, sinks, file), friction);
     let log = Log::new(state);
 
     let input = read(io::stdin().lock()).map_err(|error| failed(&error))?;

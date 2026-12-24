@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::fmt;
 
 use tack_core::{HookName, Isolation};
+use tack_plugin_friction::Rule;
 use tack_plugin_telemetry::Sink;
 
 use crate::{HookHandler, Tool};
@@ -16,6 +17,7 @@ pub const fn plugin(name: &'static str) -> Plugin {
         tools: Vec::new(),
         hooks: Vec::new(),
         sinks: Vec::new(),
+        rules: Vec::new(),
         isolation: None,
     }
 }
@@ -29,6 +31,7 @@ pub struct Plugin {
     tools: Vec<Tool>,
     hooks: Vec<HookHandler>,
     sinks: Vec<Box<dyn Sink>>,
+    rules: Vec<Rule>,
     isolation: Option<Box<dyn Isolation>>,
 }
 
@@ -67,6 +70,15 @@ impl Plugin {
     #[must_use]
     pub fn telemetry(mut self, sinks: impl IntoIterator<Item = Box<dyn Sink>>) -> Self {
         self.sinks.extend(sinks);
+        self
+    }
+
+    /// Holds the plugin's runs to `rules` beside the default ones, each in
+    /// place of a default of the same name:
+    /// `.friction([Rule::repeated_calls(5).except("wait")])`.
+    #[must_use]
+    pub fn friction(mut self, rules: impl IntoIterator<Item = Rule>) -> Self {
+        self.rules.extend(rules);
         self
     }
 
@@ -116,6 +128,7 @@ impl Plugin {
             tools: self.tools,
             hooks: self.hooks,
             sinks: self.sinks,
+            rules: self.rules,
             isolation,
         })
     }
@@ -148,6 +161,8 @@ pub struct Built {
     pub hooks: Vec<HookHandler>,
     /// Where its spans go beside its log.
     pub sinks: Vec<Box<dyn Sink>>,
+    /// Its own friction rules.
+    pub rules: Vec<Rule>,
     /// Where the tools' and hooks' code runs.
     pub isolation: Box<dyn Isolation>,
 }

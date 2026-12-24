@@ -3,6 +3,7 @@ use std::future::{self, Future};
 use std::marker::PhantomData;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use incur::schema::Type;
@@ -26,6 +27,10 @@ pub type Meta = Option<Arc<Map<String, Value>>>;
 /// `_meta`, to where the tool's code runs, and returns its result.
 pub type Forward =
     Arc<dyn Fn(&'static str, Value, Meta) -> Pending<Result<Content, incur::Error>> + Send + Sync>;
+
+/// Told of each call whose arguments did not fit the tool's schema, by the
+/// tool's name and its request's `_meta`. Such a call is never forwarded.
+pub type Refused = Arc<dyn Fn(&'static str, Meta) + Send + Sync>;
 
 type Handler = Box<dyn Fn(Value, Cx) -> Pending<Result<Content, CallError>> + Send + Sync>;
 
@@ -61,6 +66,9 @@ impl Tool {
         });
         let front: Front = Box::new(move |forward| {
             Command::new().run(move |c: Context<(), Raw<A>>| {
+                if let Some(Reached(reached)) = c.var() {
+                    reached.store(true, Ordering::Relaxed);
+                }
                 let call = forward(name, c.options.value, c.meta);
                 async move { call.await.map(|content| content.as_text().to_owned()) }
             })
@@ -159,11 +167,12 @@ impl Tool {
     }
 
     /// The tool as an incur command whose calls go to `forward`. The command
-    /// checks arguments against the tool's schema; the handler never runs here.
+    /// checks arguments against the tool's schema, and tells `refused` of a
+    /// call they do not fit; the handler never runs here.
     /// Over MCP it is named as the tool is, in snake case, and a tool that
     /// needs no write is marked `readOnlyHint`.
     #[must_use]
-    pub fn into_command(self, forward: Forward) -> Command {
+    pub fn into_command(self, forward: Forward, refused: Refused) -> Command {
         let read_only = !self.needs.contains(&Need::FsWrite);
         let annotations = incur::mcp::Annotations {
             read_only_hint: read_only.then_some(true),
@@ -172,13 +181,30 @@ impl Tool {
         let tool = incur::mcp::Tool::new()
             .name(self.name)
             .annotations(annotations);
-        let command = (self.front)(forward).mcp(tool);
+        let name = self.name;
+        let command = (self.front)(forward)
+            .mcp(tool)
+            .middleware(move |mut c, next| {
+                let reached = Arc::new(AtomicBool::new(false));
+                c.set(Reached(Arc::clone(&reached)));
+                let (meta, refused) = (c.meta.clone(), Arc::clone(&refused));
+                async move {
+                    next.run(c).await?;
+                    if !reached.load(Ordering::Relaxed) {
+                        refused(name, meta);
+                    }
+                    Ok(())
+                }
+            });
         match self.description {
             Some(description) => command.description(description),
             None => command,
         }
     }
 }
+
+/// Set once a call's arguments fit and its command runs.
+struct Reached(Arc<AtomicBool>);
 
 /// Why a worker's call did not return content.
 #[derive(Clone, Debug, PartialEq, Eq)]

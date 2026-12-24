@@ -1,12 +1,16 @@
 //! Records each tool call and hook run as a span, and `logs`, the command
 //! that lists them.
 
+use std::sync::Arc;
+
 use incur::{Command, Context, Schema};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tack_core::{Content, Verdict};
-use tack_plugin_telemetry::{Kind, Outcome, Running, Span, SpanLog, Trace, What};
+use tack_plugin::Refused;
+use tack_plugin_telemetry::{Kind, Marker, Marks, Outcome, Running, Span, SpanLog, Trace, What};
 
+use crate::friction::Friction;
 use crate::hooks::{Call, Event};
 use crate::install::Harness;
 use crate::origin::Origin;
@@ -23,22 +27,37 @@ const MAX_ROWS: usize = 1000;
 pub struct Recorder {
     plugin: &'static str,
     outlet: Outlet,
+    friction: Friction,
 }
 
 impl Recorder {
-    pub const fn new(plugin: &'static str, outlet: Outlet) -> Self {
-        Self { plugin, outlet }
+    pub const fn new(plugin: &'static str, outlet: Outlet, friction: Friction) -> Self {
+        Self {
+            plugin,
+            outlet,
+            friction,
+        }
     }
 
-    /// Runs `call`, a call of the plugin's tool `tool`, and keeps its span,
-    /// in the trace of the harness's call it came from.
-    pub async fn tool(
-        &self,
-        tool: &str,
-        origin: Option<&Origin>,
-        call: impl Future<Output = Result<Content, incur::Error>>,
-    ) -> Result<Content, incur::Error> {
-        let running = Running::start(
+    /// Keeps a span of each call whose arguments the tool's schema refused.
+    pub fn refused(&self) -> Refused {
+        let recorder = self.clone();
+        Arc::new(move |tool, meta| {
+            let origin = Origin::running(meta);
+            let marks = recorder.outlet.marker().map_or_default(|marker| {
+                let call = origin.as_ref().map(|origin| (origin.harness, &origin.call));
+                marks(&marker, call, None)
+            });
+            let running = recorder.start(tool, origin.as_ref());
+            recorder.keep(running, &marks, || {
+                Outcome::Failed("args_rejected".to_owned())
+            });
+        })
+    }
+
+    /// Starts the span of a call of the plugin's tool `tool`.
+    fn start(&self, tool: &str, origin: Option<&Origin>) -> Option<Running> {
+        Running::start(
             origin.map(|origin| trace(origin.harness, &origin.call)),
             What {
                 plugin: self.plugin,
@@ -47,9 +66,25 @@ impl Recorder {
                 harness: origin.map(|origin| origin.harness.as_str()),
                 tool: None,
             },
-        );
-        let result = call.await;
-        self.keep(running, || match &result {
+        )
+    }
+
+    /// Runs `call` with `args`, a call of the plugin's tool `tool`, and keeps
+    /// its span, in the trace of the harness's call it came from.
+    pub async fn tool<Fut: Future<Output = Result<Content, incur::Error>>>(
+        &self,
+        tool: &str,
+        origin: Option<&Origin>,
+        args: Value,
+        call: impl FnOnce(Value) -> Fut,
+    ) -> Result<Content, incur::Error> {
+        let marks = self.outlet.marker().map_or_default(|marker| {
+            let call = origin.map(|origin| (origin.harness, &origin.call));
+            marks(&marker, call, Some(&args))
+        });
+        let running = self.start(tool, origin);
+        let result = call(args).await;
+        self.keep(running, &marks, || match &result {
             Ok(_) => Outcome::Ok,
             Err(error) => Outcome::Failed(error.code.clone()),
         });
@@ -75,7 +110,18 @@ impl Recorder {
             },
         );
         let result = answer();
-        self.keep(running, || match &result {
+        let marks = self.outlet.marker().map_or_default(|marker| Marks {
+            reason: match &result {
+                Ok(Verdict::Deny { reason }) => Some(marker.reason(reason)),
+                _ => None,
+            },
+            ..marks(
+                &marker,
+                event.call.as_ref().map(|call| (harness, call)),
+                event.payload.get("input"),
+            )
+        });
+        self.keep(running, &marks, || match &result {
             Ok(Verdict::Allow) => Outcome::Allow,
             Ok(Verdict::Deny { .. }) => Outcome::Deny,
             Ok(Verdict::Rewrite { .. }) => Outcome::Rewrite,
@@ -84,10 +130,20 @@ impl Recorder {
         result
     }
 
-    fn keep(&self, running: Option<Running>, outcome: impl FnOnce() -> Outcome) {
+    fn keep(&self, running: Option<Running>, marks: &Marks, outcome: impl FnOnce() -> Outcome) {
         if let Some(running) = running {
-            self.outlet.keep(&running.finish(outcome()));
+            let span = running.finish(outcome());
+            self.friction.check(&span, marks);
+            self.outlet.keep(&span, marks);
         }
+    }
+}
+
+fn marks(marker: &Marker, call: Option<(Harness, &Call)>, input: Option<&Value>) -> Marks {
+    Marks {
+        session: call.map(|(harness, call)| marker.session(harness.as_str(), &call.session)),
+        input: input.map(|input| marker.input(input)),
+        reason: None,
     }
 }
 

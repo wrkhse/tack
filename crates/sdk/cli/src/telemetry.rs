@@ -10,7 +10,7 @@ use incur::{Command, Context, Schema};
 use serde::{Deserialize, Serialize};
 use tack_plugin_grants::GrantsFile;
 use tack_plugin_telemetry::{
-    By, Choice, Exporter, Named, Sink, SinkError, Sinks, Span, SpanLog, Status,
+    By, Choice, Exporter, Marker, Marks, Named, Sink, SinkError, Sinks, Span, SpanLog, Status,
 };
 
 /// The argument that starts the plugin binary to send its logged spans.
@@ -32,10 +32,10 @@ impl Outlet {
         Self { log, sinks, file }
     }
 
-    /// Logs `span`, and starts an export of it unless one is about to run or
+    /// Logs `span` with its `marks`, and starts an export of it unless one is about to run or
     /// there is nowhere to send it.
-    pub fn keep(&self, span: &Span) {
-        self.log.append(span);
+    pub fn keep(&self, span: &Span, marks: &Marks) {
+        self.log.append_marked(span, marks);
         let sends = self
             .sinks
             .chosen()
@@ -43,6 +43,11 @@ impl Outlet {
         if sends && Exporter::new(self.log.clone()).needed() {
             let _ = start();
         }
+    }
+
+    /// Makes the marks of the spans it keeps.
+    pub fn marker(&self) -> Option<Marker> {
+        self.log.marker()
     }
 
     /// Sends what is logged and not yet sent: the export process's work.

@@ -45,7 +45,10 @@ async fn refuse(_: Greet, _: Cx) -> Result<Content, Deny> {
 
 /// Runs `args` against a CLI of `tool` whose calls go to `forward`.
 fn run(tool: Tool, forward: Forward, args: &[&str]) -> (i32, String) {
-    let cli = Cli::new("p").command(tool.command_name(), tool.into_command(forward));
+    let cli = Cli::new("p").command(
+        tool.command_name(),
+        tool.into_command(forward, Arc::new(|_, _| {})),
+    );
     let mut stdin = NoInput(VecDeque::new());
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
     let mut io = Io {

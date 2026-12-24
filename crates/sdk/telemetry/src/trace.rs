@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 pub struct Id(String);
 
 impl Id {
-    fn of(bytes: &[u8]) -> Self {
+    pub(crate) fn of(bytes: &[u8]) -> Self {
         let digit = |nibble: u8| char::from_digit(u32::from(nibble), 16);
         Self(
             bytes

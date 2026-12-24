@@ -9,6 +9,7 @@ The Rust SDK a tack plugin is written with. A plugin imports it through the
 | `cli/`       | `tack_plugin_cli`       | serves a `Plugin` as an incur CLI and `--mcp`, runs each call in a worker; `skills add`, `install` |
 | `grants/`    | `tack_plugin_grants`    | `grants.toml`: the folders a user granted, read with hostile-file checks                           |
 | `telemetry/` | `tack_plugin_telemetry` | a span per tool call and hook run, and the log that keeps them                                     |
+| `friction/`  | `tack_plugin_friction`  | rules that find where the plugin is hard to use, and the entries they leave                        |
 | `macros/`    | `tack_plugin_macros`    | `#[handler]`: a handler's doc comment becomes its tool's description                               |
 
 `Need`, `Deny` and `Content` live in `crates/core` (`tack_core`). The sandbox a
@@ -74,7 +75,10 @@ fn main() -> Result<(), tack::ServeError> {
   [cli/src/install/README.md](cli/src/install/README.md).
 - `logs` lists the plugin's latest tool calls and hook runs, with how long
   each took and its trace. See [telemetry/README.md](telemetry/README.md).
-- `grant`, `logs`, `skills` and `install` are not served over `--mcp`.
+- `friction` lists where the plugin was hard to use, as its rules found. See
+  [friction/README.md](friction/README.md).
+- `grant`, `logs`, `telemetry`, `friction`, `skills` and `install` are not
+  served over `--mcp`.
 - Two tools with one name fail `build` with
   `BuildError::DuplicateTool`, which names the tool, before anything is
   served. A plugin that registered no sandbox fails with

@@ -555,6 +555,7 @@ fn two_plugins_that_see_one_call_share_its_trace_and_keep_none_of_its_content() 
                 tack_plugin_grants::GrantsFile::locate("p", |_| Some(folder.0.clone().into()))
                     .expect("a home"),
             ),
+            crate::friction::Friction::new(log.clone(), Vec::new(), None),
         );
         respond(
             Harness::Claude,
