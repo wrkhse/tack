@@ -36,6 +36,7 @@ cold start (`--mcp`, initialize and list the tools) and one call of each tool.
 | ----------------- | ----------------------------------------------------------------- |
 | `lib.rs`          | `Scenario`, the binaries, and `prepare` for the workspace         |
 | `benches/calls`   | Gungraun binary benchmarks: Callgrind and DHAT for every scenario |
+| `src/overhead.rs` | Times each tool, layer and hook, as Markdown                      |
 | `src/measure.rs`  | Reads Gungraun's JSON; measures peak RSS, sizes and files written |
 | `src/snapshot.rs` | The `key = value` files and their tolerances                      |
 
@@ -55,8 +56,21 @@ The committed numbers come from CI's x86_64 runner. When the `perf` job
 fails, its `perf-snapshots` artifact holds the measured files: copy them into
 `snapshots/` and commit them with the change that moved them.
 
-Wall-clock times are noise on shared runners, so CI only builds this:
+Wall-clock times are noise on shared runners, so nothing fails on them:
 
 ```bash
+cargo build --release -p note-check
+target/release/tack-perf overhead   # latency by tool, layer and hook, as Markdown
 target/release/tack-perf wall   # hyperfine, 10 runs a scenario after 3 warmups
 ```
+
+CI's `perf` job adds the `overhead` report to its run summary. It splits a
+tool's call into its parts, each the difference between two medians, and runs
+on macOS too:
+
+- **adapter**: the call over a running `--mcp`, less its sandboxed worker.
+- **sandbox**: that worker under `tack-exec`, less the same worker without it.
+- **worker**: the worker run directly, from its start to its reply.
+
+The hook is `note-check`'s `ToolBefore`, timed as Claude Code waits for it:
+the plugin's start, its sandboxed worker and the verdict.

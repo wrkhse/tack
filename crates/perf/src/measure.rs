@@ -159,7 +159,12 @@ fn invocation(
     }
 }
 
-fn run(mut command: Command, input: &str) -> io::Result<String> {
+/// Runs `command` on `input`; returns what it printed.
+///
+/// # Errors
+///
+/// It not starting, or exiting with a failure.
+pub fn run(mut command: Command, input: &str) -> io::Result<String> {
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -180,7 +185,11 @@ fn run(mut command: Command, input: &str) -> io::Result<String> {
 
 /// The call's reply carries no error: the front's response to id 2, or the
 /// worker's reply line.
-fn succeeded(process: Process, stdout: &str) -> io::Result<()> {
+///
+/// # Errors
+///
+/// The error, or output without the reply.
+pub fn succeeded(process: Process, stdout: &str) -> io::Result<()> {
     let ok = stdout
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())

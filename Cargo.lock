@@ -1853,6 +1853,9 @@ dependencies = [
  "gungraun",
  "nix 0.31.4",
  "serde_json",
+ "tack_core",
+ "tack_plugin_grants",
+ "tack_sandbox",
 ]
 
 [[package]]

@@ -98,8 +98,9 @@ impl Scenario {
     /// The worker's standard input: the one request line the front sends.
     #[must_use]
     pub fn worker_input(self) -> Option<String> {
-        self.call()
-            .map(|(tool, args)| format!("{}\n", json!({"tool": tool, "args": args})))
+        self.call().map(|(tool, args)| {
+            format!("{}\n", json!({"tool": tool, "args": args, "project": ROOT}))
+        })
     }
 }
 
@@ -186,9 +187,17 @@ fn layout(root: &Path) -> io::Result<PathBuf> {
     if root.exists() {
         fs::remove_dir_all(root)?;
     }
-    let work = root.join("work");
-    fs::create_dir_all(work.join("sub"))?;
     fs::create_dir_all(root.join("home"))?;
+    fill(root)
+}
+
+/// Recreates the `work` folder of `root`, which it returns.
+fn fill(root: &Path) -> io::Result<PathBuf> {
+    let work = root.join("work");
+    if work.exists() {
+        fs::remove_dir_all(&work)?;
+    }
+    fs::create_dir_all(work.join("sub"))?;
     fs::write(work.join("notes.md"), "alpha\nbeta\ngamma\n")?;
     fs::write(work.join("sub/deep.md"), "deep\n")?;
     fs::write(work.join("sub/skip.txt"), "skip\n")?;
@@ -215,6 +224,16 @@ pub fn prepare(binaries: &Binaries) -> io::Result<()> {
             String::from_utf8_lossy(&out.stderr)
         )))
     }
+}
+
+/// Recreates only the prepared workspace's `work`, as a call needs that
+/// follows one that changed it.
+///
+/// # Errors
+///
+/// A file system error.
+pub fn refill() -> io::Result<()> {
+    fill(Path::new(ROOT)).map(drop)
 }
 
 #[cfg(test)]
@@ -295,7 +314,9 @@ mod tests {
         let worker = lines(Scenario::ReadTextFile.worker_input().expect("a request"));
         assert_eq!(
             worker,
-            [json!({"tool": "read_text_file", "args": {"path": "/tmp/tack-perf/work/notes.md"}})]
+            [
+                json!({"tool": "read_text_file", "args": {"path": "/tmp/tack-perf/work/notes.md"}, "project": "/tmp/tack-perf"})
+            ]
         );
     }
 
@@ -367,6 +388,16 @@ mod tests {
         );
         fs::remove_dir_all(&root).expect("clean up");
         assert!(layout(&root).is_ok(), "a missing root is created");
+        fs::write(root.join("home/kept"), "x").expect("kept");
+        fs::write(work.join("notes.md"), "changed").expect("changed");
+        fs::create_dir(work.join("made")).expect("made");
+        fill(&root).expect("fill");
+        assert!(root.join("home/kept").exists());
+        assert!(!work.join("made").exists());
+        assert_eq!(
+            fs::read_to_string(work.join("notes.md")).expect("notes"),
+            "alpha\nbeta\ngamma\n"
+        );
         fs::remove_dir_all(root).expect("clean up");
     }
 }

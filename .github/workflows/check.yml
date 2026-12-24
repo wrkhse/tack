@@ -230,12 +230,20 @@ jobs:
         with:
           tool: gungraun-runner@0.20.1
       - run: cargo build --release --locked -p filesystem -p tack-exec -p tack-perf
+      # On its own: in one build, filesystem would get note-check's features.
+      - run: cargo build --release --locked -p note-check
       - name: Measure under Valgrind
         shell: bash
         run: |
           set -euo pipefail
           valgrind --version
           cargo bench --locked -p tack-perf --bench calls -- --output-format=json > "$RUNNER_TEMP/gungraun.json"
+      # Reported, never compared: latency on a shared runner is noise.
+      - name: Report the overhead by tool, layer and hook
+        shell: bash
+        run: |
+          set -euo pipefail
+          target/release/tack-perf overhead | tee -a "$GITHUB_STEP_SUMMARY"
       - run: target/release/tack-perf check "$RUNNER_TEMP/gungraun.json"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (Node 24)

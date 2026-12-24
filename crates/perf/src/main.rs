@@ -4,10 +4,12 @@
 //! ```text
 //! tack-perf check <gungraun.json>   compare; fail on a number out of tolerance
 //! tack-perf bless <gungraun.json>   write the measured numbers as the snapshots
+//! tack-perf overhead                latency by tool, layer and hook, as Markdown
 //! tack-perf wall                    wall-clock times with hyperfine (local only)
 //! ```
 
 mod measure;
+mod overhead;
 mod snapshot;
 
 use std::ffi::OsString;
@@ -66,6 +68,7 @@ enum Task {
     Check { json: PathBuf, bless: bool },
     Rss(Scenario, Process),
     Prepare,
+    Overhead,
     Wall,
 }
 
@@ -78,8 +81,11 @@ fn parse(args: &[OsString]) -> io::Result<Task> {
         }),
         ["rss", scenario, which] => Ok(Task::Rss(parse_scenario(scenario)?, parse_process(which)?)),
         ["prepare"] => Ok(Task::Prepare),
+        ["overhead"] => Ok(Task::Overhead),
         ["wall"] => Ok(Task::Wall),
-        _ => Err(usage("tack-perf check|bless <gungraun.json> | wall")),
+        _ => Err(usage(
+            "tack-perf check|bless <gungraun.json> | overhead | wall",
+        )),
     }
 }
 
@@ -88,6 +94,7 @@ fn execute(binaries: &Binaries, task: Task) -> io::Result<ExitCode> {
         Task::Check { json, bless } => check(binaries, &json, bless),
         Task::Rss(scenario, process) => print_rss(binaries, scenario, process),
         Task::Prepare => prepare(binaries),
+        Task::Overhead => print_overhead(binaries),
         Task::Wall => wall(binaries),
     }
 }
@@ -118,6 +125,11 @@ fn parse_process(which: &str) -> io::Result<Process> {
 
 fn print_rss(binaries: &Binaries, scenario: Scenario, process: Process) -> io::Result<ExitCode> {
     println!("{}", measure::rss(binaries, scenario, process)?);
+    Ok(ExitCode::SUCCESS)
+}
+
+fn print_overhead(binaries: &Binaries) -> io::Result<ExitCode> {
+    print!("{}", overhead::report(binaries)?);
     Ok(ExitCode::SUCCESS)
 }
 
@@ -267,6 +279,7 @@ mod tests {
             Some(Task::Rss(Scenario::ColdStart, Process::Front))
         );
         assert_eq!(parse(&args(&["prepare"])).ok(), Some(Task::Prepare));
+        assert_eq!(parse(&args(&["overhead"])).ok(), Some(Task::Overhead));
         assert_eq!(parse(&args(&["wall"])).ok(), Some(Task::Wall));
         for wrong in [
             &["rss", "edit_file", "both"][..],

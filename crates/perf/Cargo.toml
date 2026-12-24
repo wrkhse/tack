@@ -18,6 +18,9 @@ harness = false
 [dependencies]
 nix = { version = "0.31", default-features = false, features = ["resource"] }
 serde_json.workspace = true
+tack_core = { path = "../core" }
+tack_plugin_grants = { path = "../sdk/grants" }
+tack_sandbox = { path = "../extensions/sandbox" }
 
 [dev-dependencies]
 gungraun = "=0.20.1"
