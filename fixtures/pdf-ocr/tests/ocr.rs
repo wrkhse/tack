@@ -120,13 +120,13 @@ impl Scratch {
         serde_json::from_slice(&out.stdout).expect("a verdict")
     }
 
-    /// What each span of the plugin's log names, oldest first.
-    fn ran(&self) -> Vec<String> {
+    /// What each span of the plugin's log names and how it ended, oldest first.
+    fn ran(&self) -> Vec<(String, Value)> {
         fs::read_to_string(self.0.join("state/pdf-ocr/spans.jsonl"))
             .expect("spans")
             .lines()
             .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-            .filter_map(|span| span["name"].as_str().map(str::to_owned))
+            .filter_map(|span| Some((span["name"].as_str()?.to_owned(), span["outcome"].clone())))
             .collect()
     }
 
@@ -241,7 +241,11 @@ fn ocrs_a_pdf_prepends_text_then_serves_the_cache() {
     );
     assert_eq!(again["output"]["ocr"], "# OCR text\n");
     // Only the first read ran the program, which its span shows.
-    assert_eq!(scratch.ran(), ["ToolAfter", "ocr", "ToolAfter"]);
+    let rewrite = || ("ToolAfter".to_owned(), json!("rewrite"));
+    assert_eq!(
+        scratch.ran(),
+        [rewrite(), ("ocr".to_owned(), json!("ok")), rewrite()]
+    );
 }
 
 /// Shell scripts silence a program with `/dev/null`, which needs no grant.
@@ -290,6 +294,8 @@ fn falls_back_to_original_result_plus_a_note_when_ocr_fails() {
     assert_eq!(result["content"][1], orig()["content"][0]);
     assert_eq!(result["metadata"]["ocr"]["error"], reason);
     assert_eq!(result["output"]["ocr"], format!("[OCR skipped: {reason}]"));
+    let failed = json!({ "failed": "exec_failed" });
+    assert_eq!(scratch.ran()[1], ("ocr".to_owned(), failed));
 }
 
 /// An OCR stopped part way, as by a signal, is a note: the read goes on.

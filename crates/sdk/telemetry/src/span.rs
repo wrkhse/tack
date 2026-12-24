@@ -34,7 +34,7 @@ pub enum Outcome {
     Rewrite,
     /// The hook added to it.
     Annotate,
-    /// The run failed or was refused, with this code.
+    /// The run or step failed or was refused, with this code.
     Failed(String),
 }
 
@@ -123,7 +123,7 @@ impl Span {
             tool: None,
             start_ms: step.start_ms,
             duration_us: step.duration_us,
-            outcome: Outcome::Ok,
+            outcome: step.failed.map_or(Outcome::Ok, Outcome::Failed),
             friction: Vec::new(),
             content: step.content,
         })

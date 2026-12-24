@@ -48,12 +48,12 @@ log, which has every span whatever the sinks, until the log rotates. A row's
 `session` is a mark, not the harness's id; `--session` takes either. A run
 with no tool call behind it, such as `Idle`, has no session.
 
-A plugin times a part of a call with `cx.span`, until the value is dropped:
+A plugin times a part of a call with `cx.span`, until the value is dropped or
+`end` is given the part's result, which it returns:
 
 ```rust,ignore
 let ocr = cx.span("ocr").content(format!("{pages} pages"));
-let text = cx.exec().run("indra-ocr", &[&file]).await?;
-drop(ocr);
+let text = ocr.end(cx.exec().run("indra-ocr", &[&file]).await)?;
 ```
 
 `scripts/record-s3.sh trace` records two plugins in one trace, in an
@@ -76,7 +76,9 @@ OpenTelemetry viewer:
   with `--trace`.
 - **Steps:** each is a span below its call's, listed after it. A call keeps its
   first 32 to end, and 2,000 characters of content each. A call that is killed
-  or times out keeps none. A step has no outcome of its own: it is `ok`.
+  or times out keeps none. A step is `ok` unless `end` got a deny: then its outcome is
+  the deny's code, such as `exec_failed`. A failed step is no friction of its
+  own; the call's outcome decides that.
 - **Marks:** beside a span, the log alone keeps short hashes of the session, the
   arguments and a deny's reason, to tell repeats apart. They are made with a
   random key, `marks.key` in the state folder. No sink is given them.

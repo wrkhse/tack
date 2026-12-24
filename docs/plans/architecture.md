@@ -275,8 +275,8 @@ let text = cx.fs().read_to_string(&path).await?;
 // HTTP to granted hosts, with granted secrets.
 let pr = cx.http().get(url).secret(GITHUB).send().await?;
 
-// A child span of the call's trace.
-let span = cx.span("poll");   // ends when dropped
+// A child span of the call's trace. It ends when dropped, or with a result.
+let page = cx.span("poll").end(poll(&url).await)?;
 
 // Documents of type Monitor; only with the store extension.
 let monitors = cx.store::<Monitor>().all().await?;
@@ -898,7 +898,8 @@ harness calls each plugin on its own, so its trace id is a hash of the
 harness, the session and the call's id, and every plugin that sees the call
 derives the same one. A call one tack process makes to another carries a W3C
 `traceparent` in its frame. Each call, hook and task is a span, and
-`cx.span(name)` adds a child span.
+`cx.span(name)` adds a child span. It ends as `ok`, or with the code of the
+deny given to `.end(result)`.
 
 A span records what ran: its hook or tool, timing, verdict, plugin and trace
 ids. It holds no message, payload or file content unless the plugin adds it
