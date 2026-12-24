@@ -381,7 +381,10 @@ fn failed(reason: &dyn std::fmt::Display) -> incur::Error {
 }
 
 /// The worker's half: reads one request from `input`, runs its tool, hook or
-/// task, and writes one reply to `output`. The end of `input` cancels a task.
+/// task, and writes one reply to `output`.
+///
+/// `ended` returns once nothing more comes after the request, which cancels a
+/// task. It runs on a thread of its own, after `input` is dropped.
 ///
 /// # Errors
 ///
@@ -390,18 +393,19 @@ pub fn serve(
     tools: &[Tool],
     hooks: &[HookHandler],
     tasks: &[Task],
-    mut input: impl BufRead + Send + 'static,
+    input: impl BufRead,
+    ended: impl FnOnce() + Send + 'static,
     mut output: impl Write,
 ) -> io::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     let steps = Steps::default();
-    let reply = match read_request(&mut input) {
+    let reply = match read_request(input) {
         Ok(Request {
             run: Run::Task { task },
             ..
-        }) => perform(tasks, task, input, &runtime),
+        }) => perform(tasks, task, ended, &runtime),
         Ok(request) => reply(tools, hooks, request, &steps, &runtime),
         Err(reason) => Reply::failed("bad_request", reason),
     };
@@ -461,12 +465,12 @@ fn unknown_task(place: usize) -> Reply {
     Reply::failed("unknown_task", place)
 }
 
-/// Runs the task at `place` until it ends, or until `input` does and the task
+/// Runs the task at `place` until it ends, or until `ended` returns and the task
 /// has had `STOP_GRACE` to finish.
 fn perform(
     tasks: &[Task],
     place: usize,
-    mut input: impl BufRead + Send + 'static,
+    ended: impl FnOnce() + Send + 'static,
     runtime: &Runtime,
 ) -> Reply {
     let Some(task) = tasks.get(place) else {
@@ -475,7 +479,7 @@ fn perform(
     let stop = Stop::default();
     let asked = stop.clone();
     let watch = std::thread::Builder::new().spawn(move || {
-        let _ = io::copy(&mut input, &mut io::sink());
+        ended();
         asked.now();
     });
     if let Err(error) = watch {
@@ -483,17 +487,17 @@ fn perform(
     }
 
     let cx = Cx::of(Call::default()).stopped_by(&stop);
-    let ended = runtime.block_on(async {
+    let result = runtime.block_on(async {
         let mut run = task.call(cx.clone());
         tokio::select! {
             biased;
-            ended = &mut run => ended,
+            result = &mut run => result,
             () = cx.cancelled() => tokio::time::timeout(STOP_GRACE, run)
                 .await
                 .unwrap_or(Err(Deny::Cancelled)),
         }
     });
-    match ended {
+    match result {
         Ok(()) => Reply::Ok {
             text: String::new(),
         },
@@ -663,7 +667,8 @@ mod tests {
             ],
             &[hook!(gate)],
             &[Task::new(once), Task::new(until_stopped)],
-            io::Cursor::new(input.to_vec()),
+            input,
+            || (),
             &mut output,
         )
         .ok()?;
