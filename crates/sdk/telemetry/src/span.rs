@@ -30,6 +30,8 @@ pub enum Outcome {
     Deny,
     /// The hook changed it.
     Rewrite,
+    /// The hook added to it.
+    Annotate,
     /// The run failed or was refused, with this code.
     Failed(String),
 }
@@ -54,6 +56,7 @@ impl Outcome {
             Self::Allow => "allow",
             Self::Deny => "deny",
             Self::Rewrite => "rewrite",
+            Self::Annotate => "annotate",
             Self::Failed(code) => code,
         }
     }

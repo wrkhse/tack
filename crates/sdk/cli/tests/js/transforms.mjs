@@ -4,6 +4,7 @@ import plugin from "./plugin.mjs";
 
 const registered = { tool: [], model: [] };
 const cleanup = await plugin.setup({
+  location: { directory: process.cwd() },
   tool: { transform: async (fn) => registered.tool.push(fn) },
   model: { transform: async (fn) => registered.model.push(fn) },
 });

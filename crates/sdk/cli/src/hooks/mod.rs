@@ -102,7 +102,9 @@ pub fn serve(
             return Ok(Verdict::allow());
         }
         let outcome = recorder
-            .hook(harness, event, || run(&front, event))
+            .hook(harness, event, || {
+                run(&front, event).map(|verdict| once(event, verdict))
+            })
             .map_err(|error| error.to_string());
         log.record(harness, event, &outcome);
         outcome
@@ -249,6 +251,15 @@ fn ungranted(hooks: &[tack_plugin::HookHandler], grants: &Grants, hook: HookName
         .flat_map(|handler| handler.required().iter().copied())
         .filter(|need| !grants.allows(&[*need]))
         .collect()
+}
+
+/// `verdict`, or an allow for a second nudge since the user's last message.
+fn once(event: &Event, verdict: Verdict) -> Verdict {
+    let nudged = event.payload.get("nudged") == Some(&Value::Bool(true));
+    match verdict {
+        Verdict::Annotate { .. } if nudged => Verdict::Allow,
+        verdict => verdict,
+    }
 }
 
 fn run(front: &Front, event: &Event) -> Result<Verdict, incur::Error> {

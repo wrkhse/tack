@@ -422,7 +422,10 @@ fn prompt_stop_and_permission_events_reach_their_hooks() {
         Some(json!({ "role": "assistant", "text": "done" }))
     );
     assert_eq!(seen(HookName::Message, &empty), None);
-    assert_eq!(seen(HookName::Idle, &stop), Some(json!({})));
+    assert_eq!(
+        seen(HookName::Idle, &stop),
+        Some(json!({ "nudged": false }))
+    );
     assert_eq!(seen(HookName::Idle, &prompt), None);
     assert_eq!(
         seen(HookName::Ask, &asked),
@@ -445,6 +448,35 @@ fn a_denied_prompt_is_blocked_and_a_denied_question_refused() {
             "decision": { "behavior": "deny", "message": "no" },
         } })
     );
+}
+
+#[test]
+fn a_nudge_continues_the_turn_once_per_user_message() {
+    let stop =
+        |active: bool| json!({ "hook_event_name": "Stop", "stop_hook_active": active }).to_string();
+    let answered = |harness, active| {
+        respond(
+            harness,
+            Some(HookName::Idle),
+            &stop(active),
+            &answering(HookName::Idle),
+            |event| Ok(super::once(event, tack_core::Nudge::say("go on").into())),
+        )
+    };
+
+    assert_eq!(
+        parsed(&answered(Harness::Codex, false)),
+        json!({ "decision": "block", "reason": "go on" })
+    );
+    assert_eq!(
+        parsed(&answered(Harness::Claude, false)),
+        json!({ "hookSpecificOutput": {
+            "hookEventName": "Stop",
+            "additionalContext": "go on",
+        } })
+    );
+    assert_eq!(answered(Harness::Codex, true), "");
+    assert_eq!(answered(Harness::Claude, true), "");
 }
 
 #[test]
@@ -510,8 +542,11 @@ fn a_hook_a_harness_lacks_is_named_with_every_such_harness() {
 
 #[test]
 fn a_hook_runs_only_once_the_user_grants_what_it_needs() {
-    async fn reads(_: tack_core::Idle, _: tack_plugin::Cx) -> Result<Verdict, tack_core::Deny> {
-        Ok(Verdict::allow())
+    async fn reads(
+        _: tack_core::Idle,
+        _: tack_plugin::Cx,
+    ) -> Result<tack_core::Nudge, tack_core::Deny> {
+        Ok(tack_core::Nudge::allow())
     }
     let hooks = [tack_plugin::hook!(reads).needs([tack_core::Need::FsRead, tack_core::Need::Exec])];
     let folder = |path: &str| std::collections::BTreeSet::from([std::path::PathBuf::from(path)]);

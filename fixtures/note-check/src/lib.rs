@@ -4,8 +4,8 @@
 use serde::Deserialize;
 use tack::sandbox::sandbox;
 use tack::{
-    Ask, Content, Cx, Deny, Gate, Idle, Message, Plugin, Prompt, Schema, ToolAfter, ToolBefore,
-    ToolKind, Verdict, handler, hook, plugin, tool,
+    Ask, Content, Cx, Deny, Gate, Idle, Message, Nudge, Plugin, Prompt, Schema, ToolAfter,
+    ToolBefore, ToolKind, Verdict, handler, hook, plugin, tool,
 };
 
 /// The folder whose files no agent writes.
@@ -95,13 +95,17 @@ pub async fn note_said(_message: Message, _cx: Cx) -> Result<Verdict, Deny> {
     Ok(Verdict::allow())
 }
 
-/// Sees each finished turn; its run is the log's `Idle` line.
+/// What the agent is told when it finishes a turn.
+pub const NUDGE: &str = "note-check: look once more";
+
+/// Nudges at every finished turn, so only tack's limit of one nudge per user
+/// message ends the session.
 ///
 /// # Errors
 ///
 /// Never.
-pub async fn note_idle(_idle: Idle, _cx: Cx) -> Result<Verdict, Deny> {
-    Ok(Verdict::allow())
+pub async fn note_idle(_idle: Idle, _cx: Cx) -> Result<Nudge, Deny> {
+    Ok(Nudge::say(NUDGE))
 }
 
 /// Refuses, without asking, any permission question about `protected/`.

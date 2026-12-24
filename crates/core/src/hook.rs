@@ -198,13 +198,19 @@ impl Hook for Message {
     type Answer = Verdict;
 }
 
-/// A session finished a turn and waits for the user.
+/// A session finished a turn and waits for the user. A nudge gives the agent
+/// one more turn instead.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Idle {}
+pub struct Idle {
+    /// Whether a nudge already continued the session since the user's last
+    /// message. Another one is dropped, so a nudge never loops.
+    #[serde(default)]
+    pub nudged: bool,
+}
 
 impl Hook for Idle {
     const NAME: HookName = HookName::Idle;
-    type Answer = Verdict;
+    type Answer = Nudge;
 }
 
 /// The harness asks the user to permit `tool` with `input`. A deny refuses
@@ -345,6 +351,12 @@ pub enum Verdict {
         /// The replacement payload.
         payload: Value,
     },
+    /// The event goes on with these fields added. `Idle` reads `text`, which
+    /// the agent gets as its next turn.
+    Annotate {
+        /// What is added, by name.
+        fields: serde_json::Map<String, Value>,
+    },
 }
 
 impl Verdict {
@@ -438,6 +450,45 @@ impl From<Gate> for Verdict {
     }
 }
 
+/// `Idle`'s answer: the session rests, or the agent is told something and
+/// takes one more turn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Nudge {
+    /// The session waits for the user.
+    Allow,
+    /// The agent goes on, told this.
+    Say {
+        /// What the agent reads.
+        text: String,
+    },
+}
+
+impl Nudge {
+    /// The session waits for the user.
+    #[must_use]
+    pub const fn allow() -> Self {
+        Self::Allow
+    }
+
+    /// The agent reads `text` and takes one more turn, at most once per user
+    /// message.
+    #[must_use]
+    pub fn say(text: impl Into<String>) -> Self {
+        Self::Say { text: text.into() }
+    }
+}
+
+impl From<Nudge> for Verdict {
+    fn from(nudge: Nudge) -> Self {
+        match nudge {
+            Nudge::Allow => Self::Allow,
+            Nudge::Say { text } => Self::Annotate {
+                fields: serde_json::Map::from_iter([("text".to_owned(), Value::String(text))]),
+            },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -465,11 +516,21 @@ mod tests {
     }
 
     #[test]
+    fn a_nudge_is_an_allow_or_an_annotate_with_its_text() {
+        assert_eq!(Verdict::from(Nudge::allow()), Verdict::allow());
+        assert_eq!(
+            serde_json::to_value(Verdict::from(Nudge::say("go on"))).ok(),
+            Some(json!({ "verdict": "annotate", "fields": { "text": "go on" } }))
+        );
+    }
+
+    #[test]
     fn each_verdict_round_trips_through_json() {
         let verdicts = [
             Verdict::allow(),
             Verdict::deny("no"),
             Verdict::rewrite(call()),
+            Verdict::from(Nudge::say("go on")),
         ];
 
         for verdict in verdicts {

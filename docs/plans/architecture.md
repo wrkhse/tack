@@ -1585,6 +1585,17 @@ from the end of its turn: Codex's and Claude Code's `Stop` give
 `message_end` counts only an assistant message with text. A hook a harness lacks is reported by `install`,
 and a plugin that needs it installs into that harness without it.
 
+An `Idle` hook answers `Nudge::say(text)`, and the agent reads the text and
+takes one more turn. A user message gets at most one nudge: `Idle` carries
+`nudged`, and tack drops a second one.
+
+| Harness     | How a nudge arrives                                                  |
+| ----------- | -------------------------------------------------------------------- |
+| OpenCode    | `session.synthetic`; not to a subagent, nor in `run --standalone`    |
+| Claude Code | `Stop`'s `additionalContext`; `stop_hook_active` is `nudged`         |
+| Codex       | `Stop`'s `decision: "block"` and reason; `stop_hook_active` as above |
+| Pi          | `sendMessage` with `triggerTurn`; not after an aborted turn          |
+
 ### S2 spikes
 
 Run in scratch plugins against OpenCode 2.5.1, Claude Code 2.1.341, Codex
