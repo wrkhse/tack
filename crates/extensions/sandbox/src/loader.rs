@@ -695,7 +695,7 @@ mod tests {
         };
         let caps = grant.to_capability_set().expect("grant");
 
-        check_only_executable(&caps, &exe);
+        check_executable_and_dev_null(&caps, &exe);
     }
 
     #[test]
@@ -889,17 +889,25 @@ mod tests {
 
         let caps = grant.to_capability_set().expect("grant");
 
-        check_only_executable(&caps, &exe);
+        check_executable_and_dev_null(&caps, &exe);
     }
 
-    fn check_only_executable(caps: &CapabilitySet, exe: &Path) {
+    fn check_executable_and_dev_null(caps: &CapabilitySet, exe: &Path) {
         let resolved = exe.canonicalize().expect("resolve executable");
         let listed = caps.fs_capabilities();
 
-        assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].resolved, resolved);
-        assert_eq!(listed[0].access, AccessMode::Read);
-        assert!(listed[0].is_file);
+        let files: Vec<_> = listed
+            .iter()
+            .map(|cap| (cap.resolved.as_path(), cap.access, cap.is_file))
+            .collect();
+
+        assert_eq!(
+            files,
+            [
+                (resolved.as_path(), AccessMode::Read, true),
+                (Path::new("/dev/null"), AccessMode::ReadWrite, true),
+            ]
+        );
     }
 
     #[test]
@@ -1179,7 +1187,8 @@ mod tests {
             .map(|cap| &cap.resolved)
             .collect();
         files.sort();
-        let mut expected_files = [&executable, &loader];
+        let dev_null = PathBuf::from("/dev/null");
+        let mut expected_files = [&executable, &loader, &dev_null];
         expected_files.sort();
         assert_eq!(files, expected_files);
         assert_eq!(

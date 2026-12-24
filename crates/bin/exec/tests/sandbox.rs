@@ -81,6 +81,19 @@ fn an_ungranted_read_is_refused_by_name() {
 }
 
 #[test]
+fn dev_null_needs_no_grant_and_another_device_is_refused() {
+    let root = Scratch::new().unwrap();
+
+    assert_eq!(sandboxed(&root, &["write", "/dev/null"]).unwrap(), "ok");
+    assert_eq!(sandboxed(&root, &["read", "/dev/null"]).unwrap(), "ok");
+    assert_eq!(
+        sandboxed(&root, &["write", "/dev/zero"]).unwrap(),
+        "fs_denied /dev/zero"
+    );
+    assert_eq!(direct(&["write", "/dev/zero"]).unwrap(), "ok");
+}
+
+#[test]
 fn a_network_connect_is_refused() {
     let root = Scratch::new().unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

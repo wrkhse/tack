@@ -116,8 +116,7 @@ impl Exec {
     pub async fn run(self, program: &str, args: &[&str]) -> Result<String, Deny> {
         let output = tokio::process::Command::new(program)
             .args(args)
-            // Piped and closed, not /dev/null, which the sandbox does not grant.
-            .stdin(std::process::Stdio::piped())
+            .stdin(std::process::Stdio::null())
             .kill_on_drop(true)
             .output()
             .await

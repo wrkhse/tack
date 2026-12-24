@@ -30,6 +30,12 @@ impl Scratch {
         for folder in ["home", "docs", "cache", "bin", "config/pdf-ocr", "state"] {
             fs::create_dir_all(dir.join(folder)).expect("scratch");
         }
+        // As `grant` makes it, whatever the umask.
+        fs::set_permissions(
+            dir.join("config/pdf-ocr"),
+            fs::Permissions::from_mode(0o700),
+        )
+        .expect("chmod");
         fs::write(dir.join("docs/doc.pdf"), "%PDF-1.4\nfake").expect("pdf");
         let scratch = Self(dir);
         scratch.ocr("echo \"# OCR text\"");
@@ -60,11 +66,6 @@ impl Scratch {
         );
         let file = self.0.join("config/pdf-ocr/grants.toml");
         fs::write(&file, toml).expect("grants");
-        fs::set_permissions(
-            self.0.join("config/pdf-ocr"),
-            fs::Permissions::from_mode(0o700),
-        )
-        .expect("chmod");
         fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).expect("chmod");
     }
 
@@ -241,6 +242,21 @@ fn ocrs_a_pdf_prepends_text_then_serves_the_cache() {
     assert_eq!(again["output"]["ocr"], "# OCR text\n");
     // Only the first read ran the program, which its span shows.
     assert_eq!(scratch.ran(), ["ToolAfter", "ocr", "ToolAfter"]);
+}
+
+/// Shell scripts silence a program with `/dev/null`, which needs no grant.
+#[test]
+fn an_ocr_script_may_write_to_dev_null() {
+    let scratch = Scratch::new("dev-null");
+    scratch.grant();
+    scratch.ocr("echo noise 2>/dev/null >/dev/null && echo '# OCR text'");
+
+    let verdict = scratch.read_with("doc.pdf", &orig());
+
+    assert_eq!(
+        verdict["payload"]["result"]["output"]["ocr"], "# OCR text\n",
+        "{verdict}"
+    );
 }
 
 /// The sandbox refuses a worker its own folder when that is not granted.
