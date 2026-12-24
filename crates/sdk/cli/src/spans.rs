@@ -125,6 +125,7 @@ impl Recorder {
             Ok(Verdict::Allow) => Outcome::Allow,
             Ok(Verdict::Deny { .. }) => Outcome::Deny,
             Ok(Verdict::Rewrite { .. }) => Outcome::Rewrite,
+            Ok(Verdict::Annotate { .. }) => Outcome::Annotate,
             Err(error) => Outcome::Failed(error.code.clone()),
         });
         result

@@ -5,12 +5,29 @@ async function listen(ctx, signal) {
       const data = event.data ?? {};
       if (event.type === "session.text.ended" && data.text)
         ask("Message", { role: "assistant", text: data.text }, false);
-      if (event.type === "session.execution.succeeded") ask("Idle", {}, false);
+      if (event.type === "session.execution.succeeded")
+        idle(ctx, data.sessionID).catch(() => {});
       if (event.type === "permission.asked") askPermission(ctx, data);
     }
   } catch {
     // The stream ends with the session.
   }
+}
+
+// The sessions a nudge continued since their user's last message.
+const nudged = new Set();
+
+// A nudge gives the agent one more turn. A subagent's session is left to rest:
+// its own agent is waiting for the answer.
+async function idle(ctx, sessionID) {
+  const payload = { nudged: nudged.has(sessionID) };
+  const verdict = await ask("Idle", payload, false);
+  if (verdict.verdict !== "annotate") return;
+  const session = await ctx.session.get({ sessionID });
+  if (session.parentID) return;
+  nudged.add(sessionID);
+  const text = verdict.fields.text;
+  await ctx.session.synthetic({ sessionID, text, description: PLUGIN });
 }
 
 // A deny answers the question for the user; an allow leaves it to them.
@@ -180,8 +197,9 @@ export default {
           event.result = verdict.payload.result;
       });
     }
-    if (answers("Prompt") || answers("Message")) {
+    if (answers("Prompt") || answers("Message") || answers("Idle")) {
       await ctx.session.hook("prompt", async (event) => {
+        nudged.delete(event.sessionID);
         const text = event.prompt.text;
         if (answers("Message")) ask("Message", { role: "user", text }, false);
         const verdict = await ask("Prompt", { text }, false);

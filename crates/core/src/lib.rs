@@ -13,8 +13,8 @@ use serde::Serialize;
 
 pub use grants::{GrantRule, Grants, MAX_FOLDERS, MAX_PATH_BYTES};
 pub use hook::{
-    Ask, Change, CodeMode, Gate, Hook, HookName, Idle, Limit, Message, ModelEntry, Models, Prompt,
-    Role, ToolAfter, ToolBefore, ToolEntry, ToolKind, ToolList, Verdict,
+    Ask, Change, CodeMode, Gate, Hook, HookName, Idle, Limit, Message, ModelEntry, Models, Nudge,
+    Prompt, Role, ToolAfter, ToolBefore, ToolEntry, ToolKind, ToolList, Verdict,
 };
 pub use isolation::{Isolation, IsolationError};
 pub use secret::{MAX_SECRET_BYTES, SecretName};

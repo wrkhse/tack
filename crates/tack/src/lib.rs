@@ -3,8 +3,8 @@
 pub use incur::Schema;
 pub use tack_core::{
     Ask, Change, CodeMode, Content, Deny, Gate, Hook, HookName, Idle, Limit, Message, ModelEntry,
-    Models, Need, Prompt, Role, SecretName, ToolAfter, ToolBefore, ToolEntry, ToolKind, ToolList,
-    Verdict, secret,
+    Models, Need, Nudge, Prompt, Role, SecretName, ToolAfter, ToolBefore, ToolEntry, ToolKind,
+    ToolList, Verdict, secret,
 };
 pub use tack_plugin::{
     BuildError, Built, CallError, Cx, Entry, Exec, Fs, HookHandler, Isolation, IsolationError,

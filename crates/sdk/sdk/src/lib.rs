@@ -15,7 +15,7 @@ pub use path::Path;
 pub use plugin::{BuildError, Built, Plugin, plugin};
 pub use tack_core::{
     Ask, Change, CodeMode, Gate, Hook, HookName, Idle, Isolation, IsolationError, Limit, Message,
-    ModelEntry, Models, Prompt, Role, ToolAfter, ToolBefore, ToolEntry, ToolKind, ToolList,
+    ModelEntry, Models, Nudge, Prompt, Role, ToolAfter, ToolBefore, ToolEntry, ToolKind, ToolList,
     Verdict,
 };
 pub use tack_plugin_macros::handler;

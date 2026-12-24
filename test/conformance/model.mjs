@@ -21,6 +21,8 @@ const LIFETIME_MS = 300_000;
 
 const script = JSON.parse(readFileSync(process.argv[2], "utf8"));
 const requestLog = process.argv[3];
+// What note-check's Idle hook tells the agent.
+const NUDGE = "note-check: look once more";
 let handled = 0;
 
 function log(entry) {
@@ -233,7 +235,15 @@ function reply(path, body) {
   const step =
     planned && JSON.parse(JSON.stringify(planned).replaceAll("{PAGE}", page()));
   if (step?.own) Object.assign(step, ownTool(step.own, body, tools));
-  log({ request: handled, path, results, tools, step: step ?? "done" });
+  const nudged = JSON.stringify(body).includes(NUDGE);
+  log({
+    request: handled,
+    path,
+    results,
+    tools,
+    nudged,
+    step: step ?? "done",
+  });
   return SPEAKERS[path](step, body);
 }
 

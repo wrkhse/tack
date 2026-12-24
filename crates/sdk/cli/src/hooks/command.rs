@@ -25,6 +25,8 @@ struct Received {
     prompt: Option<String>,
     #[serde(default)]
     last_assistant_message: Option<String>,
+    #[serde(default)]
+    stop_hook_active: bool,
 }
 
 /// The command hook events that raise `hook`: `Message` is the user's
@@ -63,7 +65,7 @@ pub fn event(hook: HookName, input: &str) -> Option<Event> {
         }),
         HookName::Prompt => json!({ "text": input.prompt? }),
         HookName::Message => message(input)?,
-        HookName::Idle => json!({}),
+        HookName::Idle => json!({ "nudged": input.stop_hook_active }),
         HookName::ToolList | HookName::Models => return None,
     };
     Some(Event {
@@ -85,7 +87,7 @@ fn message(input: Received) -> Option<Value> {
 
 /// `verdict` on `hook` as `harness`'s command hook output. An allow is
 /// empty: the harness goes on as it would without the hook. So is a verdict
-/// the event cannot take: `Message` and `Idle` are only seen.
+/// the event cannot take: `Message` is only seen.
 pub fn answer(harness: Harness, hook: HookName, verdict: &Verdict) -> String {
     let output = match (hook, verdict) {
         (HookName::ToolBefore, Verdict::Deny { reason }) => specific(
@@ -117,6 +119,14 @@ pub fn answer(harness: Harness, hook: HookName, verdict: &Verdict) -> String {
             "PermissionRequest",
             json!({ "decision": { "behavior": "deny", "message": reason } }),
         ),
+        // Codex has no other way to go on; Claude Code shows a block as an error.
+        (HookName::Idle, Verdict::Annotate { fields }) => match harness {
+            Harness::Codex => json!({ "decision": "block", "reason": text(fields.get("text")) }),
+            _ => specific(
+                "Stop",
+                json!({ "additionalContext": text(fields.get("text")) }),
+            ),
+        },
         _ => return String::new(),
     };
 

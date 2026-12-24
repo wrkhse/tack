@@ -83,9 +83,9 @@ impl HookHandler {
     /// little more. Past `MAX_LIMIT_SECS` it does not build:
     ///
     /// ```compile_fail
-    /// # use tack_plugin::{Cx, Idle, Verdict, hook};
+    /// # use tack_plugin::{Cx, Idle, Nudge, hook};
     /// # use tack_core::Deny;
-    /// # async fn done(_: Idle, _: Cx) -> Result<Verdict, Deny> { Ok(Verdict::allow()) }
+    /// # async fn done(_: Idle, _: Cx) -> Result<Nudge, Deny> { Ok(Nudge::allow()) }
     /// let _ = hook!(done).limit_secs::<601>();
     /// ```
     #[must_use]

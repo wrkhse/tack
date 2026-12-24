@@ -482,8 +482,8 @@ mod tests {
         }
     }
 
-    async fn done(_: tack_plugin::Idle, _: Cx) -> Result<Verdict, Deny> {
-        Ok(Verdict::allow())
+    async fn done(_: tack_plugin::Idle, _: Cx) -> Result<tack_plugin::Nudge, Deny> {
+        Ok(tack_plugin::Nudge::allow())
     }
 
     /// Runs `call`, returning its error message and how long it took.

@@ -71,7 +71,23 @@ export default async function (pi) {
       if (text) ask("Message", { role: "assistant", text }, false);
     });
   }
-  if (answers("Idle")) pi.on("agent_settled", () => ask("Idle", {}, false));
+  if (answers("Idle")) {
+    // Whether a nudge continued the session since the user's last message.
+    let nudged = false;
+    pi.on("input", (event) => {
+      if (event.source !== "extension") nudged = false;
+    });
+    pi.on("agent_settled", async (event) => {
+      const verdict = await ask("Idle", { nudged }, false);
+      if (verdict.verdict !== "annotate" || event.aborted) return;
+      nudged = true;
+      const content = verdict.fields.text;
+      pi.sendMessage(
+        { customType: PLUGIN, content, display: true },
+        { triggerTurn: true },
+      );
+    });
+  }
   pi.on("session_shutdown", async () => {
     await settled();
     mcp.close();

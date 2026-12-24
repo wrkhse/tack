@@ -29,6 +29,8 @@ const harness = process.argv[2];
 // One harness turn, model requests and hooks included.
 const TURN_MS = 180_000;
 const MODEL_START_MS = 10_000;
+const SERVER_START_MS = 30_000;
+const NUDGED_TURN_MS = 30_000;
 
 const SHELL_TOOLS = /ToolBefore (Bash|bash|shell|exec_command|shell_command) /;
 const READ_ONLY = "note-check: protected/ is read-only";
@@ -292,7 +294,7 @@ function configure(dirs, env, port) {
       env.OPENCODE_DB = path.join(dirs.root, "opencode.sqlite");
       return (prompt) => [
         "opencode",
-        ["run", "--standalone", "-m", "fake/scripted", prompt],
+        ["run", "--server", env.OPENCODE_URL, "-m", "fake/scripted", prompt],
       ];
     }
     case "pi":
@@ -320,6 +322,46 @@ function configure(dirs, env, port) {
         }),
       );
       return (prompt) => ["pi", ["-p", prompt]];
+  }
+}
+
+// OpenCode's server, which outlives each `opencode run`: a run with a server
+// of its own ends at the first idle, before a nudge can start a turn.
+function startServer(env, cwd) {
+  env.OPENCODE_PASSWORD = "conformance";
+  const child = spawn(
+    "opencode",
+    ["serve", "--hostname", "127.0.0.1", "--port", "0"],
+    { cwd, env, stdio: ["ignore", "pipe", "inherit"] },
+  );
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error("opencode serve did not start"));
+    }, SERVER_START_MS);
+    let output = "";
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (text) => {
+      if (env.OPENCODE_URL) return;
+      output += text;
+      env.OPENCODE_URL = output.match(/listening on (http:\S+)\n/)?.[1];
+      if (!env.OPENCODE_URL) return;
+      clearTimeout(timer);
+      resolve(child);
+    });
+    child.on("error", reject);
+    child.on("exit", (code) =>
+      reject(new Error("opencode serve exited with " + code)),
+    );
+  });
+}
+
+// Waits for the nudged turn, which `opencode run` does not wait for.
+async function nudgedTurn(logFile) {
+  const end = Date.now() + NUDGED_TURN_MS;
+  while (Date.now() < end) {
+    if (/ Idle allow$/m.test(readFileSync(logFile, "utf8"))) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
   }
 }
 
@@ -357,7 +399,8 @@ function expectations() {
     ["Prompt runs", / Prompt allow$/],
     ["Message carries the user's text", / Message user allow$/],
     ["Message carries the agent's text", / Message assistant allow$/],
-    ["Idle ends the turn", / Idle allow$/],
+    ["Idle nudges the agent", / Idle annotate$/],
+    ["a second nudge is dropped", / Idle allow$/],
     ["a #blocked prompt is kept back", / Prompt deny: note-check: #blocked/],
   ];
   if (harness === "claude")
@@ -379,6 +422,20 @@ function expectations() {
       1,
     );
   return lines;
+}
+
+// What is wrong with the nudge: it reaches the model, and only once.
+function nudgeFailures(lines, file) {
+  const requests = readFileSync(file, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+  const wrong = [];
+  if (!requests.some((request) => request.nudged))
+    wrong.push("the model reads the nudge");
+  if (lines.filter((line) => / Idle annotate$/.test(line)).length !== 1)
+    wrong.push("one user message gets one nudge");
+  return wrong;
 }
 
 // What is wrong with the spans note-check kept: a call's ToolBefore and
@@ -429,6 +486,7 @@ async function main() {
   mkdirSync(path.join(dirs.config, "opencode"), { recursive: true });
   const failures = [];
   let model;
+  let server;
   try {
     const install = spawnSync(noteCheck, ["install", harness], {
       env,
@@ -440,17 +498,19 @@ async function main() {
     if (tls) env.NODE_EXTRA_CA_CERTS = tls.cert;
     model = await startModel(dirs, tls);
     const command = configure(dirs, env, model.port);
+    if (harness === "opencode") server = await startServer(env, dirs.project);
+    const logFile = path.join(dirs.state, "note-check", "hooks.log");
     const turns = [];
     for (const prompt of ["go", "#blocked go"]) {
       const [bin, args] = command(prompt);
       turns.push(await run(bin, args, env, dirs.project));
+      if (server && existsSync(logFile)) await nudgedTurn(logFile);
     }
     writeFileSync(
       path.join(dirs.root, "turns.json"),
       JSON.stringify(turns, null, 2),
     );
 
-    const logFile = path.join(dirs.state, "note-check", "hooks.log");
     const log = existsSync(logFile) ? readFileSync(logFile, "utf8") : "";
     const lines = log.split("\n").filter(Boolean);
     for (const [name, pattern] of expectations()) {
@@ -468,6 +528,10 @@ async function main() {
       console.log(
         "PASS " + harness + ": the write-only ToolBefore skips shell calls",
       );
+    const unread = nudgeFailures(lines, path.join(dirs.root, "requests.jsonl"));
+    failures.push(...unread);
+    if (unread.length === 0)
+      console.log("PASS " + harness + ": the model reads one nudge");
     const spanFile = path.join(dirs.state, "note-check", "spans.jsonl");
     const wrong = spanFailures(spanFile);
     failures.push(...wrong);
@@ -485,6 +549,7 @@ async function main() {
         console.error("turn exit " + turn.code + ":\n" + turn.output);
     }
   } finally {
+    server?.kill();
     model?.child.kill();
     const artifacts = process.env.TACK_CONFORMANCE_ARTIFACTS;
     if (process.env.TACK_CONFORMANCE_KEEP) console.error("kept " + dirs.root);
