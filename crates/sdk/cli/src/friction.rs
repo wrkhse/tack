@@ -142,7 +142,7 @@ pub fn tool(
                     .map_err(|failure| error("invalid_args", &failure))?;
                 recorder
                     .tool(FRICTION_LOG, origin.as_ref(), args, |_| {
-                        future::ready(keep(&log, c.options, harness, plugin, version))
+                        future::ready(keep(&log, c.options, harness, plugin, version).into())
                     })
                     .await
                     .map(|content| content.as_text().to_owned())

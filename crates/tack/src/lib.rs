@@ -26,7 +26,7 @@ pub mod telemetry {
     pub use tack_plugin_telemetry::d1;
     #[cfg(feature = "sqlite")]
     pub use tack_plugin_telemetry::sqlite;
-    pub use tack_plugin_telemetry::{Id, Kind, Outcome, Sink, SinkError, Span, file};
+    pub use tack_plugin_telemetry::{Id, Kind, OpenStep, Outcome, Sink, SinkError, Span, file};
     #[cfg(feature = "otlp")]
     pub use tack_plugin_telemetry::{axiom, otlp, otlp_with};
 }

@@ -8,13 +8,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tack_core::{Content, HookName, Verdict};
 use tack_plugin::Refused;
-use tack_plugin_telemetry::{Kind, Marked, Marker, Marks, Outcome, Running, SpanLog, Trace, What};
+use tack_plugin_telemetry::{
+    Kind, MAX_STEPS, Marked, Marker, Marks, Outcome, Running, SpanLog, Step, Trace, What,
+};
 
 use crate::friction::Friction;
 use crate::hooks::{Call, Event};
 use crate::install::Harness;
 use crate::origin::Origin;
 use crate::telemetry::Outlet;
+use crate::worker::Ran;
 
 /// How many spans `logs` lists when not told.
 const DEFAULT_ROWS: usize = 50;
@@ -49,7 +52,7 @@ impl Recorder {
                 marks(&marker, call, None)
             });
             let running = recorder.start(tool, origin.as_ref());
-            recorder.keep(running, &marks, || {
+            recorder.keep(running, &marks, Vec::new(), || {
                 Outcome::Failed("args_rejected".to_owned())
             });
         })
@@ -70,8 +73,9 @@ impl Recorder {
     }
 
     /// Runs `call` with `args`, a call of the plugin's tool `tool`, and keeps
-    /// its span, in the trace of the harness's call it came from.
-    pub async fn tool<Fut: Future<Output = Result<Content, incur::Error>>>(
+    /// its span and its steps', in the trace of the harness's call it came
+    /// from.
+    pub async fn tool<Fut: Future<Output = Ran<Content>>>(
         &self,
         tool: &str,
         origin: Option<&Origin>,
@@ -83,8 +87,8 @@ impl Recorder {
             marks(&marker, call, Some(&args))
         });
         let running = self.start(tool, origin);
-        let result = call(args).await;
-        self.keep(running, &marks, || match &result {
+        let Ran { result, steps } = call(args).await;
+        self.keep(running, &marks, steps, || match &result {
             Ok(_) => Outcome::Ok,
             Err(error) => Outcome::Failed(error.code.clone()),
         });
@@ -92,12 +96,12 @@ impl Recorder {
     }
 
     /// Runs `answer`, the handler of `event` from `harness`, and keeps its
-    /// span in the trace of the harness's call.
+    /// span and its steps' in the trace of the harness's call.
     pub fn hook(
         &self,
         harness: Harness,
         event: &Event,
-        answer: impl FnOnce() -> Result<Verdict, incur::Error>,
+        answer: impl FnOnce() -> Ran<Verdict>,
     ) -> Result<Verdict, incur::Error> {
         let running = Running::start(
             event.call.as_ref().map(|call| trace(harness, call)),
@@ -109,7 +113,7 @@ impl Recorder {
                 tool: event.payload.get("tool").and_then(Value::as_str),
             },
         );
-        let result = answer();
+        let Ran { result, steps } = answer();
         let marks = self.outlet.marker().map_or_default(|marker| Marks {
             reason: match &result {
                 Ok(Verdict::Deny { reason }) => Some(marker.reason(reason)),
@@ -121,7 +125,7 @@ impl Recorder {
                 event.payload.get("input"),
             )
         });
-        self.keep(running, &marks, || match &result {
+        self.keep(running, &marks, steps, || match &result {
             Ok(Verdict::Allow) => Outcome::Allow,
             Ok(Verdict::Deny { .. }) => Outcome::Deny,
             Ok(Verdict::Rewrite { .. }) => Outcome::Rewrite,
@@ -131,11 +135,24 @@ impl Recorder {
         result
     }
 
-    fn keep(&self, running: Option<Running>, marks: &Marks, outcome: impl FnOnce() -> Outcome) {
+    /// Keeps the span of a run that ended, and one for each of its `steps`,
+    /// which a worker sent and so are held to the limits here.
+    fn keep(
+        &self,
+        running: Option<Running>,
+        marks: &Marks,
+        steps: Vec<Step>,
+        outcome: impl FnOnce() -> Outcome,
+    ) {
         if let Some(running) = running {
             let mut span = running.finish(outcome());
             span.friction = self.friction.check(&span, marks);
-            self.outlet.keep(&span, marks);
+            let steps: Vec<_> = steps
+                .into_iter()
+                .take(MAX_STEPS)
+                .filter_map(|step| span.step(step))
+                .collect();
+            self.outlet.keep(&span, marks, &steps);
         }
     }
 }
@@ -155,7 +172,7 @@ fn trace(harness: Harness, call: &Call) -> Trace {
 /// The arguments of `logs`.
 #[derive(Deserialize, Schema)]
 struct Options {
-    /// List only the spans of this trace.
+    /// List only the spans of this trace, with what the plugin said of each.
     trace: Option<String>,
     /// List only the runs of this hook, such as `ToolBefore`.
     hook: Option<String>,
@@ -246,6 +263,8 @@ struct Row {
     trace: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     session: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    content: Option<String>,
 }
 
 impl From<Marked> for Row {
@@ -265,6 +284,7 @@ impl From<Marked> for Row {
             ms: span.duration_us / 1000,
             trace: span.trace_id.to_string(),
             session: marks.session.map(|session| session.as_str().to_owned()),
+            content: span.content,
         }
     }
 }
@@ -272,14 +292,21 @@ impl From<Marked> for Row {
 /// `logs` lists what the plugin ran, oldest first, with times in UTC.
 pub fn command(log: SpanLog) -> Command {
     Command::new()
-        .description("List what the plugin ran: tool calls and hooks, with how long each took")
+        .description(
+            "List what the plugin ran: tool calls, hooks and their steps, with how long each took",
+        )
         .mcp(false)
         .run(
             move |c: Context<(), Options>| -> Result<Vec<Row>, incur::Error> {
                 let limit = c.options.limit.unwrap_or(DEFAULT_ROWS).min(MAX_ROWS);
                 let wanted = Wanted::new(c.options, &log)?;
+                // Content is long: only one trace's is worth listing.
+                let content = |row: Row| Row {
+                    content: row.content.filter(|_| wanted.trace.is_some()),
+                    ..row
+                };
                 log.last_marked(limit, |run| wanted.accepts(run))
-                    .map(|runs| runs.into_iter().map(Row::from).collect())
+                    .map(|runs| runs.into_iter().map(Row::from).map(content).collect())
                     .map_err(|error| {
                         incur::Error::new("logs_unreadable", format!("logs_unreadable {error}"))
                     })

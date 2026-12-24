@@ -1,10 +1,10 @@
-//! What a plugin did: one span per tool call and hook run, kept in the
+//! What a plugin did: one span per tool call, hook run and step, kept in the
 //! plugin's state folder, read back by its `logs` command and sent on to the
 //! sinks the plugin or its user chose.
 //!
 //! A span names what ran, how long it took and how it ended, and
 //! which friction rules it matched. It holds no argument, result, message or
-//! path. The log alone also keeps a run's
+//! path, unless the plugin gives a step content. The log alone also keeps a run's
 //! `Marks`, which tell whether two runs were the same.
 
 mod choice;
@@ -23,6 +23,7 @@ mod sink;
 mod span;
 #[cfg(feature = "sqlite")]
 mod sqlite;
+mod step;
 #[cfg(any(feature = "d1", feature = "sqlite"))]
 mod table;
 #[cfg(test)]
@@ -41,4 +42,5 @@ pub use sink::{Sink, SinkError, file};
 pub use span::{Kind, MAX_NAME, Outcome, Running, Span, What};
 #[cfg(feature = "sqlite")]
 pub use sqlite::sqlite;
+pub use step::{MAX_CONTENT, MAX_STEPS, OpenStep, Step, Steps};
 pub use trace::{Id, Trace};

@@ -202,6 +202,7 @@ fn encoded(span: &Span) -> Value {
             ("tack.harness", span.harness.as_deref()),
             ("tack.tool", span.tool.as_deref()),
             ("error.type", failed),
+            ("tack.content", span.content.as_deref()),
         ]),
         "events": span.friction.iter().map(|rule| json!({
             "timeUnixNano": end.to_string(),
@@ -352,6 +353,7 @@ mod tests {
         failed.friction = vec!["plugin-fault".to_owned()];
         let mut other = span("b");
         other.plugin = "q".to_owned();
+        other.content = Some("3 pages".to_owned());
         let text = |key: &str, value: &str| json!({"key": key, "value": {"stringValue": value}});
 
         let sent = request(&[failed.clone(), other]);
@@ -387,5 +389,6 @@ mod tests {
         assert_eq!(passed["status"], json!({}));
         assert_eq!(passed["events"], json!([]));
         assert_eq!(passed["parentSpanId"], "");
+        assert_eq!(passed["attributes"][2], text("tack.content", "3 pages"));
     }
 }

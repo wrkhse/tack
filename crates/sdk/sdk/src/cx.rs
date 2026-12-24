@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use tack_core::Deny;
+use tack_plugin_telemetry::{OpenStep, Steps};
 use tokio::io::AsyncReadExt;
 
 use crate::Path;
@@ -16,6 +17,7 @@ pub const MAX_ENTRIES: usize = 100_000;
 #[derive(Clone, Debug, Default)]
 pub struct Cx {
     call: Call,
+    steps: Option<Steps>,
 }
 
 impl Cx {
@@ -24,19 +26,40 @@ impl Cx {
     pub const fn new() -> Self {
         Self {
             call: Call { project: None },
+            steps: None,
         }
     }
 
     /// A context for `call`.
     #[must_use]
     pub const fn of(call: Call) -> Self {
-        Self { call }
+        Self { call, steps: None }
+    }
+
+    /// The context, keeping each `span` in `steps`. Without this, none is
+    /// kept.
+    #[must_use]
+    pub fn keeping(self, steps: &Steps) -> Self {
+        Self {
+            steps: Some(steps.clone()),
+            ..self
+        }
     }
 
     /// What the call is part of.
     #[must_use]
     pub const fn call(&self) -> &Call {
         &self.call
+    }
+
+    /// Times a step of this call, such as one request, until what this returns
+    /// is dropped: `let _ocr = cx.span("ocr");`. It is a child span in the
+    /// call's trace. A call that is killed keeps none.
+    ///
+    /// It holds only its name and times. `cx.span("poll").content(text)` adds
+    /// `text`, which goes to every sink.
+    pub fn span(&self, name: &str) -> OpenStep {
+        OpenStep::new(name, self.steps.clone())
     }
 
     /// File access. Refusals come back as named denies.

@@ -181,6 +181,7 @@ pub async fn ocr_pdf_reads(call: ToolAfter, cx: Cx) -> Result<Verdict, Deny> {
     let run_ocr = move |args: OcrArgs| {
         let cx = runner.clone();
         async move {
+            let _ocr = cx.span("ocr");
             cx.exec()
                 .run(OCR_COMMAND, &[&args.file, "--format", "md", "--cores", "4"])
                 .await

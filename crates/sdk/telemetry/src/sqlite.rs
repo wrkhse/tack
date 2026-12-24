@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use rusqlite::{Connection, OpenFlags, params};
 
 use crate::sink::expanded;
-use crate::table::{FRICTION, TABLE};
+use crate::table::{CONTENT, FRICTION, TABLE};
 use crate::{Id, Outcome, Sink, SinkError, Span};
 
 const INSERT: &str = "INSERT OR IGNORE INTO spans
@@ -16,11 +16,13 @@ const INSERT: &str = "INSERT OR IGNORE INTO spans
 
 const INSERT_FRICTION: &str = "INSERT OR IGNORE INTO friction (span_id, rule) VALUES (?1, ?2)";
 
+const INSERT_CONTENT: &str = "INSERT OR IGNORE INTO content (span_id, text) VALUES (?1, ?2)";
+
 /// Keeps spans in the SQLite database at `path`, which several plugins can
 /// share.
 ///
 /// Each is a row of the table `spans`, and each friction rule it matched one
-/// of `friction`. The path is absolute or starts with `~/`, and its folder must
+/// of `friction`; a step's content is a row of `content`. The path is absolute or starts with `~/`, and its folder must
 /// exist.
 #[must_use]
 pub fn sqlite(path: impl Into<PathBuf>) -> Box<dyn Sink> {
@@ -58,9 +60,11 @@ impl Sink for Sqlite {
 fn insert(database: &mut Connection, spans: &[Span]) -> rusqlite::Result<()> {
     database.execute(TABLE, [])?;
     database.execute(FRICTION, [])?;
+    database.execute(CONTENT, [])?;
     let transaction = database.transaction()?;
     let mut row = transaction.prepare(INSERT)?;
     let mut friction = transaction.prepare(INSERT_FRICTION)?;
+    let mut content = transaction.prepare(INSERT_CONTENT)?;
     for span in spans {
         row.execute(params![
             span.span_id.as_str(),
@@ -79,8 +83,11 @@ fn insert(database: &mut Connection, spans: &[Span]) -> rusqlite::Result<()> {
         for rule in &span.friction {
             friction.execute(params![span.span_id.as_str(), rule])?;
         }
+        if let Some(text) = &span.content {
+            content.execute(params![span.span_id.as_str(), text])?;
+        }
     }
-    drop((row, friction));
+    drop((row, friction, content));
     transaction.commit()
 }
 
@@ -103,6 +110,7 @@ mod tests {
         let (first, mut second) = (span("a"), span("b"));
         second.outcome = Outcome::Failed("fs_denied".to_owned());
         second.friction = vec!["plugin-fault".to_owned(), "mine".to_owned()];
+        second.content = Some("3 pages".to_owned());
 
         let sink = sqlite(&path);
         sink.send(std::slice::from_ref(&first)).expect("sent");
@@ -141,6 +149,14 @@ mod tests {
                 ("b".to_owned(), "plugin-fault".to_owned()),
             ]
         );
+        let said: (String, String, i64) = database
+            .query_row(
+                "SELECT name, text, count(*) FROM content JOIN spans USING (span_id)",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("content");
+        assert_eq!(said, ("b".to_owned(), "3 pages".to_owned(), 1));
     }
 
     #[test]

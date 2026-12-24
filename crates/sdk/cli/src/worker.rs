@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tack_core::{Content, Grants, HookName, Verdict};
 use tack_plugin::{Call, Cx, Forward, HookHandler, Isolation, Tool};
+use tack_plugin_telemetry::{Step, Steps};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
 use tokio::runtime::Runtime;
@@ -67,6 +68,46 @@ enum Reply {
     Ok { text: String },
     Verdict { verdict: Verdict },
     Err { code: String, message: String },
+}
+
+/// What a worker writes: its reply, and the steps the run took.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct Answer {
+    #[serde(flatten)]
+    reply: Reply,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    steps: Vec<Step>,
+}
+
+/// How a run ended, and the steps it took.
+#[derive(Debug)]
+pub struct Ran<T> {
+    pub result: Result<T, incur::Error>,
+    pub steps: Vec<Step>,
+}
+
+impl<T> Ran<T> {
+    fn new(
+        answer: Result<Answer, incur::Error>,
+        read: impl FnOnce(Reply) -> Result<T, incur::Error>,
+    ) -> Self {
+        match answer {
+            Ok(Answer { reply, steps }) => Self {
+                result: read(reply),
+                steps,
+            },
+            Err(error) => Err(error).into(),
+        }
+    }
+}
+
+impl<T> From<Result<T, incur::Error>> for Ran<T> {
+    fn from(result: Result<T, incur::Error>) -> Self {
+        Self {
+            result,
+            steps: Vec::new(),
+        }
+    }
 }
 
 /// The front's half: starts a worker for each call, confined to the part of
@@ -125,50 +166,53 @@ impl Front {
         })
     }
 
-    async fn call(&self, tool: &str, args: Value) -> Result<Content, incur::Error> {
-        let (_, grants, limit) = self
-            .grants
-            .iter()
-            .find(|(name, ..)| *name == tool)
-            .ok_or_else(|| incur::Error::new("unknown_tool", format!("unknown_tool {tool}")))?;
+    async fn call(&self, tool: &str, args: Value) -> Ran<Content> {
+        let Some((_, grants, limit)) = self.grants.iter().find(|(name, ..)| *name == tool) else {
+            let unknown = incur::Error::new("unknown_tool", format!("unknown_tool {tool}"));
+            return Err(unknown).into();
+        };
         let run = Run::Tool {
             tool: tool.to_owned(),
             args,
         };
         let request = Request::new(run, std::env::current_dir().ok());
 
-        match self.send(grants, *limit, &request).await? {
-            Reply::Ok { text } => Ok(Content::text(text)),
-            Reply::Verdict { .. } => Err(failed(&"a tool replied with a verdict")),
-            Reply::Err { code, message } => Err(incur::Error::new(code, message)),
-        }
+        Ran::new(
+            self.send(grants, *limit, &request).await,
+            |reply| match reply {
+                Reply::Ok { text } => Ok(Content::text(text)),
+                Reply::Verdict { .. } => Err(failed(&"a tool replied with a verdict")),
+                Reply::Err { code, message } => Err(incur::Error::new(code, message)),
+            },
+        )
     }
 
     /// Runs `hook`'s handler with `payload`, for a session in `project`, in
     /// a worker confined to the part of the grants its needs name.
     ///
-    /// # Errors
-    ///
-    /// `unknown_hook` for a hook the plugin does not answer, the worker's
-    /// error, or the handler's deny, by code.
+    /// It fails with `unknown_hook` for a hook the plugin does not answer, the
+    /// worker's error, or the handler's deny, by code.
     pub async fn hook(
         &self,
         hook: HookName,
         payload: Value,
         project: Option<PathBuf>,
-    ) -> Result<Verdict, incur::Error> {
-        let (_, grants, limit) = self
-            .hooks
-            .iter()
-            .find(|(answered, ..)| *answered == hook)
-            .ok_or_else(|| incur::Error::new("unknown_hook", format!("unknown_hook {hook}")))?;
+    ) -> Ran<Verdict> {
+        let Some((_, grants, limit)) = self.hooks.iter().find(|(answered, ..)| *answered == hook)
+        else {
+            let unknown = incur::Error::new("unknown_hook", format!("unknown_hook {hook}"));
+            return Err(unknown).into();
+        };
         let request = Request::new(Run::Hook { hook, payload }, project);
 
-        match self.send(grants, *limit, &request).await? {
-            Reply::Verdict { verdict } => Ok(verdict),
-            Reply::Ok { .. } => Err(failed(&"a hook replied without a verdict")),
-            Reply::Err { code, message } => Err(incur::Error::new(code, message)),
-        }
+        Ran::new(
+            self.send(grants, *limit, &request).await,
+            |reply| match reply {
+                Reply::Verdict { verdict } => Ok(verdict),
+                Reply::Ok { .. } => Err(failed(&"a hook replied without a verdict")),
+                Reply::Err { code, message } => Err(incur::Error::new(code, message)),
+            },
+        )
     }
 
     async fn send(
@@ -176,7 +220,7 @@ impl Front {
         grants: &Grants,
         limit: Duration,
         request: &Request,
-    ) -> Result<Reply, incur::Error> {
+    ) -> Result<Answer, incur::Error> {
         let mut line = serde_json::to_vec(request).map_err(|error| failed(&error))?;
         line.push(b'\n');
         if line.len() > MAX_MESSAGE {
@@ -188,7 +232,7 @@ impl Front {
             .map_err(|_| failed(&format!("no reply within {}s", limit.as_secs())))?
     }
 
-    async fn run(&self, grants: &Grants, line: &[u8]) -> Result<Reply, incur::Error> {
+    async fn run(&self, grants: &Grants, line: &[u8]) -> Result<Answer, incur::Error> {
         let _turn = self
             .workers
             .acquire()
@@ -216,7 +260,7 @@ impl Front {
 }
 
 /// Sends `line`, closes the worker's input, and reads its reply to the end.
-async fn exchange(mut child: Child, line: &[u8]) -> Result<Reply, incur::Error> {
+async fn exchange(mut child: Child, line: &[u8]) -> Result<Answer, incur::Error> {
     if let Some(mut stdin) = child.stdin.take() {
         // A worker that exits before reading is reported by its status below.
         let _ = stdin.write_all(line).await;
@@ -262,8 +306,18 @@ pub fn serve(
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    let reply = reply(tools, hooks, read_request(input), &runtime);
-    let mut line = serde_json::to_vec(&reply).map_err(io::Error::other)?;
+    let steps = Steps::default();
+    let reply = reply(tools, hooks, read_request(input), &steps, &runtime);
+    let mut answer = Answer {
+        reply,
+        steps: steps.take(),
+    };
+    let mut line = serde_json::to_vec(&answer).map_err(io::Error::other)?;
+    // A call never fails because of its spans.
+    if line.len() >= MAX_MESSAGE && !answer.steps.is_empty() {
+        answer.steps.clear();
+        line = serde_json::to_vec(&answer).map_err(io::Error::other)?;
+    }
     line.push(b'\n');
 
     output.write_all(&line)?;
@@ -288,6 +342,7 @@ fn reply(
     tools: &[Tool],
     hooks: &[HookHandler],
     request: Result<Request, String>,
+    steps: &Steps,
     runtime: &Runtime,
 ) -> Reply {
     let request = match request {
@@ -301,7 +356,8 @@ fn reply(
     };
     let cx = Cx::of(Call {
         project: request.project,
-    });
+    })
+    .keeping(steps);
 
     match request.run {
         Run::Tool { tool, args } => run(tools, &tool, args, cx, runtime),
@@ -387,7 +443,19 @@ mod tests {
         })
     }
 
-    async fn gate(call: ToolBefore, _: Cx) -> Result<Verdict, Deny> {
+    /// Takes two steps, then replies with as many bytes as the name asks
+    #[handler]
+    async fn walk(args: Greet, cx: Cx) -> Result<Content, Deny> {
+        drop(cx.span("open"));
+        let _read = cx.span("read").content("3 pages");
+        let size = args.name.parse().map_err(|_| Deny::Invalid {
+            reason: "no size".to_owned(),
+        })?;
+        Ok(Content::text("x".repeat(size)))
+    }
+
+    async fn gate(call: ToolBefore, cx: Cx) -> Result<Verdict, Deny> {
+        let _gate = cx.span("gate");
         if call.tool == "Bash" {
             return Err(Deny::Invalid {
                 reason: "no shell".to_owned(),
@@ -398,17 +466,21 @@ mod tests {
 
     /// The reply `serve` writes for `input`.
     fn reply(input: &[u8]) -> Option<(String, Reply)> {
+        answer(input).map(|(text, answer)| (text, answer.reply))
+    }
+
+    fn answer(input: &[u8]) -> Option<(String, Answer)> {
         let mut output = Vec::new();
         serve(
-            &[tool!(greet), tool!(place), tool!(refuse)],
+            &[tool!(greet), tool!(place), tool!(refuse), tool!(walk)],
             &[hook!(gate)],
             input,
             &mut output,
         )
         .ok()?;
         let text = String::from_utf8(output).ok()?;
-        let reply = serde_json::from_str(text.strip_suffix('\n')?).ok()?;
-        Some((text, reply))
+        let answer = serde_json::from_str(text.strip_suffix('\n')?).ok()?;
+        Some((text, answer))
     }
 
     fn err(code: &str, message: &str) -> Reply {
@@ -479,6 +551,38 @@ mod tests {
             matches!(malformed, Some((_, Reply::Err { ref code, .. })) if code == "invalid_args"),
             "{malformed:?}"
         );
+    }
+
+    #[test]
+    fn a_run_s_steps_go_with_its_reply_however_it_ends() {
+        let steps = |input: &[u8]| -> Vec<(String, Option<String>)> {
+            let (_, answer) = answer(input).expect("an answer");
+            let steps = answer.steps.into_iter();
+            steps.map(|step| (step.name, step.content)).collect()
+        };
+        let walked = [
+            ("open".to_owned(), None),
+            ("read".to_owned(), Some("3 pages".to_owned())),
+        ];
+
+        assert_eq!(steps(br#"{"tool":"walk","args":{"name":"1"}}"#), walked);
+        assert_eq!(steps(br#"{"tool":"walk","args":{"name":"?"}}"#), walked);
+        assert_eq!(
+            steps(br#"{"hook":"ToolBefore","payload":{"tool":"Bash","input":{}}}"#),
+            [("gate".to_owned(), None)]
+        );
+    }
+
+    #[test]
+    fn a_reply_with_no_room_for_its_steps_goes_without_them() {
+        let empty = "{\"ok\":{\"text\":\"\"}}\n".len();
+        let largest = MAX_MESSAGE - empty;
+        let request = format!(r#"{{"tool":"walk","args":{{"name":"{largest}"}}}}"#);
+
+        let (text, answer) = answer(request.as_bytes()).expect("an answer");
+
+        assert_eq!(text.len(), MAX_MESSAGE);
+        assert_eq!(answer.steps, []);
     }
 
     #[test]
@@ -563,8 +667,14 @@ mod tests {
         let hooks = [hook!(done).limit_secs::<1>()];
         let front = Front::new(Box::new(Slow), &Grants::default(), &tools, &hooks);
 
-        let (tool, tool_took) = timed(front.call("greet", serde_json::json!({ "name": "x" })));
-        let (hook, hook_took) = timed(front.hook(HookName::Idle, serde_json::json!({}), None));
+        let (tool, tool_took) = timed(async {
+            let args = serde_json::json!({ "name": "x" });
+            front.call("greet", args).await.result
+        });
+        let (hook, hook_took) = timed(async {
+            let payload = serde_json::json!({});
+            front.hook(HookName::Idle, payload, None).await.result
+        });
 
         assert_eq!(tool, "worker_failed no reply within 1s");
         assert_eq!(hook, "worker_failed no reply within 1s");

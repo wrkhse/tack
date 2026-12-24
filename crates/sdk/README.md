@@ -91,7 +91,8 @@ fn main() -> Result<(), tack::ServeError> {
   `sandbox()`, under `tack-exec` with a policy built from `grants.toml`).
 - The worker reads one request line, `{"tool":"write_file","args":{…}}`, and
   writes one reply line, `{"ok":{"text":…}}` or
-  `{"err":{"code":…,"message":…}}`. Each line is at most 16 MiB, at most four
+  `{"err":{"code":…,"message":…}}`, with `"steps":[…]` beside it for what
+  `cx.span` timed. Each line is at most 16 MiB, at most four
   workers run at once, and a call settles on the reply, on the worker exiting
   without one (`worker_failed`), or after 60 seconds, which kills the worker.
 - A worker that cannot start is named: `tack_exec_missing` when `tack-exec`

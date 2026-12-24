@@ -29,7 +29,7 @@ use crate::install::Harness;
 use crate::manifest::HookInfo;
 use crate::spans::Recorder;
 use crate::telemetry::Outlet;
-use crate::worker::{Front, MAX_MESSAGE};
+use crate::worker::{Front, MAX_MESSAGE, Ran};
 
 pub use command::event_names;
 pub use log::{Log, MAX_LOG};
@@ -104,7 +104,11 @@ pub fn serve(
         }
         let outcome = recorder
             .hook(harness, event, || {
-                run(&front, event, project(harness)).map(|verdict| once(event, verdict))
+                let Ran { result, steps } = run(&front, event, project(harness));
+                Ran {
+                    result: result.map(|verdict| once(event, verdict)),
+                    steps,
+                }
             })
             .map_err(|error| error.to_string());
         log.record(harness, event, &outcome);
@@ -277,13 +281,17 @@ fn once(event: &Event, verdict: Verdict) -> Verdict {
     }
 }
 
-fn run(front: &Front, event: &Event, project: Option<PathBuf>) -> Result<Verdict, incur::Error> {
+fn run(front: &Front, event: &Event, project: Option<PathBuf>) -> Ran<Verdict> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
-        .build()
-        .map_err(|error| incur::Error::new("hook_failed", format!("hook_failed {error}")))?;
-
-    runtime.block_on(front.hook(event.hook, event.payload.clone(), project))
+        .build();
+    match runtime {
+        Ok(runtime) => runtime.block_on(front.hook(event.hook, event.payload.clone(), project)),
+        Err(error) => {
+            let failed = incur::Error::new("hook_failed", format!("hook_failed {error}"));
+            Err(failed).into()
+        }
+    }
 }
 
 fn read(input: impl BufRead) -> io::Result<String> {

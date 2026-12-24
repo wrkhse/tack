@@ -32,10 +32,17 @@ impl Outlet {
         Self { log, sinks, file }
     }
 
-    /// Logs `span` with its `marks`, and starts an export of it unless one is about to run or
-    /// there is nowhere to send it.
-    pub fn keep(&self, span: &Span, marks: &Marks) {
+    /// Logs `span` with its `marks` and then its `steps`, and starts an export
+    /// of them unless one is about to run or there is nowhere to send them.
+    pub fn keep(&self, span: &Span, marks: &Marks, steps: &[Span]) {
         self.log.append_marked(span, marks);
+        let session = Marks {
+            session: marks.session.clone(),
+            ..Marks::default()
+        };
+        for step in steps {
+            self.log.append_marked(step, &session);
+        }
         let sends = self
             .sinks
             .chosen()
