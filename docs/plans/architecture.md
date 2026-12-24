@@ -999,7 +999,8 @@ has. Both kinds go to the `friction` sink:
   error code. It stays until it is removed, even when a newer version no
   longer matches.
 - An entry holds no arguments or output unless the plugin includes them, and
-  secrets are always removed.
+  secrets are always removed. Until `secrets` lands in S5, nothing removes one
+  from a `friction_log` report: the tool only asks the agent to leave it out.
 - Rule matches also reach every other sink as span events.
 
 ```bash
