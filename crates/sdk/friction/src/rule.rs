@@ -260,6 +260,7 @@ mod tests {
 
         for code in [
             "worker_failed",
+            "deadline_passed",
             "fs_denied",
             "exec_denied",
             "never_heard_of",

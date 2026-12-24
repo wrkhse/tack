@@ -1,11 +1,12 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use tack_core::{HookName, Isolation};
 use tack_plugin_friction::Rule;
 use tack_plugin_telemetry::Sink;
 
-use crate::{HookHandler, Tool};
+use crate::extension::{Commands, Extension, ExtensionCommand};
+use crate::{HookHandler, Task, Tool};
 
 /// The commands every plugin has, which no tool of its own can be named as.
 const RESERVED: [&str; 7] = [
@@ -29,6 +30,8 @@ pub const fn plugin(name: &'static str) -> Plugin {
         hooks: Vec::new(),
         sinks: Vec::new(),
         rules: Vec::new(),
+        commands: Vec::new(),
+        tasks: Vec::new(),
         isolation: None,
     }
 }
@@ -43,6 +46,8 @@ pub struct Plugin {
     hooks: Vec<HookHandler>,
     sinks: Vec<Box<dyn Sink>>,
     rules: Vec<Rule>,
+    commands: Vec<ExtensionCommand>,
+    tasks: Vec<Task>,
     isolation: Option<Box<dyn Isolation>>,
 }
 
@@ -93,10 +98,13 @@ impl Plugin {
         self
     }
 
-    /// Registers where the tools' code runs: `.register(sandbox())`.
+    /// Registers an extension: `.register(sandbox())` for where the plugin's
+    /// code runs, `.register(daemon().task(run))` for a long-running task.
     #[must_use]
-    pub fn register(mut self, isolation: impl Isolation + 'static) -> Self {
-        self.isolation = Some(Box::new(isolation));
+    pub fn register(mut self, mut extension: impl Extension) -> Self {
+        extension.commands(&mut Commands::of(extension.name(), &mut self.commands));
+        self.tasks.extend(extension.tasks());
+        self.isolation = extension.isolation().or(self.isolation);
         self
     }
 
@@ -124,7 +132,9 @@ impl Plugin {
     ///
     /// `BuildError::ReservedTool` names the first tool named as a command every
     /// plugin has, `BuildError::DuplicateTool` the first tool declared twice,
-    /// `BuildError::DuplicateHook` the first hook answered twice, and
+    /// `BuildError::DuplicateHook` the first hook answered twice,
+    /// `BuildError::DuplicateCommand` the first extension command whose name
+    /// is taken, and
     /// `BuildError::MissingSandbox` a plugin that registered no isolation;
     /// each names the plugin.
     pub fn build(self) -> Result<Built, BuildError> {
@@ -141,6 +151,8 @@ impl Plugin {
             hooks: self.hooks,
             sinks: self.sinks,
             rules: self.rules,
+            commands: self.commands,
+            tasks: self.tasks,
             isolation,
         })
     }
@@ -167,6 +179,31 @@ impl Plugin {
             first_repeat(self.hooks.iter().map(HookHandler::hook))
                 .map(|hook| BuildError::DuplicateHook { plugin, hook })
         })
+        .or_else(|| self.taken())
+    }
+
+    /// The first extension command whose name tack, a tool or an earlier
+    /// extension has.
+    fn taken(&self) -> Option<BuildError> {
+        let mut owners: HashMap<String, String> = RESERVED
+            .iter()
+            .map(|name| ((*name).to_owned(), "tack".to_owned()))
+            .chain(
+                self.tools
+                    .iter()
+                    .map(|tool| (tool.command_name(), format!("tool {}", tool.name()))),
+            )
+            .collect();
+
+        self.commands.iter().find_map(|command| {
+            let second = format!("extension {}", command.owner);
+            let first = owners.insert(command.name.to_owned(), second.clone())?;
+            Some(BuildError::DuplicateCommand {
+                plugin: self.name,
+                command: command.name,
+                owners: [first, second],
+            })
+        })
     }
 }
 
@@ -186,6 +223,10 @@ pub struct Built {
     pub sinks: Vec<Box<dyn Sink>>,
     /// Its own friction rules.
     pub rules: Vec<Rule>,
+    /// The commands its extensions add, each with a distinct name.
+    pub commands: Vec<ExtensionCommand>,
+    /// The tasks its daemon runs.
+    pub tasks: Vec<Task>,
     /// Where the tools' and hooks' code runs.
     pub isolation: Box<dyn Isolation>,
 }
@@ -208,6 +249,12 @@ pub enum BuildError {
         plugin: &'static str,
         hook: HookName,
     },
+    /// Two `owners` in `plugin` have a command of the same name.
+    DuplicateCommand {
+        plugin: &'static str,
+        command: &'static str,
+        owners: [String; 2],
+    },
     /// `plugin` registered no isolation, so tool code would run unconfined.
     MissingSandbox { plugin: &'static str },
 }
@@ -222,6 +269,14 @@ impl BuildError {
             ),
             Self::DuplicateTool { plugin, tool } => (plugin, format!("tool {tool} declared twice")),
             Self::DuplicateHook { plugin, hook } => (plugin, format!("hook {hook} answered twice")),
+            Self::DuplicateCommand {
+                plugin,
+                command,
+                owners: [first, second],
+            } => (
+                plugin,
+                format!("command {command} is both {first}'s and {second}'s"),
+            ),
             Self::MissingSandbox { plugin } => (
                 plugin,
                 "missing sandbox: add `.register(sandbox())`".to_owned(),

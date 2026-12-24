@@ -82,16 +82,24 @@ fn the_reply_is_the_result_and_the_handler_does_not_run_in_the_front() {
 }
 
 #[test]
-fn the_worker_receives_one_request_line_naming_the_tool_and_the_project() {
+fn the_worker_receives_one_request_line_naming_the_tool_the_project_and_the_time_left() {
     let (code, output) = call(Script(
         r#"read request; printf '{"ok":{"text":"%s"}}\n' "$(printf %s "$request" | tr '"' "'")""#,
     ));
 
     assert_eq!(code, 0, "{output}");
     let project = env!("CARGO_MANIFEST_DIR");
-    assert_eq!(
-        output,
-        format!("{{'tool':'greet','args':{{}},'project':'{project}'}}"),
+    let left = output
+        .as_str()
+        .and_then(|line| {
+            line.strip_prefix(&format!(
+                "{{'tool':'greet','args':{{}},'project':'{project}','limit_ms':"
+            ))
+        })
+        .and_then(|line| line.strip_suffix('}'))
+        .and_then(|left| left.parse::<u64>().ok());
+    assert!(
+        left.is_some_and(|left| (1..=60_000).contains(&left)),
         "{output}"
     );
 }
@@ -220,12 +228,14 @@ fn say_over_mcp(text: &str) -> Value {
         .map_or(Value::Null, |response| response["result"].clone())
 }
 
-/// The text that makes the request line, newline included, `len` bytes long.
+/// The text that makes the request line, newline included, `len` bytes long,
+/// with a time left of five digits: 10 to 60 s.
 fn text_for_request_of(len: usize) -> String {
     let project = env!("CARGO_MANIFEST_DIR");
-    let empty = format!(r#"{{"tool":"say","args":{{"text":""}},"project":"{project}"}}"#)
-        .len()
-        .saturating_add(1);
+    let empty =
+        format!(r#"{{"tool":"say","args":{{"text":""}},"project":"{project}","limit_ms":59999}}"#)
+            .len()
+            .saturating_add(1);
     "a".repeat(len.saturating_sub(empty))
 }
 

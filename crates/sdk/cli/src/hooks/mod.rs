@@ -85,9 +85,10 @@ pub fn serve(
         sinks,
         rules,
         isolation,
+        ..
     } = plugin.build()?;
     let grants = file.load()?;
-    let front = Front::new(isolation, &grants, &tools, &hooks);
+    let front = Front::new(isolation.into(), &grants, &tools, &hooks);
     let answered = HookInfo::of(&hooks);
     let state = state_dir(name, |key| std::env::var_os(key));
     let spans = SpanLog::new(state.clone());

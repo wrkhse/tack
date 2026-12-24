@@ -4,19 +4,26 @@
 //! One worker per call, over its stdio: one request line in, one reply line
 //! out, each at most `MAX_MESSAGE` bytes, and at most `MAX_WORKERS` at once.
 //! A call settles on the reply, on the worker closing its output, and on
-//! its tool's or hook's limit, `DEFAULT_LIMIT` unless it declares one,
-//! which kills the worker.
+//! its tool's or hook's limit, `DEFAULT_LIMIT` unless it declares one. At
+//! the limit the worker cancels the handler, gives it `GRACE` to finish and
+//! replies `deadline_passed`; a worker still silent then is killed.
+//!
+//! A task has a worker of its own, which runs until the task ends. Its input
+//! stays open: closing it, as the front's own end does, asks the task to stop.
 
 use std::io::{self, BufRead, Write};
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tack_core::{Content, Grants, HookName, Verdict};
-use tack_plugin::{Call, Cx, Forward, HookHandler, Isolation, Tool};
+use tack_core::{Content, Deny, Grants, HookName, Verdict};
+use tack_plugin::{
+    Call, CallError, Cx, Failure, Forward, HookHandler, Isolation, Pending, Stop, Task, Tool,
+};
 use tack_plugin_telemetry::{Step, Steps};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
@@ -35,6 +42,12 @@ pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 /// The most workers running at once; further calls wait their turn.
 pub const MAX_WORKERS: usize = 4;
 
+/// How long a handler past its limit has to finish.
+const GRACE: Duration = Duration::from_secs(1);
+
+/// How long a task asked to stop has to finish.
+const STOP_GRACE: Duration = Duration::from_secs(5);
+
 /// One call for a worker, and the folder its session works in.
 #[derive(Debug, Serialize, Deserialize)]
 struct Request {
@@ -42,6 +55,9 @@ struct Request {
     run: Run,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     project: Option<PathBuf>,
+    /// How long the run may take, in milliseconds; a task has no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    limit_ms: Option<u64>,
 }
 
 impl Request {
@@ -50,16 +66,35 @@ impl Request {
             run,
             // A path that is not UTF-8 has no JSON form.
             project: project.filter(|path| path.to_str().is_some()),
+            limit_ms: None,
         }
+    }
+
+    fn within(self, limit: Duration) -> Self {
+        Self {
+            limit_ms: u64::try_from(limit.as_millis()).ok(),
+            ..self
+        }
+    }
+
+    fn line(&self) -> Result<Vec<u8>, incur::Error> {
+        let mut line = serde_json::to_vec(self).map_err(|error| failed(&error))?;
+        line.push(b'\n');
+        if line.len() > MAX_MESSAGE {
+            return Err(failed(&format!("request over {MAX_MESSAGE} bytes")));
+        }
+        Ok(line)
     }
 }
 
-/// What a worker runs: a tool with its arguments, or a hook with its payload.
+/// What a worker runs: a tool with its arguments, a hook with its payload, or
+/// a task by its place in the plugin's.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(untagged)]
 enum Run {
     Tool { tool: String, args: Value },
     Hook { hook: HookName, payload: Value },
+    Task { task: usize },
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -68,6 +103,15 @@ enum Reply {
     Ok { text: String },
     Verdict { verdict: Verdict },
     Err { code: String, message: String },
+}
+
+impl Reply {
+    fn failed(code: &str, reason: impl std::fmt::Display) -> Self {
+        Self::Err {
+            code: code.to_owned(),
+            message: format!("{code} {reason}"),
+        }
+    }
 }
 
 /// What a worker writes: its reply, and the steps the run took.
@@ -113,7 +157,7 @@ impl<T> From<Result<T, incur::Error>> for Ran<T> {
 /// The front's half: starts a worker for each call, confined to the part of
 /// the grants its tool's or hook's needs name.
 pub struct Front {
-    isolation: Box<dyn Isolation>,
+    isolation: Arc<dyn Isolation>,
     /// The grants each tool's worker gets, and how long it may take, by
     /// tool name.
     grants: Vec<(&'static str, Grants, Duration)>,
@@ -124,7 +168,7 @@ pub struct Front {
 
 impl Front {
     pub fn new(
-        isolation: Box<dyn Isolation>,
+        isolation: Arc<dyn Isolation>,
         grants: &Grants,
         tools: &[Tool],
         hooks: &[HookHandler],
@@ -147,7 +191,7 @@ impl Front {
     }
 
     pub fn forward(
-        isolation: Box<dyn Isolation>,
+        isolation: Arc<dyn Isolation>,
         grants: &Grants,
         tools: &[Tool],
         recorder: Recorder,
@@ -178,7 +222,7 @@ impl Front {
         let request = Request::new(run, std::env::current_dir().ok());
 
         Ran::new(
-            self.send(grants, *limit, &request).await,
+            self.send(grants, *limit, request).await,
             |reply| match reply {
                 Reply::Ok { text } => Ok(Content::text(text)),
                 Reply::Verdict { .. } => Err(failed(&"a tool replied with a verdict")),
@@ -206,7 +250,7 @@ impl Front {
         let request = Request::new(Run::Hook { hook, payload }, project);
 
         Ran::new(
-            self.send(grants, *limit, &request).await,
+            self.send(grants, *limit, request).await,
             |reply| match reply {
                 Reply::Verdict { verdict } => Ok(verdict),
                 Reply::Ok { .. } => Err(failed(&"a hook replied without a verdict")),
@@ -219,44 +263,85 @@ impl Front {
         &self,
         grants: &Grants,
         limit: Duration,
-        request: &Request,
+        request: Request,
     ) -> Result<Answer, incur::Error> {
-        let mut line = serde_json::to_vec(request).map_err(|error| failed(&error))?;
-        line.push(b'\n');
-        if line.len() > MAX_MESSAGE {
-            return Err(failed(&format!("request over {MAX_MESSAGE} bytes")));
-        }
-
-        tokio::time::timeout(limit, self.run(grants, &line))
+        let late = |_| failed(&format!("no reply within {}s", limit.as_secs()));
+        let began = Instant::now();
+        let _turn = tokio::time::timeout(limit, self.workers.acquire())
             .await
-            .map_err(|_| failed(&format!("no reply within {}s", limit.as_secs())))?
-    }
-
-    async fn run(&self, grants: &Grants, line: &[u8]) -> Result<Answer, incur::Error> {
-        let _turn = self
-            .workers
-            .acquire()
-            .await
+            .map_err(late)?
             .map_err(|error| failed(&error))?;
 
-        exchange(self.spawn(grants)?, line).await
+        let left = limit.saturating_sub(began.elapsed());
+        let line = request.within(left).line()?;
+        let child = start(command(&*self.isolation, grants)?)?;
+        tokio::time::timeout(left.saturating_add(GRACE), exchange(child, &line))
+            .await
+            .map_err(late)?
     }
+}
 
-    fn spawn(&self, grants: &Grants) -> Result<Child, incur::Error> {
-        let worker = std::env::current_exe().map_err(|error| failed(&error))?;
-        let command = self
-            .isolation
-            .command(grants, &worker, &[WORKER_FLAG])
-            .map_err(|error| incur::Error::new(error.code(), error.to_string()))?;
+/// Runs the task at `place` in a worker confined to `grants` until it ends,
+/// or until `stop` is asked for and it has had `STOP_GRACE` to finish.
+pub async fn work(
+    isolation: &dyn Isolation,
+    grants: &Grants,
+    place: usize,
+    stop: &Stop,
+) -> Result<(), Failure> {
+    let failure = |error: incur::Error| Failure::named(error.code, error.message);
+    let line = Request::new(Run::Task { task: place }, None)
+        .line()
+        .map_err(failure)?;
+    let mut command = command(isolation, grants).map_err(failure)?;
+    // A terminal's Ctrl-C reaches the daemon alone, which then asks the task to
+    // stop.
+    command.process_group(0);
+    let mut child = start(command).map_err(failure)?;
 
-        Command::from(command)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|error| incur::Error::new("worker_spawn", format!("worker_spawn {error}")))
+    let mut stdin = child.stdin.take();
+    if let Some(stdin) = &mut stdin {
+        // A worker that exits before reading is reported by its status.
+        let _ = stdin.write_all(&line).await;
     }
+    let mut reply = Box::pin(reply_of(child));
+    let answer = tokio::select! {
+        answer = &mut reply => answer,
+        () = stop.wait() => {
+            drop(stdin.take());
+            // The worker allows `STOP_GRACE`; one silent past it is killed.
+            tokio::time::timeout(STOP_GRACE.saturating_add(GRACE), reply)
+                .await
+                .map_err(|_| Failure::new("worker_failed", "the task did not stop"))?
+        }
+    };
+
+    match answer.map_err(failure)?.reply {
+        Reply::Ok { .. } => Ok(()),
+        Reply::Verdict { .. } => Err(failure(failed(&"a task replied with a verdict"))),
+        Reply::Err { code, message } => Err(Failure::named(code, message)),
+    }
+}
+
+/// The command that starts this binary as a worker confined to `grants`.
+fn command(
+    isolation: &dyn Isolation,
+    grants: &Grants,
+) -> Result<std::process::Command, incur::Error> {
+    let worker = std::env::current_exe().map_err(|error| failed(&error))?;
+    isolation
+        .command(grants, &worker, &[WORKER_FLAG])
+        .map_err(|error| incur::Error::new(error.code(), error.to_string()))
+}
+
+fn start(command: std::process::Command) -> Result<Child, incur::Error> {
+    Command::from(command)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|error| incur::Error::new("worker_spawn", format!("worker_spawn {error}")))
 }
 
 /// Sends `line`, closes the worker's input, and reads its reply to the end.
@@ -265,7 +350,11 @@ async fn exchange(mut child: Child, line: &[u8]) -> Result<Answer, incur::Error>
         // A worker that exits before reading is reported by its status below.
         let _ = stdin.write_all(line).await;
     }
+    reply_of(child).await
+}
 
+/// Reads the worker's reply to the end of its output, then its status.
+async fn reply_of(mut child: Child) -> Result<Answer, incur::Error> {
     let mut out = Vec::new();
     if let Some(stdout) = child.stdout.take() {
         let limit = u64::try_from(MAX_MESSAGE).map_or(u64::MAX, |max| max.saturating_add(1));
@@ -291,8 +380,8 @@ fn failed(reason: &dyn std::fmt::Display) -> incur::Error {
     incur::Error::new("worker_failed", format!("worker_failed {reason}"))
 }
 
-/// The worker's half: reads one request from `input`, runs its tool or hook,
-/// and writes one reply to `output`.
+/// The worker's half: reads one request from `input`, runs its tool, hook or
+/// task, and writes one reply to `output`. The end of `input` cancels a task.
 ///
 /// # Errors
 ///
@@ -300,14 +389,22 @@ fn failed(reason: &dyn std::fmt::Display) -> incur::Error {
 pub fn serve(
     tools: &[Tool],
     hooks: &[HookHandler],
-    input: impl BufRead,
+    tasks: &[Task],
+    mut input: impl BufRead + Send + 'static,
     mut output: impl Write,
 ) -> io::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     let steps = Steps::default();
-    let reply = reply(tools, hooks, read_request(input), &steps, &runtime);
+    let reply = match read_request(&mut input) {
+        Ok(Request {
+            run: Run::Task { task },
+            ..
+        }) => perform(tasks, task, input, &runtime),
+        Ok(request) => reply(tools, hooks, request, &steps, &runtime),
+        Err(reason) => Reply::failed("bad_request", reason),
+    };
     let mut answer = Answer {
         reply,
         steps: steps.take(),
@@ -341,27 +438,100 @@ fn read_request(input: impl BufRead) -> Result<Request, String> {
 fn reply(
     tools: &[Tool],
     hooks: &[HookHandler],
-    request: Result<Request, String>,
+    request: Request,
     steps: &Steps,
     runtime: &Runtime,
 ) -> Reply {
-    let request = match request {
-        Ok(request) => request,
-        Err(reason) => {
-            return Reply::Err {
-                code: "bad_request".to_owned(),
-                message: format!("bad_request {reason}"),
-            };
-        }
-    };
-    let cx = Cx::of(Call {
+    let mut cx = Cx::of(Call {
         project: request.project,
     })
     .keeping(steps);
+    if let Some(limit) = request.limit_ms {
+        cx = cx.within(Duration::from_millis(limit));
+    }
 
     match request.run {
-        Run::Tool { tool, args } => run(tools, &tool, args, cx, runtime),
-        Run::Hook { hook, payload } => answer(hooks, hook, payload, cx, runtime),
+        Run::Tool { tool, args } => run(tools, &tool, args, &cx, runtime),
+        Run::Hook { hook, payload } => answer(hooks, hook, payload, &cx, runtime),
+        Run::Task { task } => unknown_task(task),
+    }
+}
+
+fn unknown_task(place: usize) -> Reply {
+    Reply::failed("unknown_task", place)
+}
+
+/// Runs the task at `place` until it ends, or until `input` does and the task
+/// has had `STOP_GRACE` to finish.
+fn perform(
+    tasks: &[Task],
+    place: usize,
+    mut input: impl BufRead + Send + 'static,
+    runtime: &Runtime,
+) -> Reply {
+    let Some(task) = tasks.get(place) else {
+        return unknown_task(place);
+    };
+    let stop = Stop::default();
+    let asked = stop.clone();
+    let watch = std::thread::Builder::new().spawn(move || {
+        let _ = io::copy(&mut input, &mut io::sink());
+        asked.now();
+    });
+    if let Err(error) = watch {
+        return Reply::failed("worker_failed", error);
+    }
+
+    let cx = Cx::of(Call::default()).stopped_by(&stop);
+    let ended = runtime.block_on(async {
+        let mut run = task.call(cx.clone());
+        tokio::select! {
+            biased;
+            ended = &mut run => ended,
+            () = cx.cancelled() => tokio::time::timeout(STOP_GRACE, run)
+                .await
+                .unwrap_or(Err(Deny::Cancelled)),
+        }
+    });
+    match ended {
+        Ok(()) => Reply::Ok {
+            text: String::new(),
+        },
+        Err(deny) => Reply::Err {
+            code: deny.code().to_owned(),
+            message: deny.to_string(),
+        },
+    }
+}
+
+/// Runs `call` until it ends, or until its deadline passes and it has had
+/// `GRACE` to finish: whatever it returns then, it failed.
+fn settle<T>(
+    call: impl FnOnce(Cx) -> Pending<Result<T, CallError>>,
+    cx: &Cx,
+    runtime: &Runtime,
+    reply: impl FnOnce(T) -> Reply,
+) -> Reply {
+    let result = runtime.block_on(async {
+        let mut run = call(cx.clone());
+        tokio::select! {
+            biased;
+            result = &mut run => Some(result),
+            () = cx.cancelled() => {
+                let _ = tokio::time::timeout(GRACE, run).await;
+                None
+            }
+        }
+    });
+    match result {
+        Some(result) if !cx.is_cancelled() => match result {
+            Ok(value) => reply(value),
+            Err(error) => Reply::Err {
+                code: error.code().to_owned(),
+                message: error.to_string(),
+            },
+        },
+        _ => Reply::failed("deadline_passed", "the call did not end in time"),
     }
 }
 
@@ -369,51 +539,42 @@ fn answer(
     hooks: &[HookHandler],
     hook: HookName,
     payload: Value,
-    cx: Cx,
+    cx: &Cx,
     runtime: &Runtime,
 ) -> Reply {
     let Some(handler) = hooks.iter().find(|handler| handler.hook() == hook) else {
-        return Reply::Err {
-            code: "unknown_hook".to_owned(),
-            message: format!("unknown_hook {hook}"),
-        };
+        return Reply::failed("unknown_hook", hook);
     };
     if !handler.reaches(&payload) {
         return Reply::Verdict {
             verdict: Verdict::allow(),
         };
     }
-    match runtime.block_on(handler.call(payload, cx)) {
-        Ok(verdict) => Reply::Verdict { verdict },
-        Err(error) => Reply::Err {
-            code: error.code().to_owned(),
-            message: error.to_string(),
-        },
-    }
+    settle(
+        |cx| handler.call(payload, cx),
+        cx,
+        runtime,
+        |verdict| Reply::Verdict { verdict },
+    )
 }
 
-fn run(tools: &[Tool], name: &str, args: Value, cx: Cx, runtime: &Runtime) -> Reply {
+fn run(tools: &[Tool], name: &str, args: Value, cx: &Cx, runtime: &Runtime) -> Reply {
     let Some(tool) = tools.iter().find(|tool| tool.name() == name) else {
-        return Reply::Err {
-            code: "unknown_tool".to_owned(),
-            message: format!("unknown_tool {name}"),
-        };
+        return Reply::failed("unknown_tool", name);
     };
-    match runtime.block_on(tool.call(args, cx)) {
-        Ok(content) => Reply::Ok {
+    settle(
+        |cx| tool.call(args, cx),
+        cx,
+        runtime,
+        |content| Reply::Ok {
             text: content.as_text().to_owned(),
         },
-        Err(error) => Reply::Err {
-            code: error.code().to_owned(),
-            message: error.to_string(),
-        },
-    }
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use incur::Schema;
-    use tack_core::Deny;
     use tack_plugin::{ToolBefore, handler, hook, tool};
 
     use super::*;
@@ -464,6 +625,27 @@ mod tests {
         Ok(Verdict::deny(format!("no {}", call.tool)))
     }
 
+    /// Sleeps past any limit, or blocks its thread for as long.
+    #[handler]
+    async fn dawdle(args: Greet, cx: Cx) -> Result<Content, Deny> {
+        if args.name == "blocks" {
+            std::thread::sleep(Duration::from_millis(50));
+        } else {
+            // The deadline ends the sleep, and is the failure whatever this
+            // returns.
+            let _ = cx.sleep(Duration::from_secs(60)).await;
+        }
+        Ok(Content::text("done"))
+    }
+
+    async fn once(_: Cx) -> Result<(), Deny> {
+        Ok(())
+    }
+
+    async fn until_stopped(cx: Cx) -> Result<(), Deny> {
+        cx.sleep(Duration::from_secs(60)).await
+    }
+
     /// The reply `serve` writes for `input`.
     fn reply(input: &[u8]) -> Option<(String, Reply)> {
         answer(input).map(|(text, answer)| (text, answer.reply))
@@ -472,9 +654,16 @@ mod tests {
     fn answer(input: &[u8]) -> Option<(String, Answer)> {
         let mut output = Vec::new();
         serve(
-            &[tool!(greet), tool!(place), tool!(refuse), tool!(walk)],
+            &[
+                tool!(greet),
+                tool!(place),
+                tool!(refuse),
+                tool!(walk),
+                tool!(dawdle),
+            ],
             &[hook!(gate)],
-            input,
+            &[Task::new(once), Task::new(until_stopped)],
+            io::Cursor::new(input.to_vec()),
             &mut output,
         )
         .ok()?;
@@ -517,6 +706,48 @@ mod tests {
 
         assert_eq!(named.map(|(_, r)| r), text("Some(\"/work\")"));
         assert_eq!(unnamed.map(|(_, r)| r), text("None"));
+    }
+
+    #[test]
+    fn a_run_past_its_limit_failed_whatever_it_returns() {
+        let late = err(
+            "deadline_passed",
+            "deadline_passed the call did not end in time",
+        );
+        let began = Instant::now();
+
+        for name in ["sleeps", "blocks"] {
+            let request =
+                format!(r#"{{"tool":"dawdle","args":{{"name":"{name}"}},"limit_ms":10}}"#);
+            assert_eq!(
+                reply(request.as_bytes()).map(|(_, r)| r).as_ref(),
+                Some(&late),
+                "{name}"
+            );
+        }
+        let in_time = reply(br#"{"tool":"dawdle","args":{"name":"blocks"},"limit_ms":60000}"#);
+
+        assert!(
+            matches!(in_time, Some((_, Reply::Ok { .. }))),
+            "{in_time:?}"
+        );
+        assert!(began.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_task_replies_when_it_ends_or_its_input_does() {
+        let once = reply(b"{\"task\":0}\n").map(|(_, r)| r);
+        let stopped = reply(b"{\"task\":1}\n").map(|(_, r)| r);
+        let unknown = reply(b"{\"task\":2}\n").map(|(_, r)| r);
+
+        assert_eq!(
+            once,
+            Some(Reply::Ok {
+                text: String::new()
+            })
+        );
+        assert_eq!(stopped, Some(err("cancelled", "cancelled")));
+        assert_eq!(unknown, Some(err("unknown_task", "unknown_task 2")));
     }
 
     #[test]
@@ -665,7 +896,7 @@ mod tests {
     fn a_declared_limit_bounds_a_tool_and_a_hook_worker() {
         let tools = [tool!(greet).limit_secs::<1>()];
         let hooks = [hook!(done).limit_secs::<1>()];
-        let front = Front::new(Box::new(Slow), &Grants::default(), &tools, &hooks);
+        let front = Front::new(Arc::new(Slow), &Grants::default(), &tools, &hooks);
 
         let (tool, tool_took) = timed(async {
             let args = serde_json::json!({ "name": "x" });
@@ -686,7 +917,7 @@ mod tests {
     fn without_a_declared_limit_a_call_gets_the_default() {
         let tools = [tool!(greet)];
         let hooks = [hook!(done)];
-        let front = Front::new(Box::new(Slow), &Grants::default(), &tools, &hooks);
+        let front = Front::new(Arc::new(Slow), &Grants::default(), &tools, &hooks);
 
         let tool_limits: Vec<_> = front
             .grants

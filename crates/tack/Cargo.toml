@@ -10,6 +10,8 @@ publish.workspace = true
 default = ["sandbox"]
 # The telemetry sinks of the same names.
 d1 = ["tack_plugin_telemetry/d1"]
+# `daemon()`, for a plugin with a long-running task.
+daemon = ["dep:tack_plugin_daemon"]
 otlp = ["tack_plugin_telemetry/otlp"]
 sandbox = ["dep:tack_sandbox"]
 sqlite = ["tack_plugin_telemetry/sqlite"]
@@ -19,6 +21,7 @@ incur.workspace = true
 tack_core = { path = "../core" }
 tack_plugin = { path = "../sdk/sdk" }
 tack_plugin_cli = { path = "../sdk/cli" }
+tack_plugin_daemon = { path = "../extensions/daemon", optional = true }
 tack_plugin_friction = { path = "../sdk/friction" }
 tack_plugin_grants = { path = "../sdk/grants" }
 tack_plugin_telemetry = { path = "../sdk/telemetry" }

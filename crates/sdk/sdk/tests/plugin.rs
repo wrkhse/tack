@@ -7,7 +7,10 @@ use incur::Schema;
 use serde::Deserialize;
 use tack_core::Grants;
 use tack_core::{Content, Deny, Need};
-use tack_plugin::{BuildError, Cx, Isolation, IsolationError, Tool, handler, plugin, tool};
+use tack_plugin::{
+    BuildError, Commands, Cx, Extension, Failure, Host, Isolation, IsolationError, Tool, handler,
+    plugin, tool,
+};
 
 #[derive(Deserialize, Schema)]
 struct Noop {}
@@ -78,6 +81,50 @@ fn a_tool_named_as_a_command_every_plugin_has_fails_the_build_by_name() {
             format!("filesystem: tool {name} has the name of a command every plugin has")
         );
     }
+}
+
+/// An extension that adds the command it names.
+struct Adds(&'static str);
+
+impl Extension for Adds {
+    fn name(&self) -> &'static str {
+        "adds"
+    }
+
+    fn commands(&self, cli: &mut Commands<'_>) {
+        cli.add(self.0, "Does nothing", |(): (), _: Host| async {
+            Ok::<_, Failure>("done")
+        });
+    }
+}
+
+#[test]
+fn an_extension_command_whose_name_is_taken_fails_the_build_naming_both_owners() {
+    let build = |names: &[&'static str]| {
+        names
+            .iter()
+            .fold(
+                plugin("p").tools([tool!(write_file)]).register(Unconfined),
+                |plugin, name| plugin.register(Adds(name)),
+            )
+            .build()
+            .err()
+            .map(|error| error.to_string())
+    };
+
+    assert_eq!(build(&["sync", "watch"]), None);
+    assert_eq!(
+        build(&["grant"]).as_deref(),
+        Some("p: command grant is both tack's and extension adds's")
+    );
+    assert_eq!(
+        build(&["write-file"]).as_deref(),
+        Some("p: command write-file is both tool write_file's and extension adds's")
+    );
+    assert_eq!(
+        build(&["sync", "sync"]).as_deref(),
+        Some("p: command sync is both extension adds's and extension adds's")
+    );
 }
 
 #[test]
