@@ -7,9 +7,9 @@ written.
 ```rust
 /// Create a file, or overwrite one
 #[tack::handler]
-pub async fn write_file(args: WriteFile, cx: Cx) -> Result<Content, Deny> { … }
+pub async fn write_file(args: WriteFile, _: Cx, files: WriteFiles) -> Result<Content, Deny> { … }
 
-tool!(write_file).needs([FsWrite])
+tool!(write_file)
 ```
 
 - The macro adds `mod write_file { pub const DESCRIPTION: &str = … }` beside

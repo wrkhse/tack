@@ -5,7 +5,7 @@ The Rust SDK a tack plugin is written with. A plugin imports it through the
 
 | Crate        | Package                 | Role                                                                                               |
 | ------------ | ----------------------- | -------------------------------------------------------------------------------------------------- |
-| `sdk/`       | `tack_plugin`           | `plugin()`, `tool!`, `Tool`, `Cx` with `cx.fs()`, `tack::Path`; re-exports the core's `Isolation`  |
+| `sdk/`       | `tack_plugin`           | `plugin()`, `tool!`, `Tool`, `Cx`, `ReadFiles`, `WriteFiles`, `Exec`; re-exports `Isolation`       |
 | `cli/`       | `tack_plugin_cli`       | serves a `Plugin` as an incur CLI and `--mcp`, runs each call in a worker; `skills add`, `install` |
 | `grants/`    | `tack_plugin_grants`    | `grants.toml`: the folders a user granted, read with hostile-file checks                           |
 | `telemetry/` | `tack_plugin_telemetry` | a span per tool call and hook run, and the log that keeps them                                     |
@@ -23,7 +23,7 @@ flowchart LR
     C -->|"write-file --path --content<br/>or --mcp tools/call"| C
     C -->|"Isolation::command<br/>tack-exec policy filesystem --tack-worker"| W["worker<br/>tool handler with Cx"]
     C -->|"one JSON request line"| W
-    W -->|"cx.fs().write"| OS["macOS Seatbelt<br/>Linux Landlock"]
+    W -->|"files.write"| OS["macOS Seatbelt<br/>Linux Landlock"]
     OS -->|"PermissionDenied → fs_denied path"| W
     W -->|"one JSON reply line"| C
 ```
@@ -31,13 +31,13 @@ flowchart LR
 ```rust,ignore
 /// Create a file, or overwrite one
 #[tack::handler]
-pub async fn write_file(args: WriteFile, cx: Cx) -> Result<Content, Deny> { … }
+pub async fn write_file(args: WriteFile, _: Cx, files: WriteFiles) -> Result<Content, Deny> { … }
 
 pub fn definition() -> Plugin {
     plugin("filesystem")
         .version(env!("CARGO_PKG_VERSION"))
         .describe("File tools confined to granted folders")
-        .tools([tool!(write_file).needs([FsWrite])])
+        .tools([tool!(write_file)])
         .register(sandbox())
 }
 
@@ -109,12 +109,15 @@ fn main() -> Result<(), tack::ServeError> {
   is neither beside the binary nor on `PATH`, `sandbox_policy` when a granted
   folder is refused, `worker_spawn` when the process cannot start.
 - `version` is what `--version` and MCP `initialize` report.
+- A tool, hook or task takes the access it uses as arguments after its `Cx`, up
+  to three of `ReadFiles`, `WriteFiles` and `Exec`. Those are its needs. A test
+  gets one from `ReadFiles::given()`.
 - A tool is a command, and an MCP tool, only when the grants meet its needs:
-  `FsWrite` needs a write folder, `FsRead` any folder. Otherwise it is not
+  `WriteFiles` needs a write folder, `ReadFiles` any folder. Otherwise it is not
   listed, and calling it fails as an unknown command or tool.
 - `grant` lists the grants; `grant --write ~/work --read ~/reference` adds
   folders. It is not served over `--mcp`, so an agent cannot widen its own
   grants. See [grants/README.md](grants/README.md).
-- `cx.fs()` does not check access itself: the operating system decides, and
+- A capability does not check access itself: the operating system decides, and
   `PermissionDenied` becomes the deny `fs_denied <path>` (`Deny::fs`, the
   one mapping, in `tack_core`).

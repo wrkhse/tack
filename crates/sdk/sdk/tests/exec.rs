@@ -1,12 +1,12 @@
-//! `cx.exec()` runs a program and returns its output, and names each
-//! failure; `cx.fs().stat()` reads a file's size and change time.
+//! `Exec` runs a program and returns its output, and names each
+//! failure; `ReadFiles::stat` reads a file's size and change time.
 
 #![cfg(test)]
 
 use std::fs;
 
 use tack_core::Deny;
-use tack_plugin::{Cx, MAX_READ, Path};
+use tack_plugin::{Capability, Exec, MAX_READ, Path, ReadFiles};
 
 fn run<T>(future: impl Future<Output = T>) -> T {
     tokio::runtime::Builder::new_current_thread()
@@ -18,7 +18,7 @@ fn run<T>(future: impl Future<Output = T>) -> T {
 
 #[test]
 fn a_program_returns_its_output() {
-    let exec = Cx::new().exec();
+    let exec = Exec::given();
 
     assert_eq!(
         run(exec.run("/bin/echo", &["hi", "there"])),
@@ -34,7 +34,7 @@ fn a_program_returns_its_output() {
 
 #[test]
 fn a_failing_or_missing_program_is_a_named_deny() {
-    let exec = Cx::new().exec();
+    let exec = Exec::given();
     let limit = (MAX_READ + 1).to_string();
 
     let failed = run(exec.run("/bin/sh", &["-c", "echo bad >&2; exit 3"]));
@@ -72,11 +72,11 @@ fn a_failing_or_missing_program_is_a_named_deny() {
 
 #[test]
 fn the_end_of_a_long_error_output_is_kept() {
-    let failed = run(Cx::new().exec().run(
+    let failed = run(Exec::given().run(
         "/bin/sh",
         &["-c", "printf 'x%.0s' $(seq 1 3000); printf END >&2; exit 1"],
     ));
-    let long = run(Cx::new().exec().run(
+    let long = run(Exec::given().run(
         "/bin/sh",
         &[
             "-c",
@@ -100,7 +100,7 @@ fn stat_gives_size_change_time_and_type() {
     let dir = std::env::temp_dir().join(format!("tack-stat-{}", std::process::id()));
     fs::create_dir_all(&dir).expect("scratch");
     fs::write(dir.join("f"), "hello").expect("file");
-    let fs_ = Cx::new().fs();
+    let fs_ = ReadFiles::given();
 
     let file = run(fs_.stat(&Path::from(dir.join("f")))).expect("stat");
     let folder = run(fs_.stat(&Path::from(dir.clone()))).expect("stat");
@@ -130,9 +130,7 @@ fn an_exec_deny_names_its_cause() {
 fn output_of_exactly_max_read_bytes_is_returned() {
     let limit = MAX_READ.to_string();
 
-    let full = run(Cx::new()
-        .exec()
-        .run("/usr/bin/head", &["-c", &limit, "/dev/zero"]));
+    let full = run(Exec::given().run("/usr/bin/head", &["-c", &limit, "/dev/zero"]));
 
     assert_eq!(
         full.map(|text| u64::try_from(text.len()).ok()),

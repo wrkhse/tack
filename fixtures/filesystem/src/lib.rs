@@ -6,7 +6,6 @@ mod read;
 mod search;
 mod write;
 
-use tack::Need::{FsRead, FsWrite};
 use tack::sandbox::sandbox;
 use tack::{Plugin, plugin, tool};
 
@@ -22,12 +21,12 @@ pub fn definition() -> Plugin {
         .version(env!("CARGO_PKG_VERSION"))
         .describe("File tools confined to granted folders")
         .tools([
-            tool!(read_text_file).needs([FsRead]),
-            tool!(list_directory).needs([FsRead]),
-            tool!(search_files).needs([FsRead]),
-            tool!(write_file).needs([FsWrite]),
-            tool!(edit_file).needs([FsWrite]),
-            tool!(create_directory).needs([FsWrite]),
+            tool!(read_text_file),
+            tool!(list_directory),
+            tool!(search_files),
+            tool!(write_file),
+            tool!(edit_file),
+            tool!(create_directory),
         ])
         .register(sandbox())
 }

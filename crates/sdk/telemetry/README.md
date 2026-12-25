@@ -53,7 +53,7 @@ A plugin times a part of a call with `cx.span`, until the value is dropped or
 
 ```rust,ignore
 let ocr = cx.span("ocr").content(format!("{pages} pages"));
-let text = ocr.end(cx.exec().run("indra-ocr", &[&file]).await)?;
+let text = ocr.end(exec.run("indra-ocr", &[&file]).await)?;
 ```
 
 `scripts/record-s3.sh trace` records two plugins in one trace, in an

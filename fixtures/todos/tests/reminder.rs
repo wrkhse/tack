@@ -215,5 +215,5 @@ fn without_the_grant_nothing_is_kept_and_the_agent_stops_as_before() {
 
     assert_eq!(scratch.idle("a"), allow());
     let log = fs::read_to_string(scratch.0.join("state/todos/hooks.log")).unwrap_or_default();
-    assert!(log.ends_with(" not granted: FsRead, FsWrite\n"), "{log}");
+    assert!(log.ends_with(" not granted: FsWrite\n"), "{log}");
 }

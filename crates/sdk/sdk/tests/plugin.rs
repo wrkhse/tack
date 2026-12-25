@@ -8,8 +8,8 @@ use serde::Deserialize;
 use tack_core::Grants;
 use tack_core::{Content, Deny, Need};
 use tack_plugin::{
-    BuildError, Commands, Cx, Extension, Failure, Host, Isolation, IsolationError, Tool, handler,
-    plugin, tool,
+    BuildError, Commands, Cx, Extension, Failure, Host, Isolation, IsolationError, ReadFiles, Tool,
+    WriteFiles, handler, plugin, tool,
 };
 
 #[derive(Deserialize, Schema)]
@@ -17,13 +17,13 @@ struct Noop {}
 
 /// Create a file, or overwrite one
 #[handler]
-async fn write_file(_: Noop, _: Cx) -> Result<Content, Deny> {
+async fn write_file(_: Noop, _: Cx, _: WriteFiles) -> Result<Content, Deny> {
     Ok(Content::text("ok"))
 }
 
 /// Read a file as UTF-8 text
 #[handler]
-async fn read_text_file(_: Noop, _: Cx) -> Result<Content, Deny> {
+async fn read_text_file(_: Noop, _: Cx, _: ReadFiles) -> Result<Content, Deny> {
     Ok(Content::text("ok"))
 }
 
@@ -41,11 +41,7 @@ impl Isolation for Unconfined {
 #[test]
 fn duplicate_tool_fails_the_build_by_name() {
     let result = plugin("filesystem")
-        .tools([
-            tool!(read_text_file),
-            tool!(write_file).needs([Need::FsWrite]),
-            tool!(write_file).needs([Need::FsWrite]),
-        ])
+        .tools([tool!(read_text_file), tool!(write_file), tool!(write_file)])
         .register(Unconfined)
         .build();
 
@@ -129,9 +125,7 @@ fn an_extension_command_whose_name_is_taken_fails_the_build_naming_both_owners()
 
 #[test]
 fn a_plugin_without_a_sandbox_fails_the_build_by_name() {
-    let result = plugin("filesystem")
-        .tools([tool!(write_file).needs([Need::FsWrite])])
-        .build();
+    let result = plugin("filesystem").tools([tool!(write_file)]).build();
 
     let Err(error) = result else {
         panic!("a plugin without a sandbox must not build");
@@ -172,10 +166,7 @@ fn a_plugin_carries_its_name_version_and_description() {
 #[test]
 fn distinct_tools_build_with_their_needs_and_isolation() {
     let built = plugin("filesystem")
-        .tools([
-            tool!(read_text_file).needs([Need::FsRead]),
-            tool!(write_file).needs([Need::FsWrite]),
-        ])
+        .tools([tool!(read_text_file), tool!(write_file)])
         .register(Unconfined)
         .build();
 

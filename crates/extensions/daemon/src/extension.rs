@@ -1,7 +1,4 @@
-use std::future::Future;
-
-use tack_core::{Deny, Need};
-use tack_plugin::{Commands, Cx, Extension, Failure, Host, Stop, Task};
+use tack_plugin::{Commands, Extension, Failure, Host, Stop, Task, TaskHandler};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use crate::supervisor;
@@ -9,37 +6,22 @@ use crate::supervisor;
 /// The daemon a plugin registers: `.register(daemon().task(run))`.
 #[must_use]
 pub const fn daemon() -> Daemon {
-    Daemon {
-        tasks: Vec::new(),
-        needs: Vec::new(),
-    }
+    Daemon { tasks: Vec::new() }
 }
 
 /// Runs each task in a sandboxed worker of its own for as long as the
 /// `daemon` command runs, and starts again one that fails.
 pub struct Daemon {
     tasks: Vec<Task>,
-    needs: Vec<Need>,
 }
 
 impl Daemon {
     /// Adds the long-running task `run`. It ends by returning `Ok`; on an
-    /// error, or a panic, it starts again after a while.
+    /// error, or a panic, it starts again after a while. Until the user grants
+    /// what every task needs, the daemon does not start.
     #[must_use]
-    pub fn task<F, Fut>(mut self, run: F) -> Self
-    where
-        F: Fn(Cx) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<(), Deny>> + Send + 'static,
-    {
+    pub fn task<Caps, F: TaskHandler<Caps>>(mut self, run: F) -> Self {
         self.tasks.push(Task::new(run));
-        self
-    }
-
-    /// Declares what the tasks need. Until the user grants it, the daemon does
-    /// not start.
-    #[must_use]
-    pub fn needs(mut self, needs: impl IntoIterator<Item = Need>) -> Self {
-        self.needs = needs.into_iter().collect();
         self
     }
 }
@@ -55,9 +37,6 @@ impl Extension for Daemon {
 
     fn tasks(&mut self) -> Vec<Task> {
         std::mem::take(&mut self.tasks)
-            .into_iter()
-            .map(|task| task.needs(self.needs.iter().copied()))
-            .collect()
     }
 }
 

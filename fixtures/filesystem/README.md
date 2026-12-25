@@ -9,19 +9,19 @@ binary: the CLI and `--mcp` front, and the worker each call runs in under
 flowchart LR
     U["filesystem write-file<br/>or --mcp tools/call"] --> F["front: checks arguments"]
     F -->|"tack-exec, grants for the tool's needs"| W["worker: the tool's handler"]
-    W -->|"cx.fs()"| OS["file system"]
+    W -->|"ReadFiles, WriteFiles"| OS["file system"]
     OS -->|"EPERM / EACCES"| W
     W -->|"fs_denied &lt;path&gt;"| F
 ```
 
-| Module      | Tools                                                   | Needs     |
-| ----------- | ------------------------------------------------------- | --------- |
-| `lib.rs`    | `definition()`: the plugin, its tools and `sandbox()`   |           |
-| `read.rs`   | `read_text_file` (head or tail lines), `list_directory` | `FsRead`  |
-| `search.rs` | `search_files`: a glob under a folder, bounded walk     | `FsRead`  |
-| `write.rs`  | `write_file`, `create_directory`                        | `FsWrite` |
-| `edit.rs`   | `edit_file`: text replacements and a unified diff       | `FsWrite` |
-| `main.rs`   | `tack::serve(definition())`                             |           |
+| Module      | Tools                                                   | Takes        |
+| ----------- | ------------------------------------------------------- | ------------ |
+| `lib.rs`    | `definition()`: the plugin, its tools and `sandbox()`   |              |
+| `read.rs`   | `read_text_file` (head or tail lines), `list_directory` | `ReadFiles`  |
+| `search.rs` | `search_files`: a glob under a folder, bounded walk     | `ReadFiles`  |
+| `write.rs`  | `write_file`, `create_directory`                        | `WriteFiles` |
+| `edit.rs`   | `edit_file`: text replacements and a unified diff       | `WriteFiles` |
+| `main.rs`   | `tack::serve(definition())`                             |              |
 
 ```bash
 tack build fixtures/filesystem --target mcp --out dist

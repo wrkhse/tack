@@ -2,7 +2,7 @@ use std::fmt::Write;
 
 use serde::Deserialize;
 use similar::TextDiff;
-use tack::{Content, Cx, Deny, Schema};
+use tack::{Content, Cx, Deny, Schema, WriteFiles};
 
 /// The arguments of `edit_file`.
 #[derive(Deserialize, Schema)]
@@ -28,9 +28,8 @@ pub struct Edit {
 
 /// Replace text in a file, edit by edit, and show the diff
 #[tack::handler]
-pub async fn edit_file(args: EditFile, cx: Cx) -> Result<Content, Deny> {
-    let original = cx
-        .fs()
+pub async fn edit_file(args: EditFile, _: Cx, files: WriteFiles) -> Result<Content, Deny> {
+    let original = files
         .read_to_string(&args.path)
         .await?
         .replace("\r\n", "\n");
@@ -41,7 +40,7 @@ pub async fn edit_file(args: EditFile, cx: Cx) -> Result<Content, Deny> {
         .map_err(|reason| Deny::Invalid { reason })?;
 
     if args.dry_run != Some(true) {
-        cx.fs().write(&args.path, &edited).await?;
+        files.write(&args.path, &edited).await?;
     }
 
     Ok(Content::text(diff(

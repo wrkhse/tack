@@ -2,7 +2,7 @@ use std::fmt::Write;
 
 use globset::{Glob, GlobBuilder, GlobMatcher, GlobSet, GlobSetBuilder};
 use serde::Deserialize;
-use tack::{Content, Cx, Deny, Kind, Schema};
+use tack::{Content, Cx, Deny, Kind, ReadFiles, Schema};
 
 /// How far one search goes.
 #[derive(Clone, Copy)]
@@ -35,7 +35,7 @@ pub struct SearchFiles {
 
 /// Find paths under a folder whose relative path matches a glob
 #[tack::handler]
-pub async fn search_files(args: SearchFiles, cx: Cx) -> Result<Content, Deny> {
+pub async fn search_files(args: SearchFiles, _: Cx, files: ReadFiles) -> Result<Content, Deny> {
     let pattern = glob(&args.pattern)?.compile_matcher();
     let mut excludes = GlobSetBuilder::new();
     for exclude in args.exclude_patterns.iter().flatten() {
@@ -44,7 +44,7 @@ pub async fn search_files(args: SearchFiles, cx: Cx) -> Result<Content, Deny> {
     let excludes = excludes.build().map_err(|error| invalid(&error))?;
 
     let filter = Filter { pattern, excludes };
-    let mut found = walk(&cx, &args.path, &filter, LIMITS).await?;
+    let mut found = walk(files, &args.path, &filter, LIMITS).await?;
     found.paths.sort();
     if found.paths.is_empty() {
         return Ok(Content::text(format!(
@@ -86,7 +86,12 @@ struct Found {
 /// Walks `root` depth first without following symbolic links. A folder below
 /// the root that cannot be listed, as one the sandbox refuses, is skipped and
 /// counted; the root itself must be readable.
-async fn walk(cx: &Cx, root: &tack::Path, filter: &Filter, limits: Limits) -> Result<Found, Deny> {
+async fn walk(
+    files: ReadFiles,
+    root: &tack::Path,
+    filter: &Filter,
+    limits: Limits,
+) -> Result<Found, Deny> {
     let mut found = Found {
         paths: Vec::new(),
         truncated: false,
@@ -96,7 +101,7 @@ async fn walk(cx: &Cx, root: &tack::Path, filter: &Filter, limits: Limits) -> Re
     let mut stack = vec![(root.clone(), String::new(), 0)];
 
     while let Some((folder, relative, depth)) = stack.pop() {
-        let entries = match cx.fs().list(&folder).await {
+        let entries = match files.list(&folder).await {
             Ok(entries) => entries,
             Err(deny) if depth == 0 => return Err(deny),
             Err(_) => {
@@ -151,6 +156,8 @@ mod tests {
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    use tack::Capability;
+
     use super::*;
 
     struct Scratch(PathBuf);
@@ -178,7 +185,7 @@ mod tests {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .build()
                 .expect("runtime");
-            runtime.block_on(walk(&Cx::new(), &root, &filter, limits))
+            runtime.block_on(walk(ReadFiles::given(), &root, &filter, limits))
         }
 
         fn names(&self, found: &Found) -> Vec<String> {
@@ -280,7 +287,7 @@ mod tests {
             .build()
             .expect("runtime");
         let reply = runtime
-            .block_on(search_files(args, Cx::new()))
+            .block_on(search_files(args, Cx::new(), ReadFiles::given()))
             .expect("search");
         assert!(
             reply

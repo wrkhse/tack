@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use tack::{Content, Cx, Deny, Schema};
+use tack::{Content, Cx, Deny, Schema, WriteFiles};
 
 /// The arguments of `write_file`.
 #[derive(Deserialize, Schema)]
@@ -12,8 +12,8 @@ pub struct WriteFile {
 
 /// Create a file, or overwrite one
 #[tack::handler]
-pub async fn write_file(args: WriteFile, cx: Cx) -> Result<Content, Deny> {
-    cx.fs().write(&args.path, &args.content).await?;
+pub async fn write_file(args: WriteFile, _: Cx, files: WriteFiles) -> Result<Content, Deny> {
+    files.write(&args.path, &args.content).await?;
 
     Ok(Content::text(format!("wrote {}", args.path)))
 }
@@ -27,8 +27,12 @@ pub struct CreateDirectory {
 
 /// Create a folder and any missing parents
 #[tack::handler]
-pub async fn create_directory(args: CreateDirectory, cx: Cx) -> Result<Content, Deny> {
-    cx.fs().create_dir(&args.path).await?;
+pub async fn create_directory(
+    args: CreateDirectory,
+    _: Cx,
+    files: WriteFiles,
+) -> Result<Content, Deny> {
+    files.create_dir(&args.path).await?;
 
     Ok(Content::text(format!(
         "Successfully created directory {}",

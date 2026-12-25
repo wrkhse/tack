@@ -13,7 +13,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tack::sandbox::sandbox;
 use tack::{
-    Content, Cx, Deny, Idle, Need, Nudge, Path, Plugin, Schema, handler, hook, plugin, tool,
+    Content, Cx, Deny, Idle, Nudge, Path, Plugin, Schema, WriteFiles, handler, hook, plugin, tool,
 };
 
 use list::{Todo, tidy};
@@ -21,13 +21,11 @@ use list::{Todo, tidy};
 /// The todos plugin's definition.
 #[must_use]
 pub fn definition() -> Plugin {
-    let needs = [Need::FsRead, Need::FsWrite];
-
     plugin("todos")
         .version(env!("CARGO_PKG_VERSION"))
         .describe("Keeps a todo list, and names what is still open when the agent stops")
-        .tools([tool!(todo_write).needs(needs)])
-        .hooks([hook!(remind_when_idle).needs(needs)])
+        .tools([tool!(todo_write)])
+        .hooks([hook!(remind_when_idle)])
         .register(sandbox())
 }
 
@@ -40,18 +38,18 @@ struct TodoWrite {
 
 /// Replace this project's todo list; send every item, finished ones included
 #[handler]
-async fn todo_write(args: TodoWrite, cx: Cx) -> Result<Content, Deny> {
+async fn todo_write(args: TodoWrite, cx: Cx, files: WriteFiles) -> Result<Content, Deny> {
     let todos = tidy(args.todos);
     let open = todos.iter().filter(|todo| todo.is_open()).count();
     let total = todos.len();
-    remind::keep(todos, &cx, &list_file(&cx)?).await?;
+    remind::keep(todos, files, &list_file(&cx)?).await?;
 
     Ok(Content::text(format!("{open} of {total} todos open")))
 }
 
 /// Names the open todos when the agent stops, once for each list.
-async fn remind_when_idle(idle: Idle, cx: Cx) -> Result<Nudge, Deny> {
-    remind::remind(&idle, &cx, &list_file(&cx)?).await
+async fn remind_when_idle(idle: Idle, cx: Cx, files: WriteFiles) -> Result<Nudge, Deny> {
+    remind::remind(&idle, files, &list_file(&cx)?).await
 }
 
 /// Where the list of the call's project is kept.

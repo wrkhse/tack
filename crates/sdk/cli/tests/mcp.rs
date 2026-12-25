@@ -10,8 +10,8 @@ use futures_core::Stream;
 use incur::{Io, Schema};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tack_core::{Content, Deny, Need};
-use tack_plugin::{Cx, handler, plugin, tool};
+use tack_core::{Content, Deny};
+use tack_plugin::{Cx, WriteFiles, handler, plugin, tool};
 use tack_plugin_grants::GrantsFile;
 
 /// Standard input as a fixed list of lines.
@@ -36,7 +36,7 @@ async fn read_text_file(_: Noop, _: Cx) -> Result<Content, Deny> {
 
 /// Create a file, or overwrite one
 #[handler]
-async fn write_file(_: Noop, _: Cx) -> Result<Content, Deny> {
+async fn write_file(_: Noop, _: Cx, _: WriteFiles) -> Result<Content, Deny> {
     Ok(Content::text("ok"))
 }
 
@@ -49,10 +49,7 @@ fn tools_list_names_each_granted_tool_with_its_description() {
     .expect("an absolute home");
     let cli = tack_plugin_cli::cli(
         plugin("filesystem")
-            .tools([
-                tool!(read_text_file),
-                tool!(write_file).needs([Need::FsWrite]),
-            ])
+            .tools([tool!(read_text_file), tool!(write_file)])
             .register(support::Refuse),
         &file,
         tack_plugin_telemetry::SpanLog::new(None),

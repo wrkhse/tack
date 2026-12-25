@@ -1,4 +1,4 @@
-//! `cx.fs()` reads, lists and creates through the operating system, and names
+//! `ReadFiles` and `WriteFiles` read, list and create through the operating system, and name
 //! each failure.
 
 #![cfg(test)]
@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tack_core::Deny;
-use tack_plugin::{Cx, Entry, Kind, MAX_READ, Path};
+use tack_plugin::{Capability, Entry, Kind, MAX_READ, Path, ReadFiles, WriteFiles};
 
 /// A scratch folder, removed on drop.
 struct Scratch(PathBuf);
@@ -65,7 +65,7 @@ fn read_returns_text_up_to_the_limit() {
     fs::write(exact.as_std(), "a".repeat(limit)).expect("exact");
     fs::write(over.as_std(), "a".repeat(limit + 1)).expect("over");
     fs::write(binary.as_std(), [0xff, 0xfe]).expect("binary");
-    let fs = Cx::new().fs();
+    let fs = ReadFiles::given();
 
     assert_eq!(MAX_READ, 8 * 1024 * 1024);
     assert_eq!(run(fs.read_to_string(&small)), Ok("hi".to_owned()));
@@ -98,7 +98,7 @@ fn list_sorts_entries_and_never_follows_a_link() {
         kind,
     };
 
-    let entries = run(Cx::new().fs().list(&Path::from(scratch.0.clone())));
+    let entries = run(ReadFiles::given().list(&Path::from(scratch.0.clone())));
 
     assert_eq!(
         entries,
@@ -109,7 +109,7 @@ fn list_sorts_entries_and_never_follows_a_link() {
         ])
     );
     assert!(matches!(
-        run(Cx::new().fs().list(&scratch.path("a-file"))),
+        run(ReadFiles::given().list(&scratch.path("a-file"))),
         Err(Deny::FsFailed { .. })
     ));
 }
@@ -120,7 +120,7 @@ fn create_dir_makes_parents_accepts_an_existing_folder_and_names_a_failure() {
     let deep = scratch.path("a/b/c");
     fs::write(scratch.0.join("file"), "").expect("file");
     let under_file = scratch.path("file/sub");
-    let fs = Cx::new().fs();
+    let fs = WriteFiles::given();
 
     assert_eq!(run(fs.create_dir(&deep)), Ok(()));
     assert_eq!(run(fs.create_dir(&deep)), Ok(()));

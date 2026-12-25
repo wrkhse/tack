@@ -4,9 +4,9 @@
 //! ```ignore
 //! /// Create a file, or overwrite one
 //! #[handler]
-//! pub async fn write_file(args: WriteFile, cx: Cx) -> Result<Content, Deny> { … }
+//! pub async fn write_file(args: WriteFile, _: Cx, files: WriteFiles) -> Result<Content, Deny> { … }
 //!
-//! tool!(write_file).needs([FsWrite])
+//! tool!(write_file)
 //! ```
 
 use proc_macro2::{Span, TokenStream};
