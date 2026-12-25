@@ -1,0 +1,179 @@
+# RFC: Tack in Blood
+
+**Status:** draft, 25 Dec 2026. Tested on Blood 0.0.22 on macOS; the native sandbox was also tried on Linux. Nothing here has been published or merged.
+
+## Proposal
+
+Build Tack again in Blood as an SDK. Authors write a plugin in Blood, the build turns it into Wasm, and Tack's own host runs it. Files a person
+edits (rules, sources and their config) stay outside the program and take effect on the next use after a save.
+
+Do it on a `blood` branch. Rust stays the shipping version until the branch passes the gates below. Blood is
+pre-alpha, so the aim is to be ready to switch, not to switch now.
+
+## Decided
+
+| Question                 | Decision                                                                                                                                                                        | By     |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| Shape of a plugin        | Authors write Blood; the build turns it into Wasm without them needing to know, and Tack supplies the host that runs it. Replaces "one self-contained program, no generic host" | Steven |
+| Defining tools           | One enum, one variant per tool; the compiler derives schemas, CLI and MCP                                                                                                       | Steven |
+| What hot reloads         | Rules, sources and config; never compiled code                                                                                                                                  | Steven |
+| Rule and source language | Lua 5.1, on Blood's own interpreter; replaces Luau                                                                                                                              | Steven |
+| Access                   | The plugin declares what it reaches; no saved grants and no approval step                                                                                                       | Steven |
+| Where things are         | Plugins use roles such as "workspace"; the host connects each to a local folder or another machine                                                                              | Steven |
+| Containment              | Wasm, run by Tack's own host. Runtime: Wasmtime 48 (long-term support)                                                                                                          | Steven |
+| Kernel sandbox           | Only around programs a plugin starts, such as git                                                                                                                               | Steven |
+| Showing access           | Show it at install and flag an update that asks for more; nothing to approve                                                                                                    | Steven |
+| Symlinks in a workspace  | All refused for now                                                                                                                                                             | Steven |
+| HTTP                     | Run the system `curl` for now, behind one small interface so it can be replaced                                                                                                 | Steven |
+| Shared daemon            | One small daemon: declarations, workspace connections and the audit log. Reverses "never shared" in `architecture.md`                                                           | Steven |
+
+## Design
+
+```mermaid
+flowchart LR
+    H[Harness] -->|MCP, CLI or hook line| P[plugin program]
+    P -->|workspace calls| D[local folder or another machine]
+    P -->|each reach| J[audit log]
+    P -->|each hook| R[rules/*.lua]
+    P -->|when due| L[sources/*.lua] -->|http_get| P
+    P -->|curl, token added here| O[outside service]
+```
+
+**Tools.** `tack.plugin<Files>("filesystem")` is the whole entry point. A plugin's
+logic runs in process and can call only `tack.Workspace`, because its signature names nothing else. A missing description or access level does not compile.
+
+**Workspaces.** A local workspace is a folder held open; each part of a path is opened beneath it, never through a
+symlink. A remote one carries the same calls over a command's streams, such as `ssh`, which also does the
+authentication. Every reach is written to the audit log before the plugin sees the result, and a call fails if it
+cannot be.
+
+**Limits of this.** A plugin that loops forever or crashes takes its server with it. A malicious author is not
+contained: today they build the whole program. Moving plugins to Wasm under Tack's host is meant to fix both.
+Until then, run only plugins from authors you trust.
+
+**Wasm host (not built yet).** The pattern follows Isocast, a Rust app from the organisation behind Blood, which runs its
+plugin audio filters in Wasmtime: no WASI, a 64 MB memory cap and a work limit per call. Compiled plugins stay in memory
+and are never written to disk, so nobody can swap the native code. Tack also uses a fresh instance for each call. The
+cost is compiling each plugin once per daemon start (160 ms in the trial). Blood itself recommends no Wasm runtime.
+
+**Sandbox.** The kernel sandbox stays as a package for programs a plugin starts. No plugin can start one yet.
+
+**Rules.** A rule returns nothing, or one of `deny`, `drop` and `annotate`. The strictest answer wins. A failing
+tool rule denies the call; a failing event rule keeps the event.
+
+**Sources.** A source is one function:
+
+```lua
+function poll(input, cursor, now)
+  local reply = http_get("https://api.example.com/items", {})
+  return { cursor = reply.json.latest, events = {} }   -- or { wait = seconds }
+end
+```
+
+- The source never sees a token. Config names the hosts it may reach and the environment variable for each.
+- Events and the new cursor are saved together before delivery. After a crash, events may repeat with the same
+  ids, but none are lost.
+- A failed poll keeps its cursor and retries later, waiting longer each time, up to an hour.
+- Editing a monitor starts it afresh. Editing a source applies at its next poll.
+
+## Evidence
+
+| Claim                                                                                                       | Result                                                                                                                                                                                                      |
+| ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tools behave like today's plugin                                                                            | Passes the comparison, symlink, traversal, denial and timeout checks                                                                                                                                        |
+| One read over MCP, including start-up                                                                       | 12.7 ms                                                                                                                                                                                                     |
+| Rules per hook                                                                                              | 0.1 ms with 2 rules, 1.7 ms with 64                                                                                                                                                                         |
+| Sourcefed's recorded GitHub issue polls                                                                     | All 5 cases match: same requests, events and cursors                                                                                                                                                        |
+| Real GitHub, no token                                                                                       | 305 issues on the first poll, no repeats on the second                                                                                                                                                      |
+| Hostile sources                                                                                             | Other hosts, plain http, files, header tricks and endless loops all refused                                                                                                                                 |
+| Native sandbox, reads only                                                                                  | Outside files refused on macOS and Linux arm64; `..` and symlink escapes refused on Linux                                                                                                                   |
+| Blood's own HTTPS                                                                                           | Reached GitHub, npm, Atlassian and Slack; refused expired, wrong-host and unknown-issuer certificates                                                                                                       |
+| Declared workspaces: local, remote process, 16 escape attempts, 3,000 reads during a folder swap            | No leaks on macOS arm64, Linux arm64, and Linux x86_64 on 5.15, 6.1 and 6.6                                                                                                                                 |
+| A plugin that asks for, uses or provides the real file system                                               | Does not compile (`native/boundary.py`)                                                                                                                                                                     |
+| Wasm trial with WAMR 2.4.6, macOS and Linux arm64                                                           | Host and runtime 283 KB on macOS, 398 KB static on Linux; one read in a fresh instance 0.07 ms and 0.04 ms; file checks pass, no leaks in 3,000 swaps                                                       |
+| Hostile Wasm modules                                                                                        | Asking for `system`: refused at load. Crash: host survives. Endless loop: stopped after about 4 s by an instruction limit. Memory: stopped at the 64 MB cap                                                 |
+| Wasm trial with Wasmtime 48.0.12 (long-term support), same test code; macOS arm64 and emulated Linux x86_64 | Host 4.2 MB and 6.4 MB with its compiler, 0.8 MB and 1.0 MB without; one read in a fresh instance about 0.04 ms; the same file and hostile-module checks pass. 52.0.1 also passes, including on Linux arm64 |
+| Wasmtime load time for the 0.5 MB test plugin                                                               | Compiled at load: 160 ms on macOS, about 405 ms on emulated Linux. Compiled in advance: 0.2 ms and about 9 ms                                                                                               |
+| Critical and high advisories in 2026                                                                        | Wasmtime 14, WAMR 8. In the parts Tack would use: Wasmtime 7, five of them critical compiler bugs; WAMR up to 2, one critical. All 9 are fixed in the versions tested                                       |
+| Stage 1 gate, with the shared daemon and Wasm plugins                                                       | All pass on macOS arm64, Linux arm64 and emulated Linux x86_64: two plugins in two workspaces, 160 reaches all logged; 12 hostile plugins contained and 10 broken ones left out; the daemon stayed up       |
+| Found by these checks and fixed                                                                             | A trap in an asynchronous import aborted the whole daemon, against Wasmtime's own docs. Without a lock per workspace, simultaneous changes to one file lost about 230 of 240                                |
+| Stage 1 gate, before grants were replaced                                                                   | All pass: macOS arm64; Linux arm64 on 5.15, 6.1 and 7.2; Linux x86_64 on 5.15, 6.1 and 6.6                                                                                                                  |
+| Rust's own 8 sandbox tests against the Blood sandbox                                                        | 8 of 8 on macOS and Linux arm64                                                                                                                                                                             |
+| Rules written in Blood                                                                                      | About 850 ms after an edit, then 10-18 ms per call                                                                                                                                                          |
+| Edit to verified write, Phase 2                                                                             | 283 ms with a Blood worker, 244 ms with a Rust worker, 1,128 ms for the original                                                                                                                            |
+
+The last row matters: most of that gain came from the simpler design, not from Blood. Rust with the same design
+was slightly faster to iterate on.
+
+## Size
+
+Non-blank, non-comment production lines. "Built" is measured; "budget" is an estimate.
+
+| Part                                                         |     Built |    Budget |
+| ------------------------------------------------------------ | --------: | --------: |
+| Tools, CLI, MCP, workspaces, audit, shared daemon, Wasm host |     1,145 |     1,000 |
+| Sandbox for started programs                                 |       256 |       400 |
+| Rules, config layers, reload                                 |       160 |       250 |
+| Sources, HTTP, cursors, delivery                             |       169 |       400 |
+| Install and project trust                                    |         0 |       250 |
+| Four harness adapters                                        |         0 |       800 |
+| Traces and export                                            |         0 |       500 |
+| Tasks, judge, actions                                        |         0 |       800 |
+| **Total**                                                    | **1,730** | **4,400** |
+
+Today's Rust crates are about 11,900 lines and cover much more than the 1,730. The GitHub issues source is 139 lines
+of Lua against 359 in the matching TypeScript files. Those counts are close but not equal: the Lua handles
+rate limits itself, and does not have the TypeScript's webhook matching or shared rate limiter.
+
+## Left out on purpose
+
+- JavaScript and Python rules, and the generic runtime interface: one language is enough until it isn't.
+- Rules written in Blood: slower to apply, and every user would need the 223 MB compiler.
+- Blood's own HTTPS, for now: its authors say not to use its TLS in production, it appears to support only TLS 1.3,
+  and it ignored `SSL_CERT_FILE`.
+- Signing and Tack's own UI templates.
+- Sharing hooks between plugins through a registry. A plugin loads rules for its own hooks first.
+
+## Stages
+
+Each stage ends with its gate. Failing one stops the branch until the cause is understood.
+
+1. **Tools, workspaces and the program sandbox.** Done on Linux and macOS. Then the Wasm trial and the small shared
+   daemon. Gate: one daemon serves two plugins, and its log shows every reach of both. **Passed 25 Dec 2026.**
+2. **Claude Code and OpenCode adapters.** Gate: `install` and `--remove` work in the real harnesses, and call
+   attribution (`_meta["tack/call"]`) survives.
+3. **Chauffeur's rules.** Gate: a chosen set of real rules, ported to Lua, gives the same verdicts as Chauffeur.
+   Includes the judge and project trust.
+4. **Sourcefed's sources.** Gate: every recorded fixture passes, sources poll side by side, and one week of
+   running next to the current Sourcefed shows no missing events.
+5. **Codex and Pi adapters, traces.** Gate: feature match with the shipping Rust version.
+
+## Stop if
+
+- The SDK passes 6,000 lines before stage 5.
+- A Blood upgrade takes more work to absorb than the stage in progress, twice.
+- A compiler bug silently produces wrong behaviour in the grant or sandbox path.
+- Linux cannot pass the sandbox checks, even with `tack-exec`.
+
+If any of these happens, keep the design and build it in Rust. The design is where most of the gain is.
+
+## Risks
+
+- **Blood is pre-alpha.** No compatibility before 1.0, and upstream lists gaps in its ownership checker. Pin the
+  compiler. Plugins now run as Wasm, but the daemon that checks every reach is Blood, so a compiler bug there could
+  still become an escape.
+- **Wasmtime needs prompt updates.** Its compiler had critical bugs in 2026. Stay on the long-term version, cap plugin
+  size, and run the host inside the kernel sandbox (not done yet: until then, run only plugins you trust). Isocast's signed macOS app also needs the
+  `allow-unsigned-executable-memory` entitlement for it, so Tack may too.
+- **We own the sandbox code.** Today the Rust `nono` library writes the policies. A mistake in ours could grant too
+  much, so it needs hostile tests and a security review before release.
+- **The Lua package is marked early.** Its limits held in every test, but it has not had a security review.
+- **Lua drops Luau's types.** Chauffeur's scripts need porting. Errors appear when a rule runs, not in the editor.
+- **More memory to compile.** Fresh builds used more than Rust in Phases 0 and 2.
+- **No formatter.** `blood fmt` is not implemented in 0.0.22.
+
+## Agreed on 25 Dec 2026
+
+- Start a local `blood` branch with the native sandbox. Nothing is pushed yet.
+- Target 4,400 lines, and stop to rethink past 6,000 before stage 5.
+- Require `curl` 8.3 or newer. Debian 12 users need a newer one than their default.
