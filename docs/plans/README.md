@@ -1,7 +1,8 @@
 # tack plans
 
 [Architecture: one plugin, every harness](architecture.md) is the plan. Its
-Slices table lists S1 to S11 and links each slice's issue.
+Slices table lists S1 to S11 and links each slice's issue, which holds that
+slice's design.
 
 ## Superseded slices
 

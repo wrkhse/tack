@@ -1,7 +1,8 @@
 # tack: one plugin, every harness
 
-**Status:** Planned. S1, the filesystem plugin over MCP and native in each
-harness, is in progress; the rest of this page is planned.
+**Status:** S1 to S3 are built and S4 is in progress; the rest is planned. This
+page holds what the slices share. What belongs to one slice, with its open
+questions, is in that slice's issue; see Slices.
 
 tack makes one agent plugin work in every harness. A developer defines a
 plugin once in Rust, builds one binary, and installs it into each harness,
@@ -231,14 +232,14 @@ flowchart LR
     C -->|"drop, annotate or allow"| S
 ```
 
-| Concern                | Rule                                                           |
-| ---------------------- | -------------------------------------------------------------- |
-| Handling it            | a script names the hook; Scripts and config shows each runtime |
-| Changing a handler     | saving the script changes the handler at the next call         |
-| Defining plugin absent | the handler is never called; the handling plugin loads         |
-| Payload off-schema     | the handler gets a named error and the event is kept           |
-| Project scripts        | handle another plugin's hook only in a trusted project         |
-| Breaking change        | a new hook name; the old name keeps its schema                 |
+| Concern                | Rule                                                   |
+| ---------------------- | ------------------------------------------------------ |
+| Handling it            | a script names the hook; see Scripts and config        |
+| Changing a handler     | saving the script changes the handler at the next call |
+| Defining plugin absent | the handler is never called; the handling plugin loads |
+| Payload off-schema     | the handler gets a named error and the event is kept   |
+| Project scripts        | handle another plugin's hook only in a trusted project |
+| Breaking change        | a new hook name; the old name keeps its schema         |
 
 A plugin handles its own hooks and core hooks with `hook!(f)` in Rust, or
 from a script.
@@ -372,7 +373,7 @@ the same grants, files and trace, and nothing the plugin was not granted.
 from the plugin's types, the hooks in the registry and the plugin's own
 script modules, such as `@chauffeur`.
 
-The same rule, Chauffeur's triage of sourcefed events, in each form:
+The same rule, Chauffeur's triage of sourcefed events, in both forms:
 
 **Config**, which Chauffeur's Rust interprets. The same keys work in YAML and
 JSON.
@@ -412,56 +413,7 @@ return {
 }
 ```
 
-**JavaScript**
-
-```js
-// ~/.config/chauffeur/rules/triage.js
-import { verdict } from "@tack";
-import { judge } from "@chauffeur";
-
-export const hooks = {
-  "sourcefed.EventBefore": async (hook, cx) => {
-    if (hook.event.author.bot) {
-      return verdict.drop("bot comment");
-    }
-
-    const urgent = await judge(
-      cx,
-      "Does this event block the agent's work?",
-      hook.event,
-    );
-
-    if (urgent.yes(0.7)) {
-      return verdict.annotate({ priority: "high" });
-    }
-
-    return verdict.allow();
-  },
-};
-```
-
-**Python**
-
-```python
-# ~/.config/chauffeur/rules/triage.py
-from tack import verdict
-from chauffeur import judge
-
-
-async def triage(hook, cx):
-    if hook.event.author.bot:
-        return verdict.drop("bot comment")
-
-    urgent = await judge(cx, "Does this event block the agent's work?", hook.event)
-
-    if urgent.yes(0.7):
-        return verdict.annotate({"priority": "high"})
-
-    return verdict.allow()
-
-
-hooks = {"sourcefed.EventBefore": triage}
-```
+[S11](https://github.com/wrkhse/tack/issues/189) shows it in JavaScript and Python.
 
 Config suits rules a user tunes; a script suits logic. A runtime loads a file
 only when its extension is registered: without `python()`, a `.py` file
@@ -658,96 +610,8 @@ plugin's handlers, which run in their own process.
 The `ui` extension shows a plugin's state in the harness: a status line, a
 toast, a panel, a dialog or a card in the transcript. A plugin describes it
 once in templates, and each native plugin renders it with its harness's own
-elements, so it looks native in every harness.
-
-```mermaid
-flowchart LR
-    T["ui/monitors.jinja"] -->|"render with data"| P["primitive tree"]
-    P -->|"framed reply"| A["native plugin"]
-    A -->|"native elements"| H["harness UI"]
-    H -->|"button: monitor_stop"| Tool["plugin tool"]
-```
-
-Templates are [MiniJinja](https://github.com/mitsuhiko/minijinja) files in the
-plugin's `ui` folder, so they cascade, reload and need trust like any file.
-A custom component is a macro built from primitives and common components.
-
-```jinja
-{# ui/components.jinja #}
-{% macro pr_card(m) %}
-  <Row>
-    <Badge tone="{{ 'danger' if m.failing else 'ok' }}">{{ m.state }}</Badge>
-    <Link href="{{ m.url }}">{{ m.title }}</Link>
-    <Button tool="monitor_stop" id="{{ m.id }}">Stop</Button>
-  </Row>
-{% endmacro %}
-```
-
-```jinja
-{# ui/monitors.jinja #}
-{% from "components.jinja" import pr_card %}
-
-<Panel title="Monitors">
-  {% for m in monitors %}{{ pr_card(m) }}{% endfor %}
-</Panel>
-```
-
-```rust
-cx.ui().panel("monitors.jinja", &json!({ "monitors": monitors })).await?;
-```
-
-A plugin also adds harness commands that open a view, with keys bound inside
-it. A view re-renders when its data changes, and colors come from the
-harness's theme.
-
-```rust
-use tack::ui::{command, key};
-
-plugin("sourcefed").register(
-    ui().commands([
-        // /sourcefed opens the monitors view.
-        command("sourcefed", "monitors.jinja")
-            .keys([
-                key("up", "select_previous"),
-                key("down", "select_next"),
-                key("space", "monitor_toggle"),
-                key("d", "monitor_delete").confirm("Delete monitor?"),
-            ]),
-        command("sourcefed-logs", "logs.jinja"),
-    ]),
-)
-```
-
-sourcefed's interface needs each of these, so `ui` comes before rebuilding
-it.
-
-| sourcefed today                                  | With `ui`                            |
-| ------------------------------------------------ | ------------------------------------ |
-| OpenCode sidebar of monitors                     | `panel`, live                        |
-| `/sourcefed` monitors dialog, in OpenCode and Pi | a command opening a view             |
-| keys to move, stop, start and delete monitors    | `key` bindings, `.confirm` on delete |
-| `/sourcefed-logs`                                | a command opening the logs view      |
-| Pi status line                                   | `status`                             |
-| Pi theme colors                                  | the harness's theme                  |
-
-| Layer             | What it holds                                                                                    |
-| ----------------- | ------------------------------------------------------------------------------------------------ |
-| primitives        | `Box`, `Row`, `Column`, `Text`, `Code`, `Markdown`, `Link`, `Button`, `Input`, `Select`, `Image` |
-| common components | `Panel`, `Badge`, `Progress`, `Table`, `List`, `Toast`, `Confirm`, built from primitives         |
-| custom components | the plugin's own macros                                                                          |
-
-Looking good everywhere is part of the contract, not a fallback:
-
-- Each native plugin maps every primitive and surface to its harness's closest
-  native element, following that harness's own style.
-- Where a harness has no such surface, the native plugin uses a designed
-  equivalent: a panel becomes a transcript card, a dialog becomes an `Ask`,
-  and text-only harnesses (Codex, MCP) get compact Markdown, with a
-  `Button` as the command that runs its tool.
-- Each common component has a reference rendering per harness, and a
-  screenshot test per harness compares against it in CI.
-- Values are escaped; a template cannot run code or reach outside its data.
-- A button runs its tool through the normal path, with the tool's grants.
+elements. A button runs its tool through the normal path, with the tool's
+grants. [S8](https://github.com/wrkhse/tack/issues/195) holds the design.
 
 ## Daemons
 
@@ -799,64 +663,19 @@ sequenceDiagram
 
 ### Remote daemons
 
-A daemon can listen on a URL, and other plugins and native plugins reach it
-through `transports` as they reach a local socket.
-
-```bash
-sourcefed daemon --listen https://0.0.0.0:8443
-```
-
-```toml
-# ~/.config/chauffeur/peers.toml
-[sourcefed]
-url = "https://sourcefed.internal:8443"
-```
-
-The sandbox works the same on a Linux server, through Landlock. Two limits
-follow from distance:
-
-- **Latency.** A plugin that runs on every tool call, such as Chauffeur,
-  adds a network round trip each time, so steering plugins stay local.
-- **Project files.** A remote daemon has no project layer: it cannot read
-  `.chauffeur/` in the user's checkout.
+A daemon can also listen on a URL, for plugins on other machines.
+[S11](https://github.com/wrkhse/tack/issues/189) holds the design.
 
 ## Workspaces
 
 Agents work in a workspace by default: a mounted, writable copy of the project
-on a branch of its own, served by
-[LayerFS](https://github.com/Ephemeral-AI-Lab/layerfs). Whatever writes a file,
-a tool, `sed`, Python or a kernel, the workspace holds the change, so tack
-knows what each call wrote without guessing from the tool's name.
+on a branch of its own. Whatever writes a file, a tool, `sed`, Python or a
+kernel, the workspace holds the change, so tack knows what each call wrote
+without guessing from the tool's name.
 
-`workspaces` is a plugin that comes with tack. Its daemon is the only process
-that talks to LayerFS, and every other plugin sees workspaces through hooks.
-`<plugin> install <harness>` installs it too; `--no-workspaces` leaves it out.
-
-```bash
-# Mounts a workspace of this project and starts the harness in it.
-workspaces open opencode
-# What each call changed.
-workspaces changes
-# Puts back the files as they were before a call.
-workspaces undo <call>
-# Merges the workspace into a git branch of the real checkout.
-workspaces land --branch fix-titles
-```
-
-```mermaid
-sequenceDiagram
-    participant H as Harness<br/>in the workspace
-    participant W as workspaces daemon
-    participant P as another plugin
-    H->>H: shell "sed -i … notes.md"
-    H->>W: call ends
-    W->>W: commit, list changed files
-    W->>P: ToolAfter, changed notes.md
-    P-->>H: verdict
-```
-
-`ToolAfter` carries the changed files. They are absent, not empty, when the
-session has no workspace, so a plugin works in both.
+`workspaces` is a plugin that comes with tack, and every other plugin sees
+workspaces through hooks: `ToolAfter` carries the changed files. They are
+absent, not empty, when the session has no workspace, so a plugin works in both.
 
 ```rust
 if let Some(changes) = call.changes() {
@@ -867,64 +686,7 @@ if let Some(changes) = call.changes() {
 }
 ```
 
-| Concern           | Rule                                                                     |
-| ----------------- | ------------------------------------------------------------------------ |
-| When it commits   | each second during a call, and after it, before `ToolAfter` handlers run |
-| Overlapping calls | calls that overlap in one workspace share their changes, marked so       |
-| Subagents         | each gets its own workspace, forked from its parent's                    |
-| Merging           | by line; a conflict is refused, names its files and changes nothing      |
-| Landing           | writes a git branch; never the user's checked-out files                  |
-| Files copied in   | tracked, untracked and ignored files, `.env` included; no build output   |
-| Build output      | folders with a `CACHEDIR.TAG`, such as `target/`, and any the user names |
-| Ignored files     | stay out of the changes and out of what lands                            |
-| Grants and trust  | name the project's real folder and hold in each of its workspaces        |
-| Git inside        | read only: log, diff and blame; commits go through `land`                |
-| Denied calls      | keep their changes, unless the plugin asks for an undo                   |
-| Reads             | not recorded                                                             |
-| Mount fails       | `open` stops with `workspace_unavailable`; it never uses the checkout    |
-
-`tack-workspaces` links `layerfs-api` from a Cargo workspace of its own,
-because LayerFS pins exact versions that clash with tack's. LayerFS's own
-daemon runs beside it.
-
-### LayerFS checks
-
-Run on macOS with a debug build of LayerFS 2.0.0 at `0530e7a`, its host mode
-and tack's own 244 tracked files.
-
-| Check                                          | Result                                              |
-| ---------------------------------------------- | --------------------------------------------------- |
-| project in and out, untouched                  | no git diff                                         |
-| two OpenCode agents edit `README.md` at once   | merged by line, committed to a git branch           |
-| both change one line; a stale branch publishes | both refused                                        |
-| commit after each of 20 calls                  | 35 ms median, 40 ms at most                         |
-| `cargo check -p tack_core`, one run each       | 9 s in the workspace, 3 s in a folder               |
-| daemon killed, committed work                  | all 20 commits kept                                 |
-| daemon killed, uncommitted work                | all 1909 files lost, each confirmed by `fsync`      |
-| mount again after a kill                       | 33 of 34 within 8 s; once `umount` hung for minutes |
-| daemon killed 20 times, a commit each second   | loses the last 0.6 to 3 s of writes                 |
-
-### Known risks
-
-- **Lost work.** LayerFS keeps uncommitted files in a store it discards after a
-  crash, by design, so a crash loses what is written since the last commit. It
-  claims no guarantee against power loss.
-- **Half-written files.** A commit made during a call can hold a file the call
-  is still writing. Only the commit after the call feeds `ToolAfter`.
-- **Stuck mounts.** On macOS a dead mount can hang for minutes before it clears
-  by itself, and it stops new mounts in that LayerFS store meanwhile. Its cause
-  is unknown.
-- **Shared failure.** One LayerFS daemon serves every workspace in a store, so
-  each project gets its own store.
-- **Secrets in history.** An ignored `.env` is copied in, so LayerFS's store
-  holds its contents and every agent in the workspace can read it. The store is
-  readable by the user alone and never leaves the machine.
-- **Slower builds.** Build output goes to a folder outside the mount where the
-  build tool allows it.
-
-The slice is done when a test kills the daemon during a call 20 times on macOS
-and on Linux, and each time committed work is intact, the workspace mounts
-again and no mount is left behind.
+[Workspaces](https://github.com/wrkhse/tack/issues/239) holds the design, its checks and its known risks.
 
 ## Telemetry
 
@@ -1156,35 +918,9 @@ cli.group("store", "the store's documents")
 
 ### Where `store` keeps documents
 
-`store` keeps typed documents in one backend, chosen like a telemetry sink:
-the plugin sets a default and the user overrides it from the plugin's CLI,
-in `store.toml` in the plugin's home. Documents are JSON values keyed by type
-and id, so every backend holds the same data and `store export` and
-`import` move it between them.
-
-```rust
-use tack::store::{sqlite, store};
-
-plugin("sourcefed").register(store().documents::<Monitor>().backend(sqlite()))
-```
-
-```bash
-sourcefed store --postgres postgres://localhost/sourcefed
-sourcefed store --jsonl ~/.local/state/sourcefed/monitors.jsonl
-```
-
-| Backend                   | Through                                                         |
-| ------------------------- | --------------------------------------------------------------- |
-| SQLite, the default       | [OpenDAL](https://github.com/apache/opendal)'s `sqlite` service |
-| Postgres, MySQL           | OpenDAL's `postgresql` and `mysql` services                     |
-| Cloudflare D1, Workers KV | OpenDAL's `d1` and `cloudflare-kv` services                     |
-| libSQL and Turso          | the `libsql` crate                                              |
-| JSONL                     | `store`'s own append log, one document a line                   |
-
-OpenDAL is a key-value interface, so `all()` lists a type's documents and a
-migration rewrites each one; `store` has no queries across documents and no
-transactions across them. A plugin that needs SQL, such as opencode-history's
-full-text search, keeps its own database.
+`store` keeps typed documents in one backend, chosen like a telemetry sink: the
+plugin sets a default, SQLite when unset, and the user overrides it from the
+plugin's CLI. [S5](https://github.com/wrkhse/tack/issues/185) lists the backends.
 
 ### What a missing module means
 
@@ -1242,348 +978,14 @@ failed check names the plugin and the problem, such as
 `filesystem: tool write_file declared twice`. Each harness gets the plugin
 from the binary itself: `dist/filesystem install claude`.
 
-## Example: a filesystem MCP server
-
-Anthropic's `@modelcontextprotocol/server-filesystem` gives an agent file
-tools inside a set of allowed folders. As a tack plugin it is Rust handlers
-and one definition. It has no daemon: an MCP client starts `filesystem mcp` as
-its stdio server, and the sandbox confines that process.
-
-```toml
-[dependencies]
-tack = { version = "0.1", features = ["sandbox"] }
-```
-
-```rust
-use tack::sandbox::sandbox;
-use tack::{plugin, tool, Plugin};
-
-pub fn definition() -> Plugin {
-    plugin("filesystem")
-        .tools([
-            tool!(read_text_file),
-            tool!(list_directory),
-            tool!(search_files),
-            tool!(write_file),
-            tool!(edit_file),
-            tool!(move_file),
-        ])
-        .register(sandbox())
-}
-```
-
-```rust
-#[derive(Deserialize, Schema)]
-struct WriteFile {
-    /// Where to write, inside a granted folder.
-    path: tack::Path,
-    /// The file's new content.
-    content: String,
-}
-
-/// Create a file, or overwrite one
-#[tack::handler]
-async fn write_file(args: WriteFile, _: Cx, files: WriteFiles) -> Result<Content, Deny> {
-    files.write(&args.path, &args.content).await?;
-
-    Ok(Content::text(format!("wrote {}", args.path.display())))
-}
-```
-
-With no `write` grant, `write_file`, `edit_file` and `move_file` are withheld,
-and the client lists only the three read tools.
-
-| Concern            | Reference server         | tack plugin                   |
-| ------------------ | ------------------------ | ----------------------------- |
-| allowed folders    | path checks in each tool | the grants, under `sandbox`   |
-| symlink escapes    | resolves and rechecks    | the sandbox's resolved paths  |
-| read-only folders  | `--read-only-dir`        | the `read` and `write` grants |
-| hiding write tools | `readOnlyHint` filter    | what each tool takes          |
-| MCP framing        | its own server code      | `filesystem mcp`              |
-
-The handlers hold only file logic, such as `edit_file`'s matching and diff.
-A hard link inside a granted folder still reaches the file it names, as it
-does for the reference server.
-
-## Example: sourcefed
-
-sourcefed watches pull requests, issues, threads and timers, and delivers each
-new event to the agent session that asked for it. Its Rust core keeps the
-clock, monitors and delivery, and its sources are Luau files a user can add
-and edit while it runs.
-
-```mermaid
-flowchart LR
-    Agent["agent session"] -->|"monitor_create"| Core["sourcefed task"]
-    Core -->|"poll when due"| Source["Luau source<br/>github-pr.luau"]
-    Source -->|"events"| Core
-    Core -->|"hook EventBefore"| Triage["chauffeur daemon"]
-    Triage -->|"verdict"| Core
-    Core -->|"send"| Agent
-```
-
-```toml
-[dependencies]
-tack = { version = "0.1", features = ["daemon", "sandbox", "store", "luau"] }
-```
-
-```rust
-use tack::daemon::daemon;
-use tack::luau::luau;
-use tack::sandbox::sandbox;
-use tack::store::store;
-use tack::{plugin, secret, tool, Grant, Plugin, SecretName};
-
-const GITHUB: SecretName = secret!("github");
-
-pub fn definition() -> Plugin {
-    plugin("sourcefed")
-        .secrets([GITHUB])
-        .tools([
-            tool!(monitor_create),
-            tool!(monitor_list),
-            tool!(monitor_stop),
-        ])
-        .define::<EventBefore>()
-        .files(["sources"])
-        .suggest([Grant::host("api.github.com"), Grant::secret(GITHUB)])
-        .register(daemon().task(run))
-        .register(sandbox())
-        .register(store().documents::<Monitor>())
-        .register(luau())
-}
-```
-
-The task is sourcefed's core: one loop that waits for the next due monitor,
-polls its source, asks the `EventBefore` hook about each event and sends the
-ones it keeps.
-
-```rust
-async fn run(cx: Cx) -> Result<(), Deny> {
-    let monitors = cx.store::<Monitor>();
-    let mut clock = Clock::new(monitors.all().await?);
-
-    while let Some(monitor) = clock.next_due().await {
-        let source = cx.files().code(&monitor.source)?;
-        let polled: Poll = source.call("poll", &monitor).await?;
-
-        for event in polled.events {
-            let hook = EventBefore { monitor: monitor.id, event };
-
-            if let Some(kept) = cx.hook(hook).await?.kept() {
-                cx.send(monitor.session, kept).replay(Replay::Once).await?;
-            }
-        }
-
-        monitors.put(&monitor.after(polled.state)).await?;
-    }
-
-    Ok(())
-}
-```
-
-A source is Luau logic only. Its types come from the declarations `gen`
-writes for `@sourcefed`.
-
-```lua
-local sourcefed = require("@sourcefed")
-
-return sourcefed.source({
-    name = "github-pr",
-    poll = function(monitor, cx)
-        local pr = cx.http.get(monitor.input.url, { secret = secrets.github })
-
-        return { events = sourcefed.diff(monitor.state, pr), state = pr }
-    end,
-})
-```
-
-A user adds a source by saving `~/.config/sourcefed/sources/linear.luau`, and
-the next poll uses it. A file with a built-in source's name replaces that
-source. Its first request to `api.linear.app` asks for the host, as Asking
-for a grant shows.
-
-```bash
-sourcefed install opencode
-sourcefed daemon --service
-sourcefed grant --host api.github.com --secret github
-```
-
-## Example: Chauffeur
-
-Chauffeur steers an agent back on course after a tool call, and triages
-sourcefed's events before they reach the agent. Its rules are config files:
-built into Chauffeur, saved by the user in `~/.config/chauffeur/rules/`, or
-kept by a project in `.chauffeur/rules/`.
-
-```toml
-[dependencies]
-tack = { version = "0.1", features = ["daemon", "sandbox", "luau"] }
-```
-
-```rust
-use tack::daemon::daemon;
-use tack::luau::luau;
-use tack::sandbox::sandbox;
-use tack::{hook, plugin, Plugin};
-
-pub fn definition() -> Plugin {
-    plugin("chauffeur")
-        .hooks([hook!(steer)])
-        .files(["rules"])
-        .register(daemon())
-        .register(sandbox())
-        .register(luau())
-}
-```
-
-### Steering a tool call
-
-```mermaid
-sequenceDiagram
-    participant O as OpenCode<br/>in ~/code/titles
-    participant A as native plugin
-    participant C as chauffeur daemon
-    participant J as Jev
-    O->>A: tool.after shell "npm install"
-    A->>C: ToolAfter, project ~/code/titles
-    C->>J: "Does this call run npm or npx?"
-    J-->>C: yes 0.92
-    C-->>A: annotate "This project uses pnpm"
-    A-->>O: steer message
-```
-
-`steer` takes a `ToolAfter`, so it runs after every tool call. It reads the
-rules merged for the call's project, asks the judge each rule names, and
-steers with the first rule that matches. A project's rule may steer or deny,
-never allow.
-
-```rust
-async fn steer(call: ToolAfter, cx: Cx, http: Http) -> Result<Verdict, Deny> {
-    for name in cx.files().list("rules")? {
-        let rule: Rule = cx.files().get(&name)?;
-        let from_project = cx.files().layer(&name)? == Layer::Project;
-
-        if from_project && rule.allows() {
-            continue;
-        }
-
-        if let Some(verdict) = rule.check(&call, http).await? {
-            return Ok(verdict);
-        }
-    }
-
-    Ok(Verdict::Allow)
-}
-```
-
-A project rule is a JSON file in the repository, loaded once the user trusts
-the project.
-
-```json
-{
-  "on": "tool_result",
-  "when": { "tools": ["shell"] },
-  "steps": [{ "question": "Does this call run npm or npx?" }],
-  "then": { "delivery": "steer", "text": "This project uses pnpm." }
-}
-```
-
-```bash
-chauffeur trust ~/code/titles
-```
-
-### Triaging a sourcefed event
-
-Chauffeur decides which sourcefed events reach the agent. A Dependabot comment
-on a pull request is dropped; a failing CI run on `main` arrives marked
-urgent. sourcefed works the same without Chauffeur: then every event arrives.
-
-```mermaid
-sequenceDiagram
-    participant S as sourcefed daemon
-    participant C as chauffeur daemon
-    participant O as OpenCode session
-    S->>C: sourcefed.EventBefore, PR comment by dependabot
-    C-->>S: drop "bot comment"
-    S->>C: sourcefed.EventBefore, CI failed on main
-    C-->>S: annotate priority high
-    S->>O: CI failed on main, priority high
-```
-
-1. sourcefed polls a source and gets a new event.
-2. Before sending it, sourcefed runs its own hook, `sourcefed.EventBefore`,
-   with `cx.hook`. Its daemon calls every running plugin that answers that
-   hook; here, Chauffeur's daemon.
-3. Chauffeur's `rules/triage.luau` returns a verdict: `drop` with a reason,
-   `annotate` with fields to add, or `allow`.
-4. sourcefed sends the event only if a verdict keeps it, with any annotation
-   added. With Chauffeur's daemon not running, nothing answers the hook and
-   every event is sent.
-
-The handler is a script in Chauffeur's `rules` folder, so Chauffeur's build
-knows nothing of sourcefed, and a user changes triage by saving the file. It
-drops bot comments, then asks Chauffeur's judge, a model call, whether the
-event blocks the agent's work. Scripts and config shows it in Luau, JavaScript,
-Python and as a config rule.
-
-On sourcefed's side, `.kept()` turns the combined verdict into the event to
-send, or none.
-
-```rust
-if let Some(kept) = cx.hook(EventBefore { monitor, event }).await?.kept() {
-    cx.send(session, kept).await?;
-}
-```
-
-To turn triage on, the user runs Chauffeur's daemon and grants it the judge's
-host.
-
-```bash
-chauffeur daemon --service
-chauffeur grant --host api.typesafe.ai
-```
-
-### Benchmarking Chauffeur
-
-`chauffeur bench` measures whether Chauffeur helps: it runs the same coding
-tasks in a real harness with Chauffeur off, fully on, and with one capability
-left out, and compares pass rate, time, tool calls, tokens and cost. It comes
-from the `bench` extension, which any plugin can register to get the same
-command for itself; its results come from the plugin's telemetry. It is built
-in the slice that rebuilds Chauffeur.
-
-```bash
-chauffeur bench verify
-chauffeur bench run --variants base,full,no-rules --repeats 3
-chauffeur bench report ~/.local/state/chauffeur/bench/suite-1
-```
-
-| Part     | What it holds                                                          |
-| -------- | ---------------------------------------------------------------------- |
-| variants | `base` (no Chauffeur), `full`, and handicaps such as `no-rules`        |
-| tasks    | a prompt, a starting repo, a hidden check, stub programs and MCP stubs |
-| `verify` | each check fails on the starting repo and passes with its solution     |
-| `run`    | each trial in a fresh copy, with its own daemon and config folder      |
-| `report` | pass rate, time and cost per variant, with repeats and their spread    |
-| `prompt` | what each variant's first request to the model is made of              |
-
-The rebuilt bench keeps every behaviour of the original
-(`wrkhse/chauffeur@eb0c238`, `bench/`), and runs in each harness tack
-supports, with the model pinned per harness.
-
 ## Native plugins
 
 `<plugin> install <harness>` writes the plugin into each harness in the
 harness's own form, and that native plugin relays the harness's events to the
 plugin as framed calls, failing closed.
 
-| Harness     | What its native plugin carries                                |
-| ----------- | ------------------------------------------------------------- |
-| OpenCode    | `ToolBefore` for every tool; the plugin's tools               |
-| Claude Code | `ToolBefore` for `Bash`; the plugin's tools, on session start |
-| Pi          | `ToolBefore` for `bash`; the plugin's tools                   |
-| Codex       | `ToolBefore` for `Bash`; the plugin's tools, over stdio MCP   |
+Each carries the hooks below and the plugin's tools. Claude Code gets the tools
+on session start, and Codex over stdio MCP.
 
 Each hook in the registry maps to one harness event, or to none.
 
@@ -1617,7 +1019,7 @@ to its harness's own tools. A tool that does two things, such as Codex's
 | `Search`   | `grep`           | `Grep`, `Glob` | none          | `grep`  |
 
 `ToolKind::Named("…")` matches one tool by its exact name, in harnesses that
-have it, such as an MCP tool. S2 checks every cell against each harness.
+have it, such as an MCP tool. S2 checked every cell against each harness.
 Claude Code turns `Grep` and `Glob` off by default on macOS and Linux, where
 searches run as `Bash`; `--allowedTools` (or `--tools`) brings them back, as
 do subagents that list them, Windows and its Code Mode.
@@ -1638,37 +1040,6 @@ takes one more turn. A user message gets at most one nudge: `Idle` carries
 | Claude Code | `Stop`'s `additionalContext`; `stop_hook_active` is `nudged`         |
 | Codex       | `Stop`'s `decision: "block"` and reason; `stop_hook_active` as above |
 | Pi          | `sendMessage` with `triggerTurn`; not after an aborted turn          |
-
-### S2 spikes
-
-Run in scratch plugins against OpenCode 2.5.1, Claude Code 2.1.341, Codex
-0.175.0 and Pi 1.8.0, each with a stand-in MCP server `spk` (tools `ping`
-and `blocked`) and one turn: ping, blocked, a write to `denied.txt`, a
-shell call.
-
-| Question                                                                       | Result                                                                                                                                                                                                                    | Proposed decision                                                                                                                                                    |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Can each native plugin answer `ToolBefore` for every tool, MCP tools included? | yes: all four denied `blocked` and the write; OpenCode and Pi also see each call made inside Code Mode; a denied call gets no `ToolAfter`                                                                                 | OpenCode denies by throwing in `execute.before`, Pi returns `block`, Claude Code and Codex return `permissionDecision: "deny"`                                       |
-| Does Claude Code's `Stop` transcript hold the last turn?                       | yes, on the first read (1 try, 2 ms); `Stop` also carries `last_assistant_message`, equal to it                                                                                                                           | `Message` reads `last_assistant_message` in Claude Code and Codex; no transcript read                                                                                |
-| Do Codex and Pi deliver `Ask` and `Idle` as the table says?                    | Codex: `PermissionRequest` for an MCP call and a sandbox escalation, `Stop` once; Pi: `agent_settled` once, no permission event (`ui_prompt_start` covers an extension's own dialogs only)                                | as the table says; Pi's `Ask` stays none                                                                                                                             |
-| How does a rewrite reach OpenCode's tool and model transforms?                 | `tool.transform` removed `webfetch` from `ctx.tool.list()`; `model.transform` set one model's context from 1 048 576 to 123 456 in `ctx.model.list()`; both callbacks are synchronous and replay on every registry reload | each replay asks the plugin synchronously for its `ToolList` or `Models` verdict, within 10 s; past that the replay throws `HookTimeout` and the list stays as built |
-
-The runs forced the tables above: OpenCode 2.5 has `shell` and `patch`,
-and no `bash` or `session.idle`; Codex reports its shell as `Bash`;
-OpenCode's permission questions arrive as `permission.asked`.
-
-The proof plugins replace their originals in `StevenJPx2/opencode-plugins`
-at `eb8a5b0`, whose tests run under `bun test`:
-
-| Port                   | Original's tests                                                                                             | How they run against the port                                                                                                                                                   |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `codemode-only`        | 4: three call `moveDirectToolsToCodeMode` on a stand-in editor; one drives `setup` and replays the transform | unchanged, with `./index` resolved to a shim over the plugin `install opencode` writes: `default` is that plugin, and `moveDirectToolsToCodeMode` is the transform it registers |
-| `openai-context-limit` | none                                                                                                         | its spike becomes its test: the clamped model's limits in `ctx.model.list()` after `install opencode`                                                                           |
-| `pdf-ocr`              | 13: eight on helpers (`isPdfPath`, `cacheKey`, the cache, `withOcrOutput`), five on the wrapped `read`       | helper cases become Rust tests with the same names and data; the `read` cases run unchanged through the shim, with a stand-in `indra-ocr` on `PATH`                             |
-
-`codemode-only` moves tools into Code Mode rather than dropping them, so a
-`ToolList` entry carries its namespace and whether it is in Code Mode, and a
-rewrite can change either. OpenCode 2.5 writes Code Mode as `false`, `true` or an options object such as `{ pinned: true }`; `CodeMode` carries each.
 
 ## Proof: rebuilding the OpenCode plugins
 
@@ -1709,7 +1080,8 @@ plugins (`opencode-anthropic-auth`, `opencode-antigravity-auth`) and
 `opencode-mobile-notifications` are third-party and outside the proof.
 
 Each rebuilt plugin replaces its OpenCode entry in `opencode.jsonc` through
-`<plugin> install opencode`, in the slice the Slices table names. The proof
+`<plugin> install opencode`, in the slice the Slices table names. [S9](https://github.com/wrkhse/tack/issues/188)
+holds sourcefed's design and [S10](https://github.com/wrkhse/tack/issues/197) Chauffeur's. The proof
 passes at the end of S10, when a week of daily use needs none of the
 originals.
 
@@ -1795,31 +1167,26 @@ Each harness's native plugin is written by `install`, in `sdk`'s `cli`.
 
 Each slice ends in a behaviour that runs through its real boundary, proven
 by rebuilding a plugin that needs exactly what the slice adds. Small plugins
-land whole; sourcefed and Chauffeur start in S6 and S7 and are completed in
-slices of their own.
+land whole; Chauffeur starts in S6 and sourcefed in S7, and each is completed
+in a slice of its own. Each issue holds its slice's design, steps and proof.
 
-| Slice                                                                                     | Proof plugin                                 | Status      |
-| ----------------------------------------------------------------------------------------- | -------------------------------------------- | ----------- |
-| [S1: filesystem over MCP, sandboxed](https://github.com/wrkhse/tack/issues/181)           | filesystem                                   | In progress |
-| [S2: every native plugin carries every hook](https://github.com/wrkhse/tack/issues/182)   | codemode-only, openai-context-limit, pdf-ocr | Planned     |
-| [S3: telemetry in every plugin](https://github.com/wrkhse/tack/issues/183)                | todos                                        | Planned     |
-| [S4: plugin daemons, hooks across plugins](https://github.com/wrkhse/tack/issues/184)     | ntfy-notify, opencode-agents                 | Planned     |
-| [S5: store and secrets](https://github.com/wrkhse/tack/issues/185)                        | opencode-history, opencode-artifacts         | Planned     |
-| [S6: scripts, file layers and trust](https://github.com/wrkhse/tack/issues/186)           | Chauffeur's steering                         | Planned     |
-| [S7: the generated client](https://github.com/wrkhse/tack/issues/187)                     | sourcefed's monitors                         | Planned     |
-| [S8: ui, native in every harness](https://github.com/wrkhse/tack/issues/195)              | todos' panel, sourcefed's views              | Planned     |
-| [S9: sourcefed, rebuilt with full parity](https://github.com/wrkhse/tack/issues/188)      | sourcefed                                    | Planned     |
-| [S10: Chauffeur, rebuilt with full parity](https://github.com/wrkhse/tack/issues/197)     | Chauffeur, with bench                        | Planned     |
-| [S11: transports, remote, js, python, signing](https://github.com/wrkhse/tack/issues/189) |                                              | Held        |
+| Slice                                                                                     | Proof plugin                                 |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------- |
+| [S1: filesystem over MCP, sandboxed](https://github.com/wrkhse/tack/issues/181)           | filesystem                                   |
+| [S2: every native plugin carries every hook](https://github.com/wrkhse/tack/issues/182)   | codemode-only, openai-context-limit, pdf-ocr |
+| [S3: telemetry in every plugin](https://github.com/wrkhse/tack/issues/183)                | todos                                        |
+| [S4: plugin daemons, hooks across plugins](https://github.com/wrkhse/tack/issues/184)     | ntfy-notify, opencode-agents                 |
+| [S5: store and secrets](https://github.com/wrkhse/tack/issues/185)                        | opencode-history, opencode-artifacts         |
+| [S6: scripts, file layers and trust](https://github.com/wrkhse/tack/issues/186)           | Chauffeur's steering                         |
+| [S7: the generated client](https://github.com/wrkhse/tack/issues/187)                     | sourcefed's monitors                         |
+| [S8: ui, native in every harness](https://github.com/wrkhse/tack/issues/195)              | todos' panel, sourcefed's views              |
+| [S9: sourcefed, rebuilt with full parity](https://github.com/wrkhse/tack/issues/188)      | sourcefed                                    |
+| [S10: Chauffeur, rebuilt with full parity](https://github.com/wrkhse/tack/issues/197)     | Chauffeur, with bench                        |
+| [S11: transports, remote, js, python, signing](https://github.com/wrkhse/tack/issues/189) |                                              |
 
-Workspaces are a slice of their own, proposed after S4, whose daemons they
-need, and before S10, whose bench forks each trial from one commit.
-
-S2 also takes out the code the native plugins replace: `adapters/`,
-`crates/hook`, `crates/protocol`, `crates/sdk-old`, `crates/luau` (S6
-builds Luau again as an extension), `fixtures/safe-push` and `tack build`'s
-harness targets. The `test/*` harnesses and the claude, codex and pi
-conformance jobs then test the native plugins `install` writes.
+[Workspaces](https://github.com/wrkhse/tack/issues/239) are a slice of their own, proposed after S4, whose daemons
+they need, and before S10, whose bench forks each trial from one commit. S11 is
+held until after S10.
 
 ## Verification
 
@@ -1864,28 +1231,3 @@ conformance jobs then test the native plugins `install` writes.
 | MCP                 | a connection from S1; every tool listed by name                  |
 | Skills              | generated from tools by `skills add`, in `sdk`                   |
 | Missing sandbox     | the build fails unless `sandbox().unsandboxed()`                 |
-
-## Open questions
-
-- How a harness that is already running moves into a workspace.
-- LayerFS as a production dependency from GitHub, which `deny.toml` must allow,
-  and whether stuck mounts are fixed upstream or in a fork.
-- Whether `ui` components are XML-style tags, needing a small parser over
-  MiniJinja, or Jinja calls only.
-- MiniJinja as a production dependency of `ui`.
-- Which secret stores `secrets` reads first: Keychain, 1Password or the
-  environment.
-- How a remote daemon authenticates its callers: a token per peer, then mTLS.
-- Whether a remote daemon gets a project layer, sent by the local native
-  plugin with each call.
-- Whether `store` also holds an action's replay record.
-- Whether OpenDAL's `d1` service runs inside a Worker, or the Worker uses
-  workers-rs's own D1 binding.
-- Whether the Luau runtime compiles to `wasm32-unknown-unknown`, which a
-  plugin hosted on Cloudflare Workers needs.
-- How a plugin hosted on Workers meets the sandbox requirement: the isolate,
-  with grants enforced on `fetch`.
-- Signed plugins and their keys.
-- Whether a plugin can ship hand-written skills beside the generated ones.
-- Whether every tool is a client method and a command, or a plugin also needs
-  methods only programs see.
