@@ -7,8 +7,9 @@ pub use tack_core::{
     ToolList, Verdict, secret,
 };
 pub use tack_plugin::{
-    BuildError, Built, Call, CallError, Cx, Entry, Exec, Fs, HookHandler, Isolation,
-    IsolationError, Kind, Path, Plugin, Stat, Tool, handler, hook, plugin, tool,
+    BuildError, Built, Call, CallError, Commands, Cx, Entry, Exec, Extension, Failure, Fs,
+    HookHandler, Host, Isolation, IsolationError, Kind, Path, Plugin, Stat, Stop, Task, Tool,
+    handler, hook, plugin, tool,
 };
 pub use tack_plugin_cli::{CHECK_FLAG, HOOK_FLAG, ServeError, cli, serve};
 pub use tack_plugin_grants::{GrantError, Grants, GrantsFile};
@@ -29,6 +30,17 @@ pub mod telemetry {
     pub use tack_plugin_telemetry::{Id, Kind, OpenStep, Outcome, Sink, SinkError, Span, file};
     #[cfg(feature = "otlp")]
     pub use tack_plugin_telemetry::{axiom, otlp, otlp_with};
+}
+
+/// A plugin's long-running tasks: `.register(daemon().task(run))`.
+#[cfg(feature = "daemon")]
+pub mod daemon {
+    pub use tack_plugin_daemon::{Daemon, daemon};
+}
+
+/// What a plugin's tests run its handlers and tasks with.
+pub mod testing {
+    pub use tack_plugin::TestClock;
 }
 
 /// The sandbox each call runs in: `.register(sandbox())`.

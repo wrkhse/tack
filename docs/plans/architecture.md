@@ -190,9 +190,9 @@ hooks that only record, such as a history plugin's.
 
 A tool or hook runs for at most 60 s unless it declares more with
 `.limit_secs::<N>()`. Past 600 s the plugin does not build: the compiler
-names `call_limit_out_of_range`. The worker is killed at the limit; each
-native plugin and harness waits the limit and 15 s more, so the worker's own
-`worker_failed no reply within Ns` reaches the agent.
+names `call_limit_out_of_range`. At the limit the handler has a second to clean
+up, then its worker is killed; each native plugin and harness waits the limit
+and 15 s more, so the call's own `deadline_passed` reaches the agent.
 
 A failing handler of an event hook keeps the event and logs the failure; a
 failing handler of a tool hook denies the call.
@@ -275,6 +275,12 @@ let text = cx.fs().read_to_string(&path).await?;
 // HTTP to granted hosts, with granted secrets.
 let pr = cx.http().get(url).secret(GITHUB).send().await?;
 
+// How long a call has left; a task has no deadline.
+let left = cx.time_left();
+
+// Waits; an error once the run is cancelled, which ends a task's loop.
+cx.sleep(MINUTE).await?;
+
 // A child span of the call's trace. It ends when dropped, or with a result.
 let page = cx.span("poll").end(poll(&url).await)?;
 
@@ -286,6 +292,11 @@ A module's methods exist only with its Cargo feature, so a plugin without
 `store` cannot call `cx.store()`. Grants are checked on each use: a write from
 a tool that did not declare `FsWrite`, or one the user did not grant, returns
 a named deny, and the sandbox refuses it at the operating system.
+
+A call past its deadline has failed with `deadline_passed`, whatever it
+returns. `cx.cancelled()` returns at the deadline, or when a daemon stops its
+tasks, and the handler then has a moment to clean up. A test gives a handler
+`TestClock`'s `Cx`, so an hour of a task takes no time.
 
 ### Actions
 
@@ -735,6 +746,11 @@ which holds the grants, secrets and egress proxy, and starts the plugin's
 handlers as a sandboxed worker through the `Launcher`. A crash or upgrade of
 one plugin touches no other.
 
+Each task has a worker of its own. One that fails starts again after 1 s, then
+twice as long each time up to 5 minutes; the fifth failure within 10 minutes
+ends it, and the other tasks go on. A stopping daemon gives its tasks 5 s to
+finish.
+
 ```bash
 sourcefed daemon --service
 ```
@@ -1089,6 +1105,10 @@ through `Commands`, a seam owned by `sdk`, so none imports incur.
 
 ```rust
 impl Extension for Daemon {
+    fn name(&self) -> &'static str {
+        "daemon"
+    }
+
     fn commands(&self, cli: &mut Commands) {
         cli.add("daemon", "runs the daemon", run_daemon)
             .add("restart", "restarts once calls finish", restart);
@@ -1097,7 +1117,8 @@ impl Extension for Daemon {
 ```
 
 ```rust
-// A command; the handler takes typed arguments and returns a value or a Deny.
+// A command; the handler takes typed arguments and the Host that runs the
+// plugin's tasks, and returns a value or a Failure.
 cli.add("restart", "restarts once calls finish", restart);
 
 // A nested group: store export and store import.

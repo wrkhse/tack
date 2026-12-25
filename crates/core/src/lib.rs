@@ -63,6 +63,8 @@ pub enum Deny {
         /// Why, for the caller to correct the call.
         reason: String,
     },
+    /// The run was asked to stop, or its deadline passed.
+    Cancelled,
 }
 
 impl Deny {
@@ -107,6 +109,7 @@ impl Deny {
             Self::ExecDenied { .. } => "exec_denied",
             Self::ExecFailed { .. } => "exec_failed",
             Self::Invalid { .. } => "invalid_args",
+            Self::Cancelled => "cancelled",
         }
     }
 }
@@ -119,6 +122,7 @@ impl fmt::Display for Deny {
             Self::ExecDenied { program } => write!(f, "exec_denied {program}"),
             Self::ExecFailed { program, reason } => write!(f, "exec_failed {program}: {reason}"),
             Self::Invalid { reason } => write!(f, "invalid_args {reason}"),
+            Self::Cancelled => f.write_str("cancelled"),
         }
     }
 }

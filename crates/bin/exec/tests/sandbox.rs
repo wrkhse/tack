@@ -153,7 +153,8 @@ fn fs_outcome(target: &str, result: io::Result<()>) -> String {
             Deny::FsFailed { .. }
             | Deny::ExecDenied { .. }
             | Deny::ExecFailed { .. }
-            | Deny::Invalid { .. } => format!("error {error}"),
+            | Deny::Invalid { .. }
+            | Deny::Cancelled => format!("error {error}"),
         },
     }
 }

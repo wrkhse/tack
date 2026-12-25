@@ -14,7 +14,7 @@ tack_core = { path = "../../core" }
 tack_plugin_friction = { path = "../friction" }
 tack_plugin_macros = { path = "../macros" }
 tack_plugin_telemetry = { path = "../telemetry" }
-tokio = { workspace = true, features = ["fs", "process"] }
+tokio = { workspace = true, features = ["fs", "process", "sync"] }
 
 [dev-dependencies]
 futures-core = "0.3"

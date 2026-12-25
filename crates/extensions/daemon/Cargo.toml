@@ -1,0 +1,16 @@
+[package]
+name = "tack_plugin_daemon"
+description = "The daemon a plugin registers for its long-running tasks: the `daemon` command, which restarts a task that fails."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tack_core = { path = "../../core" }
+tack_plugin = { path = "../../sdk/sdk" }
+tokio = { workspace = true, features = ["rt", "signal"] }
+
+[lints]
+workspace = true

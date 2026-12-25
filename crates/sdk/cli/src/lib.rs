@@ -11,6 +11,7 @@ mod manifest;
 mod origin;
 mod skills;
 mod spans;
+mod tasks;
 mod telemetry;
 #[cfg(test)]
 mod testing;
@@ -23,7 +24,7 @@ use std::sync::Arc;
 
 use incur::Cli;
 use incur::mcp::{Discovery, Mcp};
-use tack_plugin::{BuildError, Built, Plugin, Tool};
+use tack_plugin::{BuildError, Built, Isolation, Plugin, Refused, Tool};
 use tack_plugin_friction::FrictionLog;
 use tack_plugin_grants::{GrantError, GrantsFile};
 use tack_plugin_telemetry::{SpanLog, state_dir};
@@ -47,10 +48,10 @@ pub const CHECK_FLAG: &str = "--tack-check";
 /// Each tool whose needs the grants in `file` meet is a command. A call
 /// checks its arguments here, then runs in a worker the plugin's isolation
 /// confines to the grants. `friction_log` is a tool of every plugin, and runs
-/// here. `--mcp` serves the same tools over stdio MCP,
-/// each listed by its command name with its full schema; `grant` is not
-/// served there, so an agent cannot widen its own grants, nor are `logs`,
-/// `telemetry`, `friction`, `skills` and `install`.
+/// here. `--mcp` serves the same tools over stdio MCP, each listed by its
+/// command name with its full schema; `grant` is not served there, so an agent
+/// cannot widen its own grants, nor are `logs`, `telemetry`, `friction`,
+/// `skills`, `install` and the commands of extensions.
 ///
 /// # Errors
 ///
@@ -73,8 +74,11 @@ pub fn cli(plugin: Plugin, file: &GrantsFile, spans: SpanLog) -> Result<Cli, Ser
         hooks,
         sinks,
         rules,
+        commands,
+        tasks,
         isolation,
     } = plugin.build()?;
+    let isolation: Arc<dyn Isolation> = isolation.into();
     let grants = file.load()?;
     let manifest = Arc::new(Manifest {
         name,
@@ -92,33 +96,20 @@ pub fn cli(plugin: Plugin, file: &GrantsFile, spans: SpanLog) -> Result<Cli, Ser
     let recorder = Recorder::new(name, outlet.clone(), friction);
     let friction_log = friction::tool(FrictionLog::beside(&spans), recorder.clone(), name, version);
     let refused = recorder.refused();
+    let host = tasks::host(name, &tasks, file.clone(), Arc::clone(&isolation));
     let forward = worker::Front::forward(isolation, &grants, &tools, recorder);
 
-    // Over MCP incur refuses arguments before a command's middleware, which
-    // reports those from the command line.
-    let (names, refused_mcp) = (
-        tools
-            .iter()
-            .map(Tool::name)
-            .chain([FRICTION_LOG])
-            .collect::<Vec<_>>(),
-        Arc::clone(&refused),
-    );
-    cli = cli.mcp(
-        Mcp::new()
-            .discovery(Discovery::Direct)
-            .on_invalid_input(move |tool, meta| {
-                if let Some(name) = names.iter().find(|name| **name == tool) {
-                    refused_mcp(name, meta);
-                }
-            }),
-    );
+    cli = cli.mcp(mcp(&tools, Arc::clone(&refused)));
 
     for (tool, info) in tools.into_iter().zip(&manifest.tools) {
         if info.granted {
             let command = tool.command_name();
             cli = cli.command(command, tool.into_command(forward.clone(), refused.clone()));
         }
+    }
+
+    for command in commands {
+        cli = cli.command(command.name(), command.into_command(host.clone()));
     }
 
     Ok(cli
@@ -129,6 +120,20 @@ pub fn cli(plugin: Plugin, file: &GrantsFile, spans: SpanLog) -> Result<Cli, Ser
         .command("telemetry", telemetry::command(outlet))
         .group(skills::group(Arc::clone(&manifest)))
         .command("install", install::command(manifest)))
+}
+
+/// How the granted commands are served over MCP. There incur refuses arguments
+/// before a command's middleware, which reports those from the command line.
+fn mcp(tools: &[Tool], refused: Refused) -> Mcp {
+    let names: Vec<_> = tools.iter().map(Tool::name).chain([FRICTION_LOG]).collect();
+
+    Mcp::new()
+        .discovery(Discovery::Direct)
+        .on_invalid_input(move |tool, meta| {
+            if let Some(name) = names.iter().find(|name| **name == tool) {
+                refused(name, meta);
+            }
+        })
 }
 
 /// The running plugin binary's absolute path, as skills and native plugins
@@ -200,13 +205,24 @@ impl Internal {
     fn run(self, plugin: Plugin) -> Result<(), ServeError> {
         match self {
             Self::Worker => {
-                let Built { tools, hooks, .. } = plugin.build()?;
-                worker::serve(&tools, &hooks, io::stdin().lock(), io::stdout().lock()).map_err(
-                    |error| ServeError::Failed {
+                let Built {
+                    tools,
+                    hooks,
+                    tasks,
+                    ..
+                } = plugin.build()?;
+                // A lock cannot move between threads, so the one that waits for
+                // the input's end takes its own.
+                let ended = || {
+                    let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
+                };
+                let (input, output) = (io::stdin().lock(), io::stdout().lock());
+                worker::serve(&tools, &hooks, &tasks, input, ended, output).map_err(|error| {
+                    ServeError::Failed {
                         code: "worker_failed",
                         reason: error.to_string(),
-                    },
-                )
+                    }
+                })
             }
             Self::Hook => {
                 let mut args = std::env::args_os().skip(2);

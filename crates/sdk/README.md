@@ -13,7 +13,8 @@ The Rust SDK a tack plugin is written with. A plugin imports it through the
 | `macros/`    | `tack_plugin_macros`    | `#[handler]`: a handler's doc comment becomes its tool's description                               |
 
 `Need`, `Deny` and `Content` live in `crates/core` (`tack_core`). The sandbox a
-plugin registers lives in `crates/extensions/sandbox`.
+plugin registers lives in `crates/extensions/sandbox`, and the daemon in
+`crates/extensions/daemon`.
 
 ```mermaid
 flowchart LR
@@ -93,8 +94,17 @@ fn main() -> Result<(), tack::ServeError> {
   writes one reply line, `{"ok":{"text":…}}` or
   `{"err":{"code":…,"message":…}}`, with `"steps":[…]` beside it for what
   `cx.span` timed. Each line is at most 16 MiB, at most four
-  workers run at once, and a call settles on the reply, on the worker exiting
-  without one (`worker_failed`), or after 60 seconds, which kills the worker.
+  workers run at once, and a call settles on the reply or on the worker exiting
+  without one (`worker_failed`).
+- A call may take 60 seconds, or its tool's or hook's own limit, which the
+  request carries as `limit_ms`. `cx.time_left()` says how long is left. At the
+  limit `cx.cancelled()` returns and the call has failed with
+  `deadline_passed`, whatever it returns; its handler has a second to clean up
+  before its worker is killed.
+- An extension adds commands to the CLI through `Commands`, for the user alone:
+  they are not served over `--mcp`. One whose name is taken fails `build` with
+  `BuildError::DuplicateCommand`, which names both owners.
+- `TestClock` gives a test a `Cx` whose time passes only when the test says so.
 - A worker that cannot start is named: `tack_exec_missing` when `tack-exec`
   is neither beside the binary nor on `PATH`, `sandbox_policy` when a granted
   folder is refused, `worker_spawn` when the process cannot start.
