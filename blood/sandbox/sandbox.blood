@@ -1,10 +1,10 @@
-/// Locks this process, for good, to the folders and programs a user granted. The kernel enforces it:
+/// Locks this process, for good, to the folders and programs it is given, before it becomes a program
+/// that no language rule can hold, such as git. The kernel enforces it:
 /// Seatbelt on macOS, Landlock and seccomp on Linux. Nothing else is reachable, and no network at all.
-namespace tack
+namespace sandbox
 
-/// The kernel calls that lock a process and check who owns its grants. A plugin's `main` provides this, and only the SDK uses it.
+/// The kernel calls that lock a process.
 pub extern service Sandbox {
-    fn fstat(fd: i32, mut st: std.sys.CStat) -> i32 = "fstat"
     @target(os: "macos")
     fn init(profile: std.ffi.CStr, flags: u64, errors: Option<std.ffi.MutPtr<u8>>) -> i32 = "sandbox_init"
     @target(os: "linux")

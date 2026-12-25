@@ -13,9 +13,6 @@ pub struct Tool {
     pub schema: str
 }
 
-@derive(std.Json)
-pub struct Catalog { pub name: str, pub tools: Vec<Tool> }
-
 @derive(Copy)
 pub struct ToolAttrs { pub access: Access = Access.Write }
 

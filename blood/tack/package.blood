@@ -1,6 +1,5 @@
 Package {
     name: "tack"
-    version: "0.1.0"
-    deps: [Dep { name: "jsonrpc", source: .Blood }, Dep { name: "toml", source: .Blood }]
-    ffi: Ffi { symbols: ["sandbox_init", "syscall", "prctl", "open", "memcpy", "fstat"] }
+    version: "0.2.0"
+    caps: []
 }

@@ -1,0 +1,125 @@
+/// A workspace on another machine: the same two calls as frames over a byte stream that something
+/// else secures, such as `ssh host plugin --reach folder` or `docker exec -i`.
+namespace tackhost
+
+const MAX_FRAME: u64 = 16777216
+const PATIENCE: u64 = 10000000000
+
+/// A frame is this line, then `len` raw bytes.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct Head { op: str = "", path: str = "", max: u64 = 0, len: u64 = 0, code: str = "" }
+
+pub struct Link { priv command: str, priv child: Option<std.sys.IoChild>, priv inbox: std.bytes.Bytes }
+
+fn dial(command: str) -> Link { Link { command: command.clone(), child: .None, inbox: std.bytes.Bytes.new() } }
+
+fn Link.close(move l: Link) needs { std.sys.Process } {
+    if move l.child is .Some(c) { std.sys.IoChild.abort(move c) }
+}
+
+@derive(Copy)
+struct Lost {}
+
+/// Sends one frame and reads its answer; the far end's own refusals pass through.
+fn talk(mut c: std.sys.IoChild, mut inbox: std.bytes.Bytes, head: Head, body: [u8]) -> std.bytes.Bytes
+    fails { tack.Refused, Lost } {
+    try {
+        c.write_all("${std.json.encode(head)}\n")?
+        c.write_all(body)?
+        let end = std.bytes.find_byte(inbox, 0, inbox.len(), 10)
+        while end >= inbox.len() {
+            if inbox.len() > MAX_FRAME || c.read_stdout_within(mut inbox, PATIENCE)? == 0 { fail Lost {} }
+            end = std.bytes.find_byte(inbox, 0, inbox.len(), 10)
+        }
+        let answer = std.json.decode<Head>(inbox.to_str_range(0, end)?)?
+        inbox.consume(end + 1)
+        if answer.len > MAX_FRAME { fail Lost {} }
+        while inbox.len() < answer.len {
+            if c.read_stdout_within(mut inbox, PATIENCE)? == 0 { fail Lost {} }
+        }
+        let got = std.bytes.Bytes.new()
+        got.push_bytes(inbox.view_range(0, answer.len))
+        inbox.consume(answer.len)
+        if !answer.code.is_empty() { fail tack.refuse(answer.code, head.path) }
+        got
+    } catch {
+        std.sys.IoError { .. } => fail Lost {}
+        std.json.Bad { .. } => fail Lost {}
+        std.Malformed { .. } => fail Lost {}
+        _ => ?
+    }
+}
+
+/// One call to the far end. A dead link is dialled again on the next call, never in the middle of one.
+fn exchange(mut l: Link, head: Head, body: [u8]) -> std.bytes.Bytes needs { std.sys.Process } fails { tack.Refused } {
+    let gone = tack.refuse("unreachable", "the workspace's machine did not answer")
+    let c = match l.child.take() {
+        .Some(c) => c,
+        .None => {
+            let cmd = std.sys.Command {
+                program: "/bin/sh", args: ["-c", l.command.clone()], cwd: "", env: .None,
+                stdout: .Capture, stderr: .Null, timeout_ns: 0
+            }
+            try { std.sys.spawn_io(cmd, .{ stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true })? }
+                catch { std.sys.IoError { .. } => fail gone }
+        },
+    }
+    let got: Result<std.bytes.Bytes, tack.Refused> = try { .Ok(talk(mut c, mut l.inbox, head, body)?) } catch {
+        Lost { .. } => {
+            std.sys.IoChild.abort(move c)
+            l.inbox = std.bytes.Bytes.new()
+            fail gone
+        }
+        tack.Refused { code, message } => .Err(tack.Refused { code, message })
+    }
+    if std.mem.replace(mut l.child, .Some(move c)) is .Some(old) { std.sys.IoChild.abort(move old) }
+    match got { .Ok(bytes) => bytes, .Err(r) => fail r }
+}
+
+fn Link.read(mut l: Link, path: str, max: u64) -> std.bytes.Bytes needs { std.sys.Process } fails { tack.Refused } {
+    exchange(mut l, Head { op: "read", path: path.clone(), max }, "")?
+}
+
+fn Link.write(mut l: Link, path: str, content: [u8]) needs { std.sys.Process } fails { tack.Refused } {
+    let _ = exchange(mut l, Head { op: "write", path: path.clone(), len: content.len() }, content)?
+}
+
+fn serve_frame(root: std.os.BorrowedDirFd, head: Head, body: [u8]) -> std.bytes.Bytes needs { std.os.Libc } fails { tack.Refused } {
+    if head.op == "read" { return read_local(root, head.path, head.max)? }
+    if head.op != "write" { fail tack.refuse("invalid_args", head.op) }
+    write_local(root, head.path, body)?
+    std.bytes.Bytes.new()
+}
+
+/// The far end: serves one folder to whoever holds our standard streams, until they close.
+fn reach(folder: str) -> u8 needs { std.os.Libc, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let root = try { std.os.DirFd.open_dir(folder)? } catch { std.os.Errno { .. } => { return 1 } }
+    defer std.os.DirFd.close_quiet(move root)
+    let inbox = std.bytes.Bytes.new()
+    loop {
+        let end = std.bytes.find_byte(inbox, 0, inbox.len(), 10)
+        while end >= inbox.len() {
+            if inbox.len() > MAX_FRAME { return 2 }
+            if std.sys.Stdio.read_in_max(mut inbox, MAX_FRAME)? == 0 { return if inbox.is_empty() { 0 } else { 2 } }
+            end = std.bytes.find_byte(inbox, 0, inbox.len(), 10)
+        }
+        let head = try { std.json.decode<Head>(inbox.to_str_range(0, end)?)? } catch {
+            std.json.Bad { .. } => { return 2 }
+            _ => ?
+        }
+        inbox.consume(end + 1)
+        if head.len > MAX_FRAME { return 2 }
+        while inbox.len() < head.len {
+            if std.sys.Stdio.read_in_max(mut inbox, MAX_FRAME)? == 0 { return 2 }
+        }
+        let answer = Head {}
+        let out = try { serve_frame(root.borrow_dir(), head, inbox.view_range(0, head.len))? } catch {
+            tack.Refused { code, .. } => { answer.code = code; std.bytes.Bytes.new() }
+        }
+        inbox.consume(head.len)
+        answer.len = out.len()
+        std.sys.Stdio.write_out("${std.json.encode(answer)}\n")?
+        std.sys.Stdio.write_out(out)?
+    }
+}

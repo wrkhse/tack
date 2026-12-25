@@ -2,6 +2,6 @@ Package {
     name: "confine"
     version: "0.1.0"
     entry: "confine.main"
-    deps: [Dep { name: "tack", allow_ffi: true }]
+    deps: [Dep { name: "sandbox", allow_ffi: true }]
     ffi: Ffi { symbols: ["execv"] }
 }

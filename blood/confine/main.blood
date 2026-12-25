@@ -8,7 +8,7 @@ extern service Loader {
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
-struct Policy { grants: tack.Grants, network: str, executable: str }
+struct Policy { grants: sandbox.Grants, network: str, executable: str }
 
 fn refuse(why: str) -> u8 needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("tack-exec: $why")
@@ -23,17 +23,17 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
         if policy.network != "blocked" { return refuse("unknown network") }
         if policy.executable != args[1] { return refuse("target program is not the policy's executable") }
         policy.grants.exec.push(args[1].clone())
-        provide { Loader, tack.Sandbox, std.mem.Arena } {
+        provide { Loader, sandbox.Sandbox, std.mem.Arena } {
             let argv: Vec<u64> = []
             for i in 1..args.len() { argv.push(std.ffi.CStr.from_str(args[i])?.as_ptr()) }
             argv.push(0)
             let program = std.ffi.CStr.from_str(args[1])?
-            tack.seal(policy.grants)?
+            sandbox.seal(policy.grants)?
             Loader.execv(program, argv)
         }
         refuse("cannot start the program")
     } catch {
-        tack.Unsealed { why } => refuse(why)
+        sandbox.Unsealed { why } => refuse(why)
         std.json.Bad { .. } => refuse("bad policy")
         std.Malformed { .. } => refuse("bad argument")
     }

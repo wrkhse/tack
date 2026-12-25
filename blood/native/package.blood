@@ -1,0 +1,7 @@
+Package {
+    name: "filesnative"
+    version: "0.2.0"
+    entry: "filesnative.main"
+    deps: [Dep { name: "tack" }, Dep { name: "files", caps: [] }, Dep { name: "tackhost", allow_ffi: true }]
+    ffi: Ffi {}
+}

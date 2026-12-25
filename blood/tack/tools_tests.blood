@@ -20,10 +20,7 @@ test "the enum is the catalog" {
 }
 
 fn accepts(call: str) -> bool {
-    try { parse<Sample>(Ask { call: call.clone() })?; true } catch {
-        std.json.Bad { .. } => false
-        cli.Usage { .. } => false
-    }
+    try { std.json.decode<Sample>(call)?; true } catch { std.json.Bad { .. } => false }
 }
 
 test "decoding agrees with the published schema" {

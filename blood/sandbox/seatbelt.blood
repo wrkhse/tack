@@ -1,4 +1,4 @@
-namespace tack
+namespace sandbox
 
 /// A path as a Seatbelt string. Control characters have no safe spelling there.
 fn quoted(path: str) -> str fails { Unsealed } {

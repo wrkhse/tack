@@ -1,0 +1,49 @@
+/// A workspace on this machine: a folder held open, and every path opened beneath that handle.
+namespace tackhost
+
+const MAX_PATH: u64 = 4096
+const REGULAR: u16 = 0o100000
+
+/// Opens one part at a time and never through a symlink, so no `..`, link or rename race leads outside.
+fn open_under(dir: std.os.BorrowedDirFd, parts: Vec<str>, at: u64, flags: i32) -> std.os.Fd
+    needs { std.os.Libc } fails { std.os.Errno } {
+    let safe = flags | std.os.o_nofollow() | std.os.O_CLOEXEC | std.os.O_NONBLOCK
+    if at + 1 == parts.len() { return dir.open_at_bytes(parts[at], safe, 0o644)? }
+    let next = dir.open_dir_at_nofollow(parts[at])?
+    defer std.os.DirFd.close_quiet(move next)
+    open_under(next.borrow_dir(), parts, at + 1, flags)?
+}
+
+fn open_in(root: std.os.BorrowedDirFd, path: str, flags: i32) -> std.os.Fd needs { std.os.Libc } fails { tack.Refused } {
+    if path.is_empty() || path.len() > MAX_PATH || path.contains("\0") { fail tack.refuse("invalid_args", "bad path") }
+    let parts = std.text.split(path, "/")
+    for p in parts { if p.is_empty() || p == "." || p == ".." { fail tack.refuse("fs_denied", path) } }
+    try { open_under(root, parts, 0, flags)? } catch {
+        std.os.Errno { code } => {
+            let denied = code == std.os.ELOOP || code == std.os.EACCES || code == std.os.EPERM || code == std.os.ENOTDIR
+            fail tack.refuse(if denied { "fs_denied" } else { "fs_failed" }, path)
+        }
+    }
+}
+
+fn read_local(root: std.os.BorrowedDirFd, path: str, max: u64) -> std.bytes.Bytes needs { std.os.Libc } fails { tack.Refused } {
+    let fd = open_in(root, path, std.os.O_RDONLY)?
+    defer std.os.close(move fd) ?? {}
+    try {
+        if std.sys.stat_mode(fd.fstat()?) & 0o170000 != REGULAR { fail tack.refuse("fs_failed", path) }
+        let bytes = std.bytes.Bytes.new()
+        while bytes.len() <= max {
+            if bytes.read_from_fd_upto(fd, max + 1 - bytes.len())? == 0 { return bytes }
+        }
+        fail tack.refuse("fs_failed", path)
+    } catch {
+        std.os.Errno { .. } => fail tack.refuse("fs_failed", path)
+        _ => ?
+    }
+}
+
+fn write_local(root: std.os.BorrowedDirFd, path: str, content: [u8]) needs { std.os.Libc } fails { tack.Refused } {
+    let fd = open_in(root, path, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_TRUNC)?
+    defer std.os.close(move fd) ?? {}
+    try { std.os.write_all(fd, content)? } catch { std.os.Errno { .. } => fail tack.refuse("fs_failed", path) }
+}

@@ -1,0 +1,211 @@
+/// The trusted half of a plugin program: the command line, the MCP server, and the only code that
+/// can reach the machine. The plugin's own logic runs inside it as plain calls.
+namespace tackhost
+
+@derive(Copy)
+enum Phase { New, Pending, Ready }
+
+/// What one line of MCP asks of us: a reply we already have, or a tool to run.
+enum Step { Reply(str), Run { id: jsonrpc.Id, tool: tack.Tool, input: str } }
+
+fn error(code: i32, message: str) -> jsonrpc.Outcome {
+    .Error(jsonrpc.RpcError { code, message: message.clone() })
+}
+
+fn text(body: str) -> jsonrpc.Outcome {
+    .Result("{\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(std.json.encode(body))}}]}")
+}
+
+fn failed(r: tack.Refused) -> jsonrpc.Outcome {
+    .Result("{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(r.message)}}],\"_meta\":{\"error\":{\"code\":${std.json.encode(r.code)}}}}")
+}
+
+fn listing(tools: Vec<tack.Tool>) -> str {
+    let rows: Vec<str> = []
+    for t in tools {
+        let read = t.access is .Read
+        rows.push("{\"name\":${std.json.encode(t.name)},\"description\":${std.json.encode(t.description)},\"annotations\":{\"readOnlyHint\":$read},\"inputSchema\":${t.schema}}")
+    }
+    "{\"tools\":[${std.text.join(rows, ",")}]}"
+}
+
+fn respond(id: jsonrpc.Id, answer: jsonrpc.Outcome) -> str {
+    jsonrpc.encode_response(jsonrpc.Response { id: id.clone(), outcome: answer.clone() })
+        ?? r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"encoding failed"}}"#
+}
+
+fn call(tools: Vec<tack.Tool>, id: jsonrpc.Id, params: str) -> Step fails { std.json.Bad, std.Malformed } {
+    let cur = std.json.Cursor.new(params)
+    let name: Option<str> = .None
+    let args: Option<str> = .None
+    while cur.next_field()? is .Some(f) {
+        if f.key_eq("name") {
+            if name is .Some(_) { return .Reply(respond(id, error(-32602, "duplicate name"))) }
+            name = .Some(f.value.as_str()?)
+        } else if f.key_eq("arguments") {
+            if args is .Some(_) { return .Reply(respond(id, error(-32602, "duplicate arguments"))) }
+            args = .Some(std.text.from_utf8_slice(f.value.raw()?)?)
+        }
+    }
+    let .Some(wanted) = name else { return .Reply(respond(id, error(-32602, "missing name"))) }
+    let .Some(input) = args else { return .Reply(respond(id, error(-32602, "missing arguments"))) }
+    for t in tools {
+        if wanted == t.name { return .Run { id: id.clone(), tool: t.clone(), input: "{${std.json.encode(wanted)}:$input}" } }
+    }
+    .Reply(respond(id, error(-32602, "unknown tool")))
+}
+
+fn handle(name: str, tools: Vec<tack.Tool>, mut phase: Phase, req: jsonrpc.Request) -> Step {
+    let id = req.id
+    if req.method == "ping" { return .Reply(respond(id, .Result("{}"))) }
+    if req.method == "initialize" && phase is .New {
+        let .Some(params) = req.params else { return .Reply(respond(id, error(-32602, "missing params"))) }
+        let version = try { std.json.Cursor.new(params).field("protocolVersion")?.as_str()? }
+            catch { std.json.Bad { .. } => { return .Reply(respond(id, error(-32602, "missing protocol version"))) } }
+        if version.is_empty() { return .Reply(respond(id, error(-32602, "empty version"))) }
+        phase = .Pending
+        return .Reply(respond(id, .Result("{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":${std.json.encode(name)},\"version\":\"0.2.0\"}}")))
+    }
+    if !(phase is .Ready) { return .Reply(respond(id, error(-32002, "not initialized"))) }
+    if req.method == "tools/list" { return .Reply(respond(id, .Result(listing(tools)))) }
+    if req.method == "tools/call" {
+        let .Some(p) = req.params else { return .Reply(respond(id, error(-32602, "missing params"))) }
+        return call(tools, id, p) ?? .Reply(respond(id, error(-32602, "invalid params")))
+    }
+    .Reply(respond(id, error(-32601, "method not found")))
+}
+
+fn dispatch(name: str, tools: Vec<tack.Tool>, mut phase: Phase, line: str) -> Step {
+    let message = try { jsonrpc.parse_message(line)? } catch {
+        e => {
+            let code: i32 = if e.code == -32700 { -32700 } else { -32600 }
+            return .Reply(respond(.Null, error(code, "invalid JSON-RPC message")))
+        }
+    }
+    match message {
+        .Request(req) => handle(name, tools, mut phase, req),
+        .Notification(n) => {
+            if phase is .Pending && n.method == "notifications/initialized" { phase = .Ready }
+            .Reply("")
+        }
+        .Response(_) => .Reply(""),
+    }
+}
+
+fn print(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(text)?
+    if !text.ends_with("\n") { std.sys.Stdio.write_out("\n")? }
+}
+
+/// What the plugin reaches, as the daemon and the user read it.
+@derive(std.Json)
+struct Declared { name: str, reaches: Vec<str>, tools: Vec<tack.Tool> }
+
+/// One question for the plugin's logic: a JSON call or a command line.
+struct Ask { call: str = "", argv: Vec<str> = [] }
+
+enum Answer { Text(str), Refused(tack.Refused), Usage { text: str, code: u8 } }
+
+/// What the program does next: stop, or run one tool with this authority.
+enum Next { Done(u8), Run { id: Option<jsonrpc.Id>, seat: Seat, ask: Ask } }
+
+pub struct Session {
+    priv name: str
+    priv tools: Vec<tack.Tool>
+    pub at: Place
+    priv mcp: bool
+    priv argv: Vec<str>
+    priv phase: Phase
+    priv inbox: std.bytes.Bytes
+    priv done: Option<u8>
+}
+
+fn open(name: str, tools: Vec<tack.Tool>, argv: Vec<str>) -> Session needs { std.os.Libc, std.sys.Env } fails { tack.Refused } {
+    Session {
+        name: name.clone(), tools: tools.clone(), at: place(std.sys.Env.var("TACK_WORKSPACE") ?? ".")?,
+        mcp: argv.len() == 1 && argv[0] == "--mcp", argv: argv.clone(), phase: .New, inbox: std.bytes.Bytes.new(), done: .None
+    }
+}
+
+fn next(mut s: Session) -> Next needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    if s.done is .Some(code) { return .Done(code) }
+    if !s.mcp {
+        let seat = Seat { plugin: s.name.clone(), tool: "", access: .Read }
+        for t in s.tools {
+            if !s.argv.is_empty() && t.name.replace("_", "-") == s.argv[0] { seat = Seat { plugin: s.name.clone(), tool: t.name.clone(), access: t.access } }
+        }
+        return .Run { id: .None, seat: move seat, ask: Ask { argv: s.argv.clone() } }
+    }
+    let from: u64 = 0
+    loop {
+        let end = std.bytes.find_byte(s.inbox, from, s.inbox.len(), 10)
+        if end >= s.inbox.len() {
+            from = s.inbox.len()
+            if from >= MAX_FRAME { return .Done(2) }
+            if std.sys.Stdio.read_in_max(mut s.inbox, MAX_FRAME - from)? == 0 { return .Done(if s.inbox.len() == 0 { 0 } else { 2 }) }
+            continue
+        }
+        let line = s.inbox.to_str_range(0, end)?
+        s.inbox.consume(end + 1)
+        from = 0
+        match dispatch(s.name, s.tools, mut s.phase, line) {
+            .Reply(ready) => { if !ready.is_empty() { print(ready)? } },
+            .Run { id, tool, input } => {
+                return .Run { id: .Some(id), seat: Seat { plugin: s.name.clone(), tool: tool.name.clone(), access: tool.access }, ask: Ask { call: input } }
+            },
+        }
+    }
+}
+
+fn finish(mut s: Session, id: Option<jsonrpc.Id>, answer: Answer) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if id is .Some(to) {
+        let outcome = match answer {
+            .Text(body) => text(body),
+            .Refused(r) => failed(r),
+            .Usage { text: usage, .. } => failed(tack.refuse("invalid_args", usage)),
+        }
+        return print(respond(to, outcome))?
+    }
+    s.done = .Some(match answer {
+        .Text(body) => { print(body)?; 0 },
+        .Usage { text: usage, code: 0 } => { print(usage)?; 0 },
+        .Usage { text: usage, code } => { std.sys.Stdio.eprintln(usage); code },
+        .Refused(r) => { std.sys.Stdio.eprintln("Error: ${r.message}"); 1 },
+    })
+}
+
+fn parse<T: std.Json + cli.Command>(ask: Ask) -> T fails { std.json.Bad, cli.Usage } {
+    if ask.argv.is_empty() && !ask.call.is_empty() { std.json.decode<T>(ask.call)? } else { cli.parse<T>(ask.argv)? }
+}
+
+/// The whole program. `body` is the plugin's logic; it is handed the place and the call's authority
+/// so the root can provide exactly that, and nothing else, around it.
+@inline
+pub fn plugin<T: tack.Tools + std.Json + cli.Command>(name: str, body: (T, Place, Seat) -> Result<str, tack.Refused>) -> u8
+    needs { std.os.Libc, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let argv = std.os.args()
+    let tools = tack.Tools.tools<T>()
+    if argv.len() == 2 && argv[0] == "--reach" { return reach(argv[1])? }
+    if argv.len() == 1 && argv[0] == "--declare" {
+        print(std.json.encode(Declared { name: name.clone(), reaches: ["workspace"], tools: move tools }))?
+        return 0
+    }
+    let s = try { open(name, tools, argv)? } catch {
+        tack.Refused { message, .. } => { std.sys.Stdio.eprintln("Error: $message"); return 1 }
+    }
+    defer s.at.close()
+    loop {
+        match next(mut s)? {
+            .Done(code) => { return code },
+            .Run { id, seat, ask } => {
+                let answer: Answer = try {
+                    match body(parse<T>(ask)?, s.at, seat) { .Ok(out) => .Text(out), .Err(r) => .Refused(r) }
+                } catch {
+                    std.json.Bad { .. } => .Refused(tack.refuse("invalid_args", "arguments do not match the tool"))
+                    cli.Usage { message, code, .. } => .Usage { text: message, code }
+                }
+                finish(mut s, id, answer)?
+            },
+        }
+    }
+}

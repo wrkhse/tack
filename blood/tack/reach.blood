@@ -1,0 +1,18 @@
+/// Everything a plugin's logic can reach. A body is compiled with no capabilities at all, so these
+/// services are its whole world; where each one lives is the host's business.
+namespace tack
+
+@derive(std.Json)
+pub struct Refused { pub code: str, pub message: str }
+
+pub fn refuse(code: str, detail: str) -> Refused {
+    Refused { code: code.clone(), message: "$code $detail" }
+}
+
+/// One folder of files, on this machine or another. Paths are relative to it and never leave it.
+pub service Workspace {
+    /// The whole file, refused when it is longer than `max` bytes.
+    fn read(path: str, max: u64) -> std.bytes.Bytes fails { Refused }
+    /// Replaces the file, creating it when missing.
+    fn write(path: str, content: [u8]) fails { Refused }
+}
