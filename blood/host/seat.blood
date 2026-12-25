@@ -49,8 +49,13 @@ fn place(links: view std.sync.Shared<std.sync.Mutex<Links>>, spec: str) -> Place
     }
 }
 
+/// The agent's tool call behind ours, in the agent's own ids. The caller says so: it explains a log
+/// line and grants nothing.
+@derive(std.Json)
+struct By { harness: str, session: str, id: str }
+
 /// One tool call's authority: the place, narrowed to what the tool declared.
-struct Seat { plugin: str, place: str, tool: str, access: tack.Access }
+struct Seat { plugin: str, place: str, tool: str, access: tack.Access, by: Option<By> }
 
 /// Every reach is written down, refused or not, before the plugin sees the result. When it cannot be
 /// written down the call fails, though a write has already landed.
@@ -59,14 +64,14 @@ service Audit {
 }
 
 @derive(std.Json)
-struct Entry { at: i64, plugin: str, workspace: str, tool: str, op: str, path: str, bytes: u64, refused: str }
+struct Entry { at: i64, plugin: str, workspace: str, tool: str, op: str, path: str, bytes: u64, refused: str, by: Option<By> }
 
 /// One JSON line per reach, appended to `file`.
 layer Journal(move file: str): Audit needs { std.sys.Clock, std.sys.Fs } {
     fn note(seat: Seat, op: str, path: str, size: u64, refused: str) fails { tack.Refused } {
         let line = std.json.encode(Entry {
             at: std.sys.Clock.wall().ns / 1000000, plugin: seat.plugin.clone(), workspace: seat.place.clone(), tool: seat.tool.clone(),
-            op: op.clone(), path: path.clone(), bytes: size, refused: refused.clone()
+            op: op.clone(), path: path.clone(), bytes: size, refused: refused.clone(), by: seat.by.clone()
         })
         try {
             let fd = std.sys.Fs.open(file, .Append)?

@@ -47,11 +47,12 @@ symlink. A remote one carries the same calls over a command's streams, such as `
 authentication. Every reach is written to the audit log before the plugin sees the result, and a call fails if it
 cannot be.
 
-**Limits of this.** A plugin that loops forever or crashes takes its server with it. A malicious author is not
-contained: today they build the whole program. Moving plugins to Wasm under Tack's host is meant to fix both.
-Until then, run only plugins from authors you trust.
+**Agents.** `tack install AGENT PLUGIN` writes one file and prints what the plugin reaches; `--remove` deletes it.
+Claude Code starts `tack mcp PLUGIN`. OpenCode gets a small script that calls the daemon's socket directly, so it
+needs no process per session. Each reach in the audit log carries the agent's own session and call ids. The caller
+supplies those ids: they explain a log line and grant nothing. A file Tack did not write is never replaced or removed.
 
-**Wasm host (not built yet).** The pattern follows Isocast, a Rust app from the organisation behind Blood, which runs its
+**Wasm host.** The pattern follows Isocast, a Rust app from the organisation behind Blood, which runs its
 plugin audio filters in Wasmtime: no WASI, a 64 MB memory cap and a work limit per call. Compiled plugins stay in memory
 and are never written to disk, so nobody can swap the native code. Tack also uses a fresh instance for each call. The
 cost is compiling each plugin once per daemon start (160 ms in the trial). Blood itself recommends no Wasm runtime.
@@ -78,29 +79,30 @@ end
 
 ## Evidence
 
-| Claim                                                                                                       | Result                                                                                                                                                                                                      |
-| ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tools behave like today's plugin                                                                            | Passes the comparison, symlink, traversal, denial and timeout checks                                                                                                                                        |
-| One read over MCP, including start-up                                                                       | 12.7 ms                                                                                                                                                                                                     |
-| Rules per hook                                                                                              | 0.1 ms with 2 rules, 1.7 ms with 64                                                                                                                                                                         |
-| Sourcefed's recorded GitHub issue polls                                                                     | All 5 cases match: same requests, events and cursors                                                                                                                                                        |
-| Real GitHub, no token                                                                                       | 305 issues on the first poll, no repeats on the second                                                                                                                                                      |
-| Hostile sources                                                                                             | Other hosts, plain http, files, header tricks and endless loops all refused                                                                                                                                 |
-| Native sandbox, reads only                                                                                  | Outside files refused on macOS and Linux arm64; `..` and symlink escapes refused on Linux                                                                                                                   |
-| Blood's own HTTPS                                                                                           | Reached GitHub, npm, Atlassian and Slack; refused expired, wrong-host and unknown-issuer certificates                                                                                                       |
-| Declared workspaces: local, remote process, 16 escape attempts, 3,000 reads during a folder swap            | No leaks on macOS arm64, Linux arm64, and Linux x86_64 on 5.15, 6.1 and 6.6                                                                                                                                 |
-| A plugin that asks for, uses or provides the real file system                                               | Does not compile (`native/boundary.py`)                                                                                                                                                                     |
-| Wasm trial with WAMR 2.4.6, macOS and Linux arm64                                                           | Host and runtime 283 KB on macOS, 398 KB static on Linux; one read in a fresh instance 0.07 ms and 0.04 ms; file checks pass, no leaks in 3,000 swaps                                                       |
-| Hostile Wasm modules                                                                                        | Asking for `system`: refused at load. Crash: host survives. Endless loop: stopped after about 4 s by an instruction limit. Memory: stopped at the 64 MB cap                                                 |
-| Wasm trial with Wasmtime 48.0.12 (long-term support), same test code; macOS arm64 and emulated Linux x86_64 | Host 4.2 MB and 6.4 MB with its compiler, 0.8 MB and 1.0 MB without; one read in a fresh instance about 0.04 ms; the same file and hostile-module checks pass. 52.0.1 also passes, including on Linux arm64 |
-| Wasmtime load time for the 0.5 MB test plugin                                                               | Compiled at load: 160 ms on macOS, about 405 ms on emulated Linux. Compiled in advance: 0.2 ms and about 9 ms                                                                                               |
-| Critical and high advisories in 2026                                                                        | Wasmtime 14, WAMR 8. In the parts Tack would use: Wasmtime 7, five of them critical compiler bugs; WAMR up to 2, one critical. All 9 are fixed in the versions tested                                       |
-| Stage 1 gate, with the shared daemon and Wasm plugins                                                       | All pass on macOS arm64, Linux arm64 and emulated Linux x86_64: two plugins in two workspaces, 160 reaches all logged; 12 hostile plugins contained and 10 broken ones left out; the daemon stayed up       |
-| Found by these checks and fixed                                                                             | A trap in an asynchronous import aborted the whole daemon, against Wasmtime's own docs. Without a lock per workspace, simultaneous changes to one file lost about 230 of 240                                |
-| Stage 1 gate, before grants were replaced                                                                   | All pass: macOS arm64; Linux arm64 on 5.15, 6.1 and 7.2; Linux x86_64 on 5.15, 6.1 and 6.6                                                                                                                  |
-| Rust's own 8 sandbox tests against the Blood sandbox                                                        | 8 of 8 on macOS and Linux arm64                                                                                                                                                                             |
-| Rules written in Blood                                                                                      | About 850 ms after an edit, then 10-18 ms per call                                                                                                                                                          |
-| Edit to verified write, Phase 2                                                                             | 283 ms with a Blood worker, 244 ms with a Rust worker, 1,128 ms for the original                                                                                                                            |
+| Claim                                                                                                       | Result                                                                                                                                                                                                                  |
+| ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tools behave like today's plugin                                                                            | Passes the comparison, symlink, traversal, denial and timeout checks                                                                                                                                                    |
+| One read over MCP, including start-up                                                                       | 12.7 ms                                                                                                                                                                                                                 |
+| Rules per hook                                                                                              | 0.1 ms with 2 rules, 1.7 ms with 64                                                                                                                                                                                     |
+| Sourcefed's recorded GitHub issue polls                                                                     | All 5 cases match: same requests, events and cursors                                                                                                                                                                    |
+| Real GitHub, no token                                                                                       | 305 issues on the first poll, no repeats on the second                                                                                                                                                                  |
+| Hostile sources                                                                                             | Other hosts, plain http, files, header tricks and endless loops all refused                                                                                                                                             |
+| Native sandbox, reads only                                                                                  | Outside files refused on macOS and Linux arm64; `..` and symlink escapes refused on Linux                                                                                                                               |
+| Blood's own HTTPS                                                                                           | Reached GitHub, npm, Atlassian and Slack; refused expired, wrong-host and unknown-issuer certificates                                                                                                                   |
+| Declared workspaces: local, remote process, 16 escape attempts, 3,000 reads during a folder swap            | No leaks on macOS arm64, Linux arm64, and Linux x86_64 on 5.15, 6.1 and 6.6                                                                                                                                             |
+| A plugin that asks for, uses or provides the real file system                                               | Does not compile (`native/boundary.py`)                                                                                                                                                                                 |
+| Wasm trial with WAMR 2.4.6, macOS and Linux arm64                                                           | Host and runtime 283 KB on macOS, 398 KB static on Linux; one read in a fresh instance 0.07 ms and 0.04 ms; file checks pass, no leaks in 3,000 swaps                                                                   |
+| Hostile Wasm modules                                                                                        | Asking for `system`: refused at load. Crash: host survives. Endless loop: stopped after about 4 s by an instruction limit. Memory: stopped at the 64 MB cap                                                             |
+| Wasm trial with Wasmtime 48.0.12 (long-term support), same test code; macOS arm64 and emulated Linux x86_64 | Host 4.2 MB and 6.4 MB with its compiler, 0.8 MB and 1.0 MB without; one read in a fresh instance about 0.04 ms; the same file and hostile-module checks pass. 52.0.1 also passes, including on Linux arm64             |
+| Wasmtime load time for the 0.5 MB test plugin                                                               | Compiled at load: 160 ms on macOS, about 405 ms on emulated Linux. Compiled in advance: 0.2 ms and about 9 ms                                                                                                           |
+| Critical and high advisories in 2026                                                                        | Wasmtime 14, WAMR 8. In the parts Tack would use: Wasmtime 7, five of them critical compiler bugs; WAMR up to 2, one critical. All 9 are fixed in the versions tested                                                   |
+| Stage 1 gate, with the shared daemon and Wasm plugins                                                       | All pass on macOS arm64, Linux arm64 and emulated Linux x86_64: two plugins in two workspaces, 160 reaches all logged; 12 hostile plugins contained and 10 broken ones left out; the daemon stayed up                   |
+| Stage 2 gate, in Claude Code 2.1.358 and OpenCode 2.6.7 on macOS arm64, with a scripted model               | Both pass: installed, wrote a file through the plugin, the log named the agent's session and call, removed. On Linux arm64 and emulated x86_64 only the files `install` writes and removes were checked, not the agents |
+| Found by these checks and fixed                                                                             | A trap in an asynchronous import aborted the whole daemon, against Wasmtime's own docs. Without a lock per workspace, simultaneous changes to one file lost about 230 of 240                                            |
+| Stage 1 gate, before grants were replaced                                                                   | All pass: macOS arm64; Linux arm64 on 5.15, 6.1 and 7.2; Linux x86_64 on 5.15, 6.1 and 6.6                                                                                                                              |
+| Rust's own 8 sandbox tests against the Blood sandbox                                                        | 8 of 8 on macOS and Linux arm64                                                                                                                                                                                         |
+| Rules written in Blood                                                                                      | About 850 ms after an edit, then 10-18 ms per call                                                                                                                                                                      |
+| Edit to verified write, Phase 2                                                                             | 283 ms with a Blood worker, 244 ms with a Rust worker, 1,128 ms for the original                                                                                                                                        |
 
 The last row matters: most of that gain came from the simpler design, not from Blood. Rust with the same design
 was slightly faster to iterate on.
@@ -111,17 +113,17 @@ Non-blank, non-comment production lines. "Built" is measured; "budget" is an est
 
 | Part                                                         |     Built |    Budget |
 | ------------------------------------------------------------ | --------: | --------: |
-| Tools, CLI, MCP, workspaces, audit, shared daemon, Wasm host |     1,145 |     1,000 |
+| Tools, CLI, MCP, workspaces, audit, shared daemon, Wasm host |     1,168 |     1,000 |
 | Sandbox for started programs                                 |       256 |       400 |
 | Rules, config layers, reload                                 |       160 |       250 |
 | Sources, HTTP, cursors, delivery                             |       169 |       400 |
 | Install and project trust                                    |         0 |       250 |
-| Four harness adapters                                        |         0 |       800 |
+| Four harness adapters (two built, without hooks)             |       113 |       800 |
 | Traces and export                                            |         0 |       500 |
 | Tasks, judge, actions                                        |         0 |       800 |
-| **Total**                                                    | **1,730** | **4,400** |
+| **Total**                                                    | **1,866** | **4,400** |
 
-Today's Rust crates are about 11,900 lines and cover much more than the 1,730. The GitHub issues source is 139 lines
+Today's Rust crates are about 11,900 lines and cover much more than the 1,866. The GitHub issues source is 139 lines
 of Lua against 359 in the matching TypeScript files. Those counts are close but not equal: the Lua handles
 rate limits itself, and does not have the TypeScript's webhook matching or shared rate limiter.
 
@@ -141,7 +143,9 @@ Each stage ends with its gate. Failing one stops the branch until the cause is u
 1. **Tools, workspaces and the program sandbox.** Done on Linux and macOS. Then the Wasm trial and the small shared
    daemon. Gate: one daemon serves two plugins, and its log shows every reach of both. **Passed 25 Dec 2026.**
 2. **Claude Code and OpenCode adapters.** Gate: `install` and `--remove` work in the real harnesses, and call
-   attribution (`_meta["tack/call"]`) survives.
+   attribution survives. **Passed 25 Dec 2026.** `_meta["tack/call"]` itself is gone: OpenCode sends the ids to the
+   daemon, and Claude Code sends its own. Hooks come with the rules in stage 3. Still open: the daemon is started by
+   hand, and an update that asks for more is not flagged yet.
 3. **Chauffeur's rules.** Gate: a chosen set of real rules, ported to Lua, gives the same verdicts as Chauffeur.
    Includes the judge and project trust.
 4. **Sourcefed's sources.** Gate: every recorded fixture passes, sources poll side by side, and one week of

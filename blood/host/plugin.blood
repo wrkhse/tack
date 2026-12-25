@@ -25,13 +25,23 @@ layer Nowhere: tack.Workspace {
     fn write(path: str, content: [u8]) fails { tack.Refused } { fail tack.refuse("no_workspace", path) }
 }
 
+/// A name that is safe as a file name and inside another program's settings.
+fn plain(name: str) -> bool {
+    for b in std.bytes.of_str(name) { if !(b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '-' || b == '_') { return false } }
+    !name.is_empty() && name.len() <= 64
+}
+
 fn load(file: str) -> Plugin needs { Engine, std.sys.Fs } fails { std.sys.IoError, tack.Refused } {
     let code = std.sys.Fs.read_regular_bounded(file, MAX_PLUGIN)?
     let why = std.bytes.Bytes.zeroed(MAX_REASON)
     let module = Engine.load(code, mut why)
     if module == 0 { fail tack.refuse("plugin_refused", reason(move why)) }
     match provide { Nowhere } { run(module, .Declare) } {
-        .Text(text) => Plugin { module, declared: std.json.decode<tack.Declared>(text) ?? fail tack.refuse("plugin_refused", "its declaration does not parse") },
+        .Text(text) => {
+            let declared = std.json.decode<tack.Declared>(text) ?? fail tack.refuse("plugin_refused", "its declaration does not parse")
+            if !plain(declared.name) { fail tack.refuse("plugin_refused", "its name needs to be 1 to 64 of a-z, 0-9, - and _") }
+            Plugin { module, declared: move declared }
+        }
         .Refused(r) => fail r,
         .Usage { text, .. } => fail tack.refuse("plugin_refused", text),
     }

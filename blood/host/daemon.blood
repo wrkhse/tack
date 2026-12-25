@@ -8,7 +8,7 @@ const TURNS: u64 = 64
 @derive(std.Json)
 enum Order {
     Declare { plugin: str },
-    Call { plugin: str, workspace: str, tool: str, args: str },
+    Call { plugin: str, workspace: str, tool: str, args: str, by: Option<By> },
     Cli { plugin: str, workspace: str, argv: Vec<str> },
 }
 
@@ -44,25 +44,26 @@ fn find(plugins: Vec<Plugin>, name: str) -> view Plugin fails { tack.Refused } {
 }
 
 /// The authority of one call comes from what the plugin declared, never from the caller.
-fn seat(p: Plugin, workspace: str, tool: str) -> Seat {
-    let seat = Seat { plugin: p.declared.name.clone(), place: workspace.clone(), tool: "", access: .Read }
+fn seat(p: Plugin, workspace: str, tool: str, by: Option<By>) -> Seat {
+    let seat = Seat { plugin: p.declared.name.clone(), place: workspace.clone(), tool: "", access: .Read, by: by.clone() }
     for t in p.declared.tools { if t.name == tool { seat.tool = t.name.clone(); seat.access = t.access } }
     seat
 }
 
 fn carry_out(plugins: Vec<Plugin>, links: view std.sync.Shared<std.sync.Mutex<Links>>, turns: Vec<std.sync.Shared<std.sync.Mutex<()>>>, order: Order) -> tack.Answer
     needs { Engine, Audit, std.os.Libc, std.sys.Process } fails { tack.Refused } {
-    let (p, workspace, tool, ask): (view Plugin, str, str, tack.Ask) = match order {
+    let (p, workspace, tool, ask, by): (view Plugin, str, str, tack.Ask, Option<By>) = match order {
         .Declare { plugin } => { return .Text(std.json.encode(find(plugins, plugin)?.declared)) },
-        .Call { plugin, workspace, tool, args } => (find(plugins, plugin)?, workspace.clone(), tool.clone(), .Call("{${std.json.encode(tool)}:$args}")),
+        .Call { plugin, workspace, tool, args, by } =>
+            (find(plugins, plugin)?, workspace.clone(), tool.clone(), .Call("{${std.json.encode(tool)}:$args}"), by.clone()),
         .Cli { plugin, workspace, argv } =>
-            (find(plugins, plugin)?, workspace.clone(), if argv.is_empty() { "" } else { argv[0].replace("-", "_") }, .Cli(argv.clone())),
+            (find(plugins, plugin)?, workspace.clone(), if argv.is_empty() { "" } else { argv[0].replace("-", "_") }, .Cli(argv.clone()), .None),
     }
     let at = place(links, workspace)?
     defer at.close()
     // One call at a time in a workspace, or two that read, change and write a file would lose one change.
     std.sync.Shared.with_mutex(turns[std.hash.wyhash(workspace, 0) % TURNS]) {
-        mut _ => provide { At(at, seat(p, workspace, tool)) } { run(p.module, ask) }
+        mut _ => provide { At(at, seat(p, workspace, tool, by)) } { run(p.module, ask) }
     }
 }
 
@@ -75,6 +76,13 @@ fn attend(plugins: Vec<Plugin>, links: view std.sync.Shared<std.sync.Mutex<Links
     } catch { _ => {} }
 }
 
+/// What a plugin asks for, in one line.
+fn access(about: tack.Declared) -> str {
+    let tools: Vec<str> = []
+    for t in about.tools { tools.push("${t.name} (${if t.access is .Read { "reads" } else { "writes" }})") }
+    "${about.name}: reaches ${std.text.join(about.reaches, ", ")}; ${std.text.join(tools, ", ")}"
+}
+
 /// Compiles every plugin in `folder`. One that is refused is reported and left out.
 fn load_all(folder: str) -> Vec<Plugin> needs { Engine, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let plugins: Vec<Plugin> = []
@@ -83,9 +91,7 @@ fn load_all(folder: str) -> Vec<Plugin> needs { Engine, std.sys.Fs, std.sys.Stdi
         try {
             let p = load("$folder/${entry.name}")?
             if (try find(plugins, p.declared.name)) is .Ok(_) { fail tack.refuse("plugin_refused", "another plugin is already called ${p.declared.name}") }
-            let tools: Vec<str> = []
-            for t in p.declared.tools { tools.push("${t.name} (${if t.access is .Read { "reads" } else { "writes" }})") }
-            std.sys.Stdio.eprintln("${p.declared.name}: reaches ${std.text.join(p.declared.reaches, ", ")}; ${std.text.join(tools, ", ")}")
+            std.sys.Stdio.eprintln(access(p.declared))
             plugins.push(move p)
         } catch {
             tack.Refused { message, .. } => std.sys.Stdio.eprintln("left out ${entry.name}: $message")

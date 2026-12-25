@@ -2,10 +2,11 @@
 namespace tackmain
 
 const USAGE: str = """
-usage: tack serve                      run the daemon
-       tack mcp PLUGIN                 serve a plugin to an agent over MCP
-       tack call PLUGIN TOOL [ARGS]    run one tool
-       tack reach FOLDER               serve a folder to a daemon elsewhere
+usage: tack serve                               run the daemon
+       tack install AGENT PLUGIN [--remove]     add a plugin to opencode or claude
+       tack mcp PLUGIN                          serve a plugin to an agent over MCP
+       tack call PLUGIN TOOL [ARGS]             run one tool
+       tack reach FOLDER                        serve a folder to a daemon elsewhere
 """
 
 fn go(argv: Vec<str>) -> u8 needs { tackhost.Engine, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks }
@@ -14,6 +15,8 @@ fn go(argv: Vec<str>) -> u8 needs { tackhost.Engine, std.os.Libc, std.sys.Clock,
     let what = if argv.is_empty() { "" } else { argv[0] }
     if what == "serve" && argv.len() == 1 { return tackhost.serve(home)? }
     if what == "mcp" && argv.len() == 2 { return tackhost.mcp(home, argv[1])? }
+    if what == "install" && argv.len() == 3 { return tackhost.install(home, argv[1], argv[2])? }
+    if what == "install" && argv.len() == 4 && argv[3] == "--remove" { return tackhost.uninstall(argv[1], argv[2])? }
     if what == "call" && argv.len() >= 2 { return tackhost.call_once(home, argv[1], argv[2..].to_vec())? }
     if what == "reach" && argv.len() == 2 { return tackhost.reach(argv[1])? }
     std.sys.Stdio.eprintln(USAGE)

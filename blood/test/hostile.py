@@ -91,6 +91,7 @@ def main(tmp):
         install(name, module(name, declared, attack, "(func $f (call $f))" if name == "recurse" else ""))
     for name, (wat, _) in LEFT_OUT.items(): install(name, wat)
     install("impostor", module("todos", declared, []))
+    install("bad-name", module("../mine", declared, []))
     (plugins / "text.wasm").write_text("not a module")
     d.start()
     work = Path(tmp) / "work"
@@ -103,7 +104,8 @@ def main(tmp):
             after = d.said.split(f"left out {name}.wasm: ")
             assert len(after) == 2 and why in after[1].split("left out")[0], (name, d.said)
         assert "left out text.wasm" in d.said and d.said.count("already called todos") == 1
-        print(f"ok left out: {', '.join(LEFT_OUT)}, text, one of two called todos")
+        assert "left out bad-name.wasm: plugin_refused its name" in d.said, d.said
+        print(f"ok left out: {', '.join(LEFT_OUT)}, text, one called ../mine, one of two called todos")
         for c in [honest]: c.ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}}); c.send(request("notifications/initialized", ident=None))
         for name, (_, code, why) in CALLED.items():
             c = Client(d, name, work)

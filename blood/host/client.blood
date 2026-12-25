@@ -6,7 +6,7 @@ namespace tackhost
 enum Phase { New, Pending, Ready }
 
 /// What one line of MCP asks of us: a reply we already have, or a tool to run.
-enum Step { Reply(str), Run { id: jsonrpc.Id, tool: str, args: str } }
+enum Step { Reply(str), Run { id: jsonrpc.Id, tool: str, args: str, by: Option<By> } }
 
 fn error(code: i32, message: str) -> jsonrpc.Outcome {
     .Error(jsonrpc.RpcError { code, message: message.clone() })
@@ -34,7 +34,15 @@ fn respond(id: jsonrpc.Id, answer: jsonrpc.Outcome) -> str {
         ?? r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"encoding failed"}}"#
 }
 
-fn call(tools: Vec<tack.Tool>, id: jsonrpc.Id, params: str) -> Step fails { std.json.Bad, std.Malformed } {
+/// Claude Code sends its id for the call along, and names the session in our environment.
+fn claude(params: str) -> Option<By> needs { std.sys.Env } fails { std.json.Bad } {
+    let .Some(meta) = std.json.Cursor.new(params).opt_field("_meta")? else { return .None }
+    let .Some(id) = meta.opt_str("claudecode/toolUseId")? else { return .None }
+    let .Some(session) = std.sys.Env.var("CLAUDE_CODE_SESSION_ID") else { return .None }
+    .Some(By { harness: "claude", session, id })
+}
+
+fn call(tools: Vec<tack.Tool>, id: jsonrpc.Id, params: str) -> Step needs { std.sys.Env } fails { std.json.Bad, std.Malformed } {
     let cur = std.json.Cursor.new(params)
     let name: Option<str> = .None
     let args: Option<str> = .None
@@ -50,12 +58,12 @@ fn call(tools: Vec<tack.Tool>, id: jsonrpc.Id, params: str) -> Step fails { std.
     let .Some(wanted) = name else { return .Reply(respond(id, error(-32602, "missing name"))) }
     let .Some(input) = args else { return .Reply(respond(id, error(-32602, "missing arguments"))) }
     for t in tools {
-        if wanted == t.name { return .Run { id: id.clone(), tool: t.name.clone(), args: input.clone() } }
+        if wanted == t.name { return .Run { id: id.clone(), tool: t.name.clone(), args: input.clone(), by: claude(params)? } }
     }
     .Reply(respond(id, error(-32602, "unknown tool")))
 }
 
-fn handle(name: str, tools: Vec<tack.Tool>, mut phase: Phase, req: jsonrpc.Request) -> Step {
+fn handle(name: str, tools: Vec<tack.Tool>, mut phase: Phase, req: jsonrpc.Request) -> Step needs { std.sys.Env } {
     let id = req.id
     if req.method == "ping" { return .Reply(respond(id, .Result("{}"))) }
     if req.method == "initialize" && phase is .New {
@@ -75,7 +83,7 @@ fn handle(name: str, tools: Vec<tack.Tool>, mut phase: Phase, req: jsonrpc.Reque
     .Reply(respond(id, error(-32601, "method not found")))
 }
 
-fn dispatch(name: str, tools: Vec<tack.Tool>, mut phase: Phase, line: str) -> Step {
+fn dispatch(name: str, tools: Vec<tack.Tool>, mut phase: Phase, line: str) -> Step needs { std.sys.Env } {
     let message = try { jsonrpc.parse_message(line)? } catch {
         e => {
             let code: i32 = if e.code == -32700 { -32700 } else { -32600 }
@@ -147,8 +155,8 @@ pub fn mcp(home: str, plugin: str) -> u8 needs { std.os.Libc, std.sys.Env, std.s
         let line = match next_line(mut inbox)? { .Ok(l) => l, .Err(code) => { return code } }
         match dispatch(about.name, about.tools, mut phase, line) {
             .Reply(ready) => { if !ready.is_empty() { print(ready)? } },
-            .Run { id, tool, args } => {
-                let answer = ask(home, .Call { plugin: plugin.clone(), workspace: at.clone(), tool, args })
+            .Run { id, tool, args, by } => {
+                let answer = ask(home, .Call { plugin: plugin.clone(), workspace: at.clone(), tool, args, by })
                 print(respond(id, outcome(answer)))?
             },
         }
