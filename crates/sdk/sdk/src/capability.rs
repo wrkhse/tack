@@ -3,7 +3,6 @@ use std::future::Future;
 use tack_core::{Deny, Need};
 
 use crate::Cx;
-use crate::tool::Pending;
 
 /// Access a handler or task asks for by taking it as an argument, which also
 /// declares its need: `async fn write_file(args: WriteFile, cx: Cx, files: WriteFiles)`.
@@ -35,8 +34,11 @@ pub trait Handler<In, Out, Caps>: Send + Sync + 'static {
     /// The needs of the capabilities it takes.
     const NEEDS: &'static [Need];
 
+    /// What it returns when called.
+    type Run: Future<Output = Result<Out, Deny>> + Send + 'static;
+
     /// Runs it with those capabilities.
-    fn run(&self, input: In, cx: Cx) -> Pending<Result<Out, Deny>>;
+    fn run(&self, input: In, cx: Cx) -> Self::Run;
 }
 
 /// A task's function: async, taking a `Cx` and up to three capabilities.
@@ -48,8 +50,11 @@ pub trait TaskHandler<Caps>: Send + Sync + 'static {
     /// The needs of the capabilities it takes.
     const NEEDS: &'static [Need];
 
+    /// What it returns when called.
+    type Run: Future<Output = Result<(), Deny>> + Send + 'static;
+
     /// Runs it with those capabilities.
-    fn run(&self, cx: Cx) -> Pending<Result<(), Deny>>;
+    fn run(&self, cx: Cx) -> Self::Run;
 }
 
 macro_rules! handlers {
@@ -61,8 +66,10 @@ macro_rules! handlers {
         {
             const NEEDS: &'static [Need] = &[$($cap::NEED),*];
 
-            fn run(&self, input: In, cx: Cx) -> Pending<Result<Out, Deny>> {
-                Box::pin(self(input, cx, $($cap::given()),*))
+            type Run = Fut;
+
+            fn run(&self, input: In, cx: Cx) -> Fut {
+                self(input, cx, $($cap::given()),*)
             }
         }
 
@@ -73,8 +80,10 @@ macro_rules! handlers {
         {
             const NEEDS: &'static [Need] = &[$($cap::NEED),*];
 
-            fn run(&self, cx: Cx) -> Pending<Result<(), Deny>> {
-                Box::pin(self(cx, $($cap::given()),*))
+            type Run = Fut;
+
+            fn run(&self, cx: Cx) -> Fut {
+                self(cx, $($cap::given()),*)
             }
         }
     };

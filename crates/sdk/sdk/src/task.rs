@@ -23,7 +23,7 @@ impl Task {
             // Only ever shown: a task is told apart by its place.
             name: path.rsplit("::").next().unwrap_or(path),
             needs: F::NEEDS,
-            handler: Box::new(move |cx| task.run(cx)),
+            handler: Box::new(move |cx| Box::pin(task.run(cx))),
         }
     }
 
