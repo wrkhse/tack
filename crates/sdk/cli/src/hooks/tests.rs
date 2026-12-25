@@ -545,10 +545,12 @@ fn a_hook_runs_only_once_the_user_grants_what_it_needs() {
     async fn reads(
         _: tack_core::Idle,
         _: tack_plugin::Cx,
+        _: tack_plugin::ReadFiles,
+        _: tack_plugin::Exec,
     ) -> Result<tack_core::Nudge, tack_core::Deny> {
         Ok(tack_core::Nudge::allow())
     }
-    let hooks = [tack_plugin::hook!(reads).needs([tack_core::Need::FsRead, tack_core::Need::Exec])];
+    let hooks = [tack_plugin::hook!(reads)];
     let folder = |path: &str| std::collections::BTreeSet::from([std::path::PathBuf::from(path)]);
     let none = std::collections::BTreeSet::new;
     let read = tack_core::Grants::new(folder("/r"), none(), none()).expect("grants");

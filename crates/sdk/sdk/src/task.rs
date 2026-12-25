@@ -1,10 +1,8 @@
-use std::future::Future;
-
 use serde::Serialize;
 use tack_core::{Deny, Need};
 
-use crate::Cx;
 use crate::tool::Pending;
+use crate::{Cx, TaskHandler};
 
 type Handler = Box<dyn Fn(Cx) -> Pending<Result<(), Deny>> + Send + Sync>;
 
@@ -12,32 +10,21 @@ type Handler = Box<dyn Fn(Cx) -> Pending<Result<(), Deny>> + Send + Sync>;
 /// its own.
 pub struct Task {
     name: &'static str,
-    needs: Vec<Need>,
+    needs: &'static [Need],
     handler: Handler,
 }
 
 impl Task {
-    /// A task named after its function, `run`.
+    /// A task named after its function.
     #[must_use]
-    pub fn new<F, Fut>(run: F) -> Self
-    where
-        F: Fn(Cx) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<(), Deny>> + Send + 'static,
-    {
+    pub fn new<Caps, F: TaskHandler<Caps>>(task: F) -> Self {
         let path = std::any::type_name::<F>();
         Self {
             // Only ever shown: a task is told apart by its place.
             name: path.rsplit("::").next().unwrap_or(path),
-            needs: Vec::new(),
-            handler: Box::new(move |cx| Box::pin(run(cx))),
+            needs: F::NEEDS,
+            handler: Box::new(move |cx| task.run(cx)),
         }
-    }
-
-    /// Declares what the task needs.
-    #[must_use]
-    pub fn needs(mut self, needs: impl IntoIterator<Item = Need>) -> Self {
-        self.needs = needs.into_iter().collect();
-        self
     }
 
     /// The task's name, as its function is named.
@@ -46,10 +33,10 @@ impl Task {
         self.name
     }
 
-    /// What the task needs.
+    /// What the task needs, by the capabilities it takes.
     #[must_use]
-    pub fn required(&self) -> &[Need] {
-        &self.needs
+    pub const fn required(&self) -> &'static [Need] {
+        self.needs
     }
 
     /// Runs the task. Only a worker calls this.

@@ -13,8 +13,8 @@ use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 use tack_core::{Content, Deny, Need};
 
-use crate::Cx;
 use crate::limit::{self, DEFAULT_LIMIT};
+use crate::{Cx, capability};
 
 /// A boxed future that can move between threads.
 pub type Pending<T> = Pin<Box<dyn Future<Output = T> + Send>>;
@@ -51,15 +51,14 @@ impl Tool {
     /// A tool named `name` that runs `handler` with arguments of type `A`.
     /// Prefer the `tool!` macro, which names the tool after its function.
     #[must_use]
-    pub fn new<A, F, Fut>(name: &'static str, handler: F) -> Self
+    pub fn new<A, Caps, F>(name: &'static str, handler: F) -> Self
     where
         A: Schema + DeserializeOwned + 'static,
-        F: Fn(A, Cx) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<Content, Deny>> + Send + 'static,
+        F: capability::Handler<A, Content, Caps>,
     {
         let handler: Handler = Box::new(move |args, cx| match serde_json::from_value::<A>(args) {
             Ok(args) => {
-                let call = handler(args, cx);
+                let call = handler.run(args, cx);
                 Box::pin(async move { call.await.map_err(CallError::Deny) })
             }
             Err(error) => Box::pin(future::ready(Err(CallError::Args(error.to_string())))),
@@ -76,20 +75,13 @@ impl Tool {
 
         Self {
             name,
-            needs: Vec::new(),
+            needs: F::NEEDS.to_vec(),
             limit: DEFAULT_LIMIT,
             description: None,
             schema: A::schema,
             handler,
             front,
         }
-    }
-
-    /// Declares what the tool needs.
-    #[must_use]
-    pub fn needs(mut self, needs: impl IntoIterator<Item = Need>) -> Self {
-        self.needs = needs.into_iter().collect();
-        self
     }
 
     /// Lets one call run up to `SECS` seconds before its worker is killed,
@@ -143,7 +135,7 @@ impl Tool {
         incur::schema::json_schema(&(self.schema)())
     }
 
-    /// What the tool needs.
+    /// What the tool needs: what the capabilities its handler takes stand for.
     #[must_use]
     pub fn required(&self) -> &[Need] {
         &self.needs

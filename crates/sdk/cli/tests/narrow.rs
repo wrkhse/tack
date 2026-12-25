@@ -15,8 +15,8 @@ use futures_core::Stream;
 use incur::Schema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tack_core::{Content, Deny, Grants, Isolation, IsolationError, Need};
-use tack_plugin::{Cx, handler, plugin, tool};
+use tack_core::{Content, Deny, Grants, Isolation, IsolationError};
+use tack_plugin::{Cx, ReadFiles, WriteFiles, handler, plugin, tool};
 use tack_plugin_grants::{Asked, GrantsFile};
 
 struct NoInput(VecDeque<String>);
@@ -47,13 +47,13 @@ struct Noop {}
 
 /// Look at a folder
 #[handler]
-async fn look(_: Noop, _: Cx) -> Result<Content, Deny> {
+async fn look(_: Noop, _: Cx, _: ReadFiles) -> Result<Content, Deny> {
     Ok(Content::text("unused"))
 }
 
 /// Change a folder
 #[handler]
-async fn change(_: Noop, _: Cx) -> Result<Content, Deny> {
+async fn change(_: Noop, _: Cx, _: WriteFiles) -> Result<Content, Deny> {
     Ok(Content::text("unused"))
 }
 
@@ -85,10 +85,7 @@ fn granted(name: &str) -> (PathBuf, GrantsFile) {
 fn handed(file: &GrantsFile, command: &str) -> Value {
     let cli = tack_plugin_cli::cli(
         plugin("p")
-            .tools([
-                tool!(look).needs([Need::FsRead]),
-                tool!(change).needs([Need::FsWrite]),
-            ])
+            .tools([tool!(look), tool!(change)])
             .register(Echo),
         file,
         tack_plugin_telemetry::SpanLog::new(None),

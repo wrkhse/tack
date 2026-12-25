@@ -11,7 +11,10 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use tack::sandbox::sandbox;
-use tack::{Cx, Deny, Need, Path, Plugin, Stat, ToolAfter, ToolKind, Verdict, hook, plugin};
+use tack::{
+    Cx, Deny, Exec, Path, Plugin, ReadFiles, Stat, ToolAfter, ToolKind, Verdict, WriteFiles, hook,
+    plugin,
+};
 
 /// The OCR program, found on `PATH`.
 pub const OCR_COMMAND: &str = "indra-ocr";
@@ -24,7 +27,6 @@ pub fn definition() -> Plugin {
         .describe("Adds a PDF's OCR text to what read returns")
         .hooks([hook!(ocr_pdf_reads)
             .only([ToolKind::Read])
-            .needs([Need::FsRead, Need::FsWrite, Need::Exec])
             .limit_secs::<300>()])
         .register(sandbox())
 }
@@ -173,29 +175,39 @@ pub struct Options {
 /// # Errors
 ///
 /// Never: a failed OCR is a note in the result.
-pub async fn ocr_pdf_reads(call: ToolAfter, cx: Cx) -> Result<Verdict, Deny> {
+pub async fn ocr_pdf_reads(
+    call: ToolAfter,
+    cx: Cx,
+    pdfs: ReadFiles,
+    cache: WriteFiles,
+    exec: Exec,
+) -> Result<Verdict, Deny> {
     let (Some(cwd), Some(cache_dir)) = (cx.call().project.clone(), cache_dir()) else {
         return Ok(Verdict::allow());
     };
-    let runner = cx.clone();
     let run_ocr = move |args: OcrArgs| {
-        let cx = runner.clone();
+        let cx = cx.clone();
         async move {
             let ocr = cx.span("ocr");
-            let text = cx
-                .exec()
+            let text = exec
                 .run(OCR_COMMAND, &[&args.file, "--format", "md", "--cores", "4"])
                 .await;
             ocr.end(text).map_err(|deny| deny.to_string())
         }
     };
-    Ok(wrap_read(call, &cx, &Options { cache_dir, cwd }, run_ocr).await)
+    Ok(wrap_read(call, pdfs, cache, &Options { cache_dir, cwd }, run_ocr).await)
 }
 
 /// The verdict for one `read`: a PDF's result with its OCR text from the
 /// cache or from `run_ocr`, or a note when the OCR fails; any other read,
 /// and a failed one, is left alone and `run_ocr` never runs.
-pub async fn wrap_read<F, Fut>(call: ToolAfter, cx: &Cx, options: &Options, run_ocr: F) -> Verdict
+pub async fn wrap_read<F, Fut>(
+    call: ToolAfter,
+    pdfs: ReadFiles,
+    cache: WriteFiles,
+    options: &Options,
+    run_ocr: F,
+) -> Verdict
 where
     F: Fn(OcrArgs) -> Fut,
     Fut: Future<Output = Result<String, String>>,
@@ -208,7 +220,7 @@ where
         return Verdict::allow();
     };
     let full = resolve_pdf_path(raw, &options.cwd);
-    let stat = cx.fs().stat(&Path::from(full.clone())).await;
+    let stat = pdfs.stat(&Path::from(full.clone())).await;
     let Some(stat) = stat.ok().filter(|stat| stat.is_file) else {
         return Verdict::allow();
     };
@@ -226,7 +238,7 @@ where
         error: None,
     };
 
-    let result = if let Ok(cached) = cx.fs().read_to_string(&cached_at).await {
+    let result = if let Ok(cached) = cache.read_to_string(&cached_at).await {
         with_ocr_output(
             &merge_ocr_result(&call.result, &cached, &details(true)),
             &cached,
@@ -240,11 +252,10 @@ where
         {
             Ok(markdown) => {
                 // Best effort: caching never breaks a read.
-                let _ = cx
-                    .fs()
+                let _ = cache
                     .create_dir(&Path::from(options.cache_dir.clone()))
                     .await;
-                let _ = cx.fs().write(&cached_at, &markdown).await;
+                let _ = cache.write(&cached_at, &markdown).await;
                 with_ocr_output(
                     &merge_ocr_result(&call.result, &markdown, &details(false)),
                     &markdown,
@@ -262,6 +273,8 @@ where
 
 #[cfg(test)]
 mod tests {
+    use tack::Capability;
+
     use super::*;
 
     const DETAILS: OcrDetails = OcrDetails {
@@ -442,7 +455,8 @@ mod tests {
 
         let verdict = wrap_read(
             read("notes.txt", original),
-            &Cx::new(),
+            ReadFiles::given(),
+            WriteFiles::given(),
             &scratch.options(),
             run_ocr,
         )
@@ -465,12 +479,12 @@ mod tests {
             calls.borrow_mut().push(args);
             async { Ok("# OCR text".to_owned()) }
         };
-        let cx = Cx::new();
 
         let first = result(
             wrap_read(
                 read(&scratch.pdf(), original.clone()),
-                &cx,
+                ReadFiles::given(),
+                WriteFiles::given(),
                 &scratch.options(),
                 &run_ocr,
             )
@@ -499,7 +513,8 @@ mod tests {
         let second = result(
             wrap_read(
                 read(&scratch.pdf(), original),
-                &cx,
+                ReadFiles::given(),
+                WriteFiles::given(),
                 &scratch.options(),
                 &run_ocr,
             )
@@ -523,7 +538,8 @@ mod tests {
         let result = result(
             wrap_read(
                 read(&scratch.pdf(), original.clone()),
-                &Cx::new(),
+                ReadFiles::given(),
+                WriteFiles::given(),
                 &scratch.options(),
                 run_ocr,
             )
@@ -559,7 +575,8 @@ mod tests {
         let result = result(
             wrap_read(
                 read(&scratch.pdf(), original.clone()),
-                &Cx::new(),
+                ReadFiles::given(),
+                WriteFiles::given(),
                 &scratch.options(),
                 run_ocr,
             )
@@ -585,7 +602,8 @@ mod tests {
 
         let verdict = wrap_read(
             read(&scratch.pdf(), json!({ "error": "denied" })),
-            &Cx::new(),
+            ReadFiles::given(),
+            WriteFiles::given(),
             &scratch.options(),
             run_ocr,
         )
@@ -606,7 +624,8 @@ mod tests {
 
         let verdict = wrap_read(
             read("notes.txt", original),
-            &Cx::new(),
+            ReadFiles::given(),
+            WriteFiles::given(),
             &scratch.options(),
             run_ocr,
         )

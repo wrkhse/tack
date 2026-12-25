@@ -14,14 +14,13 @@ This plugin gives agents file tools confined to the folders the user grants.
 
 ```rust
 use tack::sandbox::sandbox;
-use tack::Need::{FsRead, FsWrite};
 use tack::{plugin, tool, Plugin};
 
 pub fn definition() -> Plugin {
     plugin("filesystem")
         .tools([
-            tool!(read_text_file).needs([FsRead]),
-            tool!(write_file).needs([FsWrite]),
+            tool!(read_text_file),
+            tool!(write_file),
         ])
         .register(sandbox())
 }
@@ -37,8 +36,8 @@ struct WriteFile {
     content: String,
 }
 
-async fn write_file(args: WriteFile, cx: Cx) -> Result<Content, Deny> {
-    cx.fs().write(&args.path, &args.content).await?;
+async fn write_file(args: WriteFile, _: Cx, files: WriteFiles) -> Result<Content, Deny> {
+    files.write(&args.path, &args.content).await?;
 
     Ok(Content::text(format!("wrote {}", args.path.display())))
 }

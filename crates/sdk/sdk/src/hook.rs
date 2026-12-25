@@ -1,12 +1,12 @@
-use std::future::{self, Future};
+use std::future;
 use std::time::Duration;
 
 use serde_json::Value;
-use tack_core::{Deny, Hook, HookName, Need, ToolKind, Verdict};
+use tack_core::{Hook, HookName, Need, ToolKind, Verdict};
 
-use crate::Cx;
 use crate::limit::DEFAULT_LIMIT;
 use crate::tool::{CallError, Pending};
+use crate::{Cx, capability};
 
 type Handler = Box<dyn Fn(Value, Cx) -> Pending<Result<Verdict, CallError>> + Send + Sync>;
 
@@ -26,17 +26,16 @@ impl HookHandler {
     /// A handler named `name` answering the hook `H` names. Prefer the
     /// `hook!` macro, which names the handler after its function.
     #[must_use]
-    pub fn new<H, F, Fut>(name: &'static str, handler: F) -> Self
+    pub fn new<H, Caps, F>(name: &'static str, handler: F) -> Self
     where
         H: Hook,
-        F: Fn(H, Cx) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<H::Answer, Deny>> + Send + 'static,
+        F: capability::Handler<H, H::Answer, Caps>,
     {
         let handler: Handler =
             Box::new(
                 move |payload, cx| match serde_json::from_value::<H>(payload) {
                     Ok(payload) => {
-                        let call = handler(payload, cx);
+                        let call = handler.run(payload, cx);
                         Box::pin(async move { call.await.map(Into::into).map_err(CallError::Deny) })
                     }
                     Err(error) => Box::pin(future::ready(Err(CallError::Args(error.to_string())))),
@@ -48,7 +47,7 @@ impl HookHandler {
             name,
             observe: false,
             only: None,
-            needs: Vec::new(),
+            needs: F::NEEDS.to_vec(),
             limit: DEFAULT_LIMIT,
             handler,
         }
@@ -67,14 +66,6 @@ impl HookHandler {
     #[must_use]
     pub fn only(mut self, kinds: impl IntoIterator<Item = ToolKind>) -> Self {
         self.only = Some(kinds.into_iter().collect());
-        self
-    }
-
-    /// Declares what the handler needs, granted as a tool's needs are: until
-    /// the user grants them, the hook does not run.
-    #[must_use]
-    pub fn needs(mut self, needs: impl IntoIterator<Item = Need>) -> Self {
-        self.needs = needs.into_iter().collect();
         self
     }
 
@@ -100,7 +91,8 @@ impl HookHandler {
         self.limit
     }
 
-    /// What the handler needs.
+    /// What the handler needs, by the capabilities it takes. Until the user
+    /// grants it, the hook does not run.
     #[must_use]
     pub fn required(&self) -> &[Need] {
         &self.needs

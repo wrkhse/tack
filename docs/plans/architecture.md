@@ -75,12 +75,11 @@ Its own methods cover tools, hooks, agents and files. Everything another
 module adds goes through `register`.
 
 ```rust
-use tack::Need::FsRead;
 use tack::{hook, plugin, tool, Plugin, ToolKind};
 
 pub fn definition() -> Plugin {
     plugin("notes")
-        .tools([tool!(read_note).needs([FsRead])])
+        .tools([tool!(read_note)])
         .hooks([hook!(check_note).only([ToolKind::Write])])
         .files(["rules"])
 }
@@ -118,16 +117,14 @@ plugin("sourcefed")
 
 ### `Tool`
 
-A tool is an async function that takes its arguments and `Cx`, marked
-`#[handler]`. `tool!` makes a `Tool` from it, named after the function and
-described by its doc comment. Every tool is the same type, so a plugin lists
-its tools in a plain array.
+A tool is an async function that takes its arguments, `Cx` and the access it
+uses, marked `#[handler]`. `tool!` makes a `Tool` from it, named after the
+function and described by its doc comment. Every tool is the same type, so a
+plugin lists its tools in a plain array.
 
 ```rust
-// A tool named write_file that calls write_file(args, cx).
+// A tool named write_file, listed only when what it takes is granted.
 tool!(write_file)
-    // The grants it uses; listed only when all are granted.
-    .needs([FsWrite])
 ```
 
 A handler without a doc comment does not compile, and `describe` replaces
@@ -143,8 +140,8 @@ struct ReadText {
 
 /// Read a file as UTF-8 text
 #[handler]
-async fn read_text_file(args: ReadText, cx: Cx) -> Result<Content, Deny> {
-    let text = cx.fs().read_to_string(&args.path).await?;
+async fn read_text_file(args: ReadText, _: Cx, files: ReadFiles) -> Result<Content, Deny> {
+    let text = files.read_to_string(&args.path).await?;
 
     Ok(Content::text(text))
 }
@@ -162,22 +159,19 @@ parameter is the payload, and it returns a verdict. `hook!(steer)` answers
 `ToolAfter` when `steer` takes a `ToolAfter`.
 
 ```rust
-async fn steer(call: ToolAfter, cx: Cx) -> Result<Verdict, Deny> { … }
+async fn steer(call: ToolAfter, cx: Cx, http: Http) -> Result<Verdict, Deny> { … }
 ```
 
 `ToolBefore` and `ToolAfter` fire once per tool call in the harness, for
 every tool.
 
 ```rust
-use tack::Need::Net;
 use tack::{hook, ToolKind};
 
 // Answers the hook named by steer's payload type.
 hook!(steer)
     // For a tool hook, only these kinds of harness tool reach steer.
     .only([ToolKind::Write, ToolKind::Edit])
-    // The grants steer uses, as for a tool.
-    .needs([Net])
     // Runs after the call; its verdict is ignored.
     .observe()
     // May run 5 minutes, in place of the default 60 s.
@@ -251,10 +245,11 @@ from a script.
 
 ### `Cx`
 
-`Cx` is the last parameter of every tool, handler and task, built fresh for
-each call. It carries the call's run id, hop count, trace and project folder,
-the user's grants, the plugin's files merged for that project, and a handle to
-each registered module.
+Every tool, handler and task takes a `Cx`, built fresh for each call. It
+carries the call's run id, hop count, trace and project folder, the plugin's
+files merged for that project, and a handle to each registered module. Files
+outside the plugin, programs and hosts are reached through capabilities, taken
+as arguments after it; see Needs and grants.
 
 ```rust
 // Run id, hop count, session and project folder.
@@ -268,12 +263,6 @@ cx.hook(EventBefore { monitor, event }).await?;
 
 // An action; see Actions.
 cx.send(session, message).await?;
-
-// The file system, within the grants.
-let text = cx.fs().read_to_string(&path).await?;
-
-// HTTP to granted hosts, with granted secrets.
-let pr = cx.http().get(url).secret(GITHUB).send().await?;
 
 // How long a call has left; a task has no deadline.
 let left = cx.time_left();
@@ -289,9 +278,7 @@ let monitors = cx.store::<Monitor>().all().await?;
 ```
 
 A module's methods exist only with its Cargo feature, so a plugin without
-`store` cannot call `cx.store()`. Grants are checked on each use: a write from
-a tool that did not declare `FsWrite`, or one the user did not grant, returns
-a named deny, and the sandbox refuses it at the operating system.
+`store` cannot call `cx.store()`.
 
 A call past its deadline has failed with `deadline_passed`, whatever it
 returns. `cx.cancelled()` returns at the deadline, or when a daemon stops its
@@ -482,8 +469,40 @@ reports a load error and the rest still load.
 
 ### Needs and grants
 
-A plugin declares the kinds of access each tool or handler needs; the user
-grants where. A need is a `Need`.
+A tool, handler or task takes each kind of access it uses as an argument, up to
+three, after its `Cx`. Taking one declares its need, so there is no separate
+list to keep in step with the code; the user grants where.
+
+```rust
+async fn ocr_pdf_reads(
+    call: ToolAfter,
+    cx: Cx,
+    pdfs: ReadFiles,
+    cache: WriteFiles,
+    exec: Exec,
+) -> Result<Verdict, Deny> { … }
+```
+
+```rust
+// Reads in every granted folder.
+let text = pdfs.read_to_string(&path).await?;
+
+// Writes in the folders granted for writing, and reads them back.
+cache.write(&cached, &text).await?;
+
+// Runs a granted program.
+let text = exec.run("indra-ocr", &[&file]).await?;
+
+// HTTP to granted hosts, with granted secrets.
+let pr = http.get(url).secret(secrets.get(GITHUB)).send().await?;
+```
+
+A write through `ReadFiles` does not compile, and one outside the granted
+folders returns a named deny. A plugin's code can still call the standard
+library, so the sandbox, not the argument, is what confines it. A test gets a
+capability from `ReadFiles::given()`.
+
+Each capability stands for one `Need`.
 
 ```rust
 #[non_exhaustive]
@@ -496,13 +515,13 @@ pub enum Need {
 }
 ```
 
-| Need      | The user grants                         | Flag                    |
-| --------- | --------------------------------------- | ----------------------- |
-| `FsRead`  | folders to read                         | `--read ~/reference`    |
-| `FsWrite` | folders to write                        | `--write ~/work`        |
-| `Net`     | hosts to reach                          | `--host api.github.com` |
-| `Secret`  | secrets to use, by name, never by value | `--secret github`       |
-| `Exec`    | programs to run                         | `--exec /usr/bin/git`   |
+| Taken as     | Need      | The user grants                         | Flag                    |
+| ------------ | --------- | --------------------------------------- | ----------------------- |
+| `ReadFiles`  | `FsRead`  | folders to read                         | `--read ~/reference`    |
+| `WriteFiles` | `FsWrite` | folders to write                        | `--write ~/work`        |
+| `Http`       | `Net`     | hosts to reach                          | `--host api.github.com` |
+| `Secrets`    | `Secret`  | secrets to use, by name, never by value | `--secret github`       |
+| `Exec`       | `Exec`    | programs to run                         | `--exec /usr/bin/git`   |
 
 A secret is named by a handle, never a string, so a misspelt name fails to
 compile. The handle holds the name only; the value never reaches the plugin's
@@ -1236,18 +1255,17 @@ tack = { version = "0.1", features = ["sandbox"] }
 
 ```rust
 use tack::sandbox::sandbox;
-use tack::Need::{FsRead, FsWrite};
 use tack::{plugin, tool, Plugin};
 
 pub fn definition() -> Plugin {
     plugin("filesystem")
         .tools([
-            tool!(read_text_file).needs([FsRead]),
-            tool!(list_directory).needs([FsRead]),
-            tool!(search_files).needs([FsRead]),
-            tool!(write_file).needs([FsWrite]),
-            tool!(edit_file).needs([FsRead, FsWrite]),
-            tool!(move_file).needs([FsWrite]),
+            tool!(read_text_file),
+            tool!(list_directory),
+            tool!(search_files),
+            tool!(write_file),
+            tool!(edit_file),
+            tool!(move_file),
         ])
         .register(sandbox())
 }
@@ -1264,8 +1282,8 @@ struct WriteFile {
 
 /// Create a file, or overwrite one
 #[tack::handler]
-async fn write_file(args: WriteFile, cx: Cx) -> Result<Content, Deny> {
-    cx.fs().write(&args.path, &args.content).await?;
+async fn write_file(args: WriteFile, _: Cx, files: WriteFiles) -> Result<Content, Deny> {
+    files.write(&args.path, &args.content).await?;
 
     Ok(Content::text(format!("wrote {}", args.path.display())))
 }
@@ -1279,7 +1297,7 @@ and the client lists only the three read tools.
 | allowed folders    | path checks in each tool | the grants, under `sandbox`   |
 | symlink escapes    | resolves and rechecks    | the sandbox's resolved paths  |
 | read-only folders  | `--read-only-dir`        | the `read` and `write` grants |
-| hiding write tools | `readOnlyHint` filter    | each tool's `needs`           |
+| hiding write tools | `readOnlyHint` filter    | what each tool takes          |
 | MCP framing        | its own server code      | `filesystem mcp`              |
 
 The handlers hold only file logic, such as `edit_file`'s matching and diff.
@@ -1313,7 +1331,6 @@ use tack::daemon::daemon;
 use tack::luau::luau;
 use tack::sandbox::sandbox;
 use tack::store::store;
-use tack::Need::{Net, Secret};
 use tack::{plugin, secret, tool, Grant, Plugin, SecretName};
 
 const GITHUB: SecretName = secret!("github");
@@ -1322,7 +1339,7 @@ pub fn definition() -> Plugin {
     plugin("sourcefed")
         .secrets([GITHUB])
         .tools([
-            tool!(monitor_create).needs([Net, Secret]),
+            tool!(monitor_create),
             tool!(monitor_list),
             tool!(monitor_stop),
         ])
@@ -1407,12 +1424,11 @@ tack = { version = "0.1", features = ["daemon", "sandbox", "luau"] }
 use tack::daemon::daemon;
 use tack::luau::luau;
 use tack::sandbox::sandbox;
-use tack::Need::Net;
 use tack::{hook, plugin, Plugin};
 
 pub fn definition() -> Plugin {
     plugin("chauffeur")
-        .hooks([hook!(steer).needs([Net])])
+        .hooks([hook!(steer)])
         .files(["rules"])
         .register(daemon())
         .register(sandbox())
@@ -1442,7 +1458,7 @@ steers with the first rule that matches. A project's rule may steer or deny,
 never allow.
 
 ```rust
-async fn steer(call: ToolAfter, cx: Cx) -> Result<Verdict, Deny> {
+async fn steer(call: ToolAfter, cx: Cx, http: Http) -> Result<Verdict, Deny> {
     for name in cx.files().list("rules")? {
         let rule: Rule = cx.files().get(&name)?;
         let from_project = cx.files().layer(&name)? == Layer::Project;
@@ -1451,7 +1467,7 @@ async fn steer(call: ToolAfter, cx: Cx) -> Result<Verdict, Deny> {
             continue;
         }
 
-        if let Some(verdict) = rule.check(&call, &cx).await? {
+        if let Some(verdict) = rule.check(&call, http).await? {
             return Ok(verdict);
         }
     }
@@ -1829,7 +1845,7 @@ conformance jobs then test the native plugins `install` writes.
 | Context             | one `Cx` per call; module methods behind features                |
 | Hooks               | `hook!(f)` values; `f`'s payload type names the hook             |
 | Plugin hooks        | `<plugin>.<Hook>`, published with its schema; handled by name    |
-| Needs               | a `Need` enum; the user grants where                             |
+| Needs               | capabilities taken as arguments; the user grants where           |
 | Grants              | `~/.config/<plugin>/grants.toml`, written by the CLI             |
 | CLI                 | each plugin's binary; tack's own CLI only builds                 |
 | CLI pattern         | no arguments lists, arguments set, `--remove` undoes             |
@@ -1838,7 +1854,7 @@ conformance jobs then test the native plugins `install` writes.
 | Files               | `.files([folder])`: crate, user and trusted project layers       |
 | Store backends      | OpenDAL, plus `libsql` and a JSONL log; SQLite by default        |
 | Tool arguments      | `derive(Schema)`, re-exported from incur; paths are `tack::Path` |
-| Refused file access | the OS refuses; `cx.fs()` returns the named deny `fs_denied`     |
+| Refused file access | the OS refuses; `ReadFiles` returns the named deny `fs_denied`   |
 | Worker network      | `nono`'s `proxy_only(port)`, to the egress proxy                 |
 | Sandbox             | `nono` behind `Launcher`, in its own binary                      |
 | Workspaces          | on by default, through LayerFS, in the `workspaces` plugin       |

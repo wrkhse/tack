@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use tack::{Content, Cx, Deny, Kind, Schema};
+use tack::{Content, Cx, Deny, Kind, ReadFiles, Schema};
 
 /// The arguments of `read_text_file`.
 #[derive(Deserialize, Schema)]
@@ -16,7 +16,7 @@ pub struct ReadTextFile {
 
 /// Read a file as UTF-8 text; head or tail keep its first or last lines
 #[tack::handler]
-pub async fn read_text_file(args: ReadTextFile, cx: Cx) -> Result<Content, Deny> {
+pub async fn read_text_file(args: ReadTextFile, _: Cx, files: ReadFiles) -> Result<Content, Deny> {
     let lines = match (args.head, args.tail) {
         (Some(_), Some(_)) => {
             return Err(Deny::Invalid {
@@ -27,7 +27,7 @@ pub async fn read_text_file(args: ReadTextFile, cx: Cx) -> Result<Content, Deny>
         (None, Some(tail)) => Lines::Tail(count(tail)),
         (None, None) => Lines::All,
     };
-    let text = cx.fs().read_to_string(&args.path).await?;
+    let text = files.read_to_string(&args.path).await?;
 
     Ok(Content::text(lines.keep(&text)))
 }
@@ -66,8 +66,8 @@ pub struct ListDirectory {
 
 /// List a folder: one [DIR] or [FILE] line per entry
 #[tack::handler]
-pub async fn list_directory(args: ListDirectory, cx: Cx) -> Result<Content, Deny> {
-    let entries = cx.fs().list(&args.path).await?;
+pub async fn list_directory(args: ListDirectory, _: Cx, files: ReadFiles) -> Result<Content, Deny> {
+    let entries = files.list(&args.path).await?;
     let lines: Vec<_> = entries
         .iter()
         .map(|entry| match entry.kind {

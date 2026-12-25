@@ -1,8 +1,8 @@
 # pdf-ocr
 
 Adds a PDF's text, read by `indra-ocr`, to what a harness's `read`
-returns for it: `ToolAfter`, `.only([Read])`, needing `FsRead`,
-`FsWrite` and `Exec`, and a 5-minute limit, as the original's OCR timeout.
+returns for it: `ToolAfter`, `.only([Read])`, taking `ReadFiles`,
+`WriteFiles` and `Exec`, and a 5-minute limit, as the original's OCR timeout.
 The text is cached in `$XDG_CACHE_HOME/pdf-ocr`.
 `pdf-ocr logs` lists each read, and under it how long `indra-ocr` ran and
 whether it failed, as `ocr`.

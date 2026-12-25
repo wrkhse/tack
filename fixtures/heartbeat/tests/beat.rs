@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use tack::testing::TestClock;
-use tack::{Deny, Path};
+use tack::{Capability, Deny, Path, WriteFiles};
 
 #[test]
 fn a_minute_of_beats_takes_no_minute_and_a_cancel_ends_it() {
@@ -22,7 +22,7 @@ fn a_minute_of_beats_takes_no_minute_and_a_cancel_ends_it() {
         .build()
         .expect("runtime")
         .block_on(async {
-            let mut task = Box::pin(heartbeat::beat_into(&cx, &into));
+            let mut task = Box::pin(heartbeat::beat_into(&cx, WriteFiles::given(), &into));
             let running = clock.run(&mut task, minute).await;
             let beats = read("beats");
             clock.cancel();

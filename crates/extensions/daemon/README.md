@@ -3,15 +3,15 @@
 The daemon a plugin registers for its long-running tasks:
 
 ```rust,ignore
-async fn poll(cx: Cx) -> Result<(), Deny> {
+async fn poll(cx: Cx, files: WriteFiles) -> Result<(), Deny> {
     loop {
-        check(&cx).await?;
+        check(files).await?;
         cx.sleep(MINUTE).await?;
     }
 }
 
 plugin("sourcefed")
-    .register(daemon().task(poll).needs([Need::FsWrite]))
+    .register(daemon().task(poll))
     .register(sandbox())
 ```
 
@@ -36,7 +36,7 @@ flowchart LR
 
 | Module          | What it holds                                                 |
 | --------------- | ------------------------------------------------------------- |
-| `extension.rs`  | `daemon()`, `.task`, `.needs` and the `daemon` command        |
+| `extension.rs`  | `daemon()`, `.task` and the `daemon` command                  |
 | `supervisor.rs` | keeps each task running until it ends, gives up or is stopped |
 | `restart.rs`    | how long to wait after a failure, and when to give up         |
 
