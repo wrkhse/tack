@@ -1,0 +1,105 @@
+namespace tack
+
+@derive(Copy)
+enum Phase { New, Pending, Ready }
+
+fn error(code: i32, message: str) -> jsonrpc.Outcome {
+    .Error(jsonrpc.RpcError { code, message: message.clone() })
+}
+
+fn result(out: Answer) -> jsonrpc.Outcome {
+    match out {
+        .Text(body) => {
+            let text = std.json.encode(std.json.encode(body))
+            .Result("{\"content\":[{\"type\":\"text\",\"text\":$text}]}")
+        }
+        .Refused(r) => failed(r.code, r.message),
+        .Usage { text, .. } => failed("invalid_args", text),
+    }
+}
+
+fn failed(code: str, message: str) -> jsonrpc.Outcome {
+    .Result("{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(message)}}],\"_meta\":{\"error\":{\"code\":${std.json.encode(code)}}}}")
+}
+
+fn listing(c: Catalog) -> str {
+    let rows: Vec<str> = []
+    for t in c.tools {
+        let read = t.access is .Read
+        rows.push("{\"name\":${std.json.encode(t.name)},\"description\":${std.json.encode(t.description)},\"annotations\":{\"readOnlyHint\":$read},\"inputSchema\":${t.schema}}")
+    }
+    "{\"tools\":[${std.text.join(rows, ",")}]}"
+}
+
+fn call(g: Grants, c: Catalog, params: str) -> jsonrpc.Outcome needs { std.sys.Process }
+    fails { std.json.Bad, std.Malformed } {
+    let cur = std.json.Cursor.new(params)
+    let name: Option<str> = .None
+    let args: Option<str> = .None
+    while cur.next_field()? is .Some(f) {
+        if f.key_eq("name") {
+            if name is .Some(_) { return error(-32602, "duplicate name") }
+            name = .Some(f.value.as_str()?)
+        } else if f.key_eq("arguments") {
+            if args is .Some(_) { return error(-32602, "duplicate arguments") }
+            args = .Some(std.text.from_utf8_slice(f.value.raw()?)?)
+        }
+    }
+    let .Some(tool) = name else { return error(-32602, "missing name") }
+    let .Some(input) = args else { return error(-32602, "missing arguments") }
+    for t in c.tools {
+        if tool == t.name {
+            let call = "{${std.json.encode(tool)}:$input}"
+            return result(ask(g, .Some(t.access), Ask { call }))
+        }
+    }
+    error(-32602, "unknown or ungranted tool")
+}
+
+fn handle(g: Grants, c: Catalog, mut phase: Phase, req: jsonrpc.Request) -> jsonrpc.Outcome
+    needs { std.sys.Process } {
+    if req.method == "ping" { return .Result("{}") }
+    if req.method == "initialize" && phase is .New {
+        let .Some(params) = req.params else { return error(-32602, "missing params") }
+        let version = try { std.json.Cursor.new(params).field("protocolVersion")?.as_str()? }
+            catch { std.json.Bad { .. } => { return error(-32602, "missing protocol version") } }
+        if version.is_empty() { return error(-32602, "empty version") }
+        phase = .Pending
+        return .Result("{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":${std.json.encode(c.name)},\"version\":\"0.1.0\"}}")
+    }
+    if !(phase is .Ready) { return error(-32002, "not initialized") }
+    if req.method == "tools/list" { return .Result(listing(c)) }
+    if req.method == "tools/call" {
+        let .Some(p) = req.params else { return error(-32602, "missing params") }
+        return call(g, c, p) ?? error(-32602, "invalid params")
+    }
+    error(-32601, "method not found")
+}
+
+fn respond(id: jsonrpc.Id, answer: jsonrpc.Outcome) -> str {
+    jsonrpc.encode_response(jsonrpc.Response { id: id.clone(), outcome: answer.clone() })
+        ?? r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"encoding failed"}}"#
+}
+
+fn dispatch(g: Grants, c: Catalog, mut phase: Phase, line: str) -> str needs { std.sys.Process } {
+    let message = try { jsonrpc.parse_message(line)? } catch {
+        e => {
+            let code: i32 = if e.code == -32700 { -32700 } else { -32600 }
+            return respond(.Null, error(code, "invalid JSON-RPC message"))
+        }
+    }
+    match message {
+        .Request(req) => respond(req.id, handle(g, c, mut phase, req)),
+        .Notification(n) => {
+            if phase is .Pending && n.method == "notifications/initialized" { phase = .Ready }
+            ""
+        }
+        .Response(_) => "",
+    }
+}
+
+fn serve(g: Grants, c: Catalog) -> u8 needs { std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed } {
+    let phase: Phase = .New
+    each_line() { line => dispatch(g, c, mut phase, line) }?
+}

@@ -1,0 +1,38 @@
+namespace tack
+
+@derive(Tools, std.Json, cli.Command)
+@std.Json(rename_all: "snake_case", deny_unknown_fields)
+enum Sample {
+    /// Look "here"
+    @Tools(access: .Read)
+    LookUp { names: Vec<str>, deep: bool, limit: Option<u64> },
+    /// Stop
+    @Tools(access: .Write)
+    Stop,
+}
+
+test "the enum is the catalog" {
+    let all = Tools.tools<Sample>()
+    assert all.len() == 2
+    assert all[0].name == "look_up" && all[0].description == "Look \"here\"" && all[0].access is .Read
+    assert all[0].schema == r#"{"type":"object","additionalProperties":false,"properties":{"names":{"type":"array","items":{"type":"string"}},"deep":{"type":"boolean"},"limit":{"type":"integer","minimum":0}},"required":["names","deep"]}"#
+    assert all[1].access is .Write
+}
+
+fn accepts(call: str) -> bool {
+    try { parse<Sample>(Ask { call: call.clone() })?; true } catch {
+        std.json.Bad { .. } => false
+        cli.Usage { .. } => false
+    }
+}
+
+test "decoding agrees with the published schema" {
+    assert accepts(r#"{"look_up":{"names":["a"],"deep":true}}"#)
+    assert !accepts(r#"{"look_up":{"names":["a"]}}"#)
+    assert !accepts(r#"{"look_up":{"names":"a","deep":true}}"#)
+    assert !accepts(r#"{"look_up":{"names":[],"deep":true,"extra":1}}"#)
+    assert !accepts(r#"{"look_up":{"names":[],"deep":true,"deep":true}}"#)
+    assert !accepts(r#"{"look_up":{"names":[],"deep":true},"stop":{}}"#)
+    // MCP always sends an arguments object, also for a tool without arguments.
+    assert accepts(r#"{"stop":{}}"#)
+}

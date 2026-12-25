@@ -1,0 +1,27 @@
+namespace tack
+
+/// Answers each line of standard input with one line, or with nothing when `answer` is empty.
+@inline
+fn each_line(answer: |str| -> str) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let bytes = std.bytes.Bytes.new()
+    let at: u64 = 0
+    loop {
+        let end = std.bytes.find_byte(bytes, at, bytes.len(), 10)
+        if end < bytes.len() {
+            let line = bytes.to_str_range(0, end)?
+            bytes.consume(end + 1)
+            at = 0
+            let reply = answer(line)
+            if !reply.is_empty() {
+                std.sys.Stdio.write_out(reply)?
+                std.sys.Stdio.write_out("\n")?
+            }
+        } else {
+            at = bytes.len()
+            if at >= MAX_FRAME { return 2 }
+            if std.sys.Stdio.read_in_max(mut bytes, MAX_FRAME - at)? == 0 {
+                return if bytes.len() == 0 { 0 } else { 2 }
+            }
+        }
+    }
+}

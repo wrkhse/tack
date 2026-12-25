@@ -1,0 +1,120 @@
+/// A plugin is one enum: each variant is a tool, its fields are the arguments.
+namespace tack
+
+@derive(std.Json, Copy)
+pub enum Access { Read, Write }
+
+@derive(std.Json)
+pub struct Tool {
+    pub name: str
+    pub description: str
+    pub access: Access
+    @std.Json(raw)
+    pub schema: str
+}
+
+@derive(std.Json)
+pub struct Catalog { pub name: str, pub tools: Vec<Tool> }
+
+@derive(Copy)
+pub struct ToolAttrs { pub access: Access = Access.Write }
+
+/// Requires a doc comment and an explicit `@tack.Tools(access: ..)` on every variant.
+@deriver(derive_tools, attrs: ToolAttrs, uses: [tool, field, Access])
+pub trait Tools {
+    fn tools() -> Vec<Tool>
+}
+
+/// A type usable as a tool argument.
+pub trait Arg {
+    fn schema() -> str
+    fn optional() -> bool
+}
+
+impl Arg for str {
+    fn schema() -> str { r#"{"type":"string"}"# }
+    fn optional() -> bool { false }
+}
+
+impl Arg for bool {
+    fn schema() -> str { r#"{"type":"boolean"}"# }
+    fn optional() -> bool { false }
+}
+
+impl Arg for u64 {
+    fn schema() -> str { r#"{"type":"integer","minimum":0}"# }
+    fn optional() -> bool { false }
+}
+
+impl<T: Arg> Arg for Option<T> {
+    fn schema() -> str { T.schema() }
+    fn optional() -> bool { true }
+}
+
+impl<T: Arg> Arg for Vec<T> {
+    fn schema() -> str { "{\"type\":\"array\",\"items\":${T.schema()}}" }
+    fn optional() -> bool { false }
+}
+
+pub struct Field { name: str, schema: str, required: bool }
+
+pub fn field<T: Arg>(name: str) -> Field {
+    Field { name: name.clone(), schema: T.schema(), required: !T.optional() }
+}
+
+pub fn tool(name: str, description: str, access: Access, fields: Vec<Field>) -> Tool {
+    let props: Vec<str> = []
+    let required: Vec<str> = []
+    for f in fields {
+        props.push("${std.json.encode(f.name)}:${f.schema}")
+        if f.required { required.push(f.name.clone()) }
+    }
+    let body = std.text.join(props, ",")
+    Tool {
+        name: name.clone(), description: description.clone(), access,
+        schema: "{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{$body},\"required\":${std.json.encode(required)}}"
+    }
+}
+
+fn list(mut b: std.meta.Builder, items: Vec<std.meta.ListItem>) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .List { items: items.clone(), clause: .None })
+}
+
+fn describe(mut b: std.meta.Builder, s: std.meta.Schema, v: std.meta.Variant) -> std.meta.Expr
+    fails { std.meta.Refused } {
+    let .Some(access) = std.meta.attr_variant(v.attrs, "access")? else {
+        fail std.meta.Refused { field: v.name.clone(), reason: "state its authority: @tack.Tools(access: .Read) or Write" }
+    }
+    if v.doc.is_empty() {
+        fail std.meta.Refused { field: v.name.clone(), reason: "a tool needs a doc comment; agents read it" }
+    }
+    let field = std.meta.declared_use(s, "tack.field")?
+    let tool = std.meta.declared_use(s, "tack.tool")?
+    let fields: Vec<std.meta.ListItem> = []
+    for f in v.fields {
+        let name = f.name
+        let ty = f.ty
+        fields.push(.Value { expr: quote { $field::<$(ty)>($name) } })
+    }
+    let args = list(mut b, fields)
+    let name = std.text.camel_case(v.name, '_')
+    let doc = v.doc
+    let level = std.meta.enum_unit(mut b, std.meta.declared_use(s, "tack.Access")?, access)
+    quote { $tool($name, $doc, $level, $args) }
+}
+
+@budget(max_steps: 2000000)
+pub fn derive_tools(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try {
+        let .Enum { variants, .. } = std.meta.def_info(s, s.target).shape else {
+            fail std.meta.Refused { field: "", reason: "Tools expects an enum with one variant per tool" }
+        }
+        let b = std.meta.builder(s)
+        let items: Vec<std.meta.ListItem> = []
+        for v in variants { items.push(.Value { expr: describe(mut b, s, v)? }) }
+        let body = list(mut b, items)
+        std.meta.emit_one(b, "tools", .Default, body)
+    } catch {
+        std.meta.Refused { field, reason } => .Refuse { field, reason }
+    }
+}

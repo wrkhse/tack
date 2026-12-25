@@ -1,0 +1,196 @@
+/// What the user granted, saved in `grants.toml` in the plugin's config folder. Only the `grant`
+/// command changes it, and that is never served to an agent.
+namespace tack
+
+const MAX_GRANTS: u64 = 64
+const MAX_PATH: u64 = 4096
+const MAX_FILE: u64 = 1048576
+
+/// List what is granted, or grant more
+@derive(cli.Command)
+struct Grant {
+    @cli.Command(help: "A folder to read; repeat for more")
+    read: Vec<str>,
+    @cli.Command(help: "A folder to read and write; repeat for more")
+    write: Vec<str>,
+    @cli.Command(help: "A program to run; repeat for more")
+    exec: Vec<str>,
+    @cli.Command(help: "Take these away instead")
+    remove: bool,
+    @cli.Command(help: "Print JSON")
+    json: bool,
+}
+
+@derive(std.Json)
+struct Row { need: str, path: str }
+
+struct Place { home: str, folder: str }
+
+fn locate(name: str) -> Place needs { std.sys.Env } fails { Refused } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    if !home.starts_with("/") { fail refuse("grant_no_home", "HOME is not an absolute path") }
+    let config = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    if !config.starts_with("/") { config = std.path.join(home, ".config") }
+    Place { folder: std.path.join(config, name), home: move home }
+}
+
+fn file_of(at: Place) -> str { std.path.join(at.folder, "grants.toml") }
+
+/// The path must say plainly where it leads.
+fn plain(path: str) fails { Refused } {
+    if path.len() > MAX_PATH { fail refuse("grant_limit", "path $MAX_PATH") }
+    if !path.starts_with("/") { fail refuse("grant_relative", path) }
+    for part in std.text.split(path, "/") {
+        if part == "." || part == ".." { fail refuse("grant_parent", path) }
+    }
+}
+
+fn expand(home: str, path: str) -> str fails { Refused } {
+    let full = if path == "~" { home.clone() } else if path.starts_with("~/") { "$home${std.text.strip_prefix(path, "~") ?? ""}" } else { path.clone() }
+    plain(full)?
+    full
+}
+
+/// The real path of an existing folder or program, with no symlinks left.
+fn real(home: str, path: str, want: std.sys.FileKind) -> str needs { std.sys.Fs } fails { Refused } {
+    let full = expand(home, path)?
+    try {
+        let found = std.sys.Fs.resolve(full)?
+        if std.sys.Fs.stat(found)?.kind != want {
+            fail refuse(if want is .Dir { "grant_not_folder" } else { "grant_not_file" }, full)
+        }
+        plain(found)?
+        found
+    } catch {
+        std.sys.IoError { kind: .NotFound, .. } => fail refuse("grant_missing", full)
+        std.sys.IoError { kind, .. } => fail refuse("grant_io", "$full: ${kind.message()}")
+        _ => ?
+    }
+}
+
+/// Someone else who can write these files could grant themselves anything.
+fn mine(fd: std.os.Fd, path: str) needs { Sandbox } fails { Refused } {
+    let st = std.sys.zero_stat()
+    if Sandbox.fstat(fd.borrow().raw_fd(), mut st) != 0 { fail refuse("grant_io", path) }
+    if std.os.current_euid() != .Some(std.sys.stat_uid(st)) || std.sys.stat_mode(st) & 0o022 != 0 {
+        fail refuse("grant_owner", "$path must be yours, and writable only by you")
+    }
+}
+
+fn bounded(g: Grants) fails { Refused } {
+    if g.read.len() > MAX_GRANTS || g.write.len() > MAX_GRANTS || g.exec.len() > MAX_GRANTS {
+        fail refuse("grant_limit", "$MAX_GRANTS of each kind")
+    }
+    for path in g.read { plain(path)? }
+    for path in g.write { plain(path)? }
+    for path in g.exec { plain(path)? }
+}
+
+fn parse_grants(text: std.bytes.Bytes) -> Grants fails { Refused } {
+    let g = try { std.json.decode<Grants>(toml.encode_json(toml.parse_bytes(text)?, false))? } catch {
+        toml.Error { line, msg, .. } => fail refuse("grant_parse", "line $line: $msg")
+        std.json.Bad { .. } => fail refuse("grant_parse", "only read, write and exec, each a list of paths")
+    }
+    bounded(g)?
+    g
+}
+
+/// A missing file grants nothing. A file that cannot be trusted is an error, never empty grants.
+fn load(at: Place) -> Grants needs { Sandbox, std.sys.Fs } fails { Refused } {
+    let file = file_of(at)
+    try {
+        let folder = std.sys.Fs.open(at.folder, .ReadNonBlock)?
+        defer std.sys.Fs.close_quiet(move folder)
+        mine(folder, at.folder)?
+        let fd = std.sys.Fs.open(file, .ReadNonBlockNoFollow)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let st = std.sys.Fs.stat_fd(fd)?
+        if !(st.kind is .File) { fail refuse("grant_symlink", "$file is not a regular file") }
+        mine(fd, file)?
+        if st.len > MAX_FILE { fail refuse("grant_limit", "file $MAX_FILE") }
+        parse_grants(std.sys.Fs.read_regular_bounded_fd(fd, MAX_FILE)?)?
+    } catch {
+        std.sys.IoError { kind: .NotFound, .. } => Grants {}
+        std.sys.IoError { kind, .. } => {
+            if kind is .Other { code } && code == std.os.ELOOP { fail refuse("grant_symlink", "$file is a symlink") }
+            fail refuse("grant_io", "$file: ${kind.message()}")
+        }
+        _ => ?
+    }
+}
+
+fn line(key: str, paths: Vec<str>) -> str {
+    let quoted: Vec<str> = []
+    for p in paths { quoted.push(toml.format_toml_string(p)) }
+    "$key = [${std.text.join(quoted, ", ")}]\n"
+}
+
+/// Writes beside the file, then renames over it, so a reader never sees half.
+fn save(at: Place, g: Grants) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fresh = std.path.join(at.folder, ".grants.toml.new")
+    std.sys.Fs.remove(fresh) ?? {}
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(fresh), .CreateNew, 0o600)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let exec = if g.exec.is_empty() { "" } else { line("exec", g.exec) }
+    std.sys.Fs.write_all(fd, "${line("read", g.read)}${line("write", g.write)}$exec")?
+    std.sys.Fs.sync(fd, .Stable)?
+    std.sys.Fs.rename(fresh, file_of(at))?
+}
+
+fn private_folder(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(path)? { return }
+    private_folder(std.path.parent(path) ?? "/")?
+    std.sys.Fs.create_dir_mode(path, 0o700)?
+}
+
+fn add(mut to: Vec<str>, home: str, paths: Vec<str>, want: std.sys.FileKind) needs { std.sys.Fs } fails { Refused } {
+    for p in paths {
+        let found = real(home, p, want)?
+        if !to.contains(found) { to.push(found) }
+    }
+    to.sort()
+}
+
+/// Takes a path away as written or as resolved, so a folder that is gone can still be removed.
+fn drop(mut from: Vec<str>, home: str, paths: Vec<str>) needs { std.sys.Fs } fails { Refused } {
+    for p in paths {
+        let full = expand(home, p)?
+        let found = std.sys.Fs.resolve(full) ?? full.clone()
+        from.retain() { have => have != full && have != found }
+    }
+}
+
+fn change(at: Place, asked: Grant) -> Grants needs { Sandbox, std.sys.Fs } fails { Refused } {
+    let g = load(at)?
+    if asked.read.is_empty() && asked.write.is_empty() && asked.exec.is_empty() { return g }
+    if asked.remove {
+        drop(mut g.read, at.home, asked.read)?
+        drop(mut g.write, at.home, asked.write)?
+        drop(mut g.exec, at.home, asked.exec)?
+    } else {
+        add(mut g.read, at.home, asked.read, .Dir)?
+        add(mut g.write, at.home, asked.write, .Dir)?
+        add(mut g.exec, at.home, asked.exec, .File)?
+    }
+    bounded(g)?
+    try { private_folder(at.folder)?; save(at, g)? } catch {
+        std.sys.IoError { kind, .. } => fail refuse("grant_io", "${file_of(at)}: ${kind.message()}")
+    }
+    g
+}
+
+/// The `grant` command.
+fn grant(at: Place, argv: Vec<str>) -> str needs { Sandbox, std.sys.Fs } fails { Refused, cli.Usage } {
+    let asked = cli.parse<Grant>(argv)?
+    let json = asked.json
+    let g = change(at, asked)?
+    let rows: Vec<Row> = []
+    for p in g.read { rows.push(Row { need: "FsRead", path: p.clone() }) }
+    for p in g.write { rows.push(Row { need: "FsWrite", path: p.clone() }) }
+    for p in g.exec { rows.push(Row { need: "Exec", path: p.clone() }) }
+    if json { return std.json.encode(rows) }
+    if rows.is_empty() { return "nothing granted" }
+    let lines: Vec<str> = []
+    for row in rows { lines.push("${row.need} ${row.path}") }
+    std.text.join(lines, "\n")
+}

@@ -1,0 +1,82 @@
+namespace tack
+
+fn refused(code: str, detail: str) -> Answer { .Refused(refuse(code, detail)) }
+
+fn exchange(mut child: std.sys.IoChild, frame: str) -> str
+    needs { std.sys.Process } fails { std.sys.IoError, std.Malformed } {
+    child.write_all(frame)?
+    child.close_stdin()
+    let bytes = std.bytes.Bytes.new()
+    while child.read_stdout_some(mut bytes)? > 0 {
+        if bytes.len() > MAX_FRAME { fail std.sys.io(.Invalid, "oversized reply") }
+    }
+    bytes.to_str()?
+}
+
+fn send(cmd: std.sys.Command, frame: str) -> Answer needs { std.sys.Process }
+    fails { std.sys.IoError, std.json.Bad } {
+    let child = std.sys.spawn_io(cmd, .{
+        stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true
+    })?
+    let wire = try { exchange(mut child, frame)? } catch {
+        std.sys.IoError { kind: .TimedOut, .. } => {
+            std.sys.IoChild.abort(move child)
+            return refused("deadline_passed", "worker timed out")
+        }
+        std.sys.IoError { .. } => {
+            std.sys.IoChild.abort(move child)
+            return refused("worker_failed", "invalid exchange")
+        }
+        std.Malformed { .. } => {
+            std.sys.IoChild.abort(move child)
+            return refused("worker_failed", "invalid UTF-8")
+        }
+    }
+    let exit = std.sys.IoChild.wait(move child)?
+    if !(exit is .Code(0)) { return refused("worker_failed", "worker did not exit cleanly") }
+    std.json.decode<Answer>(wire)?
+}
+
+/// The authority one tool gets: never more than the user granted, whatever the worker claims.
+fn narrow(g: Grants, access: Option<Access>) -> Grants {
+    match access {
+        .None => Grants {},
+        .Some(.Write) => Grants { write: g.write.clone(), exec: g.exec.clone() },
+        .Some(.Read) => {
+            let read = g.read.clone()
+            for root in g.write { read.push(root.clone()) }
+            Grants { read: move read, exec: g.exec.clone() }
+        },
+    }
+}
+
+fn ask(g: Grants, access: Option<Access>, question: Ask) -> Answer needs { std.sys.Process } {
+    let frame = std.json.encode(question)
+    if frame.len() >= MAX_FRAME { return refused("invalid_args", "request too large") }
+    let me = try { std.sys.Process.self_path()? } catch {
+        std.sys.IoError { .. } => { return refused("worker_failed", "cannot locate plugin") }
+    }
+    let cmd = std.sys.Command {
+        program: move me,
+        args: [WORKER, std.json.encode(narrow(g, access))],
+        cwd: "", env: .Some([]), stdout: .Capture, stderr: .Null, timeout_ns: 10000000000
+    }
+    try { send(cmd, frame)? } catch {
+        std.sys.IoError { kind: .TimedOut, .. } => refused("deadline_passed", "worker timed out")
+        std.sys.IoError { .. } => refused("worker_failed", "sandbox failed")
+        std.json.Bad { .. } => refused("worker_failed", "malformed reply")
+    }
+}
+
+fn reaches(g: Grants, access: Access) -> bool {
+    !g.write.is_empty() || (access is .Read && !g.read.is_empty())
+}
+
+/// The tools the user's grants reach.
+fn granted<T: Tools>(g: Grants, name: str) -> Catalog {
+    let tools: Vec<Tool> = []
+    for t in T.tools() {
+        if reaches(g, t.access) { tools.push(t.clone()) }
+    }
+    Catalog { name: name.clone(), tools: move tools }
+}
