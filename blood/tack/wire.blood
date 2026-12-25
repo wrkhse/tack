@@ -1,0 +1,37 @@
+/// How a plugin's logic, the daemon and a far workspace talk: one JSON line, then `len` raw bytes.
+namespace tack
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Head { pub op: str = "", pub path: str = "", pub max: u64 = 0, pub len: u64 = 0, pub code: str = "" }
+
+pub struct Message { pub head: Head, pub body: std.bytes.Bytes }
+
+pub fn frame(head: Head, body: [u8]) -> std.bytes.Bytes {
+    let sized = Head { op: head.op.clone(), path: head.path.clone(), max: head.max, len: body.len(), code: head.code.clone() }
+    let out = std.bytes.Bytes.new()
+    out.push_str("${std.json.encode(sized)}\n")
+    out.push_bytes(body)
+    out
+}
+
+/// Reads one whole message, and nothing after it.
+pub fn unframe(bytes: std.bytes.Bytes) -> Message fails { std.Malformed, std.json.Bad } {
+    let end = std.bytes.find_byte(bytes, 0, bytes.len(), 10)
+    let head = std.json.decode<Head>(bytes.to_str_range(0, end)?)?
+    if end >= bytes.len() || head.len != bytes.len() - end - 1 { fail std.Malformed { at: end } }
+    let body = std.bytes.Bytes.new()
+    body.push_bytes(bytes.view_range(end + 1, bytes.len()))
+    Message { head: move head, body: move body }
+}
+
+/// One question for a plugin's logic.
+@derive(std.Json)
+pub enum Ask { Declare, Call(str), Cli(Vec<str>) }
+
+@derive(std.Json)
+pub enum Answer { Text(str), Refused(Refused), Usage { text: str, code: u8 } }
+
+/// What a plugin is and reaches, as the daemon and the user read it.
+@derive(std.Json)
+pub struct Declared { pub name: str, pub reaches: Vec<str>, pub tools: Vec<Tool> }

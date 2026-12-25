@@ -1,1 +1,4 @@
-Workspace { toolchain: "0.0.22", members: ["tack", "host", "files", "native", "sandbox", "confine"] }
+Workspace {
+    toolchain: "0.0.22"
+    members: ["tack", "guest", "host", "files", "todos", "wasm/files", "wasm/todos", "sandbox", "confine", "main"]
+}

@@ -2,5 +2,9 @@ Package {
     name: "tackhost"
     version: "0.2.0"
     deps: [Dep { name: "tack" }, Dep { name: "jsonrpc", source: .Blood }]
-    ffi: Ffi {}
+    ffi: Ffi {
+        symbols: ["tack_*"]
+        common: Link { c_sources: ["engine.c"], include_dirs: ["vendor/include"], libs: ["wasmtime"], lib_dirs: ["vendor/lib"] }
+        linux: Link { libs: ["m", "pthread"] }
+    }
 }

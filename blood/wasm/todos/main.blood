@@ -1,0 +1,9 @@
+/// The root of the plugin's build: the same few lines for every plugin.
+namespace todoswasm
+
+fn body(call: todos.Todos) -> Result<str, tack.Refused> needs { tack.Workspace } { try todos.run(call) }
+
+@export("tack_call")
+pub fn call(size: u64) {
+    provide { tackguest.Host, tackguest.Far } { tackguest.serve<todos.Todos>("todos", size) { c => body(c) } }
+}

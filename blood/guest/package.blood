@@ -1,0 +1,7 @@
+Package {
+    name: "tackguest"
+    version: "0.2.0"
+    caps: []
+    deps: [Dep { name: "tack" }]
+    ffi: Ffi { symbols: ["tack_*"], common: Link { ld_flags: ["--allow-undefined"] } }
+}

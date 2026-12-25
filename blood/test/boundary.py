@@ -1,4 +1,4 @@
-"""A plugin that reaches past its workspace must not compile: `python3 native/boundary.py`, with blood on PATH."""
+"""A plugin that reaches past its workspace must not compile: `python3 test/boundary.py`, with blood on PATH."""
 import shutil, tempfile
 from pathlib import Path
 from subprocess import run
@@ -16,7 +16,7 @@ ATTEMPTS = {
 for name, (start, want) in ATTEMPTS.items():
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "w"
-        shutil.copytree(HERE, copy)
+        shutil.copytree(HERE, copy, ignore=shutil.ignore_patterns("vendor", ".blood"))
         plugin = copy / "files/files.blood"
         source = plugin.read_text()
         assert source.count(RUN) == 1

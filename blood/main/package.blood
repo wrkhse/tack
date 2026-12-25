@@ -1,0 +1,7 @@
+Package {
+    name: "tackmain"
+    version: "0.2.0"
+    entry: "tackmain.main"
+    deps: [Dep { name: "tack" }, Dep { name: "tackhost", allow_ffi: true }]
+    ffi: Ffi {}
+}

@@ -8,7 +8,7 @@ test "a tool that declared read access cannot write" {
     provide { std.os.Libc, std.sys.SystemProcess, Quiet } {
         let at: Place = .Here { root: std.os.DirFd.open_dir(".")? }
         defer at.close()
-        let seat = Seat { plugin: "p", tool: "reader", access: .Read }
+        let seat = Seat { plugin: "p", place: ".", tool: "reader", access: .Read }
         let got = provide { At(at, seat) } { try tack.Workspace.write("seat_test_never.txt", "x") }
         let code = match got { .Ok(_) => "written", .Err(r) => r.code }
         assert code == "read_only"

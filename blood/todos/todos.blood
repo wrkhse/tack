@@ -1,0 +1,57 @@
+/// A checklist kept in the project's own TODO.md, which people can edit too.
+namespace todos
+
+const FILE: str = "TODO.md"
+const MAX: u64 = 1048576
+
+@derive(tack.Tools, std.Json, cli.Command)
+@std.Json(rename_all: "snake_case", deny_unknown_fields)
+pub enum Todos {
+    /// List the project's todos, numbered from 1
+    @tack.Tools(access: .Read)
+    ListTodos {},
+    /// Add a todo to the project
+    @tack.Tools(access: .Write)
+    AddTodo { text: str },
+    /// Mark one todo as done, by its number in list_todos
+    @tack.Tools(access: .Write)
+    FinishTodo { number: u64 },
+}
+
+fn load() -> str needs { tack.Workspace } fails { tack.Refused } {
+    try { tack.Workspace.read(FILE, MAX)?.to_str()? } catch {
+        tack.Refused { code: "fs_missing", .. } => ""
+        std.Malformed { .. } => fail tack.refuse("fs_failed", FILE)
+        _ => ?
+    }
+}
+
+fn is_todo(line: str) -> bool { line.starts_with("- [ ] ") || line.starts_with("- [x] ") }
+
+pub fn run(call: Todos) -> str needs { tack.Workspace } fails { tack.Refused } {
+    let text = load()?
+    match call {
+        .ListTodos {} => {
+            let rows: Vec<str> = []
+            for line in std.text.split(text, "\n") { if is_todo(line) { rows.push("${rows.len() + 1}. $line") } }
+            if rows.is_empty() { "no todos" } else { std.text.join(rows, "\n") }
+        }
+        .AddTodo { text: todo } => {
+            if todo.trim().is_empty() || todo.contains("\n") { fail tack.refuse("invalid_args", "a todo is one line of text") }
+            let gap = if text.is_empty() || text.ends_with("\n") { "" } else { "\n" }
+            tack.Workspace.write(FILE, "$text$gap- [ ] $todo\n")?
+            "added $todo"
+        }
+        .FinishTodo { number } => {
+            let seen: u64 = 0
+            let lines: Vec<str> = []
+            for line in std.text.split(text, "\n") {
+                if is_todo(line) { seen += 1 }
+                lines.push(if is_todo(line) && seen == number { line.replace("- [ ] ", "- [x] ") } else { line.clone() })
+            }
+            if number == 0 || number > seen { fail tack.refuse("invalid_args", "there is no todo $number") }
+            tack.Workspace.write(FILE, std.text.join(lines, "\n"))?
+            "finished $number"
+        }
+    }
+}

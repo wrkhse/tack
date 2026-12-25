@@ -1,18 +1,17 @@
-"""The file tools and the break-out attempts, against every place a workspace can be.
+"""The tools, the log and the break-out attempts, against one daemon and every place a workspace can be.
 
-    python3 checks.py <files binary> [--wasm <files.wasm> <host.mjs>] [--far '<command with {folder}>']
+    python3 test/checks.py <folder from build.sh> [--far '<command with {folder}>']
 
-Ported from files/tools.py (handshake, malformed, files) and confine/hostile.py (the attempts a
-plugin's caller can express). Paths are relative to the workspace: that is the one deliberate change.
+test/hostile.py has the plugins that attack the daemon itself.
 """
-import json, os, shlex, subprocess, sys, tempfile, threading, time
+import json, os, shlex, shutil, socket, sys, tempfile, threading, time
 from pathlib import Path
 from select import select
-from subprocess import PIPE, Popen, run
+from subprocess import DEVNULL, PIPE, Popen, run
 
-BIN = str(Path(sys.argv[1]).resolve())
-WASM = [str(Path(p).resolve()) for p in sys.argv[sys.argv.index("--wasm") + 1:][:2]] if "--wasm" in sys.argv else None
-FAR = sys.argv[sys.argv.index("--far") + 1] if "--far" in sys.argv else "echo $$ > {folder}/../far.pid; exec " + shlex.quote(BIN) + " --reach {folder}"
+OUT = Path(sys.argv[1]).resolve()
+BIN = str(OUT / "tack")
+FAR = sys.argv[sys.argv.index("--far") + 1] if "--far" in sys.argv else "echo $$ > {folder}/../far.pid; exec " + shlex.quote(BIN) + " reach {folder}"
 READ, WRITE = "read_text_file", "write_file"
 
 
@@ -23,13 +22,39 @@ def request(method, params=None, ident="λ"):
     return json.dumps(message, ensure_ascii=False).encode() + b"\n"
 
 
-class Native:
-    """The plugin as its own program, speaking MCP."""
-    def __init__(self, home, cwd, workspace=None):
-        self.env = {"HOME": str(home), "TACK_AUDIT": str(home / "audit.jsonl"), "PATH": os.environ["PATH"]}
-        if workspace: self.env["TACK_WORKSPACE"] = workspace
-        self.cwd = cwd
-        self.p = Popen([BIN, "--mcp"], env=self.env, cwd=cwd, stdin=PIPE, stdout=PIPE)
+class Daemon:
+    """`tack serve` with a home of its own, holding the plugins given."""
+    def __init__(self, home, plugins=("files.wasm", "todos.wasm")):
+        self.home = Path(home) / "tack"
+        self.env = {"TACK_HOME": str(self.home), "PATH": os.environ["PATH"]}
+        (self.home / "plugins").mkdir(parents=True, exist_ok=True)
+        for plugin in plugins: shutil.copy(OUT / plugin, self.home / "plugins")
+        self.start()
+
+    def start(self):
+        self.p = Popen([BIN, "serve"], env=self.env, stdout=DEVNULL, stderr=PIPE, text=True)
+        self.said = ""
+        while "ready at" not in self.said:
+            line = self.p.stderr.readline()
+            assert line, self.said
+            self.said += line
+
+    def log(self):
+        file = self.home / "audit.jsonl"
+        return [json.loads(l) for l in file.read_text().splitlines()] if file.exists() else []
+
+    def stop(self):
+        self.p.kill()
+        self.p.wait()
+        self.p.stderr.close()
+
+
+class Client:
+    """`tack mcp PLUGIN`, as a harness starts it."""
+    def __init__(self, daemon, plugin, cwd, workspace=None):
+        self.env = dict(daemon.env, **({"TACK_WORKSPACE": workspace} if workspace else {}))
+        self.args, self.cwd = [BIN, "mcp", plugin], cwd
+        self.p = Popen(self.args, env=self.env, cwd=cwd, stdin=PIPE, stdout=PIPE, stderr=DEVNULL)
 
     def send(self, data):
         self.p.stdin.write(data)
@@ -53,23 +78,7 @@ class Native:
     def close(self):
         self.p.stdin.close()
         assert self.p.wait(3) == 0
-
-
-class Wasm:
-    """The plugin as a WebAssembly module inside a host that gives it two imports."""
-    def __init__(self, home, cwd):
-        self.p = Popen(["node", WASM[1], WASM[0], str(cwd)], env={"PATH": os.environ["PATH"]}, cwd=home, stdin=PIPE, stdout=PIPE)
-
-    def tool(self, name, **args):
-        self.p.stdin.write(json.dumps({name: args}).encode() + b"\n")
-        self.p.stdin.flush()
-        assert select([self.p.stdout], [], [], 14)[0], "no reply"
-        got = json.loads(self.p.stdout.readline())
-        return (None, got["ok"]) if "ok" in got else (got["refused"]["code"], got["refused"]["message"])
-
-    def close(self):
-        self.p.stdin.close()
-        assert self.p.wait(3) == 0
+        self.p.stdout.close()
 
 
 def handshake(s):
@@ -115,12 +124,12 @@ def files(s, work):
     os.mkfifo(work / "blocked")
     start = time.monotonic()
     for name in "missing", "malformed", "oversize", "blocked", "sub":
-        assert s.tool(READ, path=name)[0] == "fs_failed", name
+        assert s.tool(READ, path=name)[0] == ("fs_missing" if name == "missing" else "fs_failed"), name
     assert time.monotonic() - start < 2, "a pipe in the workspace does not hang the call"
 
 
 def attempts(s, home, work):
-    """What hostile.py tries with system calls, tried here the only way a caller can: through arguments."""
+    """Every way out of the workspace that a caller can put in its arguments."""
     outside = {
         "an absolute path": str(home / "out/file"),
         "..": "../out/file",
@@ -175,10 +184,68 @@ def disconnect(s, far):
     assert s.tool(READ, path="sub/deep.txt") == (None, "deep"), "dialled again on the next call"
 
 
-def unwritable_audit(home, work):
-    env = {"HOME": str(home), "TACK_AUDIT": str(home / "no/such/folder/audit.jsonl")}
-    got = run([BIN, "read-text-file", "--path", "sub/deep.txt"], env=env, cwd=work, capture_output=True)
-    assert got.returncode != 0 and b"audit_failed" in got.stderr and b"deep" not in got.stdout, got
+def unwritable_log(tmp):
+    d = Daemon(tmp)
+    try:
+        (d.home / "audit.jsonl").mkdir()
+        (Path(tmp) / "secret").write_text("deep")
+        got = run([BIN, "call", "filesystem", "read-text-file", "--path", "secret"], env=d.env, cwd=tmp, capture_output=True)
+        assert got.returncode == 1 and b"audit_failed" in got.stderr and b"deep" not in got.stdout, got
+    finally:
+        d.stop()
+
+
+def together(d, room):
+    """Changes to one file sent at the same moment, over connections that are already open."""
+    order = {"Call": {"plugin": "todos", "workspace": str(room), "tool": "add_todo", "args": '{"text":"at once"}'}}
+    for _ in range(20):
+        lines = [socket.socket(socket.AF_UNIX) for _ in range(12)]
+        for l in lines: l.connect(str(d.home / "tack.sock"))
+        for l in lines: l.sendall(json.dumps(order).encode() + b"\n")
+        for l in lines:
+            assert b"added" in l.recv(4096)
+            l.close()
+    kept = (room / "TODO.md").read_text().count("at once")
+    assert kept == 240, f"{240 - kept} of 240 changes to one file were lost"
+
+
+def two_plugins(tmp):
+    """The gate for stage 1: one daemon, two plugins, two workspaces at once, and a log of every reach."""
+    d = Daemon(tmp)
+    try:
+        rooms = [Path(tmp).resolve() / n for n in ("one", "two")]
+        clients = []
+        for room in rooms:
+            room.mkdir()
+            clients += [Client(d, "filesystem", room), Client(d, "todos", room)]
+        for c in clients: c.ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}}); c.send(request("notifications/initialized", ident=None))
+
+        def work(files, todos, room):
+            for i in range(20):
+                assert files.tool(WRITE, path="note", content=f"{room} {i}")[0] is None
+                assert files.tool(READ, path="note") == (None, f"{room} {i}")
+                assert todos.tool("add_todo", text=f"{room.name} {i}") == (None, f"added {room.name} {i}")
+        threads = [threading.Thread(target=work, args=(*clients[2 * i:2 * i + 2], room)) for i, room in enumerate(rooms)]
+        for t in threads: t.start()
+        for t in threads: t.join()
+        for i, room in enumerate(rooms):
+            assert (room / "TODO.md").read_text() == "".join(f"- [ ] {room.name} {n}\n" for n in range(20))
+            for plugin, want in ("filesystem", [(WRITE, "write", "note"), (READ, "read", "note")]), ("todos", [("add_todo", "read", "TODO.md"), ("add_todo", "write", "TODO.md")]):
+                got = [(l["tool"], l["op"], l["path"]) for l in d.log() if l["workspace"] == str(room) and l["plugin"] == plugin]
+                assert got == want * 20, (room, plugin, len(got))
+        assert len(d.log()) == 160
+        together(d, rooms[0])
+        again = run([BIN, "serve"], env=d.env, capture_output=True, text=True)
+        assert again.returncode == 1 and "already_running" in again.stderr, again
+        d.stop()
+        assert clients[0].tool(READ, path="note")[0] == "no_daemon"
+        d.start()
+        got = clients[0].tool(READ, path="note")
+        assert got == (None, f"{rooms[0]} 19"), f"a client outlives a daemon that was killed: {got}"
+        for c in clients: c.close()
+    finally:
+        d.stop()
+    print("ok two plugins, two workspaces: 160 reaches, all logged; 240 changes to one file, 12 at once, all kept; the daemon came back after a kill")
 
 
 def world(tmp):
@@ -192,8 +259,8 @@ def world(tmp):
     return home, work
 
 
-def audit(home, at_least):
-    lines = [json.loads(l) for l in (home / "audit.jsonl").read_text().splitlines()]
+def audit(d, at_least):
+    lines = d.log()
     assert len(lines) >= at_least and all(l["plugin"] == "filesystem" and l["tool"] in (READ, WRITE) for l in lines)
     refused = [l for l in lines if l["refused"]]
     assert any(l["path"] == "../out/file" and l["refused"] == "fs_denied" for l in refused)
@@ -201,28 +268,31 @@ def audit(home, at_least):
     return len(lines), len(refused)
 
 
-for place in ["here", "there"] + (["wasm"] if WASM else []):
+def everywhere(place):
     with tempfile.TemporaryDirectory() as tmp:
         home, work = world(tmp)
-        if place == "here": s = Native(home, work)
-        elif place == "there": s = Native(home, home / "empty", "|" + FAR.format(folder=shlex.quote(str(work))))
-        else: s = Wasm(home, work)
-        done = []
+        d = Daemon(home)
+        s = Client(d, "filesystem", work) if place == "here" else Client(d, "filesystem", home / "empty", "|" + FAR.format(folder=shlex.quote(str(work))))
+        done = ["handshake", "malformed", "files"]
         try:
-            if place != "wasm":
-                assert run([BIN, "--mcp"], env=s.env, cwd=s.cwd, input=b"x" * (16 << 20), capture_output=True).returncode != 0, "a line has a limit"
-                handshake(s); malformed(s, work); done += ["handshake", "malformed"]
-            files(s, work); done.append("files")
-            if place == "here": unwritable_audit(home, work); done.append("no audit, no answer")
+            assert run(s.args, env=s.env, cwd=s.cwd, input=b"x" * (16 << 20), capture_output=True).returncode != 0, "a line has a limit"
+            handshake(s); malformed(s, work); files(s, work)
             n = attempts(s, home, work); done.append(f"{n} attempts refused")
-            if place == "there" and "--far" not in sys.argv: disconnect(s, home); done.append("disconnect")
             if "--far" not in sys.argv or place == "here":
+                if place == "there": disconnect(s, home); done.append("disconnect")
                 seen = swap(s, home, work)
-                # The stand-in Wasm host checks a path and then opens it, so it is expected to lose this race.
-                assert place == "wasm" or (seen.get(None) and "LEAKED" not in seen), seen
+                assert seen.get(None) and "LEAKED" not in seen, seen
                 done.append(f"swap {seen}")
-            if place != "wasm": done.append("audit %d reaches, %d refused" % audit(home, n))
+            done.append("audit %d reaches, %d refused" % audit(d, n))
             s.close()
         finally:
             s.p.kill()
+            d.stop()
         print(f"ok {place}: " + "; ".join(done))
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp: two_plugins(tmp)
+    with tempfile.TemporaryDirectory() as tmp: unwritable_log(tmp)
+    print("ok no log, no answer")
+    for place in "here", "there": everywhere(place)

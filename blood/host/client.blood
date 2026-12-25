@@ -1,0 +1,167 @@
+/// What a harness or a person starts: the MCP server and the command line of one plugin. Both only
+/// pass calls to the daemon.
+namespace tackhost
+
+@derive(Copy)
+enum Phase { New, Pending, Ready }
+
+/// What one line of MCP asks of us: a reply we already have, or a tool to run.
+enum Step { Reply(str), Run { id: jsonrpc.Id, tool: str, args: str } }
+
+fn error(code: i32, message: str) -> jsonrpc.Outcome {
+    .Error(jsonrpc.RpcError { code, message: message.clone() })
+}
+
+fn text(body: str) -> jsonrpc.Outcome {
+    .Result("{\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(std.json.encode(body))}}]}")
+}
+
+fn failed(r: tack.Refused) -> jsonrpc.Outcome {
+    .Result("{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(r.message)}}],\"_meta\":{\"error\":{\"code\":${std.json.encode(r.code)}}}}")
+}
+
+fn listing(tools: Vec<tack.Tool>) -> str {
+    let rows: Vec<str> = []
+    for t in tools {
+        let read = t.access is .Read
+        rows.push("{\"name\":${std.json.encode(t.name)},\"description\":${std.json.encode(t.description)},\"annotations\":{\"readOnlyHint\":$read},\"inputSchema\":${t.schema}}")
+    }
+    "{\"tools\":[${std.text.join(rows, ",")}]}"
+}
+
+fn respond(id: jsonrpc.Id, answer: jsonrpc.Outcome) -> str {
+    jsonrpc.encode_response(jsonrpc.Response { id: id.clone(), outcome: answer.clone() })
+        ?? r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"encoding failed"}}"#
+}
+
+fn call(tools: Vec<tack.Tool>, id: jsonrpc.Id, params: str) -> Step fails { std.json.Bad, std.Malformed } {
+    let cur = std.json.Cursor.new(params)
+    let name: Option<str> = .None
+    let args: Option<str> = .None
+    while cur.next_field()? is .Some(f) {
+        if f.key_eq("name") {
+            if name is .Some(_) { return .Reply(respond(id, error(-32602, "duplicate name"))) }
+            name = .Some(f.value.as_str()?)
+        } else if f.key_eq("arguments") {
+            if args is .Some(_) { return .Reply(respond(id, error(-32602, "duplicate arguments"))) }
+            args = .Some(std.text.from_utf8_slice(f.value.raw()?)?)
+        }
+    }
+    let .Some(wanted) = name else { return .Reply(respond(id, error(-32602, "missing name"))) }
+    let .Some(input) = args else { return .Reply(respond(id, error(-32602, "missing arguments"))) }
+    for t in tools {
+        if wanted == t.name { return .Run { id: id.clone(), tool: t.name.clone(), args: input.clone() } }
+    }
+    .Reply(respond(id, error(-32602, "unknown tool")))
+}
+
+fn handle(name: str, tools: Vec<tack.Tool>, mut phase: Phase, req: jsonrpc.Request) -> Step {
+    let id = req.id
+    if req.method == "ping" { return .Reply(respond(id, .Result("{}"))) }
+    if req.method == "initialize" && phase is .New {
+        let .Some(params) = req.params else { return .Reply(respond(id, error(-32602, "missing params"))) }
+        let version = try { std.json.Cursor.new(params).field("protocolVersion")?.as_str()? }
+            catch { std.json.Bad { .. } => { return .Reply(respond(id, error(-32602, "missing protocol version"))) } }
+        if version.is_empty() { return .Reply(respond(id, error(-32602, "empty version"))) }
+        phase = .Pending
+        return .Reply(respond(id, .Result("{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":${std.json.encode(name)},\"version\":\"0.2.0\"}}")))
+    }
+    if !(phase is .Ready) { return .Reply(respond(id, error(-32002, "not initialized"))) }
+    if req.method == "tools/list" { return .Reply(respond(id, .Result(listing(tools)))) }
+    if req.method == "tools/call" {
+        let .Some(p) = req.params else { return .Reply(respond(id, error(-32602, "missing params"))) }
+        return call(tools, id, p) ?? .Reply(respond(id, error(-32602, "invalid params")))
+    }
+    .Reply(respond(id, error(-32601, "method not found")))
+}
+
+fn dispatch(name: str, tools: Vec<tack.Tool>, mut phase: Phase, line: str) -> Step {
+    let message = try { jsonrpc.parse_message(line)? } catch {
+        e => {
+            let code: i32 = if e.code == -32700 { -32700 } else { -32600 }
+            return .Reply(respond(.Null, error(code, "invalid JSON-RPC message")))
+        }
+    }
+    match message {
+        .Request(req) => handle(name, tools, mut phase, req),
+        .Notification(n) => {
+            if phase is .Pending && n.method == "notifications/initialized" { phase = .Ready }
+            .Reply("")
+        }
+        .Response(_) => .Reply(""),
+    }
+}
+
+fn print(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(text)?
+    if !text.ends_with("\n") { std.sys.Stdio.write_out("\n")? }
+}
+
+fn outcome(answer: tack.Answer) -> jsonrpc.Outcome {
+    match answer {
+        .Text(body) => text(body),
+        .Refused(r) => failed(r),
+        .Usage { text: usage, .. } => failed(tack.refuse("invalid_args", usage)),
+    }
+}
+
+/// The workspace this program was started for, named so that the daemon finds the same one.
+fn workspace() -> str needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } {
+    let spec = std.sys.Env.var("TACK_WORKSPACE") ?? "."
+    if spec.starts_with("|") { return spec }
+    try { std.sys.Fs.resolve(spec)? } catch { std.sys.IoError { .. } => fail tack.refuse("no_workspace", spec) }
+}
+
+fn declared(home: str, plugin: str) -> tack.Declared needs { std.os.Libc, std.sys.Net, std.sys.Unix } fails { tack.Refused } {
+    match ask(home, .Declare { plugin: plugin.clone() }) {
+        .Text(text) => std.json.decode<tack.Declared>(text) ?? fail tack.refuse("daemon_failed", "unreadable declaration"),
+        .Refused(r) => fail r,
+        .Usage { text, .. } => fail tack.refuse("daemon_failed", text),
+    }
+}
+
+/// The next line of input, or the exit code when there is none.
+fn next_line(mut inbox: std.bytes.Bytes) -> Result<str, u8> needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let from: u64 = 0
+    loop {
+        let end = std.bytes.find_byte(inbox, from, inbox.len(), 10)
+        if end < inbox.len() {
+            let line = inbox.to_str_range(0, end)?
+            inbox.consume(end + 1)
+            return .Ok(line)
+        }
+        from = inbox.len()
+        if from >= MAX_FRAME { return .Err(2) }
+        if std.sys.Stdio.read_in_max(mut inbox, MAX_FRAME - from)? == 0 { return .Err(if inbox.is_empty() { 0 } else { 2 }) }
+    }
+}
+
+/// Serves one plugin over MCP on our standard streams.
+pub fn mcp(home: str, plugin: str) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Unix }
+    fails { std.sys.IoError, std.Malformed, tack.Refused } {
+    let about = declared(home, plugin)?
+    let at = workspace()?
+    let phase: Phase = .New
+    let inbox = std.bytes.Bytes.new()
+    loop {
+        let line = match next_line(mut inbox)? { .Ok(l) => l, .Err(code) => { return code } }
+        match dispatch(about.name, about.tools, mut phase, line) {
+            .Reply(ready) => { if !ready.is_empty() { print(ready)? } },
+            .Run { id, tool, args } => {
+                let answer = ask(home, .Call { plugin: plugin.clone(), workspace: at.clone(), tool, args })
+                print(respond(id, outcome(answer)))?
+            },
+        }
+    }
+}
+
+/// Runs one tool from a command line.
+pub fn call_once(home: str, plugin: str, argv: Vec<str>) -> u8
+    needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Unix } fails { std.sys.IoError, tack.Refused } {
+    match ask(home, .Cli { plugin: plugin.clone(), workspace: workspace()?, argv: argv.clone() }) {
+        .Text(body) => { print(body)?; 0 },
+        .Usage { text: usage, code: 0 } => { print(usage)?; 0 },
+        .Usage { text: usage, code } => { std.sys.Stdio.eprintln(usage); code },
+        .Refused(r) => fail r,
+    }
+}

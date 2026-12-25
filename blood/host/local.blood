@@ -21,7 +21,7 @@ fn open_in(root: std.os.BorrowedDirFd, path: str, flags: i32) -> std.os.Fd needs
     try { open_under(root, parts, 0, flags)? } catch {
         std.os.Errno { code } => {
             let denied = code == std.os.ELOOP || code == std.os.EACCES || code == std.os.EPERM || code == std.os.ENOTDIR
-            fail tack.refuse(if denied { "fs_denied" } else { "fs_failed" }, path)
+            fail tack.refuse(if denied { "fs_denied" } else if code == std.os.ENOENT { "fs_missing" } else { "fs_failed" }, path)
         }
     }
 }
@@ -46,4 +46,10 @@ fn write_local(root: std.os.BorrowedDirFd, path: str, content: [u8]) needs { std
     let fd = open_in(root, path, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_TRUNC)?
     defer std.os.close(move fd) ?? {}
     try { std.os.write_all(fd, content)? } catch { std.os.Errno { .. } => fail tack.refuse("fs_failed", path) }
+}
+
+/// The folder `root` as a workspace.
+layer Local(root: view std.os.DirFd): tack.Workspace needs { std.os.Libc } {
+    fn read(path: str, max: u64) -> std.bytes.Bytes fails { tack.Refused } { read_local(root.borrow_dir(), path, max)? }
+    fn write(path: str, content: [u8]) fails { tack.Refused } { write_local(root.borrow_dir(), path, content)? }
 }
