@@ -47,6 +47,13 @@ symlink. A remote one carries the same calls over a command's streams, such as `
 authentication. Every reach is written to the audit log before the plugin sees the result, and a call fails if it
 cannot be.
 
+**Starting the daemon.** `tack start` registers the daemon with launchd or systemd, and `tack install` does so when
+nothing answers. The system owns the socket and starts the daemon on the first call, so it is never an agent's child
+and never sees an agent's environment. `tack start` again picks up new plugins; `tack stop` undoes it. After a crash
+launchd may hold the next call for ten seconds. Without launchd or systemd, run `tack serve`.
+Not tested: macOS should ask the user once before the daemon may read Documents, Desktop or Downloads, and may ask
+again after each new build that is not signed.
+
 **Agents.** `tack install AGENT PLUGIN` writes one file and prints what the plugin reaches; `--remove` deletes it.
 Claude Code starts `tack mcp PLUGIN`. OpenCode gets a small script that calls the daemon's socket directly, so it
 needs no process per session. Each reach in the audit log carries the agent's own session and call ids. The caller
@@ -113,17 +120,17 @@ Non-blank, non-comment production lines. "Built" is measured; "budget" is an est
 
 | Part                                                         |     Built |    Budget |
 | ------------------------------------------------------------ | --------: | --------: |
-| Tools, CLI, MCP, workspaces, audit, shared daemon, Wasm host |     1,168 |     1,000 |
+| Tools, CLI, MCP, workspaces, audit, shared daemon, Wasm host |     1,299 |     1,000 |
 | Sandbox for started programs                                 |       256 |       400 |
 | Rules, config layers, reload                                 |       160 |       250 |
 | Sources, HTTP, cursors, delivery                             |       169 |       400 |
 | Install and project trust                                    |         0 |       250 |
-| Four harness adapters (two built, without hooks)             |       113 |       800 |
+| Four harness adapters (two built, without hooks)             |       116 |       800 |
 | Traces and export                                            |         0 |       500 |
 | Tasks, judge, actions                                        |         0 |       800 |
-| **Total**                                                    | **1,866** | **4,400** |
+| **Total**                                                    | **2,000** | **4,400** |
 
-Today's Rust crates are about 11,900 lines and cover much more than the 1,866. The GitHub issues source is 139 lines
+Today's Rust crates are about 11,900 lines and cover much more than the 2,000. The GitHub issues source is 139 lines
 of Lua against 359 in the matching TypeScript files. Those counts are close but not equal: the Lua handles
 rate limits itself, and does not have the TypeScript's webhook matching or shared rate limiter.
 
@@ -144,8 +151,9 @@ Each stage ends with its gate. Failing one stops the branch until the cause is u
    daemon. Gate: one daemon serves two plugins, and its log shows every reach of both. **Passed 25 Dec 2026.**
 2. **Claude Code and OpenCode adapters.** Gate: `install` and `--remove` work in the real harnesses, and call
    attribution survives. **Passed 25 Dec 2026.** `_meta["tack/call"]` itself is gone: OpenCode sends the ids to the
-   daemon, and Claude Code sends its own. Hooks come with the rules in stage 3. Still open: the daemon is started by
-   hand, and an update that asks for more is not flagged yet.
+   daemon, and Claude Code sends its own. Hooks come with the rules in stage 3. The system starts
+   the daemon: `test/service.py` passes with launchd on macOS and systemd 257 on Linux arm64. Still open: an update that
+   asks for more is not flagged yet.
 3. **Chauffeur's rules.** Gate: a chosen set of real rules, ported to Lua, gives the same verdicts as Chauffeur.
    Includes the judge and project trust.
 4. **Sourcefed's sources.** Gate: every recorded fixture passes, sources poll side by side, and one week of

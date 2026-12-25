@@ -2,18 +2,22 @@
 namespace tackmain
 
 const USAGE: str = """
-usage: tack serve                               run the daemon
+usage: tack start                               have the system run the daemon when it is needed; again to restart it
+       tack stop                                undo that
+       tack serve                               run the daemon here
        tack install AGENT PLUGIN [--remove]     add a plugin to opencode or claude
        tack mcp PLUGIN                          serve a plugin to an agent over MCP
        tack call PLUGIN TOOL [ARGS]             run one tool
        tack reach FOLDER                        serve a folder to a daemon elsewhere
 """
 
-fn go(argv: Vec<str>) -> u8 needs { tackhost.Engine, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks }
+fn go(argv: Vec<str>) -> u8 needs { tackhost.Engine, tackhost.Launch, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks }
     fails { std.sys.IoError, std.Malformed, tack.Refused } {
     let home = std.sys.Env.var("TACK_HOME") ?? "${std.sys.Env.var("HOME") ?? "."}/.tack"
     let what = if argv.is_empty() { "" } else { argv[0] }
     if what == "serve" && argv.len() == 1 { return tackhost.serve(home)? }
+    if what == "start" && argv.len() == 1 { return tackhost.start(home)? }
+    if what == "stop" && argv.len() == 1 { return tackhost.stop(home)? }
     if what == "mcp" && argv.len() == 2 { return tackhost.mcp(home, argv[1])? }
     if what == "install" && argv.len() == 3 { return tackhost.install(home, argv[1], argv[2])? }
     if what == "install" && argv.len() == 4 && argv[3] == "--remove" { return tackhost.uninstall(argv[1], argv[2])? }
@@ -24,7 +28,7 @@ fn go(argv: Vec<str>) -> u8 needs { tackhost.Engine, std.os.Libc, std.sys.Clock,
 }
 
 pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.sys.Unix } {
-    try { provide { tackhost.Engine, std.os.Libc, std.tasks.PoolTasks } { go(std.os.args())? } } catch {
+    try { provide { tackhost.Engine, tackhost.Launch, std.os.Libc, std.tasks.PoolTasks } { go(std.os.args())? } } catch {
         tack.Refused { message, .. } => { std.sys.Stdio.eprintln("Error: $message"); 1 }
         std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("Error: input or output failed $path"); 1 }
         std.Malformed { .. } => { std.sys.Stdio.eprintln("Error: input is not UTF-8"); 1 }

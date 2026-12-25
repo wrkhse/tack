@@ -4,7 +4,7 @@ Package {
     deps: [Dep { name: "tack" }, Dep { name: "jsonrpc", source: .Blood }]
     ffi: Ffi {
         symbols: ["tack_*"]
-        common: Link { c_sources: ["engine.c"], include_dirs: ["vendor/include"], libs: ["wasmtime"], lib_dirs: ["vendor/lib"] }
+        common: Link { c_sources: ["engine.c", "launch.c"], include_dirs: ["vendor/include"], libs: ["wasmtime"], lib_dirs: ["vendor/lib"] }
         linux: Link { libs: ["m", "pthread"] }
     }
 }

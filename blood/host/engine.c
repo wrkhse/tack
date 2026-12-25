@@ -1,4 +1,4 @@
-// The only C in Tack: runs a plugin in Wasmtime until it wants something, then hands control back.
+// Runs a plugin in Wasmtime until it wants something, then hands control back.
 // Every decision about what a plugin may do is made by the caller, in Blood.
 #include <pthread.h>
 #include <stdbool.h>
