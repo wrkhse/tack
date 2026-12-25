@@ -494,7 +494,7 @@ cache.write(&cached, &text).await?;
 let text = exec.run("indra-ocr", &[&file]).await?;
 
 // HTTP to granted hosts, with granted secrets.
-let pr = http.get(url).secret(secrets.get(GITHUB)).send().await?;
+let pr = http.get(url).secret(GITHUB).send().await?;
 ```
 
 A write through `ReadFiles` does not compile, and one outside the granted
@@ -502,7 +502,8 @@ folders returns a named deny. A plugin's code can still call the standard
 library, so the sandbox, not the argument, is what confines it. A test gets a
 capability from `ReadFiles::given()`.
 
-Each capability stands for one `Need`.
+Each capability stands for one `Need`. Secrets are the exception: the plugin's
+`.secrets([…])` list declares them, and a request names the one it uses.
 
 ```rust
 #[non_exhaustive]
@@ -515,13 +516,13 @@ pub enum Need {
 }
 ```
 
-| Taken as     | Need      | The user grants                         | Flag                    |
-| ------------ | --------- | --------------------------------------- | ----------------------- |
-| `ReadFiles`  | `FsRead`  | folders to read                         | `--read ~/reference`    |
-| `WriteFiles` | `FsWrite` | folders to write                        | `--write ~/work`        |
-| `Http`       | `Net`     | hosts to reach                          | `--host api.github.com` |
-| `Secrets`    | `Secret`  | secrets to use, by name, never by value | `--secret github`       |
-| `Exec`       | `Exec`    | programs to run                         | `--exec /usr/bin/git`   |
+| Declared by     | Need      | The user grants                         | Flag                    |
+| --------------- | --------- | --------------------------------------- | ----------------------- |
+| `ReadFiles`     | `FsRead`  | folders to read                         | `--read ~/reference`    |
+| `WriteFiles`    | `FsWrite` | folders to write                        | `--write ~/work`        |
+| `Http`          | `Net`     | hosts to reach                          | `--host api.github.com` |
+| `.secrets([…])` | `Secret`  | secrets to use, by name, never by value | `--secret github`       |
+| `Exec`          | `Exec`    | programs to run                         | `--exec /usr/bin/git`   |
 
 A secret is named by a handle, never a string, so a misspelt name fails to
 compile. The handle holds the name only; the value never reaches the plugin's
