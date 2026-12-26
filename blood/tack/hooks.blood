@@ -4,9 +4,10 @@ namespace tack
 @derive(std.Json, Copy)
 pub enum When { Before, After }
 
-/// One tool call of an agent. `tool` is in small letters, and `shell` in every agent.
+/// One tool call of an agent. `tool` is in small letters, and `shell` in every agent. `helper`
+/// names the subagent that makes the call, when it shares its parent's session.
 @derive(std.Json)
-pub struct Hook { pub when: When, pub tool: str, pub folder: str, pub session: str, pub input: std.json.Value }
+pub struct Hook { pub when: When, pub tool: str, pub folder: str, pub session: str, pub helper: str = "", pub input: std.json.Value }
 
 /// `refuse` stops the call, which only works before it. `tell` goes to the agent, and `problem` to the person.
 @derive(std.Json)

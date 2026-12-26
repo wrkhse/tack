@@ -12,7 +12,7 @@ fn go(argv: Vec<str>) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sy
     if what == "new" && argv.len() == 2 { return new_plugin(argv[1])? }
     if what == "build" && argv.len() <= 2 { return build(if argv.len() == 2 { argv[1] } else { "." })? }
     std.sys.Stdio.eprintln(USAGE)
-    2
+    1
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {

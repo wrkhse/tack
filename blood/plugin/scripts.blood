@@ -47,13 +47,14 @@ fn levels(plugin: str, home: str, folder: str) -> Vec<str> needs { std.sys.Env, 
 pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): tack.Scripts needs { std.sys.Env, std.sys.Fs } {
     fn all(inner: str, folder: str) -> Vec<tack.Script> fails { tack.Refused } {
         let found: Vec<tack.Script> = []
+        for (path, text) in shipped.entries() { if path.starts_with("$inner/") { found.push(tack.Script { path: "$plugin's own $path", text: text.clone() }) } }
         try {
             let folders = levels(plugin, home, folder)
-            for level in 0..folders.len() {
-                let f = folders[level]
+            for level in 1..folders.len() + 1 {
+                let f = folders[folders.len() - level]
                 if !std.sys.Fs.exists("$f/$inner")? { continue }
                 let names: Vec<str> = []
-                for entry in std.sys.Fs.list("$f/$inner")? { if entry.name.ends_with(".lua") && !entry.name.starts_with(".") { names.push(entry.name.clone()) } }
+                for entry in std.sys.Fs.list("$f/$inner")? { if entry.name.ends_with(".lua") && !entry.name.starts_with(".") && !(entry.kind is .Dir) { names.push(entry.name.clone()) } }
                 names.sort()
                 for n in names {
                     let text: Option<str> = try std.sys.Fs.read_text("$f/$inner/$n")
@@ -62,7 +63,6 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): tack.Scripts 
                 }
             }
         } catch { _ => fail tack.refuse("fs_failed", "the folder $inner cannot be read") }
-        for (path, text) in shipped.entries() { if path.starts_with("$inner/") { found.push(tack.Script { path: "$plugin's own $path", text: text.clone(), level: levels(plugin, home, folder).len() }) } }
         found
     }
     fn nearest(path: str, folder: str) -> tack.Script fails { tack.Refused } {

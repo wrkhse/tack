@@ -26,10 +26,9 @@ pub fn sources() -> str needs { tack.Plugin, tack.Scripts } fails { tack.Refused
     let rows: Map<str, str> = Map.new()
     for s in tack.Scripts.all("sources", tack.Plugin.folder())? {
         let kind = (std.path.file_name(s.path) ?? "").replace(".lua", "")
-        // The nearest one counts.
-        if rows.contains(kind) { continue }
         let about = std.text.split(s.text, "\n")[0]
         let takes = match try ask(code(kind, tack.Plugin.folder())?, "describe_fields", .Null) { .Ok(v) => v.as_str() ?? "", .Err(e) => e.message.clone() }
+        // The nearest one comes last, and counts.
         rows.insert(kind.clone(), "$kind: ${about.replace("-- ", "")}${if takes.is_empty() { "" } else { "\n  $takes" }}")
     }
     std.text.join(rows.values(), "\n")

@@ -1,7 +1,7 @@
 # What to build next
 
 **Status:** steps 1 to 3 are built, tested on macOS and independently reviewed, 26 Dec 2026. What the reviews found is fixed or
-listed under known limits. The first part of step 4, rules in Chauffeur, is built and tested but not reviewed. The rest is a plan. Nothing here has run on Linux.
+listed under known limits. The first part of step 4, rules in Chauffeur, is built, tested and reviewed. The rest is a plan. Nothing here has run on Linux.
 
 ## The idea
 
@@ -278,19 +278,29 @@ end
 ```
 
 - **To change or switch off a rule that comes with Chauffeur,** put a file with the same name in your own folder. An empty one switches it off.
-- **A project only adds rules.** It cannot replace yours, ours, or the helpers they use.
+- **A project only adds rules.** It cannot replace yours, ours, or the helpers they use. Its rules run last, so a slow one cannot use
+  up the time of yours.
+- **All rules together get about 20 seconds.** After that the call is refused, before the agent would stop waiting and let it go on.
 - **A plugin does this with one function,** `hook`. Tack translates each agent's own format.
 
 | Check                                | Result                                                                                |
 | ------------------------------------ | ------------------------------------------------------------------------------------- |
 | 108 of today's Chauffeur's own cases | Same verdicts                                                                         |
-| 26,297 recorded tool calls           | Same verdicts; 6 ms each in the middle, 48 ms at worst                                |
+| 26,297 recorded tool calls           | Same verdicts; 6 ms each in the middle, 99% under 10 ms                               |
 | The real Claude Code and OpenCode    | A command is refused, another is commented on, and calls go on when Chauffeur is gone |
 | A broken save                        | The last working version stays in use                                                 |
 | Endless, greedy and failing rules    | Refuse the call before it, or are reported after it, within 0.1 s                     |
 | 16 calls at the same moment          | The agent hears the words once                                                        |
 
-**It added about 130 lines,** and the last 298 of the old program went. Tack is now 2,697 lines.
+The review found five serious faults. A helper of your own could make every call fail, a full disk switched the rules off, a
+project could silence other rules or outlast them, and an old install blocked every call. Those are fixed, each with a test, and so
+are the smaller ones, except those under known limits. The fixes themselves were not reviewed again.
+
+**Coming from the first version of this proof:** rules in `~/.tack/rules` and `.tack/rules` are no longer read. Move them to the
+folders above and give their functions `ctx` as first argument. Then delete the old `tack-rules` folder by hand, from
+`~/.claude/skills` or `~/.config/opencode/plugins`. `TACK_WORKSPACE` no longer changes which project's rules count.
+
+**It added about 150 lines,** and the last 298 of the old program went. Tack is now 2,716 lines.
 
 ## After that
 
@@ -306,10 +316,10 @@ took 79% more, so the last column is the likelier one.
 
 | Step                    | What is added                                                                      |     Added | Removed | If 60% too low |
 | ----------------------- | ---------------------------------------------------------------------------------- | --------: | ------: | -------------: |
-| Now                     |                                                                                    |     2,697 |         |          2,697 |
+| Now                     |                                                                                    |     2,716 |         |          2,716 |
 | 4. Every agent          | Eight hooks and their answers 150, Claude Code 80, OpenCode 100, Codex 130, Pi 130 |       590 |       0 |            940 |
 | 5. Safe to replace Rust | Traces 170, upgrade and rollback 110, removing old events 20                       |       300 |       0 |            480 |
-| **Total after step 5**  |                                                                                    | **3,587** |         |      **4,117** |
+| **Total after step 5**  |                                                                                    | **3,606** |         |      **4,136** |
 
 - **Both ends are now under the budget of 4,400 lines.**
 - **Step 4 is the largest and least certain.** Its estimate still includes the two hooks that are now built. Nothing has been tried in Codex or Pi yet.
@@ -344,6 +354,9 @@ None of these affects step 1's design:
 - `sourcefed watching` shows what is wrong with a watch, but not when it polls next or whether it has polled yet.
 - A new rule with a mistake in it refuses every tool call until a person fixes it, since it never had a working version.
 - What a Lua file prints is not shown anywhere.
+- When a rule fails after a call, Claude Code shows it. OpenCode only writes it to its log, since a notice needs a second kind of plugin.
+- A rule that only computes can take about 10 seconds before it is stopped.
+- The last working version of a trusted project's rules is saved for each folder an agent works in, and stays after that folder is gone.
 - Someone who can reach the webhook port can still slow it by opening connections again and again. Polling goes on meanwhile.
 - A watch's name belongs to the session that made it. Another session has to use another name, or `unwatch` it first.
 - A large backlog moves at about 33 events a second, mostly the cost of saving each step safely.

@@ -124,7 +124,7 @@ export default {
       const ask = async (when, { tool, input, sessionID }) => {
         const seen = { when, tool, folder: cwd, session: sessionID, input: input ?? {} };
         // One that cannot be asked does not hold up the agent.
-        const said = await start(["hook", "opencode"], JSON.stringify(seen), { cwd, timeout: 30_000 }).catch((error) => ({ problem: error.message }));
+        const said = await start(["hook", "opencode"], JSON.stringify(seen), { timeout: 60_000 }).catch((error) => ({ problem: error.message }));
         if (said.problem) console.error(`[${PLUGIN}] ${said.problem}`);
         return said;
       };
@@ -134,7 +134,8 @@ export default {
       });
       await ctx.tool.hook("execute.after", async (event) => {
         const { tell } = await ask("After", event);
-        if (tell) await ctx.session.synthetic({ sessionID: event.sessionID, text: tell, description: PLUGIN, delivery: "steer" });
+        const message = { sessionID: event.sessionID, text: tell, description: PLUGIN, delivery: "steer" };
+        if (tell) await ctx.session.synthetic(message).catch((error) => console.error(`[${PLUGIN}] ${error.message}`));
       });
     }
     if (LETTERS) return receive(ctx, cwd);
@@ -212,7 +213,7 @@ fn install(harness: str, name: str, tools: Vec<tack.Tool>) needs { Tools, std.os
     fails { std.sys.IoError, std.Malformed, tack.Refused } {
     let program = std.json.encode(own_path()?)
     let letters = std.json.encode(if Tools.has().deliver { "${home()}/letters" } else { "" })
-    let run = "[{\"hooks\":[{\"type\":\"command\",\"command\":$program,\"args\":[\"hook\",\"claude\"],\"timeout\":30}]}]"
+    let run = "[{\"hooks\":[{\"type\":\"command\",\"command\":$program,\"args\":[\"hook\",\"claude\"],\"timeout\":60}]}]"
     let hooks = if Tools.has().hook { ",\"hooks\":{\"PreToolUse\":$run,\"PostToolUse\":$run,\"PostToolUseFailure\":$run}" } else { "" }
     connect(harness, name, "const PROGRAM = $program;\nconst LETTERS = $letters;\nconst HOOKS = ${Tools.has().hook};\n$TOOLS", "\"mcpServers\":{${std.json.encode(name)}:{\"command\":$program,\"args\":[\"mcp\"]}}$hooks")?
     let rows: Vec<str> = []

@@ -7,12 +7,12 @@ struct Code { path: str, texts: Vec<str>, mark: str }
 
 fn code(kind: str, folder: str) -> Code needs { tack.Scripts } fails { tack.Refused } {
     let script = tack.Scripts.nearest("sources/$kind.lua", folder)?
-    let texts: Vec<str> = [script.text.clone()]
+    let texts: Vec<str> = []
     for l in tack.Scripts.all("lib", folder)? {
         if !l.problem.is_empty() { fail tack.refuse("no_script", "${l.path}: ${l.problem}") }
         texts.push(l.text.clone())
     }
-    texts.reverse()
+    texts.push(script.text.clone())
     Code { path: script.path.clone(), mark: "${script.path}\n${std.text.join(texts, "\n")}", texts }
 }
 

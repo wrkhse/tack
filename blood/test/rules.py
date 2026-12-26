@@ -5,7 +5,7 @@
 The cases are those of Chauffeur's own capabilities/rules/tests/shipped_code.rs. A recorded file has one
 call per line, { tool, workspace, input, fired }, with the rules that Chauffeur itself fired on it.
 """
-import json, os, sys, tempfile, time
+import json, os, socket, sys, tempfile, time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -76,9 +76,9 @@ class Home:
         self.env = {"HOME": str(self.dir), "XDG_CONFIG_HOME": str(self.dir / "config"), "TACK_HOME": str(self.dir / "tack"), "PATH": os.environ["PATH"]}
 
 
-def ask(d, tool, text, when="After", workspace=WORK, session=""):
+def ask(d, tool, text, when="After", workspace=WORK, session="", **more):
     """What is refused, told and wrong."""
-    seen = {"when": when, "tool": tool, "folder": workspace, "session": session, "input": json.loads(text)}
+    seen = {"when": when, "tool": tool, "folder": workspace, "session": session, "input": json.loads(text), **more}
     got = run([BIN, "hook", "opencode"], input=json.dumps(seen), env=d.env, cwd=d.dir, capture_output=True, text=True, timeout=60)
     assert got.returncode == 0, got
     said = json.loads(got.stdout)
@@ -185,6 +185,75 @@ def behaviour(d):
     print(f"ok cooldown, edits, broken and hostile rules (slowest {slowest:.1f} s), project trust")
 
 
+
+def reviewed(d):
+    """What the review of these rules found, each in a home of its own."""
+    ls, rg, push = (json.dumps({"command": c}) for c in ("ls", "rg TODO", "git push"))
+    no = 'function tool_before(ctx, call) if call.input.command == "ls" then return "mine" end end'
+
+    def home(name, **files):
+        h = Home(d.dir / name)
+        h.dir.mkdir()
+        for path, text in files.items():
+            file = h.config / (path.replace("_", "/") + ".lua")
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(text)
+        return h
+
+    def project(h, name, **files):
+        at = h.dir / name
+        for path, text in files.items():
+            file = at / ".chauffeur" / (path.replace("_", "/") + ".lua")
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(text)
+        assert run([BIN, "trust"], env=h.env, cwd=at, capture_output=True).returncode == 0
+        return str(at)
+
+    h = home("helpers", lib_base="function mine() return 'x' end", lib_shell="", tools_mine="function tool_before(ctx, call) return mine() end")
+    assert ask(h, "shell", ls, "Before")[0] == "x" and "grep tool" in ask(h, "shell", rg)[1], "your helper leaves the shipped one alone"
+
+    h = home("full", tools_mine=no)
+    (h.dir / "tack").mkdir()
+    (h.dir / "tack/shared").write_text("")
+    assert ask(h, "shell", ls, "Before")[0] == "mine" and ask(h, "shell", rg, session="s")[1], "rules count when nothing can be saved"
+
+    h = home("silence")
+    text = ask(h, "shell", rg)[1]
+    at = project(h, "work", tools_same=f"cooldown = 1e15 function tool_after(ctx, call) return {json.dumps(text)} end")
+    assert ask(h, "shell", ls, workspace=at, session="s")[1] == text
+    assert ask(h, "shell", rg, workspace=at, session="s")[1] == text, "a project cannot use up a shipped rule's words"
+    until = json.loads((h.dir / "tack/shared/chauffeur-told.json").read_text())
+    assert max(until.values()) < time.time() + 8 * 86400
+    assert ask(h, "shell", rg, session="s", helper="sub")[1] and not ask(h, "shell", rg, session="s", helper="sub")[1], "a subagent hears it for itself"
+
+    h = home("saves", tools_mine=no)
+    mine = h.config / "tools/mine.lua"
+    assert ask(h, "shell", ls, "Before")[0] == "mine"
+    for broken in b"\xff\xfe", b"function (", b"", b"function (":
+        mine.write_bytes(broken)
+        for folder in WORK, "/":
+            assert ask(h, "shell", ls, "Before", folder)[0] == ("mine" if broken else ""), (broken, folder)
+            assert not ask(h, "shell", push, "Before", folder)[0], (broken, folder)
+    (h.config / "tools/folder.lua").mkdir()
+    assert not ask(h, "shell", push, "Before")[0], "a folder is not a rule"
+    before = len(list((h.dir / "tack/shared").iterdir()))
+    for n in range(20): ask(h, "shell", ls, "Before", f"/work/{n}")
+    assert len(list((h.dir / "tack/shared").iterdir())) == before, "your rules are saved once, not for each folder"
+
+    h = home("slow", tools_mine=no)
+    silent = socket.create_server(("127.0.0.1", 0))
+    (h.dir / "tack/tokens").mkdir(parents=True)
+    (h.dir / "tack/tokens/model").write_text("secret")
+    (h.dir / "tack/model.json").write_text(json.dumps({"url": f"http://127.0.0.1:{silent.getsockname()[1]}"}))
+    at = project(h, "work", tools_a='function tool_before(ctx, call) for i = 1, 9 do pcall(ctx.judge, "q", "t") end end', tools_b="function tool_before() end")
+    begun = time.perf_counter()
+    assert ask(h, "shell", ls, "Before", at)[0] == "mine" and time.perf_counter() - begun < 5, "yours come before a project's"
+    begun = time.perf_counter()
+    refuse, took = ask(h, "shell", push, "Before", at)[0], time.perf_counter() - begun
+    assert "longer than 20" in refuse and 15 < took < 45, (refuse, took)
+    print(f"ok helpers, a full disk, cooldowns, saves and slow rules (a rule that hangs is refused after {took:.0f} s)")
+
+
 def claude(d):
     def hook(event, command, **more):
         call = {"hook_event_name": event, "session_id": "s", "cwd": WORK, "tool_name": "Bash", "tool_input": {"command": command}, **more}
@@ -196,8 +265,11 @@ def claude(d):
     assert hook("PreToolUse", "no") == {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": 'not "here"'}}
     assert hook("PostToolUse", "cat src/a.rs")["hookSpecificOutput"]["additionalContext"].startswith("Read project files")
     assert "oops" in hook("PostToolUseFailure", "bad")["systemMessage"]
+    assert hook("PreToolUse", "no", tool_name="Monitor"), "what Monitor runs is a shell command too"
     got = run([BIN, "hook", "claude"], input="nonsense", env=d.env, cwd=d.dir, capture_output=True, text=True)
     assert got.returncode == 1 and "not a tool call" in got.stderr, got
+    old = run([Path(BIN).with_name("tack"), "hook", "claude", "root"], input="{}", env=d.env, cwd=d.dir, capture_output=True, text=True)
+    assert old.returncode == 1, "2 would block every call where the old rules are still installed"
     took = []
     for _ in range(100):
         begun = time.perf_counter()
@@ -206,9 +278,39 @@ def claude(d):
     print(f"ok Claude Code's own format; one hook takes {sorted(took)[50] * 1e3:.0f} ms")
 
 
+
+ADAPTER = """
+import { rmdirSync } from "node:fs";
+import plugin from "./index.mjs";
+const hooks = {};
+await plugin.setup({
+  location: { directory: process.argv[2] },
+  tool: { transform: async () => {}, hook: async (name, f) => { hooks[name] = f; } },
+  session: { synthetic: async () => { throw new Error("busy"); } },
+});
+rmdirSync(process.argv[2]);
+const call = (command) => ({ tool: "shell", input: { command }, sessionID: "s" });
+await hooks["execute.after"](call("git commit -m wip"));
+await hooks["execute.before"](call("no")).then(() => console.log("went on"), (error) => console.log(error.message));
+"""
+
+
+def opencode(d):
+    """The plugin file alone, when a message cannot be sent and the session's folder is gone."""
+    assert run([BIN, "install", "opencode"], env=d.env, cwd=d.dir, capture_output=True).returncode == 0
+    (d.dir / "index.mjs").write_text((d.dir / "config/opencode/plugins/chauffeur/index.js").read_text())
+    (d.dir / "try.mjs").write_text(ADAPTER)
+    (d.dir / "gone").mkdir()
+    got = run(["node", "try.mjs", d.dir / "gone"], env=d.env, cwd=d.dir, capture_output=True, text=True, timeout=60)
+    assert got.stdout == 'not "here"\n' and "busy" in got.stderr, got
+    print("ok OpenCode's plugin file: a message that fails harms nothing, and rules outlive the session's folder")
+
+
 with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
     d = Home(tmp)
     verdicts(d)
     if RECORDED: recorded(d, RECORDED)
     behaviour(d)
+    reviewed(d)
     claude(d)
+    opencode(d)
