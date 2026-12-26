@@ -37,7 +37,19 @@ Users only see the plugin's own commands. Tack supplies the first row; the plugi
 | `sourcefed`  | `watch`, `watching`, `unwatch`, `try`                               |
 | `chauffeur`  | `trust`                                                             |
 
-The `tack` program goes away. Plugin authors build with `blood build`.
+## The `tack` command is for authors
+
+Users never see it. It saves a plugin author from setting up a build:
+
+| Command         | What it does                                                                                      | When   |
+| --------------- | ------------------------------------------------------------------------------------------------- | ------ |
+| `tack new NAME` | Makes a folder with one Blood file: a working plugin with one tool                                | Step 1 |
+| `tack build`    | Writes everything else the build needs, out of sight, and makes the program. Says what it reaches | Step 1 |
+| `tack dev`      | Rebuilds on save and keeps the plugin connected to an agent                                       | Step 2 |
+| `tack release`  | Makes the programs for macOS and Linux, ready to publish                                          | Step 5 |
+
+The author writes only the plugin. `tack build` writes the package files and the program's starting point, and fetches
+the right compiler.
 
 ## What an author writes
 
@@ -59,11 +71,12 @@ events are not.
 
 ## What was tested
 
-Small throwaway programs on macOS. Linux was not tested.
+Small throwaway programs on macOS. Nothing here ran on Linux.
 
 | Question                                                   | Result                                                                                             |
 | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | How big is a plugin?                                       | Files is 1.1 MB. A test program with Lua and SQLite is 5.4 MB. Today's `tack` is 15.3 MB           |
+| Can the rest be generated from one author file?            | Yes. A 15-line notes plugin became a working 1.0 MB program in 4 seconds                           |
 | Can 20 programs starting together end up with two daemons? | No, in 50 tries. The slowest try took about half a second                                          |
 | Does work survive the daemon dying?                        | 161 kills while six programs sent 9,000 events: all arrived, 22 of them twice                      |
 | Can a newer plugin replace an older daemon?                | Yes. The old one stepped aside, and all 1,800 events from old and new programs arrived             |
@@ -78,7 +91,7 @@ plugin code that uses something it did not declare, which catches mistakes.
 
 ## Step 1: two programs, one daemon
 
-**Afterwards a person can** run a small Sourcefed without installing Tack, start a watch, send it lines, and see each
+**Afterwards an author can** make a plugin with `tack new` and `tack build`. **A person can** run a small Sourcefed without installing Tack, start a watch, send it lines, and see each
 one arrive as an event, even if the daemon or Sourcefed is killed. Events go to a list you can print, not yet to an
 agent.
 
@@ -91,16 +104,18 @@ sourcefed events
 | Part                                                                                                   | Lines      | Check                                                                                             |
 | ------------------------------------------------------------------------------------------------------ | ---------- | ------------------------------------------------------------------------------------------------- |
 | **1a. Own programs.** Files and Todos become programs. Wasm, Wasmtime and the plugin folder go         | ~100, −390 | Today's file, symlink and escape checks pass. Two programs changing one file at once lose nothing |
-| **1b. Shared daemon.** Started by the first program, connected to by the rest, replaced by a newer one | ~120       | The three daemon tests above pass with the real code                                              |
-| **1c. Saving.** `bsqlite` holds watches, unread input, positions and events                            | ~120       | 400 kills: no event lost, no id stored twice, every watch comes back                              |
-| **1d. Sourcefed.** Runs a Lua file with `receive` and `emit`, and starts it again after a growing wait | ~120       | A broken or endless Lua file pauses only its own watch, with the reason shown                     |
+| **1b. `tack new` and `tack build`.** Generate everything around the author's file                      | ~120       | A new plugin works in an empty folder. Files and Todos are built the same way, by hand no longer  |
+| **1c. Shared daemon.** Started by the first program, connected to by the rest, replaced by a newer one | ~120       | The three daemon tests above pass with the real code                                              |
+| **1d. Saving.** `bsqlite` holds watches, unread input, positions and events                            | ~120       | 400 kills: no event lost, no id stored twice, every watch comes back                              |
+| **1e. Sourcefed.** Runs a Lua file with `receive` and `emit`, and starts it again after a growing wait | ~120       | A broken or endless Lua file pauses only its own watch, with the reason shown                     |
 
-About 460 lines added and 390 removed, estimates. The rules and old sources are moved, not rewritten, until steps 2 and 3.
+About 580 lines added and 390 removed, estimates. The rules and old sources are moved, not rewritten, until steps 2 and 3.
 
 **Stop and rethink if** `bsqlite` loses or damages data, or two daemons ever run at once.
 
 **To settle while building**
 
+- **Where an author gets the Tack library.** Proposed: it comes inside `tack`, so the two always match. Not tried.
 - **An agent that runs its tools in a sandbox** could start the daemon inside that sandbox, and pass on its environment.
   The daemon has to start clean. The proof does this through launchd and systemd, which may be the answer here too.
 - **An endless loop in Lua.** Lua's own step limit counts over a script's whole life and stopped a healthy source after
@@ -126,7 +141,9 @@ The budget stays at 4,400 lines. Measure again after step 1.
 
 ## Known limits
 
+- `tack` builds for the machine it runs on. Building on a Mac for Linux failed at the last stage, for lack of Linux
+  library files. Until that is solved, Linux programs are built on Linux, which works.
 - An event can arrive twice if the daemon dies just after saving it. It keeps the same id, so it can be recognised.
 - `bsqlite` does not force data to the disk's own storage unless asked (`fullfsync`). A kill is safe either way; a power
-  cut may not be. Step 1c measures what turning it on costs.
+  cut may not be. Step 1d measures what turning it on costs.
 - After a failed save, `bsqlite` must be closed and reopened, and the save may have happened. Ids make trying again safe.
