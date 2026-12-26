@@ -1,0 +1,128 @@
+"""Replays polls recorded from Sourcefed against the Lua sources, with a curl and a Yab of our own.
+
+    python3 test/sources.py <folder from build.sh>
+"""
+import json, os, shutil, sys, tempfile
+from pathlib import Path
+from subprocess import run
+
+HERE = Path(__file__).resolve().parent
+BIN = str(Path(sys.argv[1]).resolve() / "tack")
+SITES = {"api.github.com": {"token": "github"}, "slack.com": {"token": "slack"}, "jira.example": {"token": "jira", "user": "jira-user"}}
+
+STANDIN = '''#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+box = Path(os.environ["REPLAY"])
+def take(name):
+    left = json.loads((box / name).read_text())
+    assert left, "nothing recorded for this request"
+    (box / name).write_text(json.dumps(left[1:]))
+    return left[0]
+def note(name, what):
+    with open(box / name, "a") as f: f.write(json.dumps(what) + "\\n")
+if sys.argv[0].endswith("curl"):
+    args, asked, files = sys.argv[1:], {"method": "GET", "headers": {}}, {}
+    while args:
+        flag = args.pop(0)
+        if flag in ("-q", "-sg"): continue
+        value = args.pop(0)
+        if flag == "--variable":
+            name, file = value.split("@", 1)
+            files[name] = Path(file).read_text()
+        elif flag in ("-H", "--expand-header"):
+            name, text = value.split(": ", 1)
+            asked["headers"][name.lower()] = text.replace("{{token:trim}}", files.get("token", "").strip())
+        elif flag == "--expand-user": asked["headers"]["authorization"] = "Basic " + files["user"].strip() + ":" + files["token"].strip()
+        elif flag == "--data-raw": asked["method"], asked["body"] = "POST", value
+        elif flag == "--url": asked["url"] = value
+    note("asked", asked)
+    reply = take("replies")
+    sys.stdout.write(reply["text"] if "text" in reply else json.dumps(reply["body"], separators=(",", ":"), ensure_ascii=False) if "body" in reply else "")
+    sys.stderr.write(json.dumps({"status": reply.get("status", 200), "headers": {k: [v] for k, v in reply.get("headers", {}).items()}}))
+else:
+    for line in sys.stdin:
+        said = json.loads(line)
+        if "id" not in said: continue
+        answer = {"result": {}}
+        if said["method"] == "tools/call":
+            note("called", {"tool": said["params"]["name"], "arguments": said["params"]["arguments"]})
+            reply = take("mcp")
+            answer = {"error": reply["error"]} if "error" in reply else {"result": {"isError": reply.get("isError", False), "content": [{"type": "text", "text": reply["text"]}]}}
+        print(json.dumps({"jsonrpc": "2.0", "id": said["id"], **answer}), flush=True)
+'''
+
+
+def plain(v):
+    """Lua has one empty table and no null, so neither may count as a difference."""
+    if isinstance(v, dict): return {k: plain(x) for k, x in v.items() if x is not None} or []
+    if isinstance(v, list): return [plain(x) for x in v]
+    return v
+
+
+def request(r):
+    r = dict(r, headers=dict(r.get("headers", {})))
+    if "authorization" in r["headers"]: r["headers"]["authorization"] = "a token"
+    if r["headers"].get("content-type") == "application/json": r["body"] = json.loads(r["body"])
+    return r
+
+
+def lines(file): return [json.loads(x) for x in file.read_text().splitlines()] if file.exists() else []
+
+
+def replay(home, kind, case, shared):
+    """One poll. What it shares goes to the next, as it does inside one daemon."""
+    box = home / "box"
+    shutil.rmtree(box, ignore_errors=True)
+    box.mkdir()
+    (box / "replies").write_text(json.dumps(case.get("replies") or []))
+    (box / "mcp").write_text(json.dumps(case.get("mcpReplies") or []))
+    source = dict(case["source"])
+    source.pop("type")
+    turn = {"source": kind, "input": source, "cursor": case.get("cursor"), "shared": shared, **({"now": case["now"]} if case.get("now") else {})}
+    got = run([BIN, "try"], input=json.dumps(turn), text=True, capture_output=True, timeout=60,
+              env={"TACK_HOME": str(home / "tack"), "REPLAY": str(box), "PATH": f"{home}:{os.environ['PATH']}"})
+    wrong = []
+    def same(what, ours, theirs):
+        if plain(ours) != plain(theirs): wrong.append(f"{what}\n    ours   {json.dumps(plain(ours), ensure_ascii=False)}\n    theirs {json.dumps(plain(theirs), ensure_ascii=False)}")
+    same("requests", [request(r) for r in lines(box / "asked")], [request(r) for r in case.get("requests") or []])
+    same("tool calls", lines(box / "called"), case.get("mcpCalls") or [])
+    if case.get("error"):
+        if got.returncode == 0 or case["error"] not in got.stderr: wrong.append(f"error\n    ours   {got.stdout}{got.stderr}\n    theirs {case['error']}")
+        return wrong
+    if got.returncode: return wrong + [f"failed: {got.stderr}"]
+    ours = json.loads(got.stdout)
+    shared.clear()
+    shared.update(ours["shared"] or {})
+    if case.get("deferred"): same("wait", ours["wait"], int(case["replies"][-1]["headers"]["retry-after"]))
+    else:
+        same("events", ours["events"], case["events"])
+        same("cursor", ours["cursor"], case["cursorAfter"])
+        same("done", ours["done"], case["terminal"])
+    return wrong
+
+
+def main():
+    bad = total = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        for name in ("curl", "yab"):
+            (home / name).write_text(STANDIN)
+            (home / name).chmod(0o755)
+        (home / "tack" / "tokens").mkdir(parents=True)
+        for name in ("github", "slack", "jira", "jira-user"): (home / "tack" / "tokens" / name).write_text(f"{name}-secret\n")
+        shutil.copytree(HERE.parent / "sources", home / "tack" / "sources")
+        (home / "tack" / "sources.json").write_text(json.dumps({"sites": SITES, "programs": {"yab": ["yab"]}, "settings": {"jira": "https://jira.example"}}))
+        for file in sorted((HERE / "recorded").glob("*.json")):
+            shared = {}
+            for case in json.loads(file.read_text())["cases"]:
+                total += 1
+                wrong = replay(home, file.stem, case, shared)
+                bad += bool(wrong)
+                print("FAIL" if wrong else "ok  ", file.stem, case["name"])
+                for w in wrong: print("  " + w)
+    print(f"{total - bad} of {total} recorded polls match")
+    sys.exit(bool(bad))
+
+
+main()

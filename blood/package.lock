@@ -18,5 +18,34 @@ Lock {
       hash: "blake3:86f75f70e79199b10c4c78a6ea23ff6d8f4b102f50617cb6e65b9a0dd3f98c92"
       path: "pkg/lua"
     }
+    LockedDep {
+      name: "regex"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.22"
+      commit: "0d07ddcf89721ce27cff19f8a346029fc0f28937"
+      hash: "blake3:14f10015cc60b0571aab3d6ad581a14a88347a122ba13e1e3426c3dc47bdcd93"
+      path: "pkg/regex"
+    }
+    LockedDep {
+      name: "schedule"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.22"
+      commit: "0d07ddcf89721ce27cff19f8a346029fc0f28937"
+      hash: "blake3:be58b0059f69df33adeb0fc3751e03c27b0e687d43dd29049095d7ae8fe3979d"
+      path: "pkg/schedule"
+      caps: [.Clock]
+    }
+    LockedDep {
+      name: "time"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.22"
+      commit: "0d07ddcf89721ce27cff19f8a346029fc0f28937"
+      hash: "blake3:e223b17873ef3d8029ea9c2bcc2d709a24d3201894f665104f9e7ce1397646f4"
+      path: "pkg/time"
+      caps: [.Fs]
+    }
   ]
 }

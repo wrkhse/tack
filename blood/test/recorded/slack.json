@@ -1,0 +1,281 @@
+{
+  "recordedFrom": "sourcefed 0a1a5e7",
+  "cases": [
+    {
+      "name": "thread-priming",
+      "now": "2026-11-18T12:00:00.000Z",
+      "cursor": null,
+      "source": {
+        "type": "slack",
+        "channelId": "C123",
+        "threadTs": "1700000000.000100"
+      },
+      "replies": [
+        {
+          "body": {
+            "ok": true,
+            "messages": [
+              {
+                "ts": "1700000000.000100",
+                "user": "U1",
+                "text": "Parent"
+              },
+              {
+                "ts": "1700000100.000200",
+                "user": "U2",
+                "text": "first reply"
+              }
+            ],
+            "response_metadata": {
+              "next_cursor": ""
+            }
+          }
+        },
+        {
+          "body": {
+            "ok": true,
+            "members": [
+              {
+                "id": "U1",
+                "name": "alice",
+                "real_name": "Alice"
+              },
+              {
+                "id": "U2",
+                "name": "bob",
+                "real_name": "Bob"
+              }
+            ],
+            "response_metadata": {
+              "next_cursor": ""
+            }
+          }
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://slack.com/api/conversations.replies",
+          "headers": {
+            "authorization": "«redacted»",
+            "content-type": "application/x-www-form-urlencoded"
+          },
+          "body": "channel=C123&ts=1700000000.000100&inclusive=false&limit=1000"
+        },
+        {
+          "method": "POST",
+          "url": "https://slack.com/api/users.list",
+          "headers": {
+            "authorization": "«redacted»",
+            "content-type": "application/x-www-form-urlencoded"
+          },
+          "body": "limit=200"
+        }
+      ],
+      "events": [],
+      "cursorAfter": {
+        "primed": true,
+        "messageIds": ["1700000000.000100", "1700000100.000200"],
+        "latestTs": "1700000100.000200"
+      },
+      "terminal": false
+    },
+    {
+      "name": "thread-reply",
+      "now": "2026-11-18T12:01:00.000Z",
+      "cursor": {
+        "primed": true,
+        "messageIds": ["1700000000.000100", "1700000100.000200"],
+        "latestTs": "1700000100.000200"
+      },
+      "source": {
+        "type": "slack",
+        "channelId": "C123",
+        "threadTs": "1700000000.000100"
+      },
+      "replies": [
+        {
+          "body": {
+            "ok": true,
+            "messages": [
+              {
+                "ts": "1700000200.000300",
+                "user": "U1",
+                "text": "new reply"
+              }
+            ],
+            "response_metadata": {
+              "next_cursor": ""
+            }
+          }
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://slack.com/api/conversations.replies",
+          "headers": {
+            "authorization": "«redacted»",
+            "content-type": "application/x-www-form-urlencoded"
+          },
+          "body": "channel=C123&ts=1700000000.000100&inclusive=false&oldest=1700000100.000200&limit=1000"
+        }
+      ],
+      "events": [
+        {
+          "kind": "message",
+          "id": "message:1700000200.000300",
+          "at": "2023-11-14T22:16:40.000Z",
+          "summary": "Slack thread message by Alice",
+          "body": "new reply",
+          "actionable": true
+        }
+      ],
+      "cursorAfter": {
+        "primed": true,
+        "messageIds": [
+          "1700000000.000100",
+          "1700000100.000200",
+          "1700000200.000300"
+        ],
+        "latestTs": "1700000200.000300"
+      },
+      "terminal": false
+    },
+    {
+      "name": "dm-priming",
+      "now": "2026-11-18T12:02:00.000Z",
+      "cursor": null,
+      "source": {
+        "type": "slack",
+        "channelId": "D999"
+      },
+      "replies": [
+        {
+          "body": {
+            "ok": true,
+            "messages": [
+              {
+                "ts": "1700000400.000500",
+                "user": "U2",
+                "text": "older"
+              }
+            ],
+            "response_metadata": {
+              "next_cursor": ""
+            }
+          }
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://slack.com/api/conversations.history",
+          "headers": {
+            "authorization": "«redacted»",
+            "content-type": "application/x-www-form-urlencoded"
+          },
+          "body": "channel=D999&inclusive=false&limit=1000"
+        }
+      ],
+      "events": [],
+      "cursorAfter": {
+        "primed": true,
+        "messageIds": ["1700000400.000500"],
+        "latestTs": "1700000400.000500"
+      },
+      "terminal": false
+    },
+    {
+      "name": "dm-message",
+      "now": "2026-11-18T12:03:00.000Z",
+      "cursor": {
+        "primed": true,
+        "messageIds": ["1700000400.000500"],
+        "latestTs": "1700000400.000500"
+      },
+      "source": {
+        "type": "slack",
+        "channelId": "D999"
+      },
+      "replies": [
+        {
+          "body": {
+            "ok": true,
+            "messages": [
+              {
+                "ts": "1700000500.000600",
+                "user": "U2",
+                "text": "a DM"
+              }
+            ],
+            "response_metadata": {
+              "next_cursor": ""
+            }
+          }
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://slack.com/api/conversations.history",
+          "headers": {
+            "authorization": "«redacted»",
+            "content-type": "application/x-www-form-urlencoded"
+          },
+          "body": "channel=D999&inclusive=false&oldest=1700000400.000500&limit=1000"
+        }
+      ],
+      "events": [
+        {
+          "kind": "message",
+          "id": "message:1700000500.000600",
+          "at": "2023-11-14T22:21:40.000Z",
+          "summary": "Slack DM message by Bob",
+          "body": "a DM",
+          "actionable": true
+        }
+      ],
+      "cursorAfter": {
+        "primed": true,
+        "messageIds": ["1700000400.000500", "1700000500.000600"],
+        "latestTs": "1700000500.000600"
+      },
+      "terminal": false
+    },
+    {
+      "name": "rate-limited",
+      "now": "2026-11-18T12:04:00.000Z",
+      "cursor": null,
+      "source": {
+        "type": "slack",
+        "channelId": "C123",
+        "threadTs": "1700000900.000900"
+      },
+      "replies": [
+        {
+          "status": 429,
+          "headers": {
+            "retry-after": "30"
+          },
+          "body": {
+            "ok": false,
+            "error": "ratelimited"
+          }
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://slack.com/api/conversations.replies",
+          "headers": {
+            "authorization": "«redacted»",
+            "content-type": "application/x-www-form-urlencoded"
+          },
+          "body": "channel=C123&ts=1700000900.000900&inclusive=false&limit=1000"
+        }
+      ],
+      "deferred": true
+    }
+  ]
+}

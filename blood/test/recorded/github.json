@@ -1,0 +1,867 @@
+{
+  "recordedFrom": "sourcefed 0a1a5e7",
+  "cases": [
+    {
+      "name": "priming",
+      "now": "2026-11-18T12:00:00.000Z",
+      "cursor": null,
+      "source": {
+        "type": "github",
+        "repo": "example-org/example-repo",
+        "prNumber": 7
+      },
+      "replies": [
+        {
+          "body": {
+            "data": {
+              "repository": {
+                "pullRequest": {
+                  "title": "Add schedules",
+                  "state": "OPEN",
+                  "mergeable": "MERGEABLE",
+                  "mergeStateStatus": "CLEAN",
+                  "reviews": {
+                    "nodes": [],
+                    "pageInfo": {
+                      "hasNextPage": false,
+                      "endCursor": null
+                    }
+                  },
+                  "statusCheckRollup": {
+                    "contexts": {
+                      "nodes": [
+                        {
+                          "name": "build",
+                          "conclusion": "SUCCESS",
+                          "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/9/job/41"
+                        }
+                      ],
+                      "pageInfo": {
+                        "hasNextPage": false,
+                        "endCursor": null
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "body": []
+        },
+        {
+          "body": []
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.github.com/graphql",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "content-type": "application/json"
+          },
+          "body": "{\"query\":\"\\nquery PullRequestData($owner: String!, $name: String!, $number: Int!, $reviewsAfter: String, $contextsAfter: String) {\\n  repository(owner: $owner, name: $name) {\\n    pullRequest(number: $number) {\\n      title\\n      state\\n      mergeable\\n      mergeStateStatus\\n      reviews(first: 100, after: $reviewsAfter) {\\n        nodes {\\n          databaseId\\n          author { login }\\n          state\\n          submittedAt\\n          body\\n        }\\n        pageInfo {\\n          hasNextPage\\n          endCursor\\n        }\\n      }\\n      statusCheckRollup {\\n        contexts(first: 100, after: $contextsAfter) {\\n          nodes {\\n            ... on StatusContext {\\n              context\\n              state\\n              targetUrl\\n            }\\n            ... on CheckRun {\\n              name\\n              conclusion\\n              detailsUrl\\n            }\\n          }\\n          pageInfo {\\n            hasNextPage\\n            endCursor\\n          }\\n        }\\n      }\\n    }\\n  }\\n}\",\"variables\":{\"owner\":\"example-org\",\"name\":\"example-repo\",\"number\":7}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.github.com/repos/example-org/example-repo/pulls/7/comments?per_page=100&page=1",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "accept": "application/vnd.github+json"
+          }
+        },
+        {
+          "method": "GET",
+          "url": "https://api.github.com/repos/example-org/example-repo/issues/7/comments?per_page=100&page=1",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "accept": "application/vnd.github+json"
+          }
+        }
+      ],
+      "events": [],
+      "cursorAfter": {
+        "reviewIds": [],
+        "commentIds": [],
+        "historyPrimed": true,
+        "lineCommentsPrimed": true,
+        "conversationCommentsPrimed": true,
+        "ciState": "SUCCESS",
+        "ciFailureState": "",
+        "mergeable": "MERGEABLE",
+        "prState": "OPEN"
+      },
+      "terminal": false
+    },
+    {
+      "name": "review-and-comments",
+      "now": "2026-11-18T12:01:00.000Z",
+      "cursor": {
+        "reviewIds": [],
+        "commentIds": [],
+        "historyPrimed": true,
+        "lineCommentsPrimed": true,
+        "conversationCommentsPrimed": true,
+        "ciState": "SUCCESS",
+        "ciFailureState": "",
+        "mergeable": "MERGEABLE",
+        "prState": "OPEN"
+      },
+      "source": {
+        "type": "github",
+        "repo": "example-org/example-repo",
+        "prNumber": 7
+      },
+      "replies": [
+        {
+          "body": {
+            "data": {
+              "repository": {
+                "pullRequest": {
+                  "title": "Add schedules",
+                  "state": "OPEN",
+                  "mergeable": "MERGEABLE",
+                  "mergeStateStatus": "CLEAN",
+                  "reviews": {
+                    "nodes": [
+                      {
+                        "databaseId": 501,
+                        "author": {
+                          "login": "alice"
+                        },
+                        "state": "CHANGES_REQUESTED",
+                        "submittedAt": "2026-11-18T12:00:30Z",
+                        "body": "Please add a test."
+                      }
+                    ],
+                    "pageInfo": {
+                      "hasNextPage": false,
+                      "endCursor": null
+                    }
+                  },
+                  "statusCheckRollup": {
+                    "contexts": {
+                      "nodes": [
+                        {
+                          "name": "build",
+                          "conclusion": "SUCCESS",
+                          "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/9/job/41"
+                        }
+                      ],
+                      "pageInfo": {
+                        "hasNextPage": false,
+                        "endCursor": null
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "body": [
+            {
+              "id": 601,
+              "user": {
+                "login": "bob"
+              },
+              "path": "src/a.ts",
+              "line": 3,
+              "body": "Typo here.",
+              "created_at": "2026-11-18T12:00:40Z"
+            }
+          ]
+        },
+        {
+          "body": [
+            {
+              "id": 701,
+              "user": {
+                "login": "carol"
+              },
+              "body": "Looks close.",
+              "created_at": "2026-11-18T12:00:50Z"
+            }
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.github.com/graphql",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "content-type": "application/json"
+          },
+          "body": "{\"query\":\"\\nquery PullRequestData($owner: String!, $name: String!, $number: Int!, $reviewsAfter: String, $contextsAfter: String) {\\n  repository(owner: $owner, name: $name) {\\n    pullRequest(number: $number) {\\n      title\\n      state\\n      mergeable\\n      mergeStateStatus\\n      reviews(first: 100, after: $reviewsAfter) {\\n        nodes {\\n          databaseId\\n          author { login }\\n          state\\n          submittedAt\\n          body\\n        }\\n        pageInfo {\\n          hasNextPage\\n          endCursor\\n        }\\n      }\\n      statusCheckRollup {\\n        contexts(first: 100, after: $contextsAfter) {\\n          nodes {\\n            ... on StatusContext {\\n              context\\n              state\\n              targetUrl\\n            }\\n            ... on CheckRun {\\n              name\\n              conclusion\\n              detailsUrl\\n            }\\n          }\\n          pageInfo {\\n            hasNextPage\\n            endCursor\\n          }\\n        }\\n      }\\n    }\\n  }\\n}\",\"variables\":{\"owner\":\"example-org\",\"name\":\"example-repo\",\"number\":7}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.github.com/repos/example-org/example-repo/pulls/7/comments?per_page=100&page=1",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "accept": "application/vnd.github+json"
+          }
+        },
+        {
+          "method": "GET",
+          "url": "https://api.github.com/repos/example-org/example-repo/issues/7/comments?per_page=100&page=1",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "accept": "application/vnd.github+json"
+          }
+        }
+      ],
+      "events": [
+        {
+          "kind": "review",
+          "id": "rev:501",
+          "at": "2026-11-18T12:00:30Z",
+          "summary": "Review by alice [CHANGES_REQUESTED] on #7",
+          "body": "Please add a test.",
+          "actionable": true,
+          "subject": {
+            "type": "github-pull-request",
+            "key": "example-org/example-repo#7",
+            "repo": "example-org/example-repo",
+            "number": 7,
+            "title": "Add schedules"
+          }
+        },
+        {
+          "kind": "comment",
+          "id": "c:601",
+          "at": "2026-11-18T12:00:40Z",
+          "summary": "Comment by bob on src/a.ts",
+          "body": "src/a.ts:3 — Typo here.",
+          "actionable": true,
+          "subject": {
+            "type": "github-pull-request",
+            "key": "example-org/example-repo#7",
+            "repo": "example-org/example-repo",
+            "number": 7,
+            "title": "Add schedules"
+          }
+        },
+        {
+          "kind": "comment",
+          "id": "issue:701",
+          "at": "2026-11-18T12:00:50Z",
+          "summary": "Comment by carol on #7",
+          "body": "Looks close.",
+          "actionable": true,
+          "subject": {
+            "type": "github-pull-request",
+            "key": "example-org/example-repo#7",
+            "repo": "example-org/example-repo",
+            "number": 7,
+            "title": "Add schedules"
+          }
+        }
+      ],
+      "cursorAfter": {
+        "reviewIds": ["rev:501"],
+        "commentIds": ["c:601", "issue:701"],
+        "historyPrimed": true,
+        "lineCommentsPrimed": true,
+        "conversationCommentsPrimed": true,
+        "ciState": "SUCCESS",
+        "ciFailureState": "",
+        "mergeable": "MERGEABLE",
+        "prState": "OPEN"
+      },
+      "terminal": false
+    },
+    {
+      "name": "ci-failure",
+      "now": "2026-11-18T12:02:00.000Z",
+      "cursor": {
+        "reviewIds": ["rev:501"],
+        "commentIds": ["c:601", "issue:701"],
+        "historyPrimed": true,
+        "lineCommentsPrimed": true,
+        "conversationCommentsPrimed": true,
+        "ciState": "SUCCESS",
+        "ciFailureState": "",
+        "mergeable": "MERGEABLE",
+        "prState": "OPEN"
+      },
+      "source": {
+        "type": "github",
+        "repo": "example-org/example-repo",
+        "prNumber": 7
+      },
+      "replies": [
+        {
+          "body": {
+            "data": {
+              "repository": {
+                "pullRequest": {
+                  "title": "Add schedules",
+                  "state": "OPEN",
+                  "mergeable": "MERGEABLE",
+                  "mergeStateStatus": "CLEAN",
+                  "reviews": {
+                    "nodes": [
+                      {
+                        "databaseId": 501,
+                        "author": {
+                          "login": "alice"
+                        },
+                        "state": "CHANGES_REQUESTED",
+                        "submittedAt": "2026-11-18T12:00:30Z",
+                        "body": "Please add a test."
+                      }
+                    ],
+                    "pageInfo": {
+                      "hasNextPage": false,
+                      "endCursor": null
+                    }
+                  },
+                  "statusCheckRollup": {
+                    "contexts": {
+                      "nodes": [
+                        {
+                          "name": "build",
+                          "conclusion": "FAILURE",
+                          "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/9/job/42"
+                        }
+                      ],
+                      "pageInfo": {
+                        "hasNextPage": false,
+                        "endCursor": null
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "body": [
+            {
+              "id": 601,
+              "user": {
+                "login": "bob"
+              },
+              "path": "src/a.ts",
+              "line": 3,
+              "body": "Typo here.",
+              "created_at": "2026-11-18T12:00:40Z"
+            }
+          ]
+        },
+        {
+          "body": [
+            {
+              "id": 701,
+              "user": {
+                "login": "carol"
+              },
+              "body": "Looks close.",
+              "created_at": "2026-11-18T12:00:50Z"
+            }
+          ]
+        },
+        {
+          "body": {
+            "data": {
+              "repository": {
+                "pullRequest": {
+                  "title": "Add schedules",
+                  "state": "OPEN",
+                  "mergeable": "MERGEABLE",
+                  "mergeStateStatus": "CLEAN",
+                  "reviews": {
+                    "nodes": [
+                      {
+                        "databaseId": 501,
+                        "author": {
+                          "login": "alice"
+                        },
+                        "state": "CHANGES_REQUESTED",
+                        "submittedAt": "2026-11-18T12:00:30Z",
+                        "body": "Please add a test."
+                      }
+                    ],
+                    "pageInfo": {
+                      "hasNextPage": false,
+                      "endCursor": null
+                    }
+                  },
+                  "statusCheckRollup": {
+                    "contexts": {
+                      "nodes": [
+                        {
+                          "name": "build",
+                          "conclusion": "FAILURE",
+                          "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/9/job/42"
+                        }
+                      ],
+                      "pageInfo": {
+                        "hasNextPage": false,
+                        "endCursor": null
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "text": "##[group]Run npm test\nnot ok 1 - adds a schedule\n##[error]Process completed with exit code 1."
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.github.com/graphql",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "content-type": "application/json"
+          },
+          "body": "{\"query\":\"\\nquery PullRequestData($owner: String!, $name: String!, $number: Int!, $reviewsAfter: String, $contextsAfter: String) {\\n  repository(owner: $owner, name: $name) {\\n    pullRequest(number: $number) {\\n      title\\n      state\\n      mergeable\\n      mergeStateStatus\\n      reviews(first: 100, after: $reviewsAfter) {\\n        nodes {\\n          databaseId\\n          author { login }\\n          state\\n          submittedAt\\n          body\\n        }\\n        pageInfo {\\n          hasNextPage\\n          endCursor\\n        }\\n      }\\n      statusCheckRollup {\\n        contexts(first: 100, after: $contextsAfter) {\\n          nodes {\\n            ... on StatusContext {\\n              context\\n              state\\n              targetUrl\\n            }\\n            ... on CheckRun {\\n              name\\n              conclusion\\n              detailsUrl\\n            }\\n          }\\n          pageInfo {\\n            hasNextPage\\n            endCursor\\n          }\\n        }\\n      }\\n    }\\n  }\\n}\",\"variables\":{\"owner\":\"example-org\",\"name\":\"example-repo\",\"number\":7}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.github.com/repos/example-org/example-repo/pulls/7/comments?per_page=100&page=1",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "accept": "application/vnd.github+json"
+          }
+        },
+        {
+          "method": "GET",
+          "url": "https://api.github.com/repos/example-org/example-repo/issues/7/comments?per_page=100&page=1",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "accept": "application/vnd.github+json"
+          }
+        },
+        {
+          "method": "POST",
+          "url": "https://api.github.com/graphql",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "content-type": "application/json"
+          },
+          "body": "{\"query\":\"\\nquery PullRequestData($owner: String!, $name: String!, $number: Int!, $reviewsAfter: String, $contextsAfter: String) {\\n  repository(owner: $owner, name: $name) {\\n    pullRequest(number: $number) {\\n      title\\n      state\\n      mergeable\\n      mergeStateStatus\\n      reviews(first: 100, after: $reviewsAfter) {\\n        nodes {\\n          databaseId\\n          author { login }\\n          state\\n          submittedAt\\n          body\\n        }\\n        pageInfo {\\n          hasNextPage\\n          endCursor\\n        }\\n      }\\n      statusCheckRollup {\\n        contexts(first: 100, after: $contextsAfter) {\\n          nodes {\\n            ... on StatusContext {\\n              context\\n              state\\n              targetUrl\\n            }\\n            ... on CheckRun {\\n              name\\n              conclusion\\n              detailsUrl\\n            }\\n          }\\n          pageInfo {\\n            hasNextPage\\n            endCursor\\n          }\\n        }\\n      }\\n    }\\n  }\\n}\",\"variables\":{\"owner\":\"example-org\",\"name\":\"example-repo\",\"number\":7}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.github.com/repos/example-org/example-repo/actions/jobs/42/logs",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "accept": "application/vnd.github+json"
+          }
+        }
+      ],
+      "events": [
+        {
+          "kind": "ci",
+          "id": "ci:build:FAILURE",
+          "at": "2026-11-18T12:02:00.000Z",
+          "summary": "CI failed on #7: build",
+          "body": "- build: FAILURE\n\n### Failing log: build\n```\n##[group]Run npm test\nnot ok 1 - adds a schedule\n##[error]Process completed with exit code 1.\n```",
+          "actionable": true,
+          "subject": {
+            "type": "github-pull-request",
+            "key": "example-org/example-repo#7",
+            "repo": "example-org/example-repo",
+            "number": 7,
+            "title": "Add schedules"
+          }
+        }
+      ],
+      "cursorAfter": {
+        "reviewIds": ["rev:501"],
+        "commentIds": ["c:601", "issue:701"],
+        "historyPrimed": true,
+        "lineCommentsPrimed": true,
+        "conversationCommentsPrimed": true,
+        "ciState": "FAILURE",
+        "ciFailureState": "build:FAILURE",
+        "mergeable": "MERGEABLE",
+        "prState": "OPEN"
+      },
+      "terminal": false
+    },
+    {
+      "name": "conflict",
+      "now": "2026-11-18T12:03:00.000Z",
+      "cursor": {
+        "reviewIds": ["rev:501"],
+        "commentIds": ["c:601", "issue:701"],
+        "historyPrimed": true,
+        "lineCommentsPrimed": true,
+        "conversationCommentsPrimed": true,
+        "ciState": "FAILURE",
+        "ciFailureState": "build:FAILURE",
+        "mergeable": "MERGEABLE",
+        "prState": "OPEN"
+      },
+      "source": {
+        "type": "github",
+        "repo": "example-org/example-repo",
+        "prNumber": 7
+      },
+      "replies": [
+        {
+          "body": {
+            "data": {
+              "repository": {
+                "pullRequest": {
+                  "title": "Add schedules",
+                  "state": "OPEN",
+                  "mergeable": "CONFLICTING",
+                  "mergeStateStatus": "CLEAN",
+                  "reviews": {
+                    "nodes": [
+                      {
+                        "databaseId": 501,
+                        "author": {
+                          "login": "alice"
+                        },
+                        "state": "CHANGES_REQUESTED",
+                        "submittedAt": "2026-11-18T12:00:30Z",
+                        "body": "Please add a test."
+                      }
+                    ],
+                    "pageInfo": {
+                      "hasNextPage": false,
+                      "endCursor": null
+                    }
+                  },
+                  "statusCheckRollup": {
+                    "contexts": {
+                      "nodes": [
+                        {
+                          "name": "build",
+                          "conclusion": "FAILURE",
+                          "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/9/job/42"
+                        }
+                      ],
+                      "pageInfo": {
+                        "hasNextPage": false,
+                        "endCursor": null
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "body": [
+            {
+              "id": 601,
+              "user": {
+                "login": "bob"
+              },
+              "path": "src/a.ts",
+              "line": 3,
+              "body": "Typo here.",
+              "created_at": "2026-11-18T12:00:40Z"
+            }
+          ]
+        },
+        {
+          "body": [
+            {
+              "id": 701,
+              "user": {
+                "login": "carol"
+              },
+              "body": "Looks close.",
+              "created_at": "2026-11-18T12:00:50Z"
+            }
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.github.com/graphql",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "content-type": "application/json"
+          },
+          "body": "{\"query\":\"\\nquery PullRequestData($owner: String!, $name: String!, $number: Int!, $reviewsAfter: String, $contextsAfter: String) {\\n  repository(owner: $owner, name: $name) {\\n    pullRequest(number: $number) {\\n      title\\n      state\\n      mergeable\\n      mergeStateStatus\\n      reviews(first: 100, after: $reviewsAfter) {\\n        nodes {\\n          databaseId\\n          author { login }\\n          state\\n          submittedAt\\n          body\\n        }\\n        pageInfo {\\n          hasNextPage\\n          endCursor\\n        }\\n      }\\n      statusCheckRollup {\\n        contexts(first: 100, after: $contextsAfter) {\\n          nodes {\\n            ... on StatusContext {\\n              context\\n              state\\n              targetUrl\\n            }\\n            ... on CheckRun {\\n              name\\n              conclusion\\n              detailsUrl\\n            }\\n          }\\n          pageInfo {\\n            hasNextPage\\n            endCursor\\n          }\\n        }\\n      }\\n    }\\n  }\\n}\",\"variables\":{\"owner\":\"example-org\",\"name\":\"example-repo\",\"number\":7}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.github.com/repos/example-org/example-repo/pulls/7/comments?per_page=100&page=1",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "accept": "application/vnd.github+json"
+          }
+        },
+        {
+          "method": "GET",
+          "url": "https://api.github.com/repos/example-org/example-repo/issues/7/comments?per_page=100&page=1",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "accept": "application/vnd.github+json"
+          }
+        }
+      ],
+      "events": [
+        {
+          "kind": "conflict",
+          "id": "conflict:CONFLICTING",
+          "at": "2026-11-18T12:03:00.000Z",
+          "summary": "PR #7 now has merge conflicts with its base (CONFLICTING)",
+          "actionable": true,
+          "subject": {
+            "type": "github-pull-request",
+            "key": "example-org/example-repo#7",
+            "repo": "example-org/example-repo",
+            "number": 7,
+            "title": "Add schedules"
+          }
+        }
+      ],
+      "cursorAfter": {
+        "reviewIds": ["rev:501"],
+        "commentIds": ["c:601", "issue:701"],
+        "historyPrimed": true,
+        "lineCommentsPrimed": true,
+        "conversationCommentsPrimed": true,
+        "ciState": "FAILURE",
+        "ciFailureState": "build:FAILURE",
+        "mergeable": "CONFLICTING",
+        "prState": "OPEN"
+      },
+      "terminal": false
+    },
+    {
+      "name": "merged",
+      "now": "2026-11-18T12:04:00.000Z",
+      "cursor": {
+        "reviewIds": ["rev:501"],
+        "commentIds": ["c:601", "issue:701"],
+        "historyPrimed": true,
+        "lineCommentsPrimed": true,
+        "conversationCommentsPrimed": true,
+        "ciState": "FAILURE",
+        "ciFailureState": "build:FAILURE",
+        "mergeable": "CONFLICTING",
+        "prState": "OPEN"
+      },
+      "source": {
+        "type": "github",
+        "repo": "example-org/example-repo",
+        "prNumber": 7
+      },
+      "replies": [
+        {
+          "body": {
+            "data": {
+              "repository": {
+                "pullRequest": {
+                  "title": "Add schedules",
+                  "state": "MERGED",
+                  "mergeable": "CONFLICTING",
+                  "mergeStateStatus": "CLEAN",
+                  "reviews": {
+                    "nodes": [
+                      {
+                        "databaseId": 501,
+                        "author": {
+                          "login": "alice"
+                        },
+                        "state": "CHANGES_REQUESTED",
+                        "submittedAt": "2026-11-18T12:00:30Z",
+                        "body": "Please add a test."
+                      }
+                    ],
+                    "pageInfo": {
+                      "hasNextPage": false,
+                      "endCursor": null
+                    }
+                  },
+                  "statusCheckRollup": {
+                    "contexts": {
+                      "nodes": [
+                        {
+                          "name": "build",
+                          "conclusion": "FAILURE",
+                          "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/9/job/42"
+                        }
+                      ],
+                      "pageInfo": {
+                        "hasNextPage": false,
+                        "endCursor": null
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "body": [
+            {
+              "id": 601,
+              "user": {
+                "login": "bob"
+              },
+              "path": "src/a.ts",
+              "line": 3,
+              "body": "Typo here.",
+              "created_at": "2026-11-18T12:00:40Z"
+            }
+          ]
+        },
+        {
+          "body": [
+            {
+              "id": 701,
+              "user": {
+                "login": "carol"
+              },
+              "body": "Looks close.",
+              "created_at": "2026-11-18T12:00:50Z"
+            }
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.github.com/graphql",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "content-type": "application/json"
+          },
+          "body": "{\"query\":\"\\nquery PullRequestData($owner: String!, $name: String!, $number: Int!, $reviewsAfter: String, $contextsAfter: String) {\\n  repository(owner: $owner, name: $name) {\\n    pullRequest(number: $number) {\\n      title\\n      state\\n      mergeable\\n      mergeStateStatus\\n      reviews(first: 100, after: $reviewsAfter) {\\n        nodes {\\n          databaseId\\n          author { login }\\n          state\\n          submittedAt\\n          body\\n        }\\n        pageInfo {\\n          hasNextPage\\n          endCursor\\n        }\\n      }\\n      statusCheckRollup {\\n        contexts(first: 100, after: $contextsAfter) {\\n          nodes {\\n            ... on StatusContext {\\n              context\\n              state\\n              targetUrl\\n            }\\n            ... on CheckRun {\\n              name\\n              conclusion\\n              detailsUrl\\n            }\\n          }\\n          pageInfo {\\n            hasNextPage\\n            endCursor\\n          }\\n        }\\n      }\\n    }\\n  }\\n}\",\"variables\":{\"owner\":\"example-org\",\"name\":\"example-repo\",\"number\":7}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.github.com/repos/example-org/example-repo/pulls/7/comments?per_page=100&page=1",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "accept": "application/vnd.github+json"
+          }
+        },
+        {
+          "method": "GET",
+          "url": "https://api.github.com/repos/example-org/example-repo/issues/7/comments?per_page=100&page=1",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "accept": "application/vnd.github+json"
+          }
+        }
+      ],
+      "events": [
+        {
+          "kind": "merged",
+          "id": "state:MERGED",
+          "at": "2026-11-18T12:04:00.000Z",
+          "summary": "PR #7 was MERGED",
+          "actionable": true,
+          "terminal": true,
+          "subject": {
+            "type": "github-pull-request",
+            "key": "example-org/example-repo#7",
+            "repo": "example-org/example-repo",
+            "number": 7,
+            "title": "Add schedules"
+          }
+        }
+      ],
+      "cursorAfter": {
+        "reviewIds": ["rev:501"],
+        "commentIds": ["c:601", "issue:701"],
+        "historyPrimed": true,
+        "lineCommentsPrimed": true,
+        "conversationCommentsPrimed": true,
+        "ciState": "FAILURE",
+        "ciFailureState": "build:FAILURE",
+        "mergeable": "CONFLICTING",
+        "prState": "MERGED"
+      },
+      "terminal": true
+    },
+    {
+      "name": "rate-limited",
+      "now": "2026-11-18T12:05:00.000Z",
+      "cursor": null,
+      "source": {
+        "type": "github",
+        "repo": "example-org/example-repo",
+        "prNumber": 7
+      },
+      "replies": [
+        {
+          "headers": {
+            "retry-after": "60"
+          },
+          "body": {
+            "errors": [
+              {
+                "type": "RATE_LIMITED",
+                "message": "API rate limit exceeded"
+              }
+            ]
+          }
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.github.com/graphql",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "content-type": "application/json"
+          },
+          "body": "{\"query\":\"\\nquery PullRequestData($owner: String!, $name: String!, $number: Int!, $reviewsAfter: String, $contextsAfter: String) {\\n  repository(owner: $owner, name: $name) {\\n    pullRequest(number: $number) {\\n      title\\n      state\\n      mergeable\\n      mergeStateStatus\\n      reviews(first: 100, after: $reviewsAfter) {\\n        nodes {\\n          databaseId\\n          author { login }\\n          state\\n          submittedAt\\n          body\\n        }\\n        pageInfo {\\n          hasNextPage\\n          endCursor\\n        }\\n      }\\n      statusCheckRollup {\\n        contexts(first: 100, after: $contextsAfter) {\\n          nodes {\\n            ... on StatusContext {\\n              context\\n              state\\n              targetUrl\\n            }\\n            ... on CheckRun {\\n              name\\n              conclusion\\n              detailsUrl\\n            }\\n          }\\n          pageInfo {\\n            hasNextPage\\n            endCursor\\n          }\\n        }\\n      }\\n    }\\n  }\\n}\",\"variables\":{\"owner\":\"example-org\",\"name\":\"example-repo\",\"number\":7}}"
+        }
+      ],
+      "deferred": true
+    }
+  ]
+}

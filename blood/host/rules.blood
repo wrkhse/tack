@@ -38,7 +38,7 @@ fn compiled(move old: Option<Script>, path: str) -> Script needs { std.sys.Fs, s
 }
 
 /// The Lua files of one folder in name order, compiled again only when their text changed.
-fn scripts_in(mut rules: Rules, folder: str) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn scripts_in(mut scripts: Map<str, Script>, folder: str) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let paths: Vec<str> = []
     if !std.sys.Fs.exists(folder)? { return paths }
     for entry in std.sys.Fs.list(folder)? {
@@ -46,29 +46,10 @@ fn scripts_in(mut rules: Rules, folder: str) -> Vec<str> needs { std.sys.Fs, std
     }
     paths.sort()
     for path in paths {
-        let script = compiled(rules.scripts.remove(path), path)
-        rules.scripts.insert(path.clone(), move script)
+        let script = compiled(scripts.remove(path), path)
+        scripts.insert(path.clone(), move script)
     }
     paths
-}
-
-fn to_lua(v: std.json.Value) -> lua.Value {
-    match v {
-        .Null => .Nil,
-        .Bool { value } => .Bool(value),
-        .Number { value } => .Num(std.num.parse_f64(value.text) ?? 0.0),
-        .Str { value } => lua.Value.from_str(value),
-        .List { items } => {
-            let rows: Vec<lua.Entry> = []
-            for i in 0..items.len() { rows.push(lua.Entry { key: .Num((i + 1).to_f64()), value: to_lua(items[i]) }) }
-            .Table(move rows)
-        },
-        .Object { keys, values } => {
-            let rows: Vec<lua.Entry> = []
-            for i in 0..keys.len() { rows.push(lua.Entry { key: lua.Value.from_str(keys[i]), value: to_lua(values[i]) }) }
-            .Table(move rows)
-        },
-    }
 }
 
 fn call_table(seen: Seen) -> lua.Value fails { std.json.Bad } {
@@ -82,8 +63,8 @@ fn call_table(seen: Seen) -> lua.Value fails { std.json.Bad } {
 
 struct Said { text: str, cooldown: i64 }
 
-fn load_script(mut vm: lua.Vm, rules: Rules, path: str) fails { lua.Error } {
-    let .Some(script) = rules.scripts.get_view(path) else { fail lua.Error.host("it is gone") }
+fn load_script(mut vm: lua.Vm, scripts: Map<str, Script>, path: str) fails { lua.Error } {
+    let .Some(script) = scripts.get_view(path) else { fail lua.Error.host("it is gone") }
     let .Some(chunk) = script.chunk else { fail lua.Error.host(script.problem) }
     let _ = vm.run(chunk)?
 }
@@ -92,9 +73,9 @@ fn load_script(mut vm: lua.Vm, rules: Rules, path: str) fails { lua.Error } {
 fn answer_of(rules: Rules, libs: Vec<str>, path: str, hook: str, call: lua.Value) -> Said fails { lua.Error } {
     let vm = lua.Vm.with_limits(lua.Limits.standard())?
     for lib in libs {
-        try { load_script(mut vm, rules, lib)? } catch { lua.Error { message, .. } => fail lua.Error.host("$lib: $message") }
+        try { load_script(mut vm, rules.scripts, lib)? } catch { lua.Error { message, .. } => fail lua.Error.host("$lib: $message") }
     }
-    load_script(mut vm, rules, path)?
+    load_script(mut vm, rules.scripts, path)?
     if vm.get_global(hook)?.is_nil() { return Said { text: "", cooldown: 0 } }
     let said = vm.call(hook, [call.clone()])?
     if said.is_nil() { return Said { text: "", cooldown: 0 } }
@@ -126,9 +107,9 @@ fn judge(mut rules: Rules, seen: Seen) -> str needs { std.sys.Clock, std.sys.Fs,
     for known in rules.scripts.keys() { if !std.sys.Fs.exists(known)? { rules.scripts.remove(known) } }
     let told: Vec<str> = []
     for folder in folders {
-        let paths = scripts_in(mut rules, folder)?
+        let paths = scripts_in(mut rules.scripts, folder)?
         if paths.len() > MAX_RULES { fail tack.refuse("rule_failed", "$folder has more than $MAX_RULES rules") }
-        let libs = scripts_in(mut rules, "$folder/lib")?
+        let libs = scripts_in(mut rules.scripts, "$folder/lib")?
         for path in paths {
             let said = match try answer_of(rules, libs, path, hook, call) {
                 .Ok(s) => s,

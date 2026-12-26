@@ -1,0 +1,595 @@
+{
+  "recordedFrom": "sourcefed 0a1a5e7",
+  "cases": [
+    {
+      "name": "priming",
+      "cursor": null,
+      "source": {
+        "type": "jira",
+        "issueKey": "PROJ-9"
+      },
+      "replies": [
+        {
+          "body": {
+            "comments": []
+          }
+        },
+        {
+          "body": {
+            "fields": {
+              "status": {
+                "name": "In Progress"
+              },
+              "description": {
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "first"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "summary": "Add schedules"
+            },
+            "changelog": {
+              "histories": []
+            }
+          }
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://jira.example/rest/api/3/issue/PROJ-9/comment?maxResults=50&orderBy=-created",
+          "headers": {
+            "authorization": "«redacted»",
+            "accept": "application/json"
+          }
+        },
+        {
+          "method": "GET",
+          "url": "https://jira.example/rest/api/3/issue/PROJ-9?expand=changelog&fields=status,description,summary",
+          "headers": {
+            "authorization": "«redacted»",
+            "accept": "application/json"
+          }
+        }
+      ],
+      "events": [],
+      "cursorAfter": {
+        "commentIds": [],
+        "descriptionVersion": "{\"content\":[{\"type\":\"paragraph\",\"content",
+        "changelogIds": []
+      },
+      "terminal": false
+    },
+    {
+      "name": "comment-prime",
+      "cursor": {
+        "commentIds": [],
+        "descriptionVersion": "{\"content\":[{\"type\":\"paragraph\",\"content",
+        "changelogIds": []
+      },
+      "source": {
+        "type": "jira",
+        "issueKey": "PROJ-9"
+      },
+      "replies": [
+        {
+          "body": {
+            "comments": [
+              {
+                "id": "100",
+                "author": {
+                  "displayName": "Alice"
+                },
+                "created": "2026-11-18T10:00:00.000Z",
+                "body": {
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "first comment"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "body": {
+            "fields": {
+              "status": {
+                "name": "In Progress"
+              },
+              "description": {
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "first"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "summary": "Add schedules"
+            },
+            "changelog": {
+              "histories": []
+            }
+          }
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://jira.example/rest/api/3/issue/PROJ-9/comment?maxResults=50&orderBy=-created",
+          "headers": {
+            "authorization": "«redacted»",
+            "accept": "application/json"
+          }
+        },
+        {
+          "method": "GET",
+          "url": "https://jira.example/rest/api/3/issue/PROJ-9?expand=changelog&fields=status,description,summary",
+          "headers": {
+            "authorization": "«redacted»",
+            "accept": "application/json"
+          }
+        }
+      ],
+      "events": [],
+      "cursorAfter": {
+        "commentIds": [100],
+        "descriptionVersion": "{\"content\":[{\"type\":\"paragraph\",\"content",
+        "changelogIds": []
+      },
+      "terminal": false
+    },
+    {
+      "name": "comment",
+      "cursor": {
+        "commentIds": [100],
+        "descriptionVersion": "{\"content\":[{\"type\":\"paragraph\",\"content",
+        "changelogIds": []
+      },
+      "source": {
+        "type": "jira",
+        "issueKey": "PROJ-9"
+      },
+      "replies": [
+        {
+          "body": {
+            "comments": [
+              {
+                "id": "101",
+                "author": {
+                  "displayName": "Bob"
+                },
+                "created": "2026-11-18T12:00:00.000Z",
+                "body": {
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "new comment after priming"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "100",
+                "author": {
+                  "displayName": "Alice"
+                },
+                "created": "2026-11-18T10:00:00.000Z",
+                "body": {
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "first comment"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "body": {
+            "fields": {
+              "status": {
+                "name": "In Progress"
+              },
+              "description": {
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "first"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "summary": "Add schedules"
+            },
+            "changelog": {
+              "histories": []
+            }
+          }
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://jira.example/rest/api/3/issue/PROJ-9/comment?maxResults=50&orderBy=-created",
+          "headers": {
+            "authorization": "«redacted»",
+            "accept": "application/json"
+          }
+        },
+        {
+          "method": "GET",
+          "url": "https://jira.example/rest/api/3/issue/PROJ-9?expand=changelog&fields=status,description,summary",
+          "headers": {
+            "authorization": "«redacted»",
+            "accept": "application/json"
+          }
+        }
+      ],
+      "events": [
+        {
+          "kind": "comment",
+          "id": "comment:101",
+          "at": "2026-11-18T12:00:00.000Z",
+          "summary": "Jira PROJ-9 comment by Bob",
+          "body": "new comment after priming",
+          "actionable": true,
+          "subject": {
+            "type": "jira-issue",
+            "key": "PROJ-9",
+            "url": "https://jira.example/browse/PROJ-9",
+            "title": "Add schedules"
+          }
+        }
+      ],
+      "cursorAfter": {
+        "commentIds": [100, 101],
+        "descriptionVersion": "{\"content\":[{\"type\":\"paragraph\",\"content",
+        "changelogIds": []
+      },
+      "terminal": false
+    },
+    {
+      "name": "changelog-prime",
+      "cursor": {
+        "commentIds": [100, 101],
+        "descriptionVersion": "{\"content\":[{\"type\":\"paragraph\",\"content",
+        "changelogIds": []
+      },
+      "source": {
+        "type": "jira",
+        "issueKey": "PROJ-9"
+      },
+      "replies": [
+        {
+          "body": {
+            "comments": [
+              {
+                "id": "101",
+                "author": {
+                  "displayName": "Bob"
+                },
+                "created": "2026-11-18T12:00:00.000Z",
+                "body": {
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "new comment after priming"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "100",
+                "author": {
+                  "displayName": "Alice"
+                },
+                "created": "2026-11-18T10:00:00.000Z",
+                "body": {
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "first comment"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "body": {
+            "fields": {
+              "status": {
+                "name": "In Progress"
+              },
+              "description": {
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "first"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "summary": "Add schedules"
+            },
+            "changelog": {
+              "histories": [
+                {
+                  "id": "h0",
+                  "created": "2026-11-18T09:00:00.000Z",
+                  "author": {
+                    "displayName": "Alice"
+                  },
+                  "items": [
+                    {
+                      "field": "status",
+                      "fromString": "To Do",
+                      "toString": "In Progress"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://jira.example/rest/api/3/issue/PROJ-9/comment?maxResults=50&orderBy=-created",
+          "headers": {
+            "authorization": "«redacted»",
+            "accept": "application/json"
+          }
+        },
+        {
+          "method": "GET",
+          "url": "https://jira.example/rest/api/3/issue/PROJ-9?expand=changelog&fields=status,description,summary",
+          "headers": {
+            "authorization": "«redacted»",
+            "accept": "application/json"
+          }
+        }
+      ],
+      "events": [],
+      "cursorAfter": {
+        "commentIds": [100, 101],
+        "descriptionVersion": "{\"content\":[{\"type\":\"paragraph\",\"content",
+        "changelogIds": ["h0"]
+      },
+      "terminal": false
+    },
+    {
+      "name": "status-change",
+      "cursor": {
+        "commentIds": [100, 101],
+        "descriptionVersion": "{\"content\":[{\"type\":\"paragraph\",\"content",
+        "changelogIds": ["h0"]
+      },
+      "source": {
+        "type": "jira",
+        "issueKey": "PROJ-9"
+      },
+      "replies": [
+        {
+          "body": {
+            "comments": [
+              {
+                "id": "101",
+                "author": {
+                  "displayName": "Bob"
+                },
+                "created": "2026-11-18T12:00:00.000Z",
+                "body": {
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "new comment after priming"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "100",
+                "author": {
+                  "displayName": "Alice"
+                },
+                "created": "2026-11-18T10:00:00.000Z",
+                "body": {
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "first comment"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "body": {
+            "fields": {
+              "status": {
+                "name": "In Progress"
+              },
+              "description": {
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "first"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "summary": "Add schedules"
+            },
+            "changelog": {
+              "histories": [
+                {
+                  "id": "h1",
+                  "created": "2026-11-18T11:00:00.000Z",
+                  "author": {
+                    "displayName": "Bob"
+                  },
+                  "items": [
+                    {
+                      "field": "status",
+                      "fromString": "In Progress",
+                      "toString": "Done"
+                    }
+                  ]
+                },
+                {
+                  "id": "h0",
+                  "created": "2026-11-18T09:00:00.000Z",
+                  "author": {
+                    "displayName": "Alice"
+                  },
+                  "items": [
+                    {
+                      "field": "status",
+                      "fromString": "To Do",
+                      "toString": "In Progress"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://jira.example/rest/api/3/issue/PROJ-9/comment?maxResults=50&orderBy=-created",
+          "headers": {
+            "authorization": "«redacted»",
+            "accept": "application/json"
+          }
+        },
+        {
+          "method": "GET",
+          "url": "https://jira.example/rest/api/3/issue/PROJ-9?expand=changelog&fields=status,description,summary",
+          "headers": {
+            "authorization": "«redacted»",
+            "accept": "application/json"
+          }
+        }
+      ],
+      "events": [
+        {
+          "kind": "changelog",
+          "id": "history:h1",
+          "at": "2026-11-18T11:00:00.000Z",
+          "summary": "Jira PROJ-9 status: In Progress → Done",
+          "body": "status: In Progress → Done",
+          "actionable": true,
+          "terminal": false,
+          "subject": {
+            "type": "jira-issue",
+            "key": "PROJ-9",
+            "url": "https://jira.example/browse/PROJ-9",
+            "title": "Add schedules"
+          }
+        }
+      ],
+      "cursorAfter": {
+        "commentIds": [100, 101],
+        "descriptionVersion": "{\"content\":[{\"type\":\"paragraph\",\"content",
+        "changelogIds": ["h0", "h1"]
+      },
+      "terminal": false
+    },
+    {
+      "name": "rate-limited",
+      "cursor": null,
+      "source": {
+        "type": "jira",
+        "issueKey": "PROJ-9"
+      },
+      "replies": [
+        {
+          "status": 429,
+          "body": {}
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://jira.example/rest/api/3/issue/PROJ-9/comment?maxResults=50&orderBy=-created",
+          "headers": {
+            "authorization": "«redacted»",
+            "accept": "application/json"
+          }
+        }
+      ],
+      "error": "Jira 429 for /issue/PROJ-9/comment?maxResults=50&orderBy=-created"
+    }
+  ]
+}

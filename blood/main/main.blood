@@ -7,6 +7,10 @@ usage: tack start                               have the system run the daemon w
        tack serve                               run the daemon here
        tack install AGENT PLUGIN [--remove]     add a plugin to opencode or claude
        tack install AGENT rules [--remove]      have an agent follow the rules in ~/.tack/rules
+       tack watch NAME SOURCE INPUT [SECONDS]   poll a source in ~/.tack/sources; INPUT is a JSON object
+       tack watching                            list what is watched
+       tack unwatch NAME                        stop watching
+       tack try                                 run one poll by hand: { "source", "input" } on standard input
        tack trust [FOLDER] [--remove]           let a project's own .tack/rules count there
        tack mcp PLUGIN                          serve a plugin to an agent over MCP
        tack call PLUGIN TOOL [ARGS]             run one tool
@@ -20,6 +24,10 @@ fn go(argv: Vec<str>) -> u8 needs { tackhost.Engine, tackhost.Launch, std.os.Lib
     if what == "serve" && argv.len() == 1 { return tackhost.serve(home)? }
     if what == "start" && argv.len() == 1 { return tackhost.start(home)? }
     if what == "stop" && argv.len() == 1 { return tackhost.stop(home)? }
+    if what == "try" && argv.len() == 1 { return tackhost.try_source(home)? }
+    if what == "watch" && (argv.len() == 4 || argv.len() == 5) { return tackhost.watch(home, argv[1], argv[2], argv[3], if argv.len() == 5 { argv[4] } else { "0" })? }
+    if what == "watching" && argv.len() == 1 { return tackhost.watching(home)? }
+    if what == "unwatch" && argv.len() == 2 { return tackhost.unwatch(home, argv[1])? }
     if what == "mcp" && argv.len() == 2 { return tackhost.mcp(home, argv[1])? }
     if what == "install" && argv.len() == 3 { return tackhost.install(home, argv[1], argv[2])? }
     if what == "install" && argv.len() == 4 && argv[3] == "--remove" { return tackhost.uninstall(argv[1], argv[2])? }

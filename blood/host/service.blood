@@ -1,5 +1,5 @@
-/// Has launchd or systemd own the socket and start the daemon on the first call. The daemon is then the
-/// system's child, never an agent's, and gets a clean environment rather than whatever the agent had.
+/// Has launchd or systemd own the socket and keep the daemon running, so monitors are polled from login on.
+/// The daemon is then the system's child, never an agent's, and gets a clean environment rather than whatever the agent had.
 namespace tackhost
 
 pub shareable extern service Launch { fn handed() -> i32 = "tack_handed" }
@@ -27,6 +27,7 @@ fn plist(root: str, bin: str) -> str {
     <key>Sockets</key><dict><key>tack</key><dict>
     <key>SockPathName</key><string>${socket_of(root)}</string><key>SockPathMode</key><integer>384</integer>
     </dict></dict>
+    <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
     <key>StandardErrorPath</key><string>$root/tack.log</string>
     </dict></plist>
     """
@@ -46,7 +47,7 @@ fn units(root: str, bin: str) -> Vec<Unit> needs { std.sys.Env } {
         },
         Unit {
             file: "$folder/${label(root)}.service",
-            text: "[Service]\nExecStart=\"$bin\" serve\nEnvironment=\"TACK_HOME=$root\"\nStandardError=append:$root/tack.log\n"
+            text: "[Service]\nExecStart=\"$bin\" serve\nEnvironment=\"TACK_HOME=$root\"\nStandardError=append:$root/tack.log\nRestart=always\nRestartSec=10\n\n[Install]\nWantedBy=default.target\n"
         },
     ]
 }
@@ -95,7 +96,7 @@ pub fn start(home: str) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.
         print("wrote ${u.file}")?
     }
     let socket = "${label(root)}.socket"
-    let done = if std.os.linux() { told("systemctl", ["--user", "daemon-reload"]) && told("systemctl", ["--user", "enable", "--now", socket]) }
+    let done = if std.os.linux() { told("systemctl", ["--user", "daemon-reload"]) && told("systemctl", ["--user", "enable", "--now", socket, "${label(root)}.service"]) }
         else { told("launchctl", ["bootstrap", domain(), units(root, bin)[0].file.clone()]) }
     if !done || !settles(root, true) {
         let _ = stop(home)?

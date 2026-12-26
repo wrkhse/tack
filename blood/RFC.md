@@ -1,6 +1,6 @@
 # RFC: Tack in Blood
 
-**Status:** draft, 25 Dec 2026. Tested on Blood 0.0.22 on macOS; the native sandbox was also tried on Linux. Nothing here has been published or merged.
+**Status:** draft, 26 Dec 2026. A proof of concept: it shows that Tack and the tools around it can be carried over, and settles no final API. Tested on Blood 0.0.22 on macOS; the native sandbox was also tried on Linux. Nothing here has been published or merged.
 
 ## Proposal
 
@@ -48,8 +48,8 @@ authentication. Every reach is written to the audit log before the plugin sees t
 cannot be.
 
 **Starting the daemon.** `tack start` registers the daemon with launchd or systemd, and `tack install` does so when
-nothing answers. The system owns the socket and starts the daemon on the first call, so it is never an agent's child
-and never sees an agent's environment. `tack start` again picks up new plugins; `tack stop` undoes it. After a crash
+nothing answers. The system owns the socket and keeps the daemon running from login, so monitors are polled without a
+call. The daemon is never an agent's child and never sees an agent's environment. `tack start` again picks up new plugins; `tack stop` undoes it. After a crash
 launchd may hold the next call for ten seconds. Without launchd or systemd, run `tack serve`.
 Not tested: macOS should ask the user once before the daemon may read Documents, Desktop or Downloads, and may ask
 again after each new build that is not signed.
@@ -93,15 +93,27 @@ end
 
 ```lua
 function poll(input, cursor, now)
-  local reply = http_get("https://api.example.com/items", {})
+  local reply = http("https://api.example.com/items", {})
   return { cursor = reply.json.latest, events = {} }   -- or { wait = seconds }
 end
 ```
 
-- The source never sees a token. Config names the hosts it may reach and the environment variable for each.
+A monitor is a source with its input: `tack watch NAME SOURCE INPUT`, `tack watching`, `tack unwatch NAME`. `tack try` runs
+one poll by hand. Events go to `~/.tack/events.jsonl`; nothing brings them to an agent yet.
+
+Steven said on 26 Dec 2026 that Sourcefed sources should be given an `emit` function and be free to poll, or not, as
+they like. The proof does not do that: the daemon calls `poll` on a timer and the source returns its events.
+`emit` could be one more function the host gives to Lua, like `http`. Left for Sourcefed's own design:
+
+- When an emitted event is saved. Here events and the cursor are saved together, which is why a crash loses none.
+- How a source that keeps running is limited. Here a poll has a fixed number of steps and holds one of four pollers.
+
+- The source never sees a token. `~/.tack/sources.json`, which only a person edits, names the hosts and programs it may
+  reach and the token file for each.
 - Events and the new cursor are saved together before delivery. After a crash, events may repeat with the same
   ids, but none are lost.
 - A failed poll keeps its cursor and retries later, waiting longer each time, up to an hour.
+- Monitors of one source take turns, and a rate limit holds all of them. Different sources are polled side by side.
 - Editing a monitor starts it afresh. Editing a source applies at its next poll.
 
 ## Evidence
@@ -112,6 +124,8 @@ end
 | One read over MCP, including start-up                                                                       | 12.7 ms                                                                                                                                                                                                                 |
 | Rules per hook                                                                                              | 0.1 ms with 2 rules, 1.7 ms with 64                                                                                                                                                                                     |
 | Sourcefed's recorded GitHub issue polls                                                                     | All 5 cases match: same requests, events and cursors                                                                                                                                                                    |
+| Stage 4: all seven polling sources in Lua, macOS arm64 and Linux arm64                                      | All 38 recorded polls match: same requests, events, cursors and errors (`test/sources.py`)                                                                                                                              |
+| Monitors in the daemon, same two systems (`test/watch.py`)                                                  | Four 1 s sources finished together in under 2 s; 18 hostile or broken sources refused with the daemon still up; after 400 kills, 2 events repeated on macOS, 1 on Linux, none lost                                      |
 | Real GitHub, no token                                                                                       | 305 issues on the first poll, no repeats on the second                                                                                                                                                                  |
 | Hostile sources                                                                                             | Other hosts, plain http, files, header tricks and endless loops all refused                                                                                                                                             |
 | Native sandbox, reads only                                                                                  | Outside files refused on macOS and Linux arm64; `..` and symlink escapes refused on Linux                                                                                                                               |
@@ -143,17 +157,17 @@ Non-blank, non-comment production lines. "Built" is measured; "budget" is an est
 
 | Part                                                         |     Built |    Budget |
 | ------------------------------------------------------------ | --------: | --------: |
-| Tools, CLI, MCP, workspaces, audit, shared daemon, Wasm host |     1,312 |     1,000 |
+| Tools, CLI, MCP, workspaces, audit, shared daemon, Wasm host |     1,353 |     1,000 |
 | Sandbox for started programs                                 |       256 |       400 |
-| Rules and reload                                             |       130 |       250 |
-| Sources, HTTP, cursors, delivery                             |       169 |       400 |
+| Rules and reload                                             |       112 |       250 |
+| Sources, HTTP, cursors, delivery                             |       393 |       400 |
 | Project trust                                                |        22 |       250 |
 | Four harness adapters (two built), with install              |       195 |       800 |
 | Traces and export                                            |         0 |       500 |
 | Tasks, judge, actions                                        |         0 |       800 |
-| **Total**                                                    | **2,084** | **4,400** |
+| **Total**                                                    | **2,331** | **4,400** |
 
-Today's Rust crates are about 11,900 lines and cover much more than these 2,084. The GitHub issues source is 139 lines
+Today's Rust crates are about 11,900 lines and cover much more than these 2,331. The seven sources add 771 lines of Lua, which are not counted above. The GitHub issues source is 139 lines
 of Lua against 359 in the matching TypeScript files. Those counts are close but not equal: the Lua handles
 rate limits itself, and does not have the TypeScript's webhook matching or shared rate limiter.
 
@@ -180,9 +194,12 @@ Each stage ends with its gate. Failing one stops the branch until the cause is u
 3. **Chauffeur's rules.** Gate: a chosen set of real rules, ported to Lua, gives the same verdicts as Chauffeur.
    Includes the judge and project trust. **Passed 26 Dec 2026 except the judge**, which is not designed yet: nothing
    says how a Lua rule asks a model a question. The nine ported rules decide in code; Chauffeur's rules with a judge
-   step, such as `docs-before-source`, wait for it.
-4. **Sourcefed's sources.** Gate: every recorded fixture passes, sources poll side by side, and one week of
-   running next to the current Sourcefed shows no missing events.
+   step, such as `docs-before-source`, wait for it. Steven
+   chose on 26 Dec 2026 to do stage 4 first and design the judge after it.
+4. **Sourcefed's sources.** Gate: all 38 recorded polling fixtures pass and sources poll side by side.
+   **Passed 26 Dec 2026** on macOS and Linux arm64; Linux x86_64 was not run. Polling only: the 8 webhook fixtures, and
+   the `slack-mentions` and `timer` sources, are not covered. The planned week beside the running Sourcefed was dropped,
+   as this is a proof of concept, so no source has run against Steven's real monitors.
 5. **Codex and Pi adapters, traces.** Gate: feature match with the shipping Rust version.
 
 ## Stop if

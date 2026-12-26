@@ -1,0 +1,135 @@
+{
+  "recordedFrom": "sourcefed 0a1a5e7",
+  "cases": [
+    {
+      "name": "priming",
+      "now": "2026-11-18T12:00:30.000Z",
+      "cursor": null,
+      "source": {
+        "type": "schedule",
+        "cron": "30 * * * *",
+        "job": "backup",
+        "timezone": "Asia/Kolkata"
+      },
+      "replies": [],
+      "requests": [],
+      "events": [],
+      "cursorAfter": {
+        "checkedAt": "2026-11-18T12:00:30.000Z"
+      },
+      "terminal": false
+    },
+    {
+      "name": "on-time",
+      "now": "2026-11-18T13:00:45.000Z",
+      "cursor": {
+        "checkedAt": "2026-11-18T12:00:30.000Z"
+      },
+      "source": {
+        "type": "schedule",
+        "cron": "30 * * * *",
+        "job": "backup",
+        "timezone": "Asia/Kolkata"
+      },
+      "replies": [],
+      "requests": [],
+      "events": [
+        {
+          "kind": "schedule.fired",
+          "id": "schedule.fired:backup:2026-11-18T18:30:00+05:30",
+          "at": "2026-11-18T18:30:00+05:30",
+          "summary": "Schedule backup fired for 2026-11-18T18:30:00+05:30",
+          "actionable": true,
+          "subject": {
+            "type": "schedule",
+            "key": "backup",
+            "job": "backup",
+            "at": "2026-11-18T18:30:00+05:30",
+            "cron": "30 * * * *",
+            "timezone": "Asia/Kolkata"
+          }
+        }
+      ],
+      "cursorAfter": {
+        "checkedAt": "2026-11-18T13:00:45.000Z"
+      },
+      "terminal": false
+    },
+    {
+      "name": "missed",
+      "now": "2026-11-18T16:30:00.000Z",
+      "cursor": {
+        "checkedAt": "2026-11-18T13:00:45.000Z"
+      },
+      "source": {
+        "type": "schedule",
+        "cron": "30 * * * *",
+        "job": "backup",
+        "timezone": "Asia/Kolkata"
+      },
+      "replies": [],
+      "requests": [],
+      "events": [
+        {
+          "kind": "schedule.missed",
+          "id": "schedule.missed:backup:2026-11-18T21:30:00+05:30",
+          "at": "2026-11-18T21:30:00+05:30",
+          "summary": "Schedule backup missed 3 times; the latest was 2026-11-18T21:30:00+05:30",
+          "body": "Sourcefed was not running, or the Mac was asleep, when these times came. This one event stands for all of them.",
+          "actionable": true,
+          "subject": {
+            "type": "schedule",
+            "key": "backup",
+            "job": "backup",
+            "at": "2026-11-18T21:30:00+05:30",
+            "cron": "30 * * * *",
+            "timezone": "Asia/Kolkata",
+            "missed": 3
+          }
+        }
+      ],
+      "cursorAfter": {
+        "checkedAt": "2026-11-18T16:30:00.000Z"
+      },
+      "terminal": false
+    },
+    {
+      "name": "late-single",
+      "now": "2026-11-18T17:10:00.000Z",
+      "cursor": {
+        "checkedAt": "2026-11-18T16:30:00.000Z"
+      },
+      "source": {
+        "type": "schedule",
+        "cron": "30 * * * *",
+        "job": "backup",
+        "timezone": "Asia/Kolkata"
+      },
+      "replies": [],
+      "requests": [],
+      "events": [
+        {
+          "kind": "schedule.missed",
+          "id": "schedule.missed:backup:2026-11-18T22:30:00+05:30",
+          "at": "2026-11-18T22:30:00+05:30",
+          "summary": "Schedule backup missed 1 time; the latest was 2026-11-18T22:30:00+05:30",
+          "body": "Sourcefed was not running, or the Mac was asleep, when these times came. This one event stands for all of them.",
+          "actionable": true,
+          "subject": {
+            "type": "schedule",
+            "key": "backup",
+            "job": "backup",
+            "at": "2026-11-18T22:30:00+05:30",
+            "cron": "30 * * * *",
+            "timezone": "Asia/Kolkata",
+            "missed": 1
+          }
+        }
+      ],
+      "cursorAfter": {
+        "checkedAt": "2026-11-18T17:10:00.000Z"
+      },
+      "terminal": false
+    }
+  ]
+}
