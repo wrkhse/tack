@@ -65,8 +65,8 @@ names and puts in only those parts. There is no list to write; the `Parts` list 
 services and no others, so code that reaches for the disk or the network does not compile. An earlier form of this had a
 hole: access hidden in a layer or in background work got through. Both are now tests in `test/author.py`.
 
-**A plugin's own daemon is not built.** Steven decided that an author chooses no daemon, the shared one or their own. The
-first two work. The third needs a way to be chosen, now that there is no list.
+**A plugin has no daemon or the shared one.** There is no private daemon (Steven, 26 Dec 2026). The shared one already keeps
+each plugin's work separate.
 
 ## What an author writes
 
@@ -175,7 +175,7 @@ before starting step 2.
 
 ## Decided by Steven, 26 Dec 2026
 
-An author chooses no daemon, the shared one or their own.
+An author chooses no daemon or the shared one. This replaces the earlier decision that they could also have their own.
 
 ## Defaults to use unless Steven objects
 
