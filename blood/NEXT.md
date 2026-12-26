@@ -51,6 +51,46 @@ Users never see it. It saves a plugin author from setting up a build:
 The author writes only the plugin. `tack build` writes the package files and the program's starting point, and fetches
 the right compiler.
 
+## Parts: how a plugin says what it uses
+
+Each optional part is a separate Blood package: the daemon, saving, Lua, and later others. An author attaches parts by
+listing them, and only listed parts end up in the program. This is the original plan's `.register(...)`, but the
+compiler checks it.
+
+```blood
+/// The parts this plugin is made of.
+layer Parts = { daemon.Shared, lua_scripts.Scripts, Emit }
+
+/// What this plugin gives its scripts, whatever language they are in.
+layer Emit: tack.Functions needs { tack.Daemon } {
+    fn names() -> Vec<str> { ["emit"] }
+    fn call(name: str, args: Vec<str>) -> str fails { tack.Refused } {
+        tack.Daemon.save(args[0], args[1])?
+        "saved"
+    }
+}
+```
+
+- **To change a part, change its name in the list.** `daemon.Own` in place of `daemon.Shared` gives the plugin a daemon to
+  itself, and it then cannot exchange events with other plugins. A plugin with neither has no daemon.
+- **A script language is a part.** `emit` is written once and works in every attached language. Python and TypeScript run
+  as separate processes, using the Python or Bun the user has installed. Lua is inside the program.
+- **Anyone can write a part.** It is an ordinary package that supplies one of Tack's services, so Tack keeps no list.
+
+A small version with a daemon part that only prints, a Lua part and a Python part was built and run:
+
+| Tried                               | Result                                                             |
+| ----------------------------------- | ------------------------------------------------------------------ |
+| Lua and Python, both calling `emit` | Both reach the same `emit`. 0.9 MB                                 |
+| Lua only                            | 0.6 MB                                                             |
+| `daemon.Own` in place of `.Shared`  | Works, with nothing else changed                                   |
+| Using Python without attaching it   | Does not compile; the error names Python                           |
+| `emit` without a daemon             | Does not compile; the error names the daemon                       |
+| Both daemons attached               | Does not compile, but the error does not say which two parts clash |
+
+**Not solved yet:** a part in this list cannot take settings, such as the hosts an HTTP part may reach. TypeScript was not
+tried. Parts that add their own commands were not tried either.
+
 ## What an author writes
 
 Background work is an ordinary Blood function that runs in the plugin's own program, so it can loop and wait as it
@@ -101,13 +141,13 @@ sourcefed send builds "17:Build failed"
 sourcefed events
 ```
 
-| Part                                                                                                   | Lines      | Check                                                                                             |
-| ------------------------------------------------------------------------------------------------------ | ---------- | ------------------------------------------------------------------------------------------------- |
-| **1a. Own programs.** Files and Todos become programs. Wasm, Wasmtime and the plugin folder go         | ~100, −390 | Today's file, symlink and escape checks pass. Two programs changing one file at once lose nothing |
-| **1b. `tack new` and `tack build`.** Generate everything around the author's file                      | ~120       | A new plugin works in an empty folder. Files and Todos are built the same way, by hand no longer  |
-| **1c. Shared daemon.** Started by the first program, connected to by the rest, replaced by a newer one | ~120       | The three daemon tests above pass with the real code                                              |
-| **1d. Saving.** `bsqlite` holds watches, unread input, positions and events                            | ~120       | 400 kills: no event lost, no id stored twice, every watch comes back                              |
-| **1e. Sourcefed.** Runs a Lua file with `receive` and `emit`, and starts it again after a growing wait | ~120       | A broken or endless Lua file pauses only its own watch, with the reason shown                     |
+| Part                                                                                                          | Lines      | Check                                                                                             |
+| ------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------- |
+| **1a. Own programs, made of parts.** Files and Todos become programs. Wasm, Wasmtime and the plugin folder go | ~100, −390 | Today's file, symlink and escape checks pass. Two programs changing one file at once lose nothing |
+| **1b. `tack new` and `tack build`.** Generate everything around the author's file                             | ~120       | A new plugin works in an empty folder. Files and Todos are built the same way, by hand no longer  |
+| **1c. Shared daemon.** Started by the first program, connected to by the rest, replaced by a newer one        | ~120       | The three daemon tests above pass with the real code                                              |
+| **1d. Saving.** `bsqlite` holds watches, unread input, positions and events                                   | ~120       | 400 kills: no event lost, no id stored twice, every watch comes back                              |
+| **1e. Sourcefed.** Runs a Lua file with `receive` and `emit`, and starts it again after a growing wait        | ~120       | A broken or endless Lua file pauses only its own watch, with the reason shown                     |
 
 About 580 lines added and 390 removed, estimates. The rules and old sources are moved, not rewritten, until steps 2 and 3.
 
@@ -133,7 +173,15 @@ About 580 lines added and 390 removed, estimates. The rules and old sources are 
 
 The budget stays at 4,400 lines. Measure again after step 1.
 
+## Decided by Steven, 26 Dec 2026
+
+An author chooses no daemon, the shared one or their own.
+
 ## Defaults to use unless Steven objects
+
+- **Lua comes first.** Python and TypeScript are added as parts when a real plugin needs them.
+
+None of these affects step 1's design:
 
 1. **After a restart of the computer, watches resume when the first plugin runs.** Starting at login is an option.
 2. **If the model cannot answer, the event is still delivered,** with a warning. Sourcefed does this today.
