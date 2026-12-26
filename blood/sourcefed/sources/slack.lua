@@ -78,3 +78,17 @@ local function check(input, cursor, now)
 end
 
 function poll(input, cursor, now) return deferring(check, input, cursor, now) end
+
+function webhook(ctx, request)
+  local at = request.headers["x-slack-request-timestamp"] or ""
+  local late = math.abs((tonumber(at) or 0) - epoch(ctx.now())) > 300
+  if late or not ctx.signed("slack-webhook", "v0:" .. at .. ":" .. request.body, (request.headers["x-slack-signature"] or ""):match("^v0=(%x+)$")) then
+    return { refused = "invalid signature" }
+  end
+  local said = json(request.body) or {}
+  if said.type == "url_verification" then return { reply = { challenge = said.challenge } } end
+  local event = said.event or {}
+  if said.type ~= "event_callback" or event.type ~= "message" then return end
+  -- A message outside a thread has a time of its own, so it wakes no watch on another thread.
+  return { wake = { channelId = event.channel, threadTs = event.thread_ts or event.ts } }
+end

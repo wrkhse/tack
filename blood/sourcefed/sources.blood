@@ -37,7 +37,12 @@ fn wait(work: tack.Work, seconds: f64, running: str, problem: str, wakes: Option
     let left = seconds
     while left > 0.0 {
         look(work, running, problem)?
-        if wakes is .Some(state) && tack.Job.receive()? is .Some(_) { tack.Job.save([], state)?; return }
+        if wakes is .Some(state) && tack.Job.receive()? is .Some(_) {
+            // Lines that come together count as one.
+            while tack.Job.receive()? is .Some(_) {}
+            tack.Job.save([], state)?
+            return
+        }
         tack.Job.sleep(if left < 1.0 { left } else { 1.0 })?
         left -= 1.0
     }
@@ -59,10 +64,16 @@ fn events_in(got: std.json.Value) -> Vec<std.json.Value> {
 /// Runs one watch until it is stopped, each time from its saved state. A source that returns `{ wait = seconds, why = text }`
 /// is run again after that time, or when the watch is sent a line, and one that returns `{ done = true }` never again. One
 /// that fails or returns nothing is run again after a growing wait. An edit counts at once.
-pub fn work() needs { tack.Clock, tack.Daemon, tack.Job, tack.Outside, tack.Scripts, tack.Shared } fails { tack.Refused } {
+pub fn work() needs { tack.Clock, tack.Daemon, tack.Job, tack.Outside, tack.Scripts, tack.Shared, tack.Web } fails { tack.Refused } {
     let pause = 5.0f64
     while true {
         let work = tack.Job.work()?
+        if work.kind == WEBHOOKS {
+            let went = try tack.Web.serve((work.input.as_i64() ?? 0).to_u16(), SIGNED_BY.to_vec())
+            if went is .Err(r) { tack.Job.problem(r.message)? }
+            tack.Job.sleep(5.0)?
+            continue
+        }
         let source = match try code(work.kind, work.folder) {
             .Ok(found) => found,
             .Err(r) => { tack.Job.problem(r.message)?; tack.Job.sleep(1.0)?; continue }
@@ -89,7 +100,7 @@ pub fn work() needs { tack.Clock, tack.Daemon, tack.Job, tack.Outside, tack.Scri
 }
 
 /// What every source gets on `ctx`, and by the same names, that changes nothing in the daemon.
-const REACH: [str; 7] = ["firings", "http", "mcp", "now", "settings", "share", "shared"]
+const REACH: [str; 8] = ["firings", "http", "mcp", "now", "settings", "share", "shared", "signed"]
 
 fn reach(name: str, args: Vec<std.json.Value>) -> std.json.Value needs { tack.Clock, tack.Outside, tack.Shared } fails { tack.Refused } {
     let first = if args.is_empty() { "" } else { args[0].as_str() ?? "" }
@@ -102,6 +113,7 @@ fn reach(name: str, args: Vec<std.json.Value>) -> std.json.Value needs { tack.Cl
         "settings" => tack.Outside.settings()?,
         "share" => { tack.Shared.set(first, second)?; .Null },
         "shared" => tack.Shared.get(first),
+        "signed" => .Bool { value: tack.Outside.signed(first, second.as_str() ?? "", (args.get_cloned(2) ?? .Null).as_str() ?? "") },
         _ => fail tack.refuse("invalid_args", "$name works in a watch only"),
     }
 }

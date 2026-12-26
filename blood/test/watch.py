@@ -2,7 +2,7 @@
 
     python3 test/watch.py <folder from build.sh> [part ...]
 """
-import http.server, json, os, random, re, shutil, signal, sqlite3, sys, tempfile, threading, time
+import hashlib, hmac, http.client, http.server, json, os, random, re, shutil, signal, sqlite3, sys, tempfile, threading, time
 from pathlib import Path
 from subprocess import run
 
@@ -161,6 +161,74 @@ def fields(h):
     print("ok a wrong input is refused with what the source takes; the nearest source is the one listed")
 
 
+def webhooks(h):
+    """The deliveries recorded from today's Sourcefed; Slack's are signed again, since theirs are too old by now."""
+    port = random.randrange(20000, 60000)
+    secrets = json.loads((Path(__file__).parent / "webhooks.json").read_text())
+    for kind, form in secrets.items():
+        (h.dir / f"home/tokens/{kind}-webhook").write_text(form["secret"] + "\n")
+        # The same input as the real source, without its requests.
+        real = (Path(__file__).resolve().parent.parent / f"sourcefed/sources/{kind}.lua").read_text()
+        (h.sources / f"{kind}.lua").write_text(re.sub(r"\nfunction poll\(.*?end\n", "\n", real, flags=re.S) + "\nfunction poll(input, cursor, now) local n = (cursor or 0) + 1 return { cursor = n, events = { { id = 'p', summary = n } } } end\n")
+    inputs = {"seven": ("github", {"repo": "Example-Org/example-repo", "prNumber": 7}), "eight": ("github", {"repo": "example-org/example-repo", "prNumber": 8}),
+              "thread": ("slack", {"channelId": "C123", "threadTs": "1700000000.000100"}), "dm": ("slack", {"channelId": "D999"}), "other": ("slack", {"channelId": "C124", "threadTs": "1"})}
+    for name, (kind, given) in inputs.items(): h("watch", "--name", name, "--source", kind, "--input", json.dumps(given))
+    h.until(lambda s: len(s.splitlines()) == 5, "events")
+    h("webhooks", "--port", str(port))
+
+    def post(path, body, headers, method="POST"):
+        end = time.time() + 10
+        while True:
+            try:
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+                c.request(method, path, body, headers)
+                got = c.getresponse()
+                return got.status, got.read().decode()
+            except ConnectionRefusedError:
+                assert time.time() < end, h("watching")
+                time.sleep(0.1)
+
+    polls = dict.fromkeys(inputs, 1)
+    for kind, form in secrets.items():
+        for case in form["cases"]:
+            headers, body = dict(case["headers"]), case["body"]
+            if kind == "slack":
+                old = headers["x-slack-request-timestamp"]
+                sign = lambda at: "v0=" + hmac.new(form["secret"].encode(), f"v0:{at}:{body}".encode(), hashlib.sha256).hexdigest()
+                assert headers["x-slack-signature"] == sign(old), "signed as Slack does"
+                at = str(int(time.time()) - (540 if case["name"] == "stale" else 0))
+                headers.update({"x-slack-request-timestamp": at, "x-slack-signature": sign(at)})
+            status, said = post("/" + kind, body, headers)
+            assert status == case["status"] and case.get("said", "") in said, (case["name"], status, said)
+            for name in case.get("wakes", []):
+                polls[name] += 1
+                h.until(lambda s: f'{name} "p": {polls[name]}' in s, "events", seconds=5)
+    time.sleep(2)
+    got = h("events").splitlines()
+    assert {n: sum(l.startswith(n + " ") for l in got) for n in inputs} == polls, got
+    print("ok the 8 recorded webhooks are accepted or refused as today, and wake only the watches they are about")
+
+    at = str(int(time.time()))
+    body = json.dumps({"type": "event_callback", "event": {"type": "message", "channel": "C123", "ts": "1700000400.000500", "text": "not in the thread"}})
+    sign = "v0=" + hmac.new(secrets["slack"]["secret"].encode(), f"v0:{at}:{body}".encode(), hashlib.sha256).hexdigest()
+    assert post("/slack", body, {"x-slack-request-timestamp": at, "x-slack-signature": sign}) == (202, "0 woken")
+    review = next(c for c in secrets["github"]["cases"] if c["name"] == "review")
+    for path, body, headers, method, want in (("/github", review["body"] + " ", review["headers"], "POST", 401), ("/nothing", "{}", {}, "POST", 404), ("/..%2Fgithub", "{}", {}, "POST", 400),
+                                              ("/lines", "{}", {}, "POST", 404), ("/github", b"\xff\xfe", {}, "POST", 400), ("/github", "x" * 1_100_000, {}, "POST", 413), ("/github", None, {}, "GET", 405)):
+        got = post(path, body, headers, method)
+        assert got[0] == want, (path, method, got)
+    (h.dir / "home/tokens/github-webhook").unlink()
+    empty = {"x-hub-signature-256": "sha256=" + hmac.new(b"", review["body"].encode(), hashlib.sha256).hexdigest()}
+    assert post("/github", review["body"], empty)[0] == 401, "no secret, no entry"
+    h.kill("daemon")
+    assert "webhooks (webhooks)" in h("watching") and post("/github", "{}", {})[0] == 401
+    h("unwatch", "--name", "webhooks")
+    time.sleep(1.5)
+    try: post("/github", "{}", {}); raise SystemExit("still listening")
+    except AssertionError: pass
+    print("ok changed, unknown, broken and too large deliveries are refused; listening ends with unwatch")
+
+
 def kills(h):
     h.source("tick", "every = 15 local n = (cursor or 0) + 1 return { cursor = n, events = { { id = 'e', summary = n } } }")
     for n in "a", "b": h("watch", "--name", n, "--source", "tick")
@@ -180,5 +248,5 @@ def kills(h):
     print(f"ok {killed} kills while polling: {told} polls, each told once, in order")
 
 
-for part in sys.argv[2:] or ["hostile", "polls", "fields", "kills"]:
+for part in sys.argv[2:] or ["hostile", "polls", "fields", "webhooks", "kills"]:
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(tmp) as h: globals()[part](h)

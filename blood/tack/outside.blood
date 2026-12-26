@@ -10,6 +10,20 @@ pub service Outside {
     fn mcp(program: str, tool: str, args: std.json.Value) -> str fails { Refused }
     /// What the person wrote under `settings`.
     fn settings() -> std.json.Value fails { Refused }
+    /// Whether `signature` is the HMAC-SHA256 of `text`, in hexadecimal, made with the secret in `~/.tack/tokens/NAME`.
+    fn signed(name: str, text: str, signature: str) -> bool
+}
+
+/// A request that came in, with those of the wanted headers that it has.
+@derive(std.Json)
+pub struct Request { pub path: str, pub headers: Map<str, str>, pub body: str }
+
+pub struct Response { pub status: u16, pub text: str }
+
+/// For background work of a plugin with a `webhook` function.
+pub service Web {
+    /// Answers each POST to this machine's own address with that function, until the work is stopped.
+    fn serve(port: u16, headers: Vec<str>) fails { Refused }
 }
 
 /// Small values that all programs of a plugin share, such as how long a site asked them to wait. The last one written counts.

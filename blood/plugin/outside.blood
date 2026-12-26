@@ -147,6 +147,13 @@ pub layer Reach(plugin: str, home: str): tack.Outside needs { std.sys.Clock, std
         mcp_text(argv, tool, args)?
     }
     fn settings() -> std.json.Value fails { tack.Refused } { access(plugin, home)?.settings }
+    fn signed(name: str, text: str, signature: str) -> bool {
+        let secret = (std.sys.Fs.read_text("$home/tokens/$name") ?? "").trim().clone()
+        if secret.is_empty() || name.contains("/") { return false }
+        let mac = std.crypto.HmacSha256.new(std.bytes.of_str(secret))
+        mac.update(std.bytes.of_str(text))
+        std.crypto.ct_eq(std.bytes.of_str(std.enc.hex_32(mac.finish())), std.bytes.of_str(signature))
+    }
 }
 
 /// Read again each time, so an edit counts at once.

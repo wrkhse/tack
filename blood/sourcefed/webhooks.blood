@@ -1,0 +1,55 @@
+/// Deliveries from the sites themselves. One only wakes the watches it is about; what they tell comes from their next poll.
+namespace sourcefed
+
+/// The kind and name of the work that listens.
+const WEBHOOKS: str = "webhooks"
+/// The headers that a source gets of a delivery.
+const SIGNED_BY: [str; 5] = ["authorization", "x-github-event", "x-hub-signature-256", "x-slack-request-timestamp", "x-slack-signature"]
+
+/// Listen for webhooks, so that watches need not wait for their next poll. Point a tunnel at the port; unwatch webhooks ends it
+@derive(tack.WriteTool)
+pub fn webhooks(port: Option<str>) -> str needs { tack.Daemon } fails { tack.Refused } {
+    let at = std.num.parse_i64(port ?? "8788") ?? 0
+    if at < 1024 || at > 65535 { fail tack.refuse("invalid_args", "a port is a number from 1024 to 65535") }
+    tack.Daemon.start(tack.Work { name: WEBHOOKS, kind: WEBHOOKS, folder: ".", input: .Number { value: std.json.Number { text: "$at" } } })?
+    "listening at http://127.0.0.1:$at/github and /slack; their secrets are in ~/.tack/tokens/github-webhook and slack-webhook"
+}
+
+/// The source named by the path says what a delivery is about, from its function `webhook`: `{ wake = fields }`,
+/// `{ reply = value }`, `{ refused = why }` or nothing.
+pub fn webhook(request: tack.Request) -> tack.Response needs { tack.Clock, tack.Daemon, tack.Outside, tack.Scripts, tack.Shared } {
+    let kind = request.path[1..].clone()
+    let given = std.json.Value.parse(std.json.encode(request)) ?? .Null
+    try {
+        let source = code(kind, ".")?
+        let said = provide { lua_scripts.Scripts, ForTrying("") } { lua_scripts.Lua.ask(source.texts, "(webhook or function() return { missing = true } end)", given)? }
+        if (said.get("missing") ?? .Null).as_bool() == .Some(true) { fail tack.refuse("no_script", kind) }
+        if (said.get("refused") ?? .Null).as_str() is .Some(why) { return tack.Response { status: 401, text: why } }
+        if said.get_view("reply") is .Some(reply) { return tack.Response { status: 200, text: reply.encode() } }
+        let count: u64 = 0
+        for w in tack.Daemon.list()? { if concerns(said.get("wake") ?? .Null, w.input) { tack.Daemon.send(w.name, WEBHOOKS)?; count += 1 } }
+        tack.Response { status: if count > 0 { 200 } else { 202 }, text: "$count woken" }
+    } catch { tack.Refused { code, .. } => tack.Response { status: if code == "no_script" || code == "invalid_args" { 404 } else { 500 }, text: code } }
+}
+
+/// Whether a watch's input has one of the fields, and none with another value.
+fn concerns(wake: std.json.Value, input: std.json.Value) -> bool {
+    let any = false
+    if wake is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let mine = input.get(keys[i]) ?? continue
+            if std.text.lower(mine.encode()) != std.text.lower(values[i].encode()) { return false }
+            any = true
+        }
+    }
+    any
+}
+
+test "a delivery concerns the watches that say nothing else" {
+    let v = { s => std.json.Value.parse(s) ?? .Null }
+    assert(concerns(v("{\"repo\":\"A/b\",\"prNumber\":7}"), v("{\"repo\":\"a/b\",\"prNumber\":7}")))
+    assert(concerns(v("{\"repo\":\"a/b\"}"), v("{\"repo\":\"a/b\",\"prNumber\":7}")))
+    assert(!concerns(v("{\"repo\":\"a/b\",\"prNumber\":8}"), v("{\"repo\":\"a/b\",\"prNumber\":7}")))
+    assert(!concerns(v("{\"repo\":\"a/b\"}"), v("{}")))
+    assert(!concerns(.Null, v("{\"repo\":\"a/b\"}")))
+}
