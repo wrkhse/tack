@@ -9,8 +9,12 @@ pub fn watch(name: str, source: Option<str>, input: Option<str>) -> str needs { 
     let given = std.json.Value.parse(input ?? "{}") ?? fail tack.refuse("invalid_args", "input is not JSON")
     let folder = tack.Plugin.folder()
     let script = tack.Scripts.nearest("sources/$kind.lua", folder)?
-    tack.Daemon.start(tack.Work { name: name.clone(), kind: kind.clone(), folder, session: tack.Plugin.session(), input: given })?
-    "watching $name with ${script.path}${if tack.Plugin.session().is_empty() { "; its events are only kept, since nothing can be sent to where you are" } else { "" }}"
+    let session = tack.Plugin.session()
+    for w in tack.Daemon.list()? {
+        if w.name == name && !w.session.is_empty() && w.session != session { fail tack.refuse("taken", "$name is watched by another session; use another name, or unwatch it first") }
+    }
+    tack.Daemon.start(tack.Work { name: name.clone(), kind: kind.clone(), folder, session: session.clone(), input: given })?
+    "watching $name with ${script.path}${if session.is_empty() { "; its events are only kept, since nothing can be sent to where you are" } else { "" }}"
 }
 
 /// List what is watched, and what is wrong with it

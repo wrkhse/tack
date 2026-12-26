@@ -1,6 +1,6 @@
 """What becomes of events: Chauffeur's rules, a model that answers or fails, kills, and the real OpenCode, also when it is off.
 
-    python3 test/deliver.py <folder from build.sh> [rules|model|kills|agent ...]
+    python3 test/deliver.py <folder from build.sh> [rules|model|stuck|adapter|kills|agent ...]
 
 The models are stand-ins on this machine, and every home is a scratch folder. `agent` needs node and opencode on PATH.
 """
@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from subprocess import DEVNULL, PIPE, STDOUT, Popen, run
 
-parts = sys.argv[2:] or ["rules", "model", "kills", "agent"]
+parts = sys.argv[2:] or ["rules", "model", "stuck", "adapter", "kills", "agent"]
 OUT = Path(sys.argv[1]).resolve()
 MODEL = Path(__file__).resolve().parents[2] / "test/conformance/model.mjs"
 
@@ -38,7 +38,7 @@ class Home:
         while True:
             said = self("events").splitlines()[-1]
             if re.search(want, said): return said
-            assert time.time() < end, f"want {want}, got: {said}"
+            assert time.time() < end, f"want {want}, got: {said[-300:]}; {self('watching')}"
             time.sleep(0.05)
 
     def pids(self, what=""): return [int(p) for p in run(["pgrep", "-f", f"^{re.escape(str(self.dir))}/[a-z]+ {what}"], capture_output=True, text=True).stdout.split()]
@@ -52,7 +52,8 @@ class Home:
 
     def __enter__(self): return self
     def __exit__(self, *_):
-        for what in "daemon", "", "": self.kill(what)
+        # A program that is ending may start the daemon once more.
+        while self.kill(""): time.sleep(0.1)
 
 
 def rules(tmp):
@@ -74,6 +75,12 @@ def rules(tmp):
         h("install", "opencode", program="chauffeur")
         h("send", "w", "2:[bot] hi"); h.fate(r"\[dropped: chauffeur: bot \(.*bots.lua\)\]$")
         h("send", "w", "3:person"); h.fate(r"person \[waiting\]$")
+        (h.rules / ".#bots.lua").symlink_to("nowhere")
+        (h.rules / "a.lua").write_bytes(b"\xff")
+        (h.rules / "no.lua").write_text("function event() return false end")
+        h("send", "w", "3b:[bot] hello"); h.fate(r"\[dropped: chauffeur: bot")
+        h("send", "w", "3c:person"); h.fate(r"a.lua: it cannot be read\]$")
+        (h.rules / "a.lua").unlink()
         (h.rules / "broken.lua").write_text("function event(")
         h("send", "w", "4:[bot] again"); h.fate(r"\[dropped: ")
         h("send", "w", "5:person"); h.fate(r"\[waiting: chauffeur: .*broken.lua: ")
@@ -127,6 +134,93 @@ def model(tmp):
         assert "secret" not in h("events")
     server.shutdown()
     print("ok a model drops or lets through, in both dialects; without a key, an answer or in time, the event goes with a warning")
+
+
+def stuck(tmp):
+    with Home(tmp) as h:
+        h.watch("w")
+        other = {"tool": "watch", "args": json.dumps({"name": "w"}), "by": {"harness": "opencode", "session": "ses_two", "id": "c"}}
+        assert "watched by another session" in h("call", input=json.dumps(other))
+        # Two copies of the program, of which the one that sorts last goes away.
+        last = h.dir / "zz"; shutil.copy(h.dir / "sourcefed", last)
+        order = {"tool": "watch", "args": json.dumps({"name": "v"}), "by": {"harness": "opencode", "session": "ses_one", "id": "c"}}
+        h("call", program="zz", input=json.dumps(order))
+        last.unlink()
+        h("letters", "opencode")
+        h("send", "w", "1:one"); h.fate(r"\[waiting\]$")
+        h.kill("work"); h("send", "v", "2:two"); h.fate(r"two \[waiting\]$")
+
+        big = "y" * 200_000
+        source = h.dir / "config/sourcefed/sources"; source.mkdir(parents=True)
+        (source / "many.lua").write_text('function source(ctx, state) for i = (state.i or 0) + 1, 250 do state.i = i ctx.emit({ id = i, summary = "m" .. i .. (i <= 90 and string.rep("y", 200000) or "") }) if i % 10 == 0 then ctx.sleep(0.01) end end ctx.sleep(100) end')
+        h("call", input=json.dumps(dict(order, args=json.dumps({"name": "many", "source": "many"}))))
+        h.fate(r"m250 \[waiting\]$", 60)
+        ids, after = [], "0"
+        while page := json.loads(h("letters", "opencode", after)): ids += [l["id"] for l in page]; after = str(page[-1]["id"])
+        assert len(ids) == 252 and ids == sorted(set(ids)), len(ids)
+        h("sent", str(ids[-1]), "its session is gone"); h.fate(r"\[dropped: its session is gone\]$")
+        print("ok a program that is gone is replaced by the one in use; 252 messages come in pages, 90 of them large")
+
+        # A filter that never reads or answers. Shorter patience would need a build of its own.
+        (h.dir / "deaf").write_text("#!/bin/sh\nsleep 1000\n"); (h.dir / "deaf").chmod(0o755)
+        (h.dir / "home/answers").mkdir(exist_ok=True); (h.dir / "home/answers/deaf").write_text(str(h.dir / "deaf"))
+        h("send", "w", f"3:{big}"); h.fate("waiting: deaf: .*it took too long", 75)
+        h("send", "w", "4:four"); h.fate("waiting: deaf: not asked, since it was too slow", 5)
+        print("ok a filter that never reads costs its time once, and the events go on with a warning")
+
+
+ADAPTER = """
+import plugin from "./index.mjs";
+const got = [], failing = new Set(["ses_bad"]);
+const sessions = { ses_bad: ["p", "/here"], ses_ok: ["p", "/here"], ses_far: ["p", "/far"], ses_other: ["q", "/other"] };
+const stop = await plugin.setup({
+  location: { directory: process.cwd(), project: { id: "p" } },
+  tool: { transform: async () => {} },
+  session: {
+    get: async ({ sessionID }) => {
+      if (!sessions[sessionID]) throw Object.assign(new Error("none"), { _tag: "SessionNotFoundError" });
+      const [projectID, directory] = sessions[sessionID];
+      return { projectID, location: { directory: directory === "/here" ? process.cwd() : directory } };
+    },
+    synthetic: async ({ sessionID, text, id }) => {
+      if (failing.has(sessionID)) throw new Error("cannot");
+      got.push([sessionID, text, id]);
+    },
+  },
+});
+setTimeout(() => failing.clear(), 6000);
+setTimeout(async () => { await stop(); console.log(JSON.stringify(got)); }, 14000);
+"""
+
+
+def adapter(tmp):
+    """The plugin file alone, with a stand-in for OpenCode's sessions."""
+    with Home(tmp) as h:
+        h("install", "opencode")
+        for s in "bad", "gone", "other", "ok", "far": h.watch(s, "ses_" + s)
+        for s in "gone", "other":
+            for i in range(60): h("send", s, f"{i}:x")
+        h.fate("x")
+        for i in 1, 2: h("send", "bad", f"{i}:{i}"); time.sleep(0.3)
+        shutil.copy(h.dir / "config/opencode/plugins/sourcefed/index.js", h.dir / "index.mjs")
+        (h.dir / "try.mjs").write_text(ADAPTER)
+        p = Popen(["node", h.dir / "try.mjs"], env=h.env, cwd=h.dir / "work", stdout=PIPE, stderr=PIPE, text=True)
+        h("send", "far", "1:far")
+        for i in range(8): h("send", "ok", f"{i}:{i}"); time.sleep(0.8)
+        said, wrong = p.communicate(timeout=25)
+        assert said, wrong
+        got = json.loads(said)
+        def texts(s): return [t for who, t, _ in got if who == s]
+        assert texts("ses_ok") == [f"ok: {i}" for i in range(8)] and texts("ses_bad") == ["bad: 1", "bad: 2"] and texts("ses_far") == ["far: far"], got
+        first = [who for who, *_ in got]
+        assert first.index("ses_far") < first.index("ses_bad") and len(got) == 11 and "cannot" in wrong, (first, wrong)
+        db = sqlite3.connect(h.dir / "home/daemon.db")
+        assert db.execute("select count(*) from deliveries where state = 'waiting'").fetchone() == (120,)
+        db.execute("update events set at = at - 8 * 24 * 3600 * 1000 where key = 'sourcefed/gone'"); db.commit(); db.close()
+        assert Popen(["node", h.dir / "try.mjs"], env=h.env, cwd=h.dir / "work", stdout=DEVNULL).wait(40) == 0
+        said = h("events")
+        assert said.count("[dropped: its session is gone]") == 60 and said.count("[waiting]") == 60
+    print("ok a session that fails, is closed, gone or in another folder holds up only its own events; unloading ends it")
 
 
 def kills(tmp):

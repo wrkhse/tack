@@ -111,7 +111,6 @@ fn program(name: str, tools: Vec<Tool>, defined: Vec<Defined>, daemon: bool, shi
             }
         }
 """
-        if work { hidden.push("\n") }
     }
     let background = if daemon && defined.any({ d => d.name == "$name.work" }) { "fn background() needs { tack.Job, $given } fails { tack.Refused } { $name.work()? }\n" } else { "" }
     """
@@ -151,7 +150,8 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net,
     let home = tackplugin.home()
     let shipped: Map<str, str> = Map.new()
 $shipped    provide { std.os.Libc, Me(""), tackplugin.Judging(home), tackplugin.Journal("$$home/audit.jsonl"), tackplugin.Nearest("$name", home, shipped)$layers } { provide { Plugin } {
-$hidden        tackplugin.main("$name")
+$hidden
+        tackplugin.main("$name")
     } }
 }
 """

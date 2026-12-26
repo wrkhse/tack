@@ -50,7 +50,8 @@ class Home:
 
     def __enter__(self): return self
     def __exit__(self, *_):
-        for what in "daemon", "work", "daemon", "work": self.kill(what)
+        # A program that is ending may start the daemon once more.
+        while self.kill(""): time.sleep(0.1)
 
 
 def races(tmp):

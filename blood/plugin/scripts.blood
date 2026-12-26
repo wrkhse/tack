@@ -51,11 +51,15 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): tack.Scripts 
             for f in levels(plugin, home, folder) {
                 if !std.sys.Fs.exists("$f/$inner")? { continue }
                 let names: Vec<str> = []
-                for entry in std.sys.Fs.list("$f/$inner")? { if entry.name.ends_with(".lua") { names.push(entry.name.clone()) } }
+                for entry in std.sys.Fs.list("$f/$inner")? { if entry.name.ends_with(".lua") && !entry.name.starts_with(".") { names.push(entry.name.clone()) } }
                 names.sort()
-                for n in names { found.push(tack.Script { path: "$f/$inner/$n", text: std.sys.Fs.read_text("$f/$inner/$n")? }) }
+                for n in names {
+                    let text: Option<str> = try std.sys.Fs.read_text("$f/$inner/$n")
+                    let problem = if text is .None { "it cannot be read" } else { "" }
+                    found.push(tack.Script { path: "$f/$inner/$n", text: text ?? "", problem })
+                }
             }
-        } catch { _ => fail tack.refuse("fs_failed", "a file in $inner cannot be read") }
+        } catch { _ => fail tack.refuse("fs_failed", "the folder $inner cannot be read") }
         for (path, text) in shipped.entries() { if path.starts_with("$inner/") { found.push(tack.Script { path: "$plugin's own $path", text: text.clone() }) } }
         found
     }

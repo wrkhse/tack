@@ -68,7 +68,8 @@ pub service Job {
     fn problem(text: str) fails { Refused }
 }
 
-pub struct Script { pub path: str, pub text: str }
+/// `problem` says why a file could not be read.
+pub struct Script { pub path: str, pub text: str, pub problem: str = "" }
 
 /// The files a plugin finds by name.
 pub service Scripts {

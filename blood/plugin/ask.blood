@@ -5,17 +5,19 @@ namespace tackplugin
 const THINKING: u64 = 60000000000
 
 /// Gives a program its input and returns all it says, or what is wrong for people to read.
-fn piped(cmd: std.sys.Command, input: str, patience: u64) -> str needs { std.sys.Clock, std.sys.Process } fails { tack.Refused } {
+fn piped(mut cmd: std.sys.Command, input: str, patience: u64) -> str needs { std.sys.Clock, std.sys.Process } fails { tack.Refused } {
     try {
+        let end = std.sys.Clock.now() + patience
+        cmd.timeout_ns = patience
         let c = std.sys.spawn_io(cmd, .{ stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true })?
         defer std.sys.IoChild.abort(move c)
-        c.write_all(std.bytes.of_str(input))?
+        // One that takes no input may still answer.
+        c.write_all(std.bytes.of_str(input)) ?? {}
         c.close_stdin()
         let said = std.bytes.Bytes.new()
-        let end = std.sys.Clock.now() + patience
         loop {
             let now = std.sys.Clock.now()
-            if now >= end { fail tack.refuse("no_answer", "it took too long") }
+            if now >= end { fail tack.refuse("too_slow", "it took too long") }
             if said.len() > MAX_FRAME { fail tack.refuse("no_answer", "it said too much") }
             if c.read_stdout_within(mut said, end - now)? == 0 && std.sys.Clock.now() < end { return said.to_str()? }
         }
@@ -33,15 +35,25 @@ fn listed(home: str, name: str, yes: bool) needs { std.os.Libc, std.sys.Fs } fai
     else if std.sys.Fs.exists("$home/answers/$name")? { std.sys.Fs.remove("$home/answers/$name")? }
 }
 
-/// Asks every plugin that is listed. One that fails is an answer too, so that the asker can say so.
+/// Asks every plugin that is listed. One that fails is an answer too, so that the asker can say so. One that was too slow is
+/// left alone for a few minutes, or it would hold up everything that is asked about.
 pub fn ask_all(home: str, question: str, about: std.json.Value) -> Vec<tack.Answer> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let all: Vec<tack.Answer> = []
     for entry in std.sys.Fs.list("$home/answers") ?? [] {
+        let slow = "$home/slow-${entry.name}"
+        let now = std.sys.Clock.wall().ns / 1000000000
+        if now < (std.num.parse_i64(std.sys.Fs.read_text(slow) ?? "") ?? 0) {
+            all.push(tack.Answer { by: entry.name.clone(), value: .Null, problem: "not asked, since it was too slow a moment ago" })
+            continue
+        }
         let cmd = std.sys.command(std.sys.Fs.read_text("$home/answers/${entry.name}") ?? continue)
         cmd.args = ["answer", question.clone()]
-        all.push(match try piped(cmd, about.encode(), THINKING) {
+        all.push(match try piped(mut cmd, about.encode(), THINKING) {
             .Ok(said) => std.json.decode<tack.Answer>(said) ?? tack.Answer { by: entry.name.clone(), value: .Null, problem: "it gave no answer" },
-            .Err(r) => tack.Answer { by: entry.name.clone(), value: .Null, problem: r.message.clone() },
+            .Err(r) => {
+                if r.code == "too_slow" { std.sys.Fs.write(slow, std.bytes.of_str("${now + 360}")) ?? {} }
+                tack.Answer { by: entry.name.clone(), value: .Null, problem: r.message.clone() }
+            }
         })
     }
     all
@@ -66,7 +78,7 @@ pub layer Judging(home: str): tack.Model needs { std.sys.Clock, std.sys.Fs, std.
             "--expand-header", if google { "x-goog-api-key: {{key:trim}}" } else { "authorization: Bearer {{key:trim}}" },
             "-H", "content-type: application/json", "--data-binary", "@-", "--url", "${set.url}${if google { "/v1beta/decisions" } else { "/v1/systemone" }}"]
         let asked = "{\"model\":${std.json.encode(set.model)},\"${if google { "input" } else { "state" }}\":${std.json.encode(text)},\"questions\":{\"q\":{\"type\":\"noul\",\"instructions\":${std.json.encode(question)}}}}"
-        let said = piped(cmd, asked, 12000000000) ?? ""
+        let said = piped(mut cmd, asked, 12000000000) ?? ""
         let answer = (((std.json.Value.parse(said) ?? .Null).get("answers") ?? .Null).get("q") ?? .Null).get("noul") ?? .Null
         answer.as_f64() ?? fail tack.refuse("no_model", "the model did not answer")
     }

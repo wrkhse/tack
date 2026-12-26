@@ -4,11 +4,13 @@
 prints, two canned GitHub comments, and a filter that drops bots.
 
 **A small version is built** in `sourcefed/`, on the real daemon: `watch`, `watching`, `unwatch`, `send` and `events`, with
-Lua sources found, swapped and restarted as described here. It has no HTTP, sessions or delivery yet. Where the two differ,
-the built one counts:
+Lua sources found, swapped and restarted as described here, and `deliver` sends events to OpenCode sessions. It has no HTTP yet.
+Where the two differ, the built one counts:
 
 - There is no `Parts` list. `tack build` adds the daemon and Lua, and `work` provides its own layers.
 - `tack.Files` is called `tack.Scripts`, and calls on `tack.Job` can fail, which is how stopped work ends.
+- There is no `tack.Session`. `tack.Plugin.session()` names the session, and `deliver` returns the message instead of sending it.
+- `tack.Daemon.ask` returns what every plugin said, not one verdict, and starts their programs without the daemon.
 - Old errors are cleared at the next save. `watch` says which file runs.
 
 ## Who does what

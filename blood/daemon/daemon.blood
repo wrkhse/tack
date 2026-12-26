@@ -13,7 +13,7 @@ pub enum Order {
     // From the program that delivers, which is the work without a name.
     Next, Settle { event: i64, outcome: tack.Outcome }, Later { event: i64, why: str },
     // From an agent's side.
-    Letters { agent: str }, Sent { event: i64 },
+    Letters { agent: str, after: i64 }, Sent { event: i64, why: str },
 }
 
 /// A message for an agent's session.
@@ -155,10 +155,10 @@ pub fn deliver(token: str) needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.
     }
 }
 
-/// What an agent's side asks: the messages for its sessions, and to note that one arrived.
+/// What an agent's side asks: `letters AGENT AFTER`, the next messages for its sessions, or `sent ID [WHY NOT]`.
 pub fn post(argv: Vec<str>) -> str needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.sys.Unix, tack.Plugin } fails { tack.Refused } {
-    let what = argv.get_cloned(1) ?? ""
-    let order: Order = if argv[0] == "letters" { .Letters { agent: what } } else { .Sent { event: std.num.parse_i64(what) ?? 0 } }
+    let (first, second) = (argv.get_cloned(1) ?? "", argv.get_cloned(2) ?? "")
+    let order: Order = if argv[0] == "letters" { .Letters { agent: first, after: std.num.parse_i64(second) ?? 0 } } else { .Sent { event: std.num.parse_i64(first) ?? 0, why: second } }
     match ask("", "", order)? { .Letters(all) => std.json.encode(all), _ => "[]" }
 }
 

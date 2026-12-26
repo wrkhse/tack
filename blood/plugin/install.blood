@@ -10,6 +10,7 @@ const TOOLS: str = r#"
 import { execFile } from "node:child_process";
 import { mkdirSync, watch } from "node:fs";
 
+const WEEK = 7 * 24 * 3600 * 1000;
 const LIMITS = { timeout: 75_000, maxBuffer: 32 * 1024 * 1024 };
 
 async function start(args, input, options) {
@@ -24,49 +25,73 @@ async function start(args, input, options) {
 }
 
 /**
- * Puts waiting events into this project's sessions. The one open in the session's own folder goes first; the others
- * step in `later`. The same id again adds nothing, so two of them, or trying again, do no harm.
+ * Puts waiting events into this project's sessions, and returns in how many ms to look again. The one open in the
+ * session's own folder goes first; the others step in `later`. The same id again adds nothing, so two of them, or trying
+ * again, do no harm.
  */
 async function bring(ctx, cwd, later) {
-  let left = false;
-  for (const { id, at, session, work, text, quiet } of await start(["letters", "opencode"], "", { cwd })) {
-    const sessionID = session.slice("opencode:".length);
-    const info = await ctx.session.get({ sessionID }).catch((error) => {
-      if (error?._tag !== "SessionNotFoundError") throw error;
-    });
-    if (info?.projectID !== ctx.location.project.id) continue;
-    if (info.location.directory !== cwd && !later) {
-      left = true;
-      continue;
+  let next = Infinity;
+  const held = new Set();
+  const hold = (session, ms) => {
+    held.add(session);
+    next = Math.min(next, ms);
+  };
+  const sent = (id, ...why) => start(["sent", String(id), ...why], "", { cwd });
+  let page;
+  for (let after = 0; ; after = page.at(-1).id) {
+    page = await start(["letters", "opencode", String(after)], "", { cwd });
+    if (!page.length) return next;
+    for (const { id, at, session, work, text, quiet } of page) {
+      if (held.has(session)) continue;
+      const sessionID = session.slice("opencode:".length);
+      try {
+        const info = await ctx.session.get({ sessionID }).catch((error) => {
+          if (error?._tag !== "SessionNotFoundError") throw error;
+        });
+        if (!info && Date.now() - at > WEEK) await sent(id, "its session is gone");
+        if (info?.projectID !== ctx.location.project.id) continue;
+        if (info.location.directory !== cwd && !later) {
+          hold(session, 2_000);
+          continue;
+        }
+        const message = { id: `msg_${PLUGIN}_${at}_${id}`, sessionID, text, description: work, metadata: { [PLUGIN]: { id, work } } };
+        await ctx.session.synthetic({ ...message, resume: !quiet });
+        await sent(id);
+      } catch (error) {
+        console.error(`[${PLUGIN}] ${error.message}`);
+        hold(session, 10_000);
+      }
     }
-    const message = { id: `msg_${PLUGIN}_${at}_${id}`, sessionID, text, description: work, metadata: { [PLUGIN]: { id, work } } };
-    await ctx.session.synthetic({ ...message, resume: !quiet });
-    await start(["sent", String(id)], "", { cwd });
   }
-  return left;
 }
 
 /** The daemon writes to the folder LETTERS whenever a message is waiting. */
 function receive(ctx, cwd) {
   let queue = Promise.resolve();
   let timer;
+  let due = Infinity;
+  let stopped = false;
+  // Never puts off a look that is already due sooner.
   const again = (ms) => {
+    if (stopped || Date.now() + ms >= due) return;
     clearTimeout(timer);
-    timer = setTimeout(check, ms, true);
+    due = Date.now() + ms;
+    timer = setTimeout(() => {
+      due = Infinity;
+      check(true);
+    }, ms);
   };
   const check = (later) => {
-    queue = queue.then(() => bring(ctx, cwd, later)).then(
-      (left) => left && again(2_000),
-      (error) => {
-        console.error(`[${PLUGIN}] ${error.message}`);
-        again(10_000);
-      },
-    );
+    queue = queue.then(() => (stopped ? Infinity : bring(ctx, cwd, later))).then(again, (error) => {
+      console.error(`[${PLUGIN}] ${error.message}`);
+      again(10_000);
+    });
   };
   mkdirSync(LETTERS, { recursive: true });
   const watcher = watch(LETTERS, (_, file) => (!file || file === PLUGIN) && check(false));
   check(false);
   return () => {
+    stopped = true;
     watcher.close();
     clearTimeout(timer);
   };

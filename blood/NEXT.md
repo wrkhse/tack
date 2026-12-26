@@ -1,7 +1,7 @@
 # What to build next
 
-**Status:** step 1 is built, tested on macOS and independently reviewed, 26 Dec 2026. What the review found is fixed or listed
-under known limits. Steps 2 to 5 are plans. Nothing here has run on Linux.
+**Status:** steps 1 and 2 are built, tested on macOS and independently reviewed, 26 Dec 2026. What the reviews found is fixed or
+listed under known limits. Steps 3 to 5 are plans. Nothing here has run on Linux.
 
 ## The idea
 
@@ -25,7 +25,8 @@ flowchart LR
 - **The daemon only saves, passes on and wakes.** It never contains a plugin's code, because it may have been started by
   a different plugin. When a plugin has work to do, the daemon starts that plugin's own program.
 - **A plugin with only tools never needs it.** Files runs by itself.
-- **Plugins meet there.** Sourcefed hands over an event, the daemon asks Chauffeur, and Chauffeur may drop it.
+- **Plugins ask each other directly.** Sourcefed starts Chauffeur's program for each event, and Chauffeur may drop it. The
+  daemon stays out of it, so a slow model never holds up anyone else.
 
 ## Commands
 
@@ -75,7 +76,7 @@ A tool is an ordinary Blood function with a comment and `@derive(tack.ReadTool)`
 
 Background work is an ordinary Blood function that runs in the plugin's own program, so it can loop and wait as it
 likes. Lua runs there too. The plugin decides which functions its Lua files get: Sourcefed adds `receive`, Chauffeur
-will add `judge`.
+adds `judge`.
 
 ```lua
 function source(ctx, state)
@@ -162,30 +163,82 @@ plugins and 1,347 lines of Lua sources and rules.
   123,454 events in a trial. Such a source now starts again from its saved state after a short wait. An endless script was
   tested; a healthy one that reaches the limit was not.
 
+## Step 2: events reach the agent, filtered
+
+**A person can now** ask an agent in OpenCode to watch something. Its events arrive in that session and wake the agent, unless a
+Chauffeur rule drops them.
+
+```bash
+sourcefed install opencode
+chauffeur install opencode    # optional; from now on it is asked about every event
+sourcefed events              # what happened, and what became of each event
+```
+
+A rule is a Lua file in `~/.config/chauffeur/events`, or in `.chauffeur/events` of a project you trust. It drops an event by
+returning why:
+
+```lua
+function event(ctx, e)
+  if e.summary:find("%[bot%]") then return "bot" end
+  if ctx.judge("Is this only a routine success?", e.summary) > 0.8 then return "routine" end
+end
+```
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> new: saved
+    [*] --> kept: watch made outside an agent
+    new --> dropped: a rule said so
+    new --> waiting: let through
+    new --> new: failed, tried again later
+    waiting --> sent: in the session
+```
+
+- **The daemon starts `sourcefed deliver`** when an event is due. That program asks the other plugins and decides.
+- **OpenCode looks for messages** when it opens a project and whenever the daemon writes to `~/.tack/letters`. Nothing polls.
+- **The model** is Google's `gemini-decision-2` unless `~/.tack/model.json` names another. Its key is in `~/.tack/tokens/model`.
+
+| Check                                               | Result                                                        |
+| --------------------------------------------------- | ------------------------------------------------------------- |
+| An event in the real OpenCode                       | Reaches the session that watches, and wakes it when idle      |
+| A rule, or the model, says to drop it               | Not sent; the rule and its reason are recorded                |
+| The model fails, is slow, or has no key             | Sent with a warning, and the reason is recorded               |
+| A broken, endless or missing filter                 | The same                                                      |
+| OpenCode is off                                     | The event waits, and arrives when the project is opened again |
+| 150 kills of the daemon, deliveries and watches     | 237 events: each odd one dropped, each even one sent          |
+| A session that is closed, gone, or refuses messages | Holds up only its own events                                  |
+| 252 messages waiting, 90 of them large              | They come in pages, each once                                 |
+| A filter that never answers                         | Costs a minute once, and is then left alone for five          |
+| The program was moved or updated                    | All its watches go on with the one last used                  |
+| Time from `send` until it is ready for the agent    | About 80 ms without a filter                                  |
+
+The models in these tests were stand-ins; Google's real one was not called.
+
+**It took 431 lines, against an estimate of 480.** 66 of them came from the review. Tack is now 3,038 lines.
+
 ## After that
 
-| Step                    | A person can                                                                                   | Gate                                                                                    |
-| ----------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| 2. Filter and deliver   | Get an event in OpenCode, and drop some with a Chauffeur rule, including one that asks a model | Allow, drop, model failure and offline agent each end in a recorded result              |
-| 3. Real sources         | Watch GitHub, Jira, Slack and feeds through Sourcefed                                          | The 38 recorded polls, 8 webhooks and 400 kills pass; Tack's own source code is deleted |
-| 4. Every agent          | Use one plugin in Claude Code, OpenCode, Codex and Pi, with all of Rust's hooks                | Rust's hook tests pass in all four                                                      |
-| 5. Safe to replace Rust | Upgrade, trace an event, and go back if needed                                                 | Security review with nothing serious open, and a practised rollback                     |
+| Step                    | A person can                                                                    | Gate                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| 3. Real sources         | Watch GitHub, Jira, Slack and feeds through Sourcefed                           | The 38 recorded polls, 8 webhooks and 400 kills pass; Tack's own source code is deleted |
+| 4. Every agent          | Use one plugin in Claude Code, OpenCode, Codex and Pi, with all of Rust's hooks | Rust's hook tests pass in all four                                                      |
+| 5. Safe to replace Rust | Upgrade, trace an event, and go back if needed                                  | Security review with nothing serious open, and a practised rollback                     |
 
 ## How big it gets
 
-Each estimate comes from similar code that already exists. The last column assumes that it is as far off as step 1's was.
+Each estimate comes from similar code that already exists. Step 1 took 60% more than estimated and step 2 took 10% less, so
+the last column still assumes the worse of the two.
 
-| Step                    | What is added                                                                                                  |     Added | Removed | If 60% too low |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------- | --------: | ------: | -------------: |
-| Now                     |                                                                                                                |     2,607 |         |          2,607 |
-| 2. Filter and deliver   | Outcomes and retries 90, plugins asking each other 70, OpenCode sessions 110, Chauffeur 120, asking a model 90 |       480 |       0 |            770 |
-| 3. Real sources         | Webhooks 100, shared rate limits 40, checked fields and status 60, allowed hosts 20                            |       220 |     161 |            350 |
-| 4. Every agent          | Eight hooks and their answers 150, Claude Code 80, OpenCode 100, Codex 130, Pi 130                             |       590 |     370 |            940 |
-| 5. Safe to replace Rust | Traces 170, upgrade and rollback 110, removing old events 20                                                   |       300 |       0 |            480 |
-| **Total after step 5**  |                                                                                                                | **3,666** |         |      **4,616** |
+| Step                    | What is added                                                                       |     Added | Removed | If 60% too low |
+| ----------------------- | ----------------------------------------------------------------------------------- | --------: | ------: | -------------: |
+| Now                     |                                                                                     |     3,038 |         |          3,038 |
+| 3. Real sources         | Webhooks 100, shared rate limits 40, checked fields and status 60, allowed hosts 20 |       220 |     161 |            350 |
+| 4. Every agent          | Eight hooks and their answers 150, Claude Code 80, OpenCode 100, Codex 130, Pi 130  |       590 |     370 |            940 |
+| 5. Safe to replace Rust | Traces 170, upgrade and rollback 110, removing old events 20                        |       300 |       0 |            480 |
+| **Total after step 5**  |                                                                                     | **3,617** |         |      **4,277** |
 
-- **If the estimates hold: about 3,670 lines.** If they are as far off as step 1's: about 4,620, which is 220 over the
-  budget of 4,400 and well under the 6,000 at which RFC.md says to stop.
+- **Both ends are now under the budget of 4,400 lines.**
 - **Step 4 is the largest and least certain.** Nothing has been tried in Codex or Pi yet.
 - **Not included:** sending traces to an outside service, any secret store besides token files, and the parts of today's
   Sourcefed and Chauffeur that no step names.
@@ -201,7 +254,7 @@ An author chooses no daemon or the shared one. This replaces the earlier decisio
 None of these affects step 1's design:
 
 1. **After a restart of the computer, watches resume when the first plugin runs.** Starting at login is an option.
-2. **If the model cannot answer, the event is still delivered,** with a warning. Sourcefed does this today.
+2. **If the model cannot answer, the event is still delivered,** with a warning. Built this way in step 2.
 3. **If an agent cannot be woken, the event waits for its next turn,** and `install` says so for that agent.
 
 ## Known limits
@@ -212,4 +265,9 @@ None of these affects step 1's design:
 - A line that makes a script fail stays first in the queue, and the error is shown. Dropping it silently would lose an event.
 - One message holds at most 4 MB. Events are kept forever; nothing removes old ones yet.
 - A script that is a symlink is followed, since people link their own settings. A project has to be trusted either way.
+- Events reach OpenCode only. A watch made in Claude Code or a terminal keeps its events in the list, and says so.
+- What a rule hands to `ctx.judge` goes to the model as it is. Today's Chauffeur removes secrets first; this one does not yet.
+- Events for a session that was deleted stay `waiting` for a week, since the session may belong to another copy of OpenCode.
+- A watch's name belongs to the session that made it. Another session has to use another name, or `unwatch` it first.
+- A large backlog moves at about 33 events a second, mostly the cost of saving each step safely.
 - After a failed save, `bsqlite` must be closed and reopened, and the save may have happened. Ids make trying again safe.
