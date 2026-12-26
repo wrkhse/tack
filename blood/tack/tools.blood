@@ -120,7 +120,8 @@ fn wrap(s: std.meta.Schema, access: str) -> std.meta.DerivePlan fails { std.meta
     let described = std.meta.declared_use(s, "tack.described")?
     let is_describe = std.meta.declared_use(s, "tack.is_describe")?
     let target = s.target
-    let body = quote { if $is_describe($asked) { $described($tool($name, $doc, $level, $rows)) } else { $target(..$args)? } }
+    let called = if sig.fails.is_empty() { quote { $target(..$args) } } else { quote { $target(..$args)? } }
+    let body = quote { if $is_describe($asked) { $described($tool($name, $doc, $level, $rows)) } else { $called } }
     let params: Vec<std.meta.ParamSig> = [std.meta.ParamSig { name: "asked", ty: asked_t, convention: .Read, attrs: [], refined: .None }]
     std.meta.define(b, params, str_t, body)
 }

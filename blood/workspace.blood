@@ -1,4 +1,4 @@
 Workspace {
     toolchain: "0.0.22"
-    members: ["tack", "plugin", "host", "main", "files", "filesmain", "todos", "todosmain", "sandbox", "confine"]
+    members: ["tack", "plugin", "host", "main", "sandbox", "confine"]
 }

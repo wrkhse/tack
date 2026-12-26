@@ -1,0 +1,155 @@
+/// What a plugin's author runs: `tack new` starts a plugin, and `tack build` writes everything around the
+/// author's files and makes the program.
+namespace tackmain
+
+const BLOOD: str = "0.0.22"
+
+/// What every plugin's command line already uses.
+const TAKEN: [str; 6] = ["call", "describe", "help", "install", "mcp", "reach"]
+
+struct Found { name: str, access: str }
+
+fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write(path, std.bytes.of_str(text))? }
+
+/// A plugin is named after its folder, and Blood uses that name in code.
+fn name_of(folder: str) -> str fails { tack.Refused } {
+    let name = std.path.file_name(folder) ?? ""
+    if !tackplugin.plain(name) || name.contains("-") || std.bytes.of_str(name)[0] < 'a' || name.starts_with("tack") {
+        fail tack.refuse("bad_name", "'$name': a plugin's folder is named with small letters, digits and _, starts with a letter, and not with tack")
+    }
+    name
+}
+
+fn new_plugin(folder: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, tack.Refused } {
+    let name = name_of(folder)?
+    if std.sys.Fs.exists(folder)? { fail tack.refuse("exists", "$folder is already there") }
+    std.sys.Fs.make_dir_all(folder)?
+    put("$folder/$name.blood", """
+/// Say here what $name is for.
+namespace $name
+
+/// Say hello to someone
+@derive(tack.ReadTool)
+pub fn hello(name: str) -> str { "hello $$name" }
+""")?
+    tackplugin.print("wrote $folder/$name.blood\nnext: tack build $folder")?
+    0
+}
+
+/// The functions marked as tools. Each mark stands on a line of its own above its function.
+fn tools_in(text: str) -> Vec<Found> fails { tack.Refused } {
+    let found: Vec<Found> = []
+    let access = ""
+    for line in std.text.lines(text) {
+        if line.starts_with("@derive(") {
+            access = if line.contains("tack.ReadTool") { "Read" } else if line.contains("tack.WriteTool") { "Write" } else { access }
+        } else if !access.is_empty() && line.contains("fn ") {
+            let rest = std.text.split_once(line, "fn ") ?? continue
+            let name = std.text.split(rest.after, "(")[0].clone()
+            for t in TAKEN { if name == t { fail tack.refuse("bad_name", "a tool cannot be called $name, which every plugin already has as a command") } }
+            found.push(Found { name, access })
+            access = ""
+        }
+    }
+    found
+}
+
+/// Copies the Blood files of one folder, and lists the tools in them.
+fn copy(from: str, to: str) -> Vec<Found> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, tack.Refused } {
+    if std.sys.Fs.exists(to)? { std.sys.Fs.remove_tree(to)? }
+    std.sys.Fs.make_dir_all(to)?
+    let found: Vec<Found> = []
+    for entry in std.sys.Fs.list(from)? {
+        if !entry.name.ends_with(".blood") { continue }
+        let text = std.sys.Fs.read_text("$from/${entry.name}")?
+        put("$to/${entry.name}", text)?
+        found.append_move(tools_in(text)?)
+    }
+    found
+}
+
+/// The two packages around the author's code. The plugin's own is allowed nothing of the machine; the program's holds it.
+fn wrap(work: str, name: str, tools: Vec<Found>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names: Vec<str> = []
+    let arms: Vec<str> = []
+    for t in tools {
+        names.push(std.json.encode(t.name))
+        arms.push("        \"${t.name}\" => ${t.access}Tool_for_${t.name}(asked)?,")
+    }
+    put("$work/workspace.blood", "Workspace { toolchain: \"$BLOOD\", members: [\"library/*\", \"$name\", \"${name}main\"] }\n")?
+    put("$work/$name/package.blood", "Package { name: \"$name\", caps: [], deps: [Dep { name: \"tack\" }] }\n")?
+    put("$work/$name/tack_tools.blood", """
+namespace $name
+
+pub fn tack_tools() -> Vec<str> { [${std.text.join(names, ", ")}] }
+
+pub fn tack_run(tool: str, asked: tack.Asked) -> str needs { tack.Workspace } fails { tack.Refused } {
+    match tool {
+${std.text.join(arms, "\n")}
+        _ => fail tack.refuse("no_tool", tool),
+    }
+}
+""")?
+    std.sys.Fs.make_dir_all("$work/${name}main")?
+    put("$work/${name}main/package.blood", """
+Package {
+    name: "${name}main"
+    entry: "${name}main.main"
+    deps: [Dep { name: "tack" }, Dep { name: "$name", caps: [] }, Dep { name: "tackplugin", allow_ffi: true }]
+    ffi: Ffi {}
+}
+""")?
+    put("$work/${name}main/main.blood", """
+namespace ${name}main
+
+layer Plugin: tackplugin.Tools needs { std.os.Libc, std.sys.Fs, std.sys.Process, tackplugin.Audit } {
+    fn names() -> Vec<str> { $name.tack_tools() }
+    fn run(tool: str, asked: tack.Asked, at: tackplugin.Place, seat: tackplugin.Seat) -> str fails { tack.Refused } {
+        provide { tackplugin.At(at, seat) } { $name.tack_run(tool, asked)? }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    provide { std.os.Libc, tackplugin.Journal(tackplugin.log_file()), Plugin } { tackplugin.main("$name") }
+}
+""")?
+}
+
+/// Runs the compiler, which fetches the version we ask for. It is only heard when something is wrong.
+fn blood(work: str, args: Vec<str>) needs { std.sys.Process } fails { std.sys.IoError, tack.Refused } {
+    let all: Vec<str> = ["BLOOD_TOOLCHAIN_AUTO=1", "blood"]
+    all.append_cloned(args)
+    let got = std.sys.Process.run_status(std.sys.Command { program: "/usr/bin/env", args: move all, cwd: work.clone(), stdout: .Capture, stderr: .MergeStdout, timeout_ns: 0 })?
+    match got.status {
+        .Code { code: 0 } => {},
+        .Code { code: 127 } => fail tack.refuse("no_blood", "the Blood compiler is not installed: https://github.com/anomalyco/blood"),
+        _ => fail tack.refuse("build_failed", "the plugin does not build\n${got.stdout}"),
+    }
+}
+
+fn build(given: str) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, tack.Refused } {
+    let folder = std.sys.Fs.resolve(given)?
+    let name = name_of(folder)?
+    let work = "$folder/build/.work"
+    let library = "${std.path.parent(std.sys.Fs.resolve(tackplugin.own_path()?)?) ?? "."}/library"
+    let tools = copy(folder, "$work/$name")?
+    if tools.is_empty() { fail tack.refuse("no_tools", "$folder has no function marked @derive(tack.ReadTool) or @derive(tack.WriteTool)") }
+    for part in ["tack", "plugin"] { let _ = copy("$library/$part", "$work/library/$part")? }
+    put("$folder/build/.gitignore", "*\n")?
+    wrap(work, name, tools)?
+    blood(work, ["pkg", "lock"])?
+    let args: Vec<str> = ["build", "${name}main.main", "--release", "-o", "$folder/build/$name"]
+    if std.os.linux() { args.push("--target=${if std.os.uname_arch() is .Some(.Aarch64) { "arm64" } else { "x86_64" }}-linux-musl") }
+    blood(work, args)?
+    let rows = ["built $folder/build/$name"].to_vec()
+    for t in tools { rows.push("  ${t.name} (${if t.access == "Read" { "reads" } else { "writes" }})") }
+    tackplugin.print(std.text.join(rows, "\n"))?
+    0
+}
+
+test "tools are the marked functions" {
+    let found = tools_in("@derive(std.Json)\nstruct A {}\n@derive(tack.WriteTool)\n@budget(max_steps: 9)\npub fn add(a: u64)\nfn plain()\n")?
+    assert found.len() == 1 && found[0].name == "add" && found[0].access == "Write"
+    assert (try tools_in("@derive(tack.ReadTool)\npub fn help() -> str")) is .Err(_)
+    for bad in ["/a/Notes", "/a/my-notes", "/a/2do", "/a/tack", "/"] { assert (try name_of(bad)) is .Err(_) }
+}

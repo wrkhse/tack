@@ -2,7 +2,9 @@
 namespace tackmain
 
 const USAGE: str = """
-usage: tack start                               have the system run the daemon when it is needed; again to restart it
+usage: tack new FOLDER                          start a plugin, named after its folder
+       tack build [FOLDER]                      make its program, in FOLDER/build
+       tack start                               have the system run the daemon when it is needed; again to restart it
        tack stop                                undo that
        tack serve                               run the daemon here
        tack install AGENT rules [--remove]      have an agent follow the rules in ~/.tack/rules
@@ -17,6 +19,8 @@ fn go(argv: Vec<str>) -> u8 needs { tackhost.Launch, std.os.Libc, std.sys.Clock,
     fails { std.sys.IoError, std.Malformed, tack.Refused } {
     let home = std.sys.Env.var("TACK_HOME") ?? "${std.sys.Env.var("HOME") ?? "."}/.tack"
     let what = if argv.is_empty() { "" } else { argv[0] }
+    if what == "new" && argv.len() == 2 { return new_plugin(argv[1])? }
+    if what == "build" && argv.len() <= 2 { return build(if argv.len() == 2 { argv[1] } else { "." })? }
     if what == "serve" && argv.len() == 1 { return tackhost.serve(home)? }
     if what == "start" && argv.len() == 1 { return tackhost.start(home)? }
     if what == "stop" && argv.len() == 1 { return tackhost.stop(home)? }

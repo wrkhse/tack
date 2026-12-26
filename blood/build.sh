@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds `tack` and the plugins into the folder given: ./build.sh OUT. Needs blood and a C compiler.
+# Builds `tack` into the folder given, with the library that plugins are made from, and then our own plugins with it:
+# ./build.sh OUT. Needs blood and a C compiler.
 set -eu
 mkdir -p "$1"
 out=$(cd "$1" && pwd)
@@ -7,7 +8,11 @@ cd "$(dirname "$0")"
 
 target=
 [ "$(uname -s)" = Linux ] && target="--target $(uname -m | sed s/aarch64/arm64/)-linux-musl"
-for program in tack files todos; do
-    entry=${program}main
-    blood build "$entry.main" --release $target -o "$out/$program"
+blood build tackmain.main --release $target -o "$out/tack"
+rm -rf "$out/library"
+mkdir "$out/library"
+cp -R tack plugin "$out/library"
+for plugin in files todos; do
+    "$out/tack" build "$plugin"
+    cp "$plugin/build/$plugin" "$out/$plugin"
 done

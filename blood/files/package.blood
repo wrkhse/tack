@@ -1,6 +1,0 @@
-Package {
-    name: "files"
-    version: "0.2.0"
-    caps: []
-    deps: [Dep { name: "tack" }]
-}

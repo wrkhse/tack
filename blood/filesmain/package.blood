@@ -1,7 +1,0 @@
-Package {
-    name: "filesmain"
-    version: "0.2.0"
-    entry: "filesmain.main"
-    deps: [Dep { name: "tack" }, Dep { name: "files", caps: [] }, Dep { name: "tackplugin", allow_ffi: true }]
-    ffi: Ffi {}
-}
