@@ -1,7 +1,7 @@
 /// Watches things outside and keeps what happens there as events.
 namespace sourcefed
 
-/// Watch something; what a source does is in its Lua file
+/// Watch something and bring its events into this session; what a source does is in its Lua file
 @derive(tack.WriteTool)
 pub fn watch(name: str, source: Option<str>, input: Option<str>) -> str needs { tack.Daemon, tack.Plugin, tack.Scripts } fails { tack.Refused } {
     let kind = source ?? "lines"
@@ -9,8 +9,8 @@ pub fn watch(name: str, source: Option<str>, input: Option<str>) -> str needs { 
     let given = std.json.Value.parse(input ?? "{}") ?? fail tack.refuse("invalid_args", "input is not JSON")
     let folder = tack.Plugin.folder()
     let script = tack.Scripts.nearest("sources/$kind.lua", folder)?
-    tack.Daemon.start(tack.Work { name: name.clone(), kind: kind.clone(), folder, input: given })?
-    "watching $name with ${script.path}"
+    tack.Daemon.start(tack.Work { name: name.clone(), kind: kind.clone(), folder, session: tack.Plugin.session(), input: given })?
+    "watching $name with ${script.path}${if tack.Plugin.session().is_empty() { "; its events are only kept, since nothing can be sent to where you are" } else { "" }}"
 }
 
 /// List what is watched, and what is wrong with it
@@ -35,13 +35,34 @@ pub fn send(name: str, line: str) -> str needs { tack.Daemon } fails { tack.Refu
     "sent"
 }
 
-/// List the events so far
+/// List the events so far, and what became of each
 @derive(tack.ReadTool)
 pub fn events() -> str needs { tack.Daemon } fails { tack.Refused } {
     let rows: Vec<str> = []
     for e in tack.Daemon.events()? {
-        let said = e.data.get("summary") ?? .Null
-        rows.push("${e.work} ${(e.data.get("id") ?? .Null).encode()}: ${said.as_str() ?? said.encode()}")
+        let fate = if e.state == "kept" { "" } else if e.why.is_empty() { " [${e.state}]" } else { " [${e.state}: ${e.why}]" }
+        rows.push("${e.work} ${(e.data.get("id") ?? .Null).encode()}: ${said(e.data, "summary")}$fate")
     }
     if rows.is_empty() { "no events" } else { std.text.join(rows, "\n") }
+}
+
+fn said(data: std.json.Value, name: str) -> str {
+    let value = data.get(name) ?? .Null
+    value.as_str() ?? value.encode()
+}
+
+/// Each event goes to the session that watches, unless a plugin such as Chauffeur drops it. When one cannot be asked, the
+/// event goes with a warning.
+pub fn deliver(event: tack.Event) -> tack.Outcome needs { tack.Daemon } fails { tack.Refused } {
+    let text = "${event.work}: ${said(event.data, "summary")}"
+    if (event.data.get("body") ?? .Null) is .Str { value } { text.push("\n\n$value") }
+    let wrong: Vec<str> = []
+    for a in tack.Daemon.ask("sourcefed.event", std.json.Value.parse(std.json.encode(event)) ?? .Null)? {
+        if (a.value.get("drop") ?? .Null) is .Str { value } { return .Drop { why: "${a.by}: $value" } }
+        let problem = if (a.value.get("problem") ?? .Null) is .Str { value } { value.clone() } else { a.problem.clone() }
+        if !problem.is_empty() { wrong.push("${a.by}: $problem") }
+    }
+    let why = std.text.join(wrong, "; ")
+    if !why.is_empty() { text.push("\n\n(Not checked fully. $why)") }
+    .Send { text, quiet: (event.data.get("quiet") ?? .Null) is .Bool { value: true }, why }
 }

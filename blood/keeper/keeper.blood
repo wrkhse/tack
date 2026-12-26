@@ -8,14 +8,16 @@ const GAP: u64 = 5000000000
 const IDLE: u64 = 60000000000
 /// How long one caller may keep the others waiting, each way.
 const PATIENCE: u64 = 1000000000
-/// How many bytes of events one answer holds before the rest has to be asked for.
-const PAGE: u64 = 1048576
+/// An answer holds a hundred events, or one when a hundred would be more bytes than this.
+const PAGE: i64 = 1048576
 
-const TABLES: [str; 4] = [
+const TABLES: [str; 6] = [
     "CREATE TABLE IF NOT EXISTS works(key TEXT PRIMARY KEY, program TEXT, work TEXT, state TEXT DEFAULT 'null', problem TEXT DEFAULT '', running INTEGER DEFAULT 1)",
     "CREATE TABLE IF NOT EXISTS lines(id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT, line TEXT)",
     "CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, key TEXT, at INTEGER, mark TEXT, data TEXT, UNIQUE(key, mark))",
     "CREATE TABLE IF NOT EXISTS sent(id TEXT PRIMARY KEY, at INTEGER)",
+    "CREATE TABLE IF NOT EXISTS deliveries(event INTEGER PRIMARY KEY, session TEXT, state TEXT DEFAULT 'new', text TEXT DEFAULT '', quiet INTEGER DEFAULT 0, why TEXT DEFAULT '', tries INTEGER DEFAULT 0, due INTEGER DEFAULT 0)",
+    "CREATE INDEX IF NOT EXISTS open ON deliveries(state, due)",
 ]
 
 /// A program at work. `given` is the last line it received; saving lets go of all up to there. `order` is the id of the
@@ -54,13 +56,24 @@ fn works(mut db: bsqlite.Database, first: str, last: str) -> Vec<tack.Work> need
     found
 }
 
+const EVENT: str = "SELECT e.id, e.key, e.at, e.data, w.work, coalesce(d.state, 'kept'), coalesce(d.why, '') FROM events e CROSS JOIN works w ON w.key = e.key LEFT JOIN deliveries d ON d.event = e.id WHERE e.id >= ? AND e.key BETWEEN ? AND ? ORDER BY e.id"
+
+fn event(rows: bsqlite.RowSet, i: u64) -> tack.Event {
+    let name = match try std.text.split_once(cell(rows, i, 1), "/") { .Ok(parts) => parts.after.clone(), .Err(_) => "" }
+    tack.Event {
+        id: number(rows, i, 0), work: name, folder: (json(cell(rows, i, 4)).get("folder") ?? .Null).as_str() ?? "",
+        at: number(rows, i, 2), data: json(cell(rows, i, 3)), state: cell(rows, i, 5), why: cell(rows, i, 6)
+    }
+}
+
 /// Carries out one order. An order about work in progress counts only from the program that has it now.
-fn obey(mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Message) -> daemon.Reply needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { bsqlite.Error, tack.Refused } {
+fn obey(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Message) -> daemon.Reply needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { bsqlite.Error, tack.Refused } {
     let key = "${m.plugin}/${m.name}"
     // All keys of this plugin lie between these: 0 comes right after /.
     let (first, last) = ("${m.plugin}/", "${m.plugin}0")
     match m.order {
         .Start { work } => {
+            if m.name.is_empty() { fail tack.refuse("invalid_args", "work needs a name") }
             let _ = db.exec_params("INSERT INTO works(key, program, work) VALUES(?, ?, ?) ON CONFLICT(key) DO UPDATE SET program = excluded.program, work = excluded.work, problem = '', running = 1", [text(key), text(m.program), text(std.json.encode(work))])?
             end(mut runs, key)
             return .Done
@@ -83,17 +96,24 @@ fn obey(mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Message) -> daem
             return .Done
         }
         .Events { after } => {
+            let window: [bsqlite.OwnedVal; 3] = [.Int(after + 1), text(first), text(last)]
+            let size = db.query_params("SELECT coalesce(sum(length(data)), 0) FROM (SELECT data FROM events WHERE id >= ? AND key BETWEEN ? AND ? ORDER BY id LIMIT 100)", window)?
+            let rows = db.query_params("$EVENT LIMIT ${if number(size, 0, 0) > PAGE { "1" } else { "100" }}", window)?
             let found: Vec<tack.Event> = []
-            let size: u64 = 0
-            let at = after
-            while size < PAGE {
-                let rows = db.query_params("SELECT id, key, at, data FROM events WHERE id > ? AND key BETWEEN ? AND ? ORDER BY id LIMIT 1", [.Int(at), text(first), text(last)])?
-                if rows.is_empty() { return .Events { events: found, next: .None } }
-                at = number(rows, 0, 0)
-                size += cell(rows, 0, 3).len() + 100
-                found.push(tack.Event { work: std.text.strip_prefix(cell(rows, 0, 1), first) ?? "", at: number(rows, 0, 2), data: json(cell(rows, 0, 3)) })
+            for i in 0..rows.len() { found.push(event(rows, i)) }
+            return .Events { events: found, next: if rows.is_empty() { .None } else { .Some(number(rows, rows.len() - 1, 0)) } }
+        }
+        .Letters { agent } => {
+            let rows = db.query_params("SELECT d.event, e.at, d.session, e.key, d.text, d.quiet FROM deliveries d CROSS JOIN events e ON e.id = d.event WHERE d.state = 'waiting' AND e.key BETWEEN ? AND ? AND d.session BETWEEN ? AND ? ORDER BY d.event LIMIT 100", [text(first), text(last), text("$agent:"), text("$agent;")])?
+            let found: Vec<daemon.Letter> = []
+            for i in 0..rows.len() {
+                found.push(daemon.Letter { id: number(rows, i, 0), at: number(rows, i, 1), session: cell(rows, i, 2), work: cell(rows, i, 3), text: cell(rows, i, 4), quiet: number(rows, i, 5) > 0 })
             }
-            return .Events { events: found, next: .Some(at) }
+            return .Letters(found)
+        }
+        .Sent { event } => {
+            let _ = db.exec_params("UPDATE deliveries SET state = 'sent' WHERE event = ? AND state = 'waiting' AND (SELECT key FROM events WHERE id = event) BETWEEN ? AND ?", [.Int(event), text(first), text(last)])?
+            return .Done
         }
         _ => {}
     }
@@ -118,34 +138,61 @@ fn obey(mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Message) -> daem
             for e in events { if e.get_view("id") is .None { fail tack.refuse("invalid_args", "an event needs an id") } }
             let now = std.sys.Clock.wall().ns / 1000000
             let given = runs[i].given
+            let session = works(mut db, key, key)?[0].session.clone()
             db.transaction_immediate { mut d => {
                 for e in events {
-                    let _ = d.exec_params("INSERT OR IGNORE INTO events(key, at, mark, data) VALUES(?, ?, ?, ?)", [text(key), .Int(now), text((e.get("id") ?? .Null).encode()), text(e.encode())])?
+                    let added = d.exec_params("INSERT OR IGNORE INTO events(key, at, mark, data) VALUES(?, ?, ?, ?)", [text(key), .Int(now), text((e.get("id") ?? .Null).encode()), text(e.encode())])?
+                    if added > 0 && !session.is_empty() { let _ = d.exec_params("INSERT INTO deliveries(event, session) VALUES(last_insert_rowid(), ?)", [text(session)])? }
                 }
                 let _ = d.exec_params("UPDATE works SET state = ?, problem = '' WHERE key = ?", [text(state.encode()), text(key)])?
                 let _ = d.exec_params("DELETE FROM lines WHERE key = ? AND id <= ?", [text(key), .Int(given)])?
             } }?
         }
         .Problem { text: said } => { let _ = db.exec_params("UPDATE works SET problem = ? WHERE key = ? AND problem != ?", [text(said), text(key), text(said)])? }
+        .Next => {
+            let now = std.sys.Clock.wall().ns / 1000000
+            let due = db.query_params("SELECT d.event, d.tries FROM deliveries d CROSS JOIN events e ON e.id = d.event WHERE d.state = 'new' AND d.due <= ? AND e.key BETWEEN ? AND ? ORDER BY d.due, d.event LIMIT 1", [.Int(now), text(first), text(last)])?
+            if !due.is_empty() {
+                // Counted before it is tried, so that a program which dies of an event does not take it up again at once.
+                let wait = std.num.min(5000 << std.num.min(number(due, 0, 1), 6), 300000)
+                let _ = db.exec_params("UPDATE deliveries SET tries = tries + 1, due = ? WHERE event = ?", [.Int(now + wait), .Int(number(due, 0, 0))])?
+                return .Events { events: [event(db.query_params("$EVENT LIMIT 1", [.Int(number(due, 0, 0)), text(first), text(last)])?, 0)], next: .None }
+            }
+        }
+        .Settle { event, outcome } => {
+            let (state, said, quiet, why) = match outcome {
+                .Send { text, quiet, why } => ("waiting", text.clone(), quiet, why.clone()),
+                .Drop { why } => ("dropped", "", false, why.clone()),
+            }
+            let _ = db.exec_params("UPDATE deliveries SET state = ?, text = ?, quiet = ?, why = ? WHERE event = ? AND state = 'new'", [text(state), text(said), .Int(if quiet { 1 } else { 0 }), text(why), .Int(event)])?
+            // Agents watch this folder. One that is not running looks when it starts.
+            std.sys.Fs.make_dir_all("$home/letters") ?? {}
+            std.sys.Fs.write("$home/letters/${m.plugin}", std.bytes.of_str("$event\n")) ?? {}
+        }
+        .Later { event, why } => { let _ = db.exec_params("UPDATE deliveries SET why = ? WHERE event = ?", [text(why), .Int(event)])? }
         _ => {}
     }
     .Done
 }
 
-/// Starts the program of each piece of work that has none.
+/// Starts the program of each piece of work that has none, and one for each plugin with events to deliver.
 fn tend(mut db: bsqlite.Database, mut runs: Vec<Run>) -> bool needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } fails { bsqlite.Error } {
-    let rows = db.query("SELECT key, program FROM works WHERE running")?
+    let rows = db.query("SELECT key, program, 0 FROM works WHERE running UNION ALL SELECT substr(e.key, 1, instr(e.key, '/')), max(w.program), min(d.due) FROM deliveries d CROSS JOIN events e ON e.id = d.event CROSS JOIN works w ON w.key = e.key WHERE d.state = 'new' GROUP BY 1")?
     let now = std.sys.Clock.now()
     for i in 0..rows.len() {
         let key = cell(rows, i, 0)
+        if number(rows, i, 2) > std.sys.Clock.wall().ns / 1000000 { continue }
         if run_of(runs, key) is .Some(at) {
-            if (runs[at].child.try_wait() ?? .None) is .None || now - runs[at].began < GAP { continue }
+            let ended = runs[at].child.try_wait() ?? .None
+            // Delivering ends by itself when nothing is due.
+            let done = key.ends_with("/") && ended is .Some(.Code { code: 0 })
+            if ended is .None || !done && now - runs[at].began < GAP { continue }
             end(mut runs, key)
             let _ = db.exec_params("UPDATE works SET problem = 'its program ended by itself; see daemon.log' WHERE key = ? AND problem = ''", [text(key)])?
         }
         let token = std.enc.hex_str_in(std.sys.Random.bytes(16) ?? continue, .Lower)
         let cmd = std.sys.command(cell(rows, i, 1))
-        cmd.args = ["work", (std.text.split_once(key, "/") ?? continue).after.clone(), token.clone()]
+        cmd.args = if key.ends_with("/") { ["deliver", token.clone()] } else { ["work", (std.text.split_once(key, "/") ?? continue).after.clone(), token.clone()] }
         let child = std.sys.spawn_io(cmd, .{ stdin: .Null, stdout: .Null, stderr: .Inherit, own_group: true, reset_sigpipe: true }) ?? {
             let _ = db.exec_params("UPDATE works SET problem = program || ' cannot be started' WHERE key = ?", [text(key)])?
             continue
@@ -156,11 +203,11 @@ fn tend(mut db: bsqlite.Database, mut runs: Vec<Run>) -> bool needs { std.os.Lib
 }
 
 /// Answers one connection. False when a newer program wants this daemon's place.
-fn attend(mut db: bsqlite.Database, mut runs: Vec<Run>, fd: std.os.Fd) -> bool
+fn attend(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, fd: std.os.Fd) -> bool
     needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } fails { bsqlite.Error } {
     let m = try { std.json.decode<daemon.Message>(daemon.line_from(fd, PATIENCE, daemon.MOST)?)? } catch { _ => { return true } }
     if m.version > daemon.VERSION { return false }
-    let reply = try { obey(mut db, mut runs, m)? } catch {
+    let reply = try { obey(home, mut db, mut runs, m)? } catch {
         tack.Refused { code, message } => .Refused(tack.Refused { code, message })
         e => {
             daemon.line_to(fd, std.json.encode(daemon.Reply.Refused(tack.refuse("save_failed", bsqlite.error_text(e)))), PATIENCE) ?? {}
@@ -205,6 +252,6 @@ fn serve_in(home: str) needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.N
         asked = std.sys.Clock.now()
         let fd = std.sys.Unix.accept(listener)?
         defer std.sys.Net.close_quiet(move fd)
-        if !attend(mut db, mut runs, fd)? { return }
+        if !attend(home, mut db, mut runs, fd)? { return }
     }
 }

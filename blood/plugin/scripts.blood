@@ -35,15 +35,34 @@ fn project(home: str, folder: str) -> Vec<str> needs { std.sys.Fs } fails { std.
     if std.sys.Fs.exists("$at/.git")? && trusts(home, at)? { found } else if trusts(home, found[0])? { [found[0].clone()] } else { [] }
 }
 
+/// The folders a plugin's scripts are in, nearest first.
+fn levels(plugin: str, home: str, folder: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let folders: Vec<str> = []
+    for f in project(home, folder) ?? [] { folders.push("$f/.$plugin") }
+    folders.push("${std.sys.Env.var("XDG_CONFIG_HOME") ?? "${std.sys.Env.var("HOME") ?? "."}/.config"}/$plugin")
+    folders
+}
+
 /// `shipped` holds the files inside the program, by path.
 pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): tack.Scripts needs { std.sys.Env, std.sys.Fs } {
+    fn all(inner: str, folder: str) -> Vec<tack.Script> fails { tack.Refused } {
+        let found: Vec<tack.Script> = []
+        try {
+            for f in levels(plugin, home, folder) {
+                if !std.sys.Fs.exists("$f/$inner")? { continue }
+                let names: Vec<str> = []
+                for entry in std.sys.Fs.list("$f/$inner")? { if entry.name.ends_with(".lua") { names.push(entry.name.clone()) } }
+                names.sort()
+                for n in names { found.push(tack.Script { path: "$f/$inner/$n", text: std.sys.Fs.read_text("$f/$inner/$n")? }) }
+            }
+        } catch { _ => fail tack.refuse("fs_failed", "a file in $inner cannot be read") }
+        for (path, text) in shipped.entries() { if path.starts_with("$inner/") { found.push(tack.Script { path: "$plugin's own $path", text: text.clone() }) } }
+        found
+    }
     fn nearest(path: str, folder: str) -> tack.Script fails { tack.Refused } {
         let _ = parts_of(path)?
         try {
-            let folders: Vec<str> = []
-            for f in project(home, folder) ?? [] { folders.push("$f/.$plugin") }
-            folders.push("${std.sys.Env.var("XDG_CONFIG_HOME") ?? "${std.sys.Env.var("HOME") ?? "."}/.config"}/$plugin")
-            for f in folders {
+            for f in levels(plugin, home, folder) {
                 if std.sys.Fs.exists("$f/$path")? { return tack.Script { path: "$f/$path", text: std.sys.Fs.read_text("$f/$path")? } }
             }
         } catch { _ => fail tack.refuse("fs_failed", "$path cannot be read") }

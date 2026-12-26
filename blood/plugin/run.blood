@@ -40,11 +40,18 @@ fn find(tools: Vec<tack.Tool>, name: str) -> view tack.Tool fails { tack.Refused
     fail tack.refuse("no_tool", name)
 }
 
+@derive(Copy)
+pub struct Has { pub deliver: bool, pub answer: bool }
+
 /// The plugin's own part of the program.
 pub service Tools {
     fn names() -> Vec<str>
     /// Runs one tool, or has it describe itself, with nothing in reach but the place and seat given.
     fn run(tool: str, asked: tack.Asked, at: Place, seat: Seat) -> str fails { tack.Refused }
+    /// Whether it has a `deliver` and an `answer` function.
+    fn has() -> Has
+    fn deliver(event: tack.Event) -> tack.Outcome fails { tack.Refused }
+    fn answer(question: str, about: std.json.Value) -> std.json.Value fails { tack.Refused }
 }
 
 fn answer(plugin: str, spec: str, at: Place, tool: tack.Tool, args: str, by: Option<By>) -> Answer needs { Tools, std.os.Libc, std.sys.Process } {
@@ -70,7 +77,16 @@ fn start(name: str) -> u8 needs { Tools, std.os.Libc, std.sys.Env, std.sys.Fs, s
     let argv = std.os.args()
     let what = if argv.is_empty() { "" } else { argv[0].clone() }
     if what == "reach" && argv.len() == 2 { return reach(argv[1])? }
-    if what == "install" && argv.len() == 3 && argv[2] == "--remove" { disconnect(argv[1], name)?; return 0 }
+    if what == "install" && argv.len() == 3 && argv[2] == "--remove" { disconnect(argv[1], name)?; if !connected(name)? { listed(home(), name, false)? }; return 0 }
+    if what == "answer" && argv.len() == 2 {
+        let about = std.json.Value.parse(std.sys.Stdio.read_all_bytes(MAX_FRAME)?.to_str()?) ?? .Null
+        let answer = match try Tools.answer(argv[1], about) {
+            .Ok(value) => tack.Answer { by: name.clone(), value, problem: "" },
+            .Err(r) => tack.Answer { by: name.clone(), value: .Null, problem: r.message.clone() },
+        }
+        print(std.json.encode(answer))?
+        return 0
+    }
     if what == "trust" && argv.len() == 1 { return trust(home(), ".", true)? }
     if what == "trust" && argv.len() == 2 && argv[1] == "--remove" { return trust(home(), ".", false)? }
     if argv.len() == 2 && argv[1] == "--help" { what = "help" }
@@ -105,7 +121,7 @@ fn start(name: str) -> u8 needs { Tools, std.os.Libc, std.sys.Env, std.sys.Fs, s
             print(std.json.encode(answer(name, spec, at, tool, order.args, order.by)))?
             0
         }
-        "install" if argv.len() == 2 => { install(argv[1], name, tools)?; 0 },
+        "install" if argv.len() == 2 => { install(argv[1], name, tools)?; if Tools.has().answer { listed(home(), name, true)? }; 0 },
         "" | "install" | "help" | "--help" => { print(usage(name, tools))?; if what.contains("help") { 0 } else { 2 } },
         _ => {
             let tool = find(tools, what.replace("-", "_"))?

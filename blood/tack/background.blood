@@ -7,20 +7,33 @@ pub struct Work {
     pub name: str
     pub kind: str
     pub folder: str
+    /// The agent session its events go to, or empty to only keep them.
+    pub session: str = ""
     pub input: std.json.Value = .Null
     pub state: std.json.Value = .Null
     pub problem: str = ""
 }
 
-/// Something that happened, as its work told it. `data.id` is the same each time the same thing is told.
+/// Something that happened, as its work told it. `data.id` is the same each time the same thing is told. `state` is `kept`
+/// when it goes to no agent, and otherwise `new`, `waiting` for the agent, `sent` or `dropped`, with what there is to say.
 @derive(std.Json)
-pub struct Event { pub work: str, pub at: i64, pub data: std.json.Value }
+pub struct Event { pub id: i64, pub work: str, pub folder: str, pub at: i64, pub data: std.json.Value, pub state: str, pub why: str }
+
+/// What a plugin's `deliver` makes of an event: a message that wakes the agent unless it is `quiet`, or nothing.
+@derive(std.Json)
+pub enum Outcome { Send { text: str, quiet: bool, why: str }, Drop { why: str } }
+
+/// What another plugin said, or the problem that kept it from saying anything.
+@derive(std.Json)
+pub struct Answer { pub by: str, pub value: std.json.Value, pub problem: str }
 
 /// The plugin this program is.
 pub service Plugin {
     fn name() -> str
     /// The folder the person or agent is working in.
     fn folder() -> str
+    /// The agent session this call came from, or empty when nothing can be sent there.
+    fn session() -> str
 }
 
 /// The work of this plugin. The daemon runs the plugin's own program for each piece until it is stopped.
@@ -32,6 +45,14 @@ pub service Daemon {
     /// Hands the work a line to receive.
     fn send(name: str, line: str) fails { Refused }
     fn events() -> Vec<Event> fails { Refused }
+    /// Asks every installed plugin that has an `answer` function.
+    fn ask(question: str, about: std.json.Value) -> Vec<Answer> fails { Refused }
+}
+
+/// The model that answers yes or no. Which one is the person's choice.
+pub service Model {
+    /// How likely yes is, from 0 to 1.
+    fn judge(question: str, text: str) -> f64 fails { Refused }
 }
 
 /// The piece of work this program was started for. Each call fails once the work is stopped or another program has it.
@@ -54,6 +75,8 @@ pub service Scripts {
     /// The one nearest to `folder`: in the plugin's folder there or in a parent, up to the repository's root when that is
     /// trusted, then the person's own, then the plugin's.
     fn nearest(path: str, folder: str) -> Script from {} fails { Refused }
+    /// Every Lua file in `inner` at all of these levels.
+    fn all(inner: str, folder: str) -> Vec<Script> fails { Refused }
 }
 
 /// What a plugin gives its scripts to call, whatever language they are in.

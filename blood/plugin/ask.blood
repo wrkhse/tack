@@ -1,0 +1,73 @@
+/// Questions between plugins, and to a model. Each is a program started for the one answer.
+namespace tackplugin
+
+/// How long another plugin may think, in nanoseconds: long enough for a few questions to a model.
+const THINKING: u64 = 60000000000
+
+/// Gives a program its input and returns all it says, or what is wrong for people to read.
+fn piped(cmd: std.sys.Command, input: str, patience: u64) -> str needs { std.sys.Clock, std.sys.Process } fails { tack.Refused } {
+    try {
+        let c = std.sys.spawn_io(cmd, .{ stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true })?
+        defer std.sys.IoChild.abort(move c)
+        c.write_all(std.bytes.of_str(input))?
+        c.close_stdin()
+        let said = std.bytes.Bytes.new()
+        let end = std.sys.Clock.now() + patience
+        loop {
+            let now = std.sys.Clock.now()
+            if now >= end { fail tack.refuse("no_answer", "it took too long") }
+            if said.len() > MAX_FRAME { fail tack.refuse("no_answer", "it said too much") }
+            if c.read_stdout_within(mut said, end - now)? == 0 && std.sys.Clock.now() < end { return said.to_str()? }
+        }
+    } catch {
+        std.sys.IoError { .. } => fail tack.refuse("no_answer", "it cannot be started")
+        std.Malformed { .. } => fail tack.refuse("no_answer", "it did not answer in text")
+        _ => ?
+    }
+}
+
+/// Lets other plugins ask this one, or no longer.
+fn listed(home: str, name: str, yes: bool) needs { std.os.Libc, std.sys.Fs } fails { std.sys.IoError, tack.Refused } {
+    std.sys.Fs.make_dir_all("$home/answers")?
+    if yes { std.sys.Fs.write("$home/answers/$name", std.bytes.of_str(own_path()?))? }
+    else if std.sys.Fs.exists("$home/answers/$name")? { std.sys.Fs.remove("$home/answers/$name")? }
+}
+
+/// Asks every plugin that is listed. One that fails is an answer too, so that the asker can say so.
+pub fn ask_all(home: str, question: str, about: std.json.Value) -> Vec<tack.Answer> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let all: Vec<tack.Answer> = []
+    for entry in std.sys.Fs.list("$home/answers") ?? [] {
+        let cmd = std.sys.command(std.sys.Fs.read_text("$home/answers/${entry.name}") ?? continue)
+        cmd.args = ["answer", question.clone()]
+        all.push(match try piped(cmd, about.encode(), THINKING) {
+            .Ok(said) => std.json.decode<tack.Answer>(said) ?? tack.Answer { by: entry.name.clone(), value: .Null, problem: "it gave no answer" },
+            .Err(r) => tack.Answer { by: entry.name.clone(), value: .Null, problem: r.message.clone() },
+        })
+    }
+    all
+}
+
+/// Which model answers, in `~/.tack/model.json`: Google's Decisions API, or one that speaks `systemone`.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct Judge { api: str = "gemini", url: str = "https://generativelanguage.googleapis.com", model: str = "gemini-decision-2" }
+
+/// The person's model, with the key in `~/.tack/tokens/model`, which only curl reads.
+pub layer Judging(home: str): tack.Model needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    fn judge(question: str, text: str) -> f64 fails { tack.Refused } {
+        let set = try {
+            if std.sys.Fs.exists("$home/model.json")? { std.json.decode<Judge>(std.sys.Fs.read_text("$home/model.json")?)? } else { Judge {} }
+        } catch { _ => fail tack.refuse("no_model", "$home/model.json cannot be read") }
+        if !(std.sys.Fs.exists("$home/tokens/model") ?? false) { fail tack.refuse("no_model", "there is no key for the model in $home/tokens/model") }
+        let google = set.api == "gemini"
+        let local = set.url.starts_with("http://127.0.0.1:")
+        let cmd = std.sys.command("curl")
+        cmd.args = ["-qsf", "--max-time", "10", "--max-filesize", "262144", "--proto", if local { "=http" } else { "=https" }, "--variable", "key@$home/tokens/model",
+            "--expand-header", if google { "x-goog-api-key: {{key:trim}}" } else { "authorization: Bearer {{key:trim}}" },
+            "-H", "content-type: application/json", "--data-binary", "@-", "--url", "${set.url}${if google { "/v1beta/decisions" } else { "/v1/systemone" }}"]
+        let asked = "{\"model\":${std.json.encode(set.model)},\"${if google { "input" } else { "state" }}\":${std.json.encode(text)},\"questions\":{\"q\":{\"type\":\"noul\",\"instructions\":${std.json.encode(question)}}}}"
+        let said = piped(cmd, asked, 12000000000) ?? ""
+        let answer = (((std.json.Value.parse(said) ?? .Null).get("answers") ?? .Null).get("q") ?? .Null).get("noul") ?? .Null
+        answer.as_f64() ?? fail tack.refuse("no_model", "the model did not answer")
+    }
+}

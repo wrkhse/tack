@@ -5,7 +5,7 @@ namespace tackmain
 const BLOOD: str = "0.0.22"
 
 /// What every plugin's command line already uses.
-const COMMANDS: [str; 9] = ["call", "daemon", "describe", "help", "install", "mcp", "reach", "trust", "work"]
+const COMMANDS: [str; 13] = ["answer", "call", "daemon", "deliver", "describe", "help", "install", "letters", "mcp", "reach", "sent", "trust", "work"]
 
 /// Packages that end up in a plugin's program beside its own.
 const PACKAGES: [str; 7] = ["bsqlite", "daemon", "jsonrpc", "keeper", "lua", "lua_scripts", "std"]
@@ -88,14 +88,32 @@ fn program(name: str, tools: Vec<Tool>, defined: Vec<Defined>, daemon: bool, shi
         names.push(std.json.encode(t.name))
         arms.push("        \"${t.name}\" => $name.${t.access}Tool_for_${t.name}(asked)?,")
     }
-    let given = if daemon { "tack.Daemon, tack.Plugin, tack.Scripts" } else { "tack.Plugin, tack.Scripts" }
-    let layers = if daemon { ", daemon.Shared, daemon.Worker(argv.get_cloned(1) ?? \"\", argv.get_cloned(2) ?? \"\")" } else { "" }
-    let hidden = if daemon { "        if what == \"daemon\" { return keeper.serve() }\n" } else { "" }
-    let background = ""
-    if daemon && defined.any({ d => d.name == "$name.work" }) {
-        background = "fn background() needs { tack.Job, $given } fails { tack.Refused } { $name.work()? }\n"
-        hidden.push("        if what == \"work\" { return match try { daemon.alone(argv.get_cloned(1) ?? \"\")?; background()? } { .Ok(_) => 0, .Err(r) => { std.sys.Stdio.eprintln(r.message); 1 } } }\n")
+    let given = if daemon { "tack.Daemon, tack.Model, tack.Plugin, tack.Scripts" } else { "tack.Model, tack.Plugin, tack.Scripts" }
+    let deliver = daemon && defined.any({ d => d.name == "$name.deliver" })
+    let answer = defined.any({ d => d.name == "$name.answer" })
+    let nothing = "fail tack.refuse(\"no_tool\", \"$name has no such function\")"
+    let layers = if daemon { ", daemon.Shared, daemon.Worker(if argv.len() > 2 { argv[1].clone() } else { \"\" }, if argv.is_empty() { \"\" } else { argv[argv.len() - 1].clone() })" } else { "" }
+    let hidden = ""
+    if daemon {
+        let work = defined.any({ d => d.name == "$name.work" })
+        hidden = """
+        if what == "daemon" { return keeper.serve() }
+        if ["letters", "sent", "deliver", "work"].to_vec().contains(what) {
+            return match try {
+                match what {
+                    "deliver" => { daemon.alone("")?; daemon.deliver(argv.get_cloned(1) ?? "")?; "" },
+                    "work" => { daemon.alone(argv.get_cloned(1) ?? "")?; ${if work { "background()?; " } else { "" }}"" },
+                    _ => daemon.post(argv)?,
+                }
+            } {
+                .Ok(said) => { tackplugin.print(said) ?? {}; 0 },
+                .Err(r) => { std.sys.Stdio.eprintln(r.message); 1 },
+            }
+        }
+"""
+        if work { hidden.push("\n") }
     }
+    let background = if daemon && defined.any({ d => d.name == "$name.work" }) { "fn background() needs { tack.Job, $given } fails { tack.Refused } { $name.work()? }\n" } else { "" }
     """
 namespace ${name}main
 
@@ -107,16 +125,24 @@ ${std.text.join(arms, "\n")}
 }
 
 $background
-layer Me: tack.Plugin needs { std.sys.Env, std.sys.Fs } {
+fn deliver(event: tack.Event) -> tack.Outcome needs { $given } fails { tack.Refused } { ${if deliver { "$name.deliver(event)?" } else { nothing }} }
+
+fn answer(question: str, about: std.json.Value) -> std.json.Value needs { $given } fails { tack.Refused } { ${if answer { "$name.answer(question, about)?" } else { nothing }} }
+
+layer Me(session: str): tack.Plugin needs { std.sys.Env, std.sys.Fs } {
     fn name() -> str { "$name" }
     fn folder() -> str { tackplugin.folder() ?? "." }
+    fn session() -> str { session.clone() }
 }
 
-layer Plugin: tackplugin.Tools needs { std.os.Libc, std.sys.Fs, std.sys.Process, tackplugin.Audit, $given } {
+layer Plugin: tackplugin.Tools needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, tackplugin.Audit, $given } {
     fn names() -> Vec<str> { [${std.text.join(names, ", ")}] }
     fn run(tool: str, asked: tack.Asked, at: tackplugin.Place, seat: tackplugin.Seat) -> str fails { tack.Refused } {
-        provide { tackplugin.At(at, seat) } { dispatch(tool, asked)? }
+        provide { tackplugin.At(at, seat), Me(seat.session()) } { dispatch(tool, asked)? }
     }
+    fn has() -> tackplugin.Has { tackplugin.Has { deliver: $deliver, answer: $answer } }
+    fn deliver(event: tack.Event) -> tack.Outcome fails { tack.Refused } { deliver(event)? }
+    fn answer(question: str, about: std.json.Value) -> std.json.Value fails { tack.Refused } { answer(question, about)? }
 }
 
 pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.Unix } {
@@ -124,7 +150,7 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net,
     let what = argv.get_cloned(0) ?? ""
     let home = tackplugin.home()
     let shipped: Map<str, str> = Map.new()
-$shipped    provide { std.os.Libc, Me, tackplugin.Journal("$$home/audit.jsonl"), tackplugin.Nearest("$name", home, shipped)$layers } { provide { Plugin } {
+$shipped    provide { std.os.Libc, Me(""), tackplugin.Judging(home), tackplugin.Journal("$$home/audit.jsonl"), tackplugin.Nearest("$name", home, shipped)$layers } { provide { Plugin } {
 $hidden        tackplugin.main("$name")
     } }
 }

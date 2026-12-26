@@ -35,6 +35,11 @@ pub struct By { harness: str, session: str, id: str }
 /// One tool call's authority: the place, narrowed to what the tool declared.
 pub struct Seat { plugin: str, place: str, tool: str, access: tack.Access, by: Option<By> }
 
+/// Where the caller can be sent messages. Only OpenCode can take them so far.
+pub fn Seat.session(s: Seat) -> str {
+    match s.by { .Some(by) if by.harness == "opencode" => "opencode:${by.session}", _ => "" }
+}
+
 /// Every reach is written down, refused or not, before the plugin sees the result. When it cannot be
 /// written down the call fails, though a write has already landed.
 pub service Audit {

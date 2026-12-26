@@ -3,14 +3,22 @@ namespace daemon
 
 /// Raise this with every change to the daemon: a program that brings a newer one replaces the older. Orders and tables
 /// are only ever added to, because older programs go on using them.
-pub const VERSION: u64 = 1
+pub const VERSION: u64 = 2
 
 @derive(std.Json)
 pub enum Order {
     Start { work: tack.Work }, Stop, List, Send { line: str }, Events { after: i64 },
     // From the program that does the work.
     Resume, Receive, Save { events: Vec<std.json.Value>, state: std.json.Value }, Problem { text: str }, Alive,
+    // From the program that delivers, which is the work without a name.
+    Next, Settle { event: i64, outcome: tack.Outcome }, Later { event: i64, why: str },
+    // From an agent's side.
+    Letters { agent: str }, Sent { event: i64 },
 }
+
+/// A message for an agent's session.
+@derive(std.Json)
+pub struct Letter { pub id: i64, pub at: i64, pub session: str, pub work: str, pub text: str, pub quiet: bool }
 
 /// The longest message to the daemon.
 pub const MOST: u64 = 4194304
@@ -22,7 +30,7 @@ const MOST_BACK: u64 = 16777216
 pub struct Message { pub version: u64, pub id: str, pub plugin: str, pub program: str, pub name: str, pub token: str, pub order: Order }
 
 @derive(std.Json)
-pub enum Reply { Done, Works(Vec<tack.Work>), Events { events: Vec<tack.Event>, next: Option<i64> }, Line(str), Refused(tack.Refused) }
+pub enum Reply { Done, Works(Vec<tack.Work>), Events { events: Vec<tack.Event>, next: Option<i64> }, Line(str), Letters(Vec<Letter>), Refused(tack.Refused) }
 
 fn left(end: u64) -> u64 needs { std.sys.Clock } { let now = std.sys.Clock.now(); if now < end { end - now } else { 0 } }
 
@@ -133,6 +141,25 @@ pub layer Shared: tack.Daemon needs { std.os.Libc, std.sys.Clock, std.sys.Env, s
         }
         all
     }
+    fn ask(question: str, about: std.json.Value) -> Vec<tack.Answer> fails { tack.Refused } { tackplugin.ask_all(tackplugin.home(), question, about) }
+}
+
+/// Has the plugin deliver its events, one at a time, until none is due. One that fails is tried again later.
+pub fn deliver(token: str) needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.sys.Unix, tack.Plugin, tackplugin.Tools } fails { tack.Refused } {
+    while ask("", token, .Next)? is .Events { events, .. } {
+        let id = events[0].id
+        let _ = ask("", token, match try tackplugin.Tools.deliver(events[0]) {
+            .Ok(outcome) => .Settle { event: id, outcome },
+            .Err(r) => .Later { event: id, why: r.message.clone() },
+        })?
+    }
+}
+
+/// What an agent's side asks: the messages for its sessions, and to note that one arrived.
+pub fn post(argv: Vec<str>) -> str needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.sys.Unix, tack.Plugin } fails { tack.Refused } {
+    let what = argv.get_cloned(1) ?? ""
+    let order: Order = if argv[0] == "letters" { .Letters { agent: what } } else { .Sent { event: std.num.parse_i64(what) ?? 0 } }
+    match ask("", "", order)? { .Letters(all) => std.json.encode(all), _ => "[]" }
 }
 
 /// The work a daemon started this program for.

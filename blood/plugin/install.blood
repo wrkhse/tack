@@ -8,6 +8,7 @@ const MARK: str = "Written by tack install"
 /// OpenCode's side: starts this program for each call, with the call as JSON on its standard input.
 const TOOLS: str = r#"
 import { execFile } from "node:child_process";
+import { mkdirSync, watch } from "node:fs";
 
 const LIMITS = { timeout: 75_000, maxBuffer: 32 * 1024 * 1024 };
 
@@ -20,6 +21,55 @@ async function start(args, input, options) {
     child.stdin.end(input);
   });
   return JSON.parse(said);
+}
+
+/**
+ * Puts waiting events into this project's sessions. The one open in the session's own folder goes first; the others
+ * step in `later`. The same id again adds nothing, so two of them, or trying again, do no harm.
+ */
+async function bring(ctx, cwd, later) {
+  let left = false;
+  for (const { id, at, session, work, text, quiet } of await start(["letters", "opencode"], "", { cwd })) {
+    const sessionID = session.slice("opencode:".length);
+    const info = await ctx.session.get({ sessionID }).catch((error) => {
+      if (error?._tag !== "SessionNotFoundError") throw error;
+    });
+    if (info?.projectID !== ctx.location.project.id) continue;
+    if (info.location.directory !== cwd && !later) {
+      left = true;
+      continue;
+    }
+    const message = { id: `msg_${PLUGIN}_${at}_${id}`, sessionID, text, description: work, metadata: { [PLUGIN]: { id, work } } };
+    await ctx.session.synthetic({ ...message, resume: !quiet });
+    await start(["sent", String(id)], "", { cwd });
+  }
+  return left;
+}
+
+/** The daemon writes to the folder LETTERS whenever a message is waiting. */
+function receive(ctx, cwd) {
+  let queue = Promise.resolve();
+  let timer;
+  const again = (ms) => {
+    clearTimeout(timer);
+    timer = setTimeout(check, ms, true);
+  };
+  const check = (later) => {
+    queue = queue.then(() => bring(ctx, cwd, later)).then(
+      (left) => left && again(2_000),
+      (error) => {
+        console.error(`[${PLUGIN}] ${error.message}`);
+        again(10_000);
+      },
+    );
+  };
+  mkdirSync(LETTERS, { recursive: true });
+  const watcher = watch(LETTERS, (_, file) => (!file || file === PLUGIN) && check(false));
+  check(false);
+  return () => {
+    watcher.close();
+    clearTimeout(timer);
+  };
 }
 
 export default {
@@ -45,6 +95,7 @@ export default {
         });
       }
     });
+    if (LETTERS) return receive(ctx, cwd);
   },
 };
 "#
@@ -109,10 +160,17 @@ pub fn disconnect(harness: str, name: str) needs { std.sys.Env, std.sys.Fs, std.
     }
 }
 
-fn install(harness: str, name: str, tools: Vec<tack.Tool>) needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+/// Whether any agent still has this plugin.
+fn connected(name: str) -> bool needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed, tack.Refused } {
+    for harness in ["opencode", "claude"] { if installed(spot(harness, name)?)? { return true } }
+    false
+}
+
+fn install(harness: str, name: str, tools: Vec<tack.Tool>) needs { Tools, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, tack.Refused } {
     let program = std.json.encode(own_path()?)
-    connect(harness, name, "const PROGRAM = $program;\n$TOOLS", "\"mcpServers\":{${std.json.encode(name)}:{\"command\":$program,\"args\":[\"mcp\"]}}")?
+    let letters = std.json.encode(if Tools.has().deliver { "${home()}/letters" } else { "" })
+    connect(harness, name, "const PROGRAM = $program;\nconst LETTERS = $letters;\n$TOOLS", "\"mcpServers\":{${std.json.encode(name)}:{\"command\":$program,\"args\":[\"mcp\"]}}")?
     let rows: Vec<str> = []
     for t in tools { rows.push("${t.name} (${if t.access is .Read { "reads" } else { "writes" }})") }
     print("$name: ${std.text.join(rows, ", ")}")?

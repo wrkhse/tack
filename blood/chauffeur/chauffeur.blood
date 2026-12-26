@@ -1,0 +1,54 @@
+/// Decides with your Lua rules which events reach an agent. A rule is a file in `events` with a function that sees one
+/// event, and drops it by returning why:
+///
+///     function event(ctx, e)
+///       if ctx.judge("Is this only a routine success?", e.summary) > 0.8 then return "routine" end
+///     end
+namespace chauffeur
+
+/// List the event rules that count in this folder
+@derive(tack.ReadTool)
+pub fn rules() -> str needs { tack.Plugin, tack.Scripts } fails { tack.Refused } {
+    let rows: Vec<str> = []
+    for rule in tack.Scripts.all("events", tack.Plugin.folder())? { rows.push(rule.path.clone()) }
+    if rows.is_empty() { "no rules; put one in ~/.config/chauffeur/events" } else { std.text.join(rows, "\n") }
+}
+
+/// Say what the event rules would do with an event, without sending it anywhere
+@derive(tack.ReadTool)
+pub fn try_event(summary: str, body: Option<str>) -> str needs { tack.Model, tack.Plugin, tack.Scripts } fails { tack.Refused } {
+    let data = "{\"id\":\"try\",\"summary\":${std.json.encode(summary)},\"body\":${std.json.encode(body ?? "")}}"
+    judged(std.json.Value.parse(data) ?? .Null, tack.Plugin.folder())?.encode()
+}
+
+/// Sourcefed asks this about each event.
+pub fn answer(question: str, about: std.json.Value) -> std.json.Value needs { tack.Model, tack.Scripts } fails { tack.Refused } {
+    if question != "sourcefed.event" { return .Null }
+    judged(about.get("data") ?? .Null, (about.get("folder") ?? .Null).as_str() ?? ".")?
+}
+
+/// `drop` with the first reason a rule gives, or else `problem` when a rule failed. A rule that fails drops nothing.
+fn judged(event: std.json.Value, folder: str) -> std.json.Value needs { tack.Model, tack.Scripts } fails { tack.Refused } {
+    let wrong: Vec<str> = []
+    for rule in tack.Scripts.all("events", folder)? {
+        match provide { lua_scripts.Scripts, ForRules } { try lua_scripts.Lua.ask(rule.text, "event", event) } {
+            .Ok(.Str { value }) => { return one("drop", "$value (${rule.path})") },
+            .Ok(.Null) => {},
+            .Ok(_) => wrong.push("${rule.path} returned something other than text"),
+            .Err(r) => wrong.push("${rule.path}: ${r.message}"),
+        }
+    }
+    if wrong.is_empty() { .Null } else { one("problem", std.text.join(wrong, "; ")) }
+}
+
+fn one(key: str, value: str) -> std.json.Value { std.json.Value.parse("{\"$key\":${std.json.encode(value)}}") ?? .Null }
+
+/// What every rule gets on `ctx`.
+layer ForRules: tack.Functions needs { tack.Model } {
+    fn names() -> Vec<str> { ["judge"] }
+    fn call(name: str, args: Vec<std.json.Value>) -> std.json.Value fails { tack.Refused } {
+        if args.len() < 2 { fail tack.refuse("invalid_args", "$name needs a question and a text") }
+        let chance = tack.Model.judge(args[0].as_str() ?? "", args[1].as_str() ?? args[1].encode())?
+        .Number { value: std.json.Number { text: "$chance" } }
+    }
+}
