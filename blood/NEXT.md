@@ -129,12 +129,13 @@ sourcefed events
 
 | Part                              | Planned lines | Built | Where                                                     |
 | --------------------------------- | ------------- | ----- | --------------------------------------------------------- |
-| **1b.** `tack new`, `tack build`  | ~120          | 210   | `main/author.blood`                                       |
-| **1c, 1d.** Shared daemon, saving | ~240          | 441   | `tack/background.blood`, `daemon/`, `keeper/`             |
-| **1e.** Sourcefed                 | ~120          | 301   | `sourcefed/`, `lua_scripts/`, `plugin/scripts.blood` (52) |
+| **1b.** `tack new`, `tack build`  | ~120          | 164   | `main/author.blood`                                       |
+| **1c, 1d.** Shared daemon, saving | ~240          | 354   | `tack/background.blood`, `daemon/`, `keeper/`             |
+| **1e.** Sourcefed                 | ~120          | 242   | `sourcefed/`, `lua_scripts/`, `plugin/scripts.blood` (43) |
 
-Lines include comments and blank lines. Step 1 took 952 lines, twice the estimate. The whole Blood code is 2,879 lines
-without the Python tests, and about 1,000 of those are the old `host/`, most of which steps 2 and 3 replace.
+Lines are counted as in [RFC.md](RFC.md): no blank lines, comments or tests. Step 1 took 760, about 60% more than estimated.
+Tack is now 2,607 lines. That includes the small Sourcefed and 866 lines of the old `host/`, and leaves out the example
+plugins and 1,347 lines of Lua sources and rules.
 
 | Check                                          | Result                                                                             |
 | ---------------------------------------------- | ---------------------------------------------------------------------------------- |
@@ -170,8 +171,24 @@ without the Python tests, and about 1,000 of those are the old `host/`, most of 
 | 4. Every agent          | Use one plugin in Claude Code, OpenCode, Codex and Pi, with all of Rust's hooks                | Rust's hook tests pass in all four                                                      |
 | 5. Safe to replace Rust | Upgrade, trace an event, and go back if needed                                                 | Security review with nothing serious open, and a practised rollback                     |
 
-The budget stays at 4,400 lines. If the later estimates are as low as step 1's were, it will not hold; estimate them again
-before starting step 2.
+## How big it gets
+
+Each estimate comes from similar code that already exists. The last column assumes that it is as far off as step 1's was.
+
+| Step                    | What is added                                                                                                  |     Added | Removed | If 60% too low |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------- | --------: | ------: | -------------: |
+| Now                     |                                                                                                                |     2,607 |         |          2,607 |
+| 2. Filter and deliver   | Outcomes and retries 90, plugins asking each other 70, OpenCode sessions 110, Chauffeur 120, asking a model 90 |       480 |       0 |            770 |
+| 3. Real sources         | Webhooks 100, shared rate limits 40, checked fields and status 60, allowed hosts 20                            |       220 |     161 |            350 |
+| 4. Every agent          | Eight hooks and their answers 150, Claude Code 80, OpenCode 100, Codex 130, Pi 130                             |       590 |     370 |            940 |
+| 5. Safe to replace Rust | Traces 170, upgrade and rollback 110, removing old events 20                                                   |       300 |       0 |            480 |
+| **Total after step 5**  |                                                                                                                | **3,666** |         |      **4,616** |
+
+- **If the estimates hold: about 3,670 lines.** If they are as far off as step 1's: about 4,620, which is 220 over the
+  budget of 4,400 and well under the 6,000 at which RFC.md says to stop.
+- **Step 4 is the largest and least certain.** Nothing has been tried in Codex or Pi yet.
+- **Not included:** sending traces to an outside service, any secret store besides token files, and the parts of today's
+  Sourcefed and Chauffeur that no step names.
 
 ## Decided by Steven, 26 Dec 2026
 
