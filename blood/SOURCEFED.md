@@ -1,7 +1,15 @@
 # Sourcefed on Tack
 
-**Status:** a design sketch, 26 Dec 2026. The code below was compiled and run, but every part of Tack it uses was a
-stand-in: a daemon that prints, two canned GitHub comments, and a filter that drops bots.
+**Status:** a design sketch of the whole plugin, 26 Dec 2026. The code below ran only with stand-ins for Tack: a daemon that
+prints, two canned GitHub comments, and a filter that drops bots.
+
+**A small version is built** in `sourcefed/`, on the real daemon: `watch`, `watching`, `unwatch`, `send` and `events`, with
+Lua sources found, swapped and restarted as described here. It has no HTTP, sessions or delivery yet. Where the two differ,
+the built one counts:
+
+- There is no `Parts` list. `tack build` adds the daemon and Lua, and `work` provides its own layers.
+- `tack.Files` is called `tack.Scripts`, and calls on `tack.Job` can fail, which is how stopped work ends.
+- Old errors are cleared at the next save. `watch` says which file runs.
 
 ## Who does what
 
@@ -265,7 +273,6 @@ shipped one ran.
 
 - **Helper files.** Only the source's own file is watched so far, not files it shares with others.
 - **Untrusted project files.** They are skipped silently. `sourcefed watching` should say so, and show which file runs.
-- **Old errors.** A shown error has to be cleared once the source works again.
 - **Ids still matter.** GitHub includes the last comment again when asked for changes since its time. The daemon
   recognises it by its id, so a source must give the same thing the same id each time.
 - **Misspelled arguments.** A tool refuses a missing or wrong argument, but does not yet refuse one it does not know.

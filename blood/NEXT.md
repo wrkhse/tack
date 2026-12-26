@@ -1,7 +1,7 @@
 # What to build next
 
-**Status:** draft for Steven's review, 26 Dec 2026. Nothing here is built. It replaces this morning's version, in which
-users had to install Tack and plugins ran as Wasm.
+**Status:** step 1 is built, tested on macOS and independently reviewed, 26 Dec 2026. What the review found is fixed or listed
+under known limits. Steps 2 to 5 are plans. Nothing here has run on Linux.
 
 ## The idea
 
@@ -29,13 +29,12 @@ flowchart LR
 
 ## Commands
 
-Users only see the plugin's own commands. Tack supplies the first row; the plugin defines the rest.
+Users only see the plugin's own commands. Tack supplies the first row; the plugin defines the rest. `trust` counts for every plugin at once.
 
-| Program      | Commands                                                            |
-| ------------ | ------------------------------------------------------------------- |
-| Every plugin | its tools, plus `install AGENT`, `install AGENT --remove` and `mcp` |
-| `sourcefed`  | `watch`, `watching`, `unwatch`, `try`                               |
-| `chauffeur`  | `trust`                                                             |
+| Program      | Commands                                                                     |
+| ------------ | ---------------------------------------------------------------------------- |
+| Every plugin | its tools, plus `install AGENT`, `install AGENT --remove`, `mcp` and `trust` |
+| `sourcefed`  | `watch`, `watching`, `unwatch`, `send`, `events`                             |
 
 ## The `tack` command is for authors
 
@@ -51,47 +50,23 @@ Users never see it. It saves a plugin author from setting up a build:
 The author writes only the plugin. `tack build` writes the package files and the program's starting point, and fetches
 the right compiler.
 
-## Parts: how a plugin says what it uses
+## Parts: only what a plugin uses
 
-Each optional part is a separate Blood package: the daemon, saving, Lua, and later others. An author attaches parts by
-listing them, and only listed parts end up in the program. This is the original plan's `.register(...)`, but the
-compiler checks it.
+The daemon, saving and Lua are separate Blood packages. `tack build` looks at which of Tack's services the author's code
+names and puts in only those parts. There is no list to write; the `Parts` list in an earlier version of this page is gone.
 
-```blood
-/// The parts this plugin is made of.
-layer Parts = { daemon.Shared, lua_scripts.Scripts, Emit }
+| Plugin      | Uses               | Size   |
+| ----------- | ------------------ | ------ |
+| `files`     | Tools only         | 0.9 MB |
+| `todos`     | Tools only         | 0.9 MB |
+| `sourcefed` | Tools, daemon, Lua | 6.4 MB |
 
-/// What this plugin gives its scripts, whatever language they are in.
-layer Emit: tack.Functions needs { tack.Daemon } {
-    fn names() -> Vec<str> { ["emit"] }
-    fn call(name: str, args: Vec<str>) -> str fails { tack.Refused } {
-        tack.Daemon.save(args[0], args[1])?
-        "saved"
-    }
-}
-```
+**A plugin's code gets nothing but Tack's services.** The generated program calls it from two functions that hold those
+services and no others, so code that reaches for the disk or the network does not compile. An earlier form of this had a
+hole: access hidden in a layer or in background work got through. Both are now tests in `test/author.py`.
 
-- **To change a part, change its name in the list.** `daemon.Own` in place of `daemon.Shared` gives the plugin a daemon to
-  itself, and it then cannot exchange events with other plugins. A plugin with neither has no daemon.
-- **A script language is a part.** `emit` is written once and works in every attached language. Python and TypeScript run
-  as separate processes, using the Python or Bun the user has installed. Lua is inside the program.
-- **Anyone can write a part.** It is an ordinary package that supplies one of Tack's services, so Tack keeps no list.
-
-A small version with a daemon part that only prints, a Lua part and a Python part was built and run:
-
-| Tried                               | Result                                                             |
-| ----------------------------------- | ------------------------------------------------------------------ |
-| Lua and Python, both calling `emit` | Both reach the same `emit`. 0.9 MB                                 |
-| Lua only                            | 0.6 MB                                                             |
-| `daemon.Own` in place of `.Shared`  | Works, with nothing else changed                                   |
-| Using Python without attaching it   | Does not compile; the error names Python                           |
-| `emit` without a daemon             | Does not compile; the error names the daemon                       |
-| Both daemons attached               | Does not compile, but the error does not say which two parts clash |
-
-**Not solved yet:** a part in this list cannot take settings, such as the hosts an HTTP part may reach. TypeScript was not
-tried. Parts that add their own commands were not tried either.
-
-[SOURCEFED.md](SOURCEFED.md) shows a whole plugin built this way.
+**A plugin's own daemon is not built.** Steven decided that an author chooses no daemon, the shared one or their own. The
+first two work. The third needs a way to be chosen, now that there is no list.
 
 ## What an author writes
 
@@ -99,8 +74,8 @@ A tool is an ordinary Blood function with a comment and `@derive(tack.ReadTool)`
 `tack build` finds them all, so there is no list to keep.
 
 Background work is an ordinary Blood function that runs in the plugin's own program, so it can loop and wait as it
-likes. Lua runs there too. The plugin decides which functions its Lua files get: Sourcefed adds `emit`, Chauffeur adds
-`judge`.
+likes. Lua runs there too. The plugin decides which functions its Lua files get: Sourcefed adds `receive`, Chauffeur
+will add `judge`.
 
 ```lua
 function source(ctx, state)
@@ -120,7 +95,7 @@ when that is trusted, then home, then the plugin's own. Saving a script swaps it
 one, and a version that does not compile is never swapped in. [SOURCEFED.md](SOURCEFED.md) shows
 this working for sources. Rules from all levels are to run together, which is only partly built.
 
-## What was tested
+## What was tested before building
 
 Small throwaway programs on macOS. Nothing here ran on Linux.
 
@@ -152,26 +127,39 @@ sourcefed send builds "17:Build failed"
 sourcefed events
 ```
 
-| Part                                                                                                          | Lines      | Check                                                                                             |
-| ------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------- |
-| **1a. Own programs, made of parts.** Files and Todos become programs. Wasm, Wasmtime and the plugin folder go | ~100, −390 | Today's file, symlink and escape checks pass. Two programs changing one file at once lose nothing |
-| **1b. `tack new` and `tack build`.** Generate everything around the author's file                             | ~120       | A new plugin works in an empty folder. Files and Todos are built the same way, by hand no longer  |
-| **1c. Shared daemon.** Started by the first program, connected to by the rest, replaced by a newer one        | ~120       | The three daemon tests above pass with the real code                                              |
-| **1d. Saving.** `bsqlite` holds watches, unread input, positions and events                                   | ~120       | 400 kills: no event lost, no id stored twice, every watch comes back                              |
-| **1e. Sourcefed.** Runs a Lua file with `receive` and `emit`, and starts it again after a growing wait        | ~120       | A broken or endless Lua file pauses only its own watch, with the reason shown                     |
+| Part                              | Planned lines | Built | Where                                                     |
+| --------------------------------- | ------------- | ----- | --------------------------------------------------------- |
+| **1b.** `tack new`, `tack build`  | ~120          | 210   | `main/author.blood`                                       |
+| **1c, 1d.** Shared daemon, saving | ~240          | 441   | `tack/background.blood`, `daemon/`, `keeper/`             |
+| **1e.** Sourcefed                 | ~120          | 301   | `sourcefed/`, `lua_scripts/`, `plugin/scripts.blood` (52) |
 
-About 580 lines added and 390 removed, estimates. The rules and old sources are moved, not rewritten, until steps 2 and 3.
+Lines include comments and blank lines. Step 1 took 952 lines, twice the estimate. The whole Blood code is 2,879 lines
+without the Python tests, and about 1,000 of those are the old `host/`, most of which steps 2 and 3 replace.
+
+| Check                                          | Result                                                                             |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------- |
+| 20 programs start at once, 50 times            | Always one daemon                                                                  |
+| 400 kills of the daemon and of watches         | 4,106 events: none lost, none twice, all in order. The database is intact          |
+| A third of the daemon's answers thrown away    | 60 lines, each counted once                                                        |
+| A caller that is slow or does not read         | Holds the others up for a second at most                                           |
+| A program left over from a killed daemon       | The new one waits for it, so the same work never runs twice at once                |
+| Trust taken away while a script runs           | It stops, and its unread lines wait                                                |
+| A program with a newer daemon starts           | It takes over. 200 events from old and new programs arrive; the old go on using it |
+| A broken and an endless Lua file               | Only their own watch stops, with the reason shown. A fix counts at once            |
+| Project, home and shipped versions of a script | The nearest trusted one runs, takes over while running and keeps the state         |
+| The caller's secrets                           | Not in the environment of the daemon or a watch                                    |
+| Saving to the disk's own storage               | On. `send` takes 10 ms in place of 4 ms. A real power cut was not tried            |
 
 **Stop and rethink if** `bsqlite` loses or damages data, or two daemons ever run at once.
 
-**To settle while building**
+**Settled, and still open**
 
-- **Where an author gets the Tack library.** Proposed: it comes inside `tack`, so the two always match. Not tried.
+- **Where an author gets the Tack library:** settled. It comes in a `library` folder beside `tack`, so the two always match.
 - **An agent that runs its tools in a sandbox** could start the daemon inside that sandbox, and pass on its environment.
-  The daemon has to start clean. The proof does this through launchd and systemd, which may be the answer here too.
-- **An endless loop in Lua.** Lua's own step limit counts over a script's whole life and stopped a healthy source after
-  123,454 events. Proposed: when it is reached, start again from the saved position if any event was saved since the last
-  start, and pause the watch if not.
+  It starts with a clean environment, but the sandbox was not tried. The proof does this through launchd and systemd, which may be the answer here too.
+- **An endless loop in Lua.** Lua's own step limit counts over a script's whole life, and stopped a healthy source after
+  123,454 events in a trial. Such a source now starts again from its saved state after a short wait. An endless script was
+  tested; a healthy one that reaches the limit was not.
 
 ## After that
 
@@ -182,7 +170,8 @@ About 580 lines added and 390 removed, estimates. The rules and old sources are 
 | 4. Every agent          | Use one plugin in Claude Code, OpenCode, Codex and Pi, with all of Rust's hooks                | Rust's hook tests pass in all four                                                      |
 | 5. Safe to replace Rust | Upgrade, trace an event, and go back if needed                                                 | Security review with nothing serious open, and a practised rollback                     |
 
-The budget stays at 4,400 lines. Measure again after step 1.
+The budget stays at 4,400 lines. If the later estimates are as low as step 1's were, it will not hold; estimate them again
+before starting step 2.
 
 ## Decided by Steven, 26 Dec 2026
 
@@ -202,7 +191,8 @@ None of these affects step 1's design:
 
 - `tack` builds for the machine it runs on. Building on a Mac for Linux failed at the last stage, for lack of Linux
   library files. Until that is solved, Linux programs are built on Linux, which works.
-- An event can arrive twice if the daemon dies just after saving it. It keeps the same id, so it can be recognised.
-- `bsqlite` does not force data to the disk's own storage unless asked (`fullfsync`). A kill is safe either way; a power
-  cut may not be. Step 1d measures what turning it on costs.
+- An event is kept once for each id. A source has to give the same thing the same id each time.
+- A line that makes a script fail stays first in the queue, and the error is shown. Dropping it silently would lose an event.
+- One message holds at most 4 MB. Events are kept forever; nothing removes old ones yet.
+- A script that is a symlink is followed, since people link their own settings. A project has to be trusted either way.
 - After a failed save, `bsqlite` must be closed and reopened, and the save may have happened. Ids make trying again safe.

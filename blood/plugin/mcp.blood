@@ -93,7 +93,7 @@ pub fn print(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
 
 fn outcome(answer: Answer) -> jsonrpc.Outcome {
     match answer {
-        .Text(body) => .Result("{\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(std.json.encode(body))}}]}"),
+        .Text(body) => .Result("{\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(body)}}]}"),
         .Refused(r) => .Result("{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(r.message)}}],\"_meta\":{\"error\":{\"code\":${std.json.encode(r.code)}}}}"),
     }
 }

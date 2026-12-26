@@ -7,37 +7,62 @@ pub const VERSION: u64 = 1
 
 @derive(std.Json)
 pub enum Order {
-    Start { work: tack.Work }, Stop, List, Send { line: str }, Events,
+    Start { work: tack.Work }, Stop, List, Send { line: str }, Events { after: i64 },
     // From the program that does the work.
     Resume, Receive, Save { events: Vec<std.json.Value>, state: std.json.Value }, Problem { text: str }, Alive,
 }
 
+/// The longest message to the daemon.
+pub const MOST: u64 = 4194304
+const MOST_BACK: u64 = 16777216
+
+/// `id` is new for each order and the same each time that order is tried, so that trying again never does it twice.
 /// `token` is what the daemon gave the program it started for this work, and empty from anyone else.
 @derive(std.Json)
-pub struct Message { pub version: u64, pub plugin: str, pub program: str, pub name: str, pub token: str, pub order: Order }
+pub struct Message { pub version: u64, pub id: str, pub plugin: str, pub program: str, pub name: str, pub token: str, pub order: Order }
 
 @derive(std.Json)
-pub enum Reply { Done, Works(Vec<tack.Work>), Events(Vec<tack.Event>), Line(str), Refused(tack.Refused) }
+pub enum Reply { Done, Works(Vec<tack.Work>), Events { events: Vec<tack.Event>, next: Option<i64> }, Line(str), Refused(tack.Refused) }
 
-/// Reads one line from a connection, waiting `patience` ns for each part of it.
-pub fn line_from(fd: std.os.Fd, patience: u64) -> str needs { std.os.Libc } fails { std.sys.IoError, std.Malformed } {
+fn left(end: u64) -> u64 needs { std.sys.Clock } { let now = std.sys.Clock.now(); if now < end { end - now } else { 0 } }
+
+/// Reads one line of at most `most` bytes, which has to be there within `patience` ns.
+pub fn line_from(fd: std.os.Fd, patience: u64, most: u64) -> str needs { std.os.Libc, std.sys.Clock } fails { std.sys.IoError, std.Malformed, tack.Refused } {
+    let end = std.sys.Clock.now() + patience
     let inbox = std.bytes.Bytes.new()
     let from: u64 = 0
     loop {
-        let end = std.bytes.find_byte(inbox, from, inbox.len(), 10)
-        if end < inbox.len() { return inbox.to_str_range(0, end)? }
+        let stop = std.bytes.find_byte(inbox, from, inbox.len(), 10)
+        if stop < inbox.len() { return inbox.to_str_range(0, stop)? }
         from = inbox.len()
-        if from > 2 * tackplugin.MAX_FRAME || std.sys.read_fd_within(fd.borrow().raw_fd(), "tack", mut inbox, patience, false)? == 0 { fail std.Malformed { at: from } }
+        if from > most { fail tack.refuse("too_big", "the answer is too big") }
+        if std.sys.read_fd_within(fd.borrow().raw_fd(), "tack", mut inbox, left(end), false)? == 0 { fail std.Malformed { at: from } }
     }
+}
+
+/// Sends one line, which the other side has to take within `patience` ns.
+pub fn line_to(fd: std.os.Fd, line: str, patience: u64) needs { std.os.Libc, std.sys.Clock, std.sys.Net } fails { std.sys.IoError, std.os.Errno, std.Malformed } {
+    let end = std.sys.Clock.now() + patience
+    let all = std.bytes.Bytes.new()
+    all.push_str(line)
+    all.push_str("\n")
+    std.sys.Net.set_nonblocking(fd, true)?
+    let sent: u64 = 0
+    while sent < all.len() {
+        let ready = std.os.poll_batch_fd(fd.borrow(), std.os.POLLOUT)
+        if std.os.Libc.poll(mut ready, std.ffi.CNfds.from_u64(1), (left(end) / 1000000).to_i32())? == 0 { fail std.Malformed { at: sent } }
+        sent += std.sys.Net.send_from(fd, all, sent)?
+    }
+    std.sys.Net.set_nonblocking(fd, false)?
 }
 
 pub fn socket_of(home: str) -> str { "$home/daemon.sock" }
 
-fn tell(home: str, message: Message) -> Reply needs { std.os.Libc, std.sys.Net, std.sys.Unix } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+fn tell(home: str, message: str) -> Reply needs { std.os.Libc, std.sys.Clock, std.sys.Net, std.sys.Unix } fails { std.sys.IoError, std.os.Errno, std.Malformed, std.json.Bad, tack.Refused } {
     let fd = std.sys.Unix.connect(socket_of(home))?
     defer std.sys.Net.close_quiet(move fd)
-    std.sys.Net.send(fd, "${std.json.encode(message)}\n")?
-    std.json.decode<Reply>(line_from(fd, 10000000000)?)?
+    line_to(fd, message, 10000000000)?
+    std.json.decode<Reply>(line_from(fd, 10000000000, MOST_BACK)?)?
 }
 
 /// Starts this program again as the daemon, on its own and with nothing of the caller's environment but where the person's folders are.
@@ -54,54 +79,78 @@ fn launch(home: str) needs { std.os.Libc, std.sys.Env, std.sys.Process } fails {
 }
 
 /// Sends an order, and starts the daemon when none answers. Programs that do so at once all start one; its lock lets one stay.
-fn ask(message: Message) -> Reply needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { tack.Refused } {
+fn ask(name: str, token: str, order: Order) -> Reply
+    needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.sys.Unix, tack.Plugin } fails { tack.Refused } {
     let home = tackplugin.home()
-    for i in 0..400 {
-        let got: Option<Reply> = try tell(home, message)
+    if socket_of(home).len() > 103 { fail tack.refuse("no_daemon", "$home is too long a path for a socket; set TACK_HOME to a shorter one") }
+    let id = std.enc.hex_str_in(std.sys.Random.bytes(16) ?? fail tack.refuse("no_daemon", "the system gives no random numbers"), .Lower)
+    let message = std.json.encode(Message { version: VERSION, id, plugin: tack.Plugin.name(), program: tackplugin.own_path()?, name: name.clone(), token: token.clone(), order: order.clone() })
+    if message.len() > MOST { fail tack.refuse("too_big", "at most 4 MB can be saved or sent at once") }
+    let end = std.sys.Clock.now() + 15000000000
+    let tries: u64 = 0
+    while left(end) > 0 {
+        let got: Option<Reply> = try { .Some(tell(home, message)?) } catch { tack.Refused { code, message } => fail tack.Refused { code, message }, _ => .None }
         match got {
             .Some(.Refused(r)) => fail r.clone(),
             .Some(reply) => { return reply.clone() },
             .None => {},
         }
-        if i % 40 == 0 { try { launch(home)? } catch { std.sys.IoError { .. } => fail tack.refuse("no_daemon", "the daemon cannot be started"), _ => ? } }
+        if tries % 40 == 0 { try { launch(home)? } catch { std.sys.IoError { .. } => fail tack.refuse("no_daemon", "the daemon cannot be started"), _ => ? } }
+        tries += 1
         std.sys.Clock.sleep(std.time.millis(10))
     }
-    fail tack.refuse("no_daemon", "the daemon does not answer; see $home/daemon.log")
+    let log = std.text.split((std.sys.Fs.read_text("$home/daemon.log") ?? "").trim(), "\n")
+    fail tack.refuse("no_daemon", "the daemon does not answer; $home/daemon.log ends with: ${log[log.len() - 1]}")
 }
 
-fn from_here(name: str, token: str, order: Order) -> Message needs { std.os.Libc, tack.Plugin } fails { tack.Refused } {
-    Message { version: VERSION, plugin: tack.Plugin.name(), program: tackplugin.own_path()?, name: name.clone(), token: token.clone(), order: order.clone() }
+/// Waits until no other program does this work: one left over from a daemon that was killed may still be at it. The lock
+/// is let go when this program ends.
+pub fn alone(name: str) needs { std.sys.Fs, tack.Job, tack.Plugin, std.sys.Env } fails { tack.Refused } {
+    let key = std.enc.hex_str_in(std.hash.blake3(std.bytes.of_str("${tack.Plugin.name()}/$name")), .Lower)
+    try {
+        let lock = std.sys.Fs.open("${tackplugin.home()}/work-$key.lock", .ReadWriteCreate)?
+        let held = try std.sys.Fs.lock(lock, .Exclusive)
+        let _ = std.os.into_raw(move lock)
+        held?
+    } catch { std.sys.IoError { .. } => fail tack.refuse("fs_failed", "the work cannot be locked") }
+    tack.Job.sleep(0.0)?
 }
 
 /// The daemon all plugins share.
-pub layer Shared: tack.Daemon needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix, tack.Plugin } {
-    fn start(work: tack.Work) fails { tack.Refused } { let _ = ask(from_here(work.name, "", .Start { work: work.clone() })?)? }
-    fn stop(name: str) fails { tack.Refused } { let _ = ask(from_here(name, "", .Stop)?)? }
-    fn send(name: str, line: str) fails { tack.Refused } { let _ = ask(from_here(name, "", .Send { line: line.clone() })?)? }
+pub layer Shared: tack.Daemon needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.sys.Unix, tack.Plugin } {
+    fn start(work: tack.Work) fails { tack.Refused } { let _ = ask(work.name, "", .Start { work: work.clone() })? }
+    fn stop(name: str) fails { tack.Refused } { let _ = ask(name, "", .Stop)? }
+    fn send(name: str, line: str) fails { tack.Refused } { let _ = ask(name, "", .Send { line: line.clone() })? }
     fn list() -> Vec<tack.Work> fails { tack.Refused } {
-        match ask(from_here("", "", .List)?)? { .Works(all) => all.clone(), _ => [] }
+        match ask("", "", .List)? { .Works(all) => all.clone(), _ => [] }
     }
     fn events() -> Vec<tack.Event> fails { tack.Refused } {
-        match ask(from_here("", "", .Events)?)? { .Events(all) => all.clone(), _ => [] }
+        let all: Vec<tack.Event> = []
+        let after: Option<i64> = .Some(0)
+        while after is .Some(id) {
+            after = .None
+            if ask("", "", .Events { after: id })? is .Events { events, next } { all.append_cloned(events); after = next }
+        }
+        all
     }
 }
 
 /// The work a daemon started this program for.
-pub layer Worker(name: str, token: str): tack.Job needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix, tack.Plugin } {
+pub layer Worker(name: str, token: str): tack.Job needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.sys.Unix, tack.Plugin } {
     fn work() -> tack.Work fails { tack.Refused } {
-        match ask(from_here(name, token, .Resume)?)? { .Works(all) => all[0].clone(), _ => fail tack.refuse("stopped", name) }
+        match ask(name, token, .Resume)? { .Works(all) => all[0].clone(), _ => fail tack.refuse("stopped", name) }
     }
     fn receive() -> Option<str> fails { tack.Refused } {
-        if ask(from_here(name, token, .Receive)?)? is .Line(line) { return .Some(line) }
+        if ask(name, token, .Receive)? is .Line(line) { return .Some(line) }
         std.sys.Clock.sleep(std.time.millis(200))
         .None
     }
     fn save(events: Vec<std.json.Value>, state: std.json.Value) fails { tack.Refused } {
-        let _ = ask(from_here(name, token, .Save { events: events.clone(), state: state.clone() })?)?
+        let _ = ask(name, token, .Save { events: events.clone(), state: state.clone() })?
     }
     fn sleep(seconds: f64) fails { tack.Refused } {
         std.sys.Clock.sleep(std.time.millis((seconds * 1000.0).to_i64()))
-        let _ = ask(from_here(name, token, .Alive)?)?
+        let _ = ask(name, token, .Alive)?
     }
-    fn problem(text: str) fails { tack.Refused } { let _ = ask(from_here(name, token, .Problem { text: text.clone() })?)? }
+    fn problem(text: str) fails { tack.Refused } { let _ = ask(name, token, .Problem { text: text.clone() })? }
 }

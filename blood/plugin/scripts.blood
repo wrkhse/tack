@@ -3,7 +3,7 @@ namespace tackplugin
 
 fn trusted(home: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     if !std.sys.Fs.exists("$home/trusted")? { return [] }
-    std.text.split(std.sys.Fs.read_text("$home/trusted")?.trim(), "\n")
+    std.text.split(std.sys.Fs.read_text("$home/trusted")?, "\n")
 }
 
 pub fn trusts(home: str, workspace: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
@@ -38,6 +38,7 @@ fn project(home: str, folder: str) -> Vec<str> needs { std.sys.Fs } fails { std.
 /// `shipped` holds the files inside the program, by path.
 pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): tack.Scripts needs { std.sys.Env, std.sys.Fs } {
     fn nearest(path: str, folder: str) -> tack.Script fails { tack.Refused } {
+        let _ = parts_of(path)?
         try {
             let folders: Vec<str> = []
             for f in project(home, folder) ?? [] { folders.push("$f/.$plugin") }

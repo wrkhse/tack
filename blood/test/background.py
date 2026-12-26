@@ -2,7 +2,7 @@
 
     python3 test/background.py <folder from build.sh>, with blood on PATH
 """
-import collections, json, os, random, re, shutil, signal, sqlite3, sys, tempfile, threading, time
+import collections, fcntl, json, os, random, re, shutil, signal, socket, sqlite3, sys, tempfile, threading, time
 from pathlib import Path
 from subprocess import PIPE, Popen, run
 
@@ -64,6 +64,103 @@ def races(tmp):
             time.sleep(0.05)
             assert len(h.pids("daemon")) == 1, h.pids("daemon")
     print(f"ok 50 times 20 programs at once: always one daemon, slowest {slowest * 1000:.0f} ms")
+
+
+COUNT = 'function source(ctx, state) while true do local line = ctx.receive() state.n = (state.n or 0) + 1 ctx.emit({ id = state.n, summary = line }) end end'
+
+
+def lost(tmp):
+    """A relay between the programs and the daemon that throws away a third of the answers."""
+    with Home(tmp) as h:
+        (h.sources / "count.lua").write_text(COUNT)
+        h("watch", "w", "count")
+        sock = h.dir / "home/daemon.sock"
+        sock.rename(h.dir / "home/real.sock")
+        relay = socket.socket(socket.AF_UNIX)
+        relay.bind(str(sock)); relay.listen(64)
+        dropped = collections.Counter()
+
+        def pump():
+            while True:
+                client, _ = relay.accept()
+                with client, client.makefile("rb") as c, socket.socket(socket.AF_UNIX) as daemon:
+                    asked = c.readline()
+                    daemon.connect(str(h.dir / "home/real.sock")); daemon.sendall(asked)
+                    with daemon.makefile("rb") as d: reply = d.readline()
+                    order = json.loads(asked)["order"]
+                    if random.random() > 1 / 3: client.sendall(reply)
+                    else: dropped[order if isinstance(order, str) else next(iter(order))] += 1
+        threading.Thread(target=pump, daemon=True).start()
+        for i in range(1, 61): h("send", "w", f"line {i}")
+        want = [f"w {i}: line {i}" for i in range(1, 61)]
+        got = h.until(lambda s: len(s.splitlines()) >= 60, "events").splitlines()
+        time.sleep(1)
+        assert got == want and h("events").splitlines() == want, got
+        assert dropped["Send"] and dropped["Receive"] and dropped["Save"], dropped
+    print(f"ok {sum(dropped.values())} answers thrown away: 60 lines counted, each once")
+
+
+def stalls(tmp):
+    with Home(tmp) as h:
+        h("watch", "w")
+        sock = str(h.dir / "home/daemon.sock")
+        def quick(why):
+            began = time.time(); h("watching"); took = time.time() - began
+            assert took < 2.5, (why, took)
+        with socket.socket(socket.AF_UNIX) as slow:
+            slow.connect(sock)
+            def dribble():
+                try:
+                    while True: slow.sendall(b"x"); time.sleep(0.3)
+                except OSError: pass
+            threading.Thread(target=dribble, daemon=True).start()
+            time.sleep(0.1); quick("a request that never ends")
+        big = "y" * 1_000_000
+        for i in range(20): feed(h, "w", f"{i}:{big}")
+        h.until(lambda s: s.count("\n") == 19, "events", seconds=60)
+        with socket.socket(socket.AF_UNIX) as deaf:
+            deaf.connect(sock)
+            deaf.sendall(json.dumps({"version": 1, "id": "x", "plugin": "sourcefed", "program": "", "name": "", "token": "", "order": {"Events": {"after": 0}}}).encode() + b"\n")
+            time.sleep(0.1); quick("an answer nobody reads")
+        print("ok a slow or deaf caller holds the others up for a second at most; 20 MB of events come in pages")
+        got = feed(h, "w", "z" * 5_000_000, ok=False)
+        assert "at most 4 MB" in got, got
+        h.program.rename(h.dir / "moved")
+        h.program = h.dir / "moved"
+        h.kill("work")
+        h.until(lambda s: "sourcefed cannot be started" in s, "watching")
+        print("ok a line too big is refused; a program that is gone is reported")
+
+    with Home(tmp + "/two") as h:
+        h("watch", "w")
+        time.sleep(0.5)
+        with next((h.dir / "home").glob("work-*.lock")).open() as lock:
+            try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB); raise SystemExit("a running watch has no lock")
+            except BlockingIOError: pass
+            h.kill("daemon"); h.kill("work")
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            h("send", "w", "1:one")
+            time.sleep(2)
+            assert (h("events"), len(h.pids("work"))) == ("no events", 1)
+        h.until(lambda s: s == 'w "1": one', "events", seconds=3)
+        print("ok work waits for a program left over from a killed daemon")
+
+    with Home(tmp + "/bad") as h:
+        (h.dir / "home").mkdir(); (h.dir / "home/daemon.db").write_text("not a database" * 100)
+        p = h.start("watching"); wrong = p.communicate(timeout=30)[1]
+        assert p.returncode == 1 and "daemon.log ends with: Error: " in wrong, wrong
+        h.env["TACK_HOME"] = str(h.dir / ("long" * 30))
+        p = h.start("watching"); wrong = p.communicate(timeout=30)[1]
+        assert p.returncode == 1 and "too long a path" in wrong, wrong
+        print("ok a broken database and a path too long say so")
+
+
+def feed(h, name, line, ok=True):
+    """Through MCP, since a command line cannot carry a big line."""
+    asks = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}}, {"jsonrpc": "2.0", "method": "notifications/initialized"}, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "send", "arguments": {"name": name, "line": line}}}]
+    said = run([h.program, "mcp"], env=h.env, cwd=h.dir / "own", input="".join(json.dumps(a) + "\n" for a in asks), capture_output=True, text=True).stdout
+    assert not ok or '"text":"sent"' in said, said[:500]
+    return said
 
 
 def kills(tmp):
@@ -172,10 +269,32 @@ def scripts(tmp):
         h.until(lambda s: "there is no sources/who.lua" in s, "watching")
         h("trust", "--remove", cwd=project)
         print("ok the nearest trusted script counts, takes over while running, and keeps its state")
+        good = COUNT.replace("line })", "'v1 ' .. line })")
+        root.write_text(good)
+        h("trust", cwd=project)
+        h("watch", "r", "who", cwd=project)
+        h("send", "r", "a"); last("v1 a")
+        root.write_text("function source(")
+        h.until(lambda s: "who.lua: " in s.split("r (who)")[1], "watching")
+        h("send", "r", "b"); last("v1 b")
+        root.write_text(good)
+        h.until(lambda s: "r (who)\n" in s + "\n", "watching")
+        h("trust", "--remove", cwd=project)
+        h("send", "r", "c")
+        time.sleep(2.5)
+        assert "v1 c" not in h("events")
+        spaced = h.dir / "project "
+        (spaced / ".git").mkdir(parents=True)
+        h("trust", cwd=spaced)
+        time.sleep(2)
+        assert "v1 c" not in h("events")
+        h("trust", cwd=project)
+        last("v1 c")
+        print("ok a mistake keeps the old version running; a project no longer trusted stops at once, and its lines wait")
         for pid in h.pids("daemon") + h.pids("work"):
             assert "AGENT_SECRET" not in run(["ps", "-Eww", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout
         print("ok nothing of the caller's environment reaches the daemon or a watch")
 
 
-for part in sys.argv[2:] or ["races", "newer", "scripts", "kills"]:
+for part in sys.argv[2:] or ["races", "newer", "scripts", "lost", "stalls", "kills"]:
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp: globals()[part](tmp)

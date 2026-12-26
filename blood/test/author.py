@@ -73,6 +73,18 @@ with tempfile.TemporaryDirectory() as tmp:
     refused(tack("build", "notes", cwd=tmp), "needs a doc comment")
     print("ok refusals say what to do")
 
+    (notes / "notes.blood").write_text('namespace notes\n\n/// Find a script\n@derive(tack.ReadTool)\npub fn find(path: str) -> str needs { tack.Scripts } fails { tack.Refused } { tack.Scripts.nearest(path, "/")?.text }\n')
+    for name in "own.lua", "private.txt":
+        (notes / "data").mkdir(exist_ok=True)
+        (notes / "data" / name).write_text(f"-- text of {name}\n")
+    assert tack("build", "notes", cwd=tmp).returncode == 0
+    (tmp / "config/notes").mkdir(parents=True)
+    (tmp / "config/secret").write_text("secret")
+    env["XDG_CONFIG_HOME"] = str(tmp / "config")
+    assert "own.lua" in said("find", "data/own.lua") and b"text of private" not in program.read_bytes()
+    for path in "../secret", str(tmp / "config/secret"), "data/../../secret", "data/private.txt": assert said("find", path) == "", path
+    print("ok only Lua files go into the program, and a plugin finds scripts in its own folders only")
+
     source = (HERE / "files/files.blood").read_text()
     assert source.count(RUN) == 2
     for name, (start, want) in ATTEMPTS.items():

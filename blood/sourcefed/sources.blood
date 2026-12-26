@@ -1,30 +1,32 @@
 /// Runs the Lua file behind a watch, and what that file can call.
 namespace sourcefed
 
-fn nearest() -> tack.Script needs { tack.Job, tack.Scripts } fails { tack.Refused } {
-    let work = tack.Job.work()?
+fn nearest(work: tack.Work) -> tack.Script needs { tack.Scripts } fails { tack.Refused } {
     tack.Scripts.nearest("sources/${work.kind}.lua", work.folder)?
 }
 
 fn mark(script: tack.Script) -> str { "${script.path}\n${script.text}" }
 
-/// Fails when another working script has taken the place of `running`. It has to read the same twice, so a file caught
-/// halfway through a save does not count.
-fn look(running: str) needs { tack.Job, tack.Scripts } fails { tack.Refused } {
-    let script = nearest() ?? return
-    if mark(script) == running { return }
+/// The script that counts now, or nothing.
+fn current(work: tack.Work) -> str needs { tack.Scripts } { match try nearest(work) { .Ok(script) => mark(script), .Err(_) => "" } }
+
+/// Fails when the script that is `running` no longer counts. Only a mistake in the same file leaves it running, with the
+/// mistake shown; otherwise people see `problem`. The file has to read the same twice, so one caught halfway through a
+/// save does not count.
+fn look(work: tack.Work, running: str, problem: str) needs { tack.Job, tack.Scripts } fails { tack.Refused } {
+    let seen = current(work)
+    if seen == running { tack.Job.problem(problem)?; return }
     tack.Job.sleep(0.3)?
-    if mark(nearest() ?? return) != mark(script) { return }
-    match try lua_scripts.check(script.text) {
-        .Ok(_) => fail tack.refuse("changed", script.path),
-        .Err(e) => tack.Job.problem("${script.path}: ${e.message}")?,
-    }
+    if current(work) != seen { return }
+    let path = std.text.split(seen, "\n")[0]
+    let mistake = try lua_scripts.check(seen[path.len()..])
+    if mistake is .Err(e) && running.starts_with("$path\n") { tack.Job.problem("$path: ${e.message}")? } else { fail tack.refuse("changed", path) }
 }
 
-fn wait(seconds: f64, running: str) needs { tack.Job, tack.Scripts } fails { tack.Refused } {
+fn wait(work: tack.Work, seconds: f64, running: str, problem: str) needs { tack.Job, tack.Scripts } fails { tack.Refused } {
     let left = seconds
     while left > 0.0 {
-        look(running)?
+        look(work, running, problem)?
         tack.Job.sleep(if left < 1.0 { left } else { 1.0 })?
         left -= 1.0
     }
@@ -36,33 +38,27 @@ struct Given { name: str, input: std.json.Value, state: std.json.Value, script: 
 /// Runs one watch until it is stopped, each time from its saved state. A script that fails is tried again after a growing
 /// wait, or as soon as it is edited.
 pub fn work() needs { tack.Job, tack.Scripts } fails { tack.Refused } {
-    provide { lua_scripts.Scripts, ForSources } { keep_running()? }
-}
-
-fn keep_running() needs { tack.Job, tack.Scripts, lua_scripts.Lua } fails { tack.Refused } {
     let pause = 5.0f64
     while true {
-        let script = match try nearest() {
+        let work = tack.Job.work()?
+        let script = match try nearest(work) {
             .Ok(found) => found,
             .Err(r) => { tack.Job.problem(r.message)?; tack.Job.sleep(1.0)?; continue }
         }
-        let work = tack.Job.work()?
-        let given = std.json.Value.parse(std.json.encode(Given { name: work.name.clone(), input: work.input.clone(), state: work.state.clone(), script: mark(script) })) ?? .Null
-        let went = try lua_scripts.Lua.run(script.text, "source", given)
-        let now = tack.Job.work()?
-        if mark(nearest() ?? continue) != mark(script) { pause = 5.0; continue }
-        if now.state != work.state { pause = 5.0 }
-        tack.Job.problem(match went { .Ok(_) => "", .Err(e) => "${script.path}: ${e.message}" })?
-        if (try wait(pause, mark(script))) is .Err(r) {
-            if r.code != "changed" { fail r.clone() }
-            pause = 2.5
+        let running = mark(script)
+        let given = std.json.Value.parse(std.json.encode(Given { name: work.name.clone(), input: work.input.clone(), state: work.state.clone(), script: running.clone() })) ?? .Null
+        let went = provide { lua_scripts.Scripts, ForSources(work) } { try lua_scripts.Lua.run(script.text, "source", given) }
+        if tack.Job.work()?.state != work.state { pause = 5.0 }
+        let problem = match went { .Ok(_) => "", .Err(e) => "${script.path}: ${e.message}" }
+        match try wait(work, pause, running, problem) {
+            .Ok(_) => { if pause < 300.0 { pause *= 2.0 } },
+            .Err(r) => { if r.code != "changed" { fail r.clone() }; pause = 5.0 }
         }
-        if pause < 300.0 { pause *= 2.0 }
     }
 }
 
 /// What every source gets on `ctx`, besides `emit`.
-layer ForSources: tack.Functions needs { tack.Job, tack.Scripts } {
+layer ForSources(work: tack.Work): tack.Functions needs { tack.Job, tack.Scripts } {
     fn names() -> Vec<str> { ["save", "sleep", "receive"] }
     fn call(name: str, args: Vec<std.json.Value>) -> std.json.Value fails { tack.Refused } {
         if args.is_empty() { fail tack.refuse("invalid_args", "$name needs a value") }
@@ -72,10 +68,15 @@ layer ForSources: tack.Functions needs { tack.Job, tack.Scripts } {
                 if (args[0].get("events") ?? .Null) is .List { items } { for i in 0..items.len() { events.push(items[i].clone()) } }
                 tack.Job.save(events, args[0].get("state") ?? .Null)?
             },
-            "sleep" => wait(args[0].as_f64() ?? 60.0, if args.len() > 1 { args[1].as_str() ?? "" } else { "" })?,
+            "sleep" => wait(work, args[0].as_f64() ?? 60.0, if args.len() > 1 { args[1].as_str() ?? "" } else { "" }, "")?,
             _ => loop {
-                look(args[0].as_str() ?? "")?
-                for _ in 0..5 { if tack.Job.receive()? is .Some(line) { return .Str { value: line } } }
+                for _ in 0..5 {
+                    if tack.Job.receive()? is .Some(line) {
+                        look(work, args[0].as_str() ?? "", "")?
+                        return .Str { value: line }
+                    }
+                }
+                look(work, args[0].as_str() ?? "", "")?
             }
         }
         .Null

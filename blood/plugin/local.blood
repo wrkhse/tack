@@ -13,10 +13,16 @@ fn open_under(dir: std.os.BorrowedDirFd, parts: Vec<str>, at: u64, flags: i32) -
     open_under(next.borrow_dir(), parts, at + 1, flags)?
 }
 
-fn open_in(root: std.os.BorrowedDirFd, path: str, flags: i32) -> std.os.Fd needs { std.os.Libc } fails { tack.Refused } {
+/// The parts of a path that leads down and nowhere else.
+fn parts_of(path: str) -> Vec<str> fails { tack.Refused } {
     if path.is_empty() || path.len() > MAX_PATH || path.contains("\0") { fail tack.refuse("invalid_args", "bad path") }
     let parts = std.text.split(path, "/")
     for p in parts { if p.is_empty() || p == "." || p == ".." { fail tack.refuse("fs_denied", path) } }
+    parts
+}
+
+fn open_in(root: std.os.BorrowedDirFd, path: str, flags: i32) -> std.os.Fd needs { std.os.Libc } fails { tack.Refused } {
+    let parts = parts_of(path)?
     try { open_under(root, parts, 0, flags)? } catch {
         std.os.Errno { code } => {
             let denied = code == std.os.ELOOP || code == std.os.EACCES || code == std.os.EPERM || code == std.os.ENOTDIR

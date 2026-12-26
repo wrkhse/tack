@@ -61,7 +61,7 @@ class Client:
     def tool(self, name, **args):
         got = self.ask("tools/call", {"name": name, "arguments": args})["result"]
         text = got["content"][0]["text"]
-        return (got["_meta"]["error"]["code"], text) if got.get("isError") else (None, json.loads(text))
+        return (got["_meta"]["error"]["code"], text) if got.get("isError") else (None, text)
 
     def close(self):
         self.p.stdin.close()
