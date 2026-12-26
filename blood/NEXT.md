@@ -95,21 +95,25 @@ tried. Parts that add their own commands were not tried either.
 
 ## What an author writes
 
+A tool is an ordinary Blood function with a comment and `@derive(tack.ReadTool)` or `@derive(tack.WriteTool)`.
+`tack build` finds them all, so there is no list to keep.
+
 Background work is an ordinary Blood function that runs in the plugin's own program, so it can loop and wait as it
 likes. Lua runs there too. The plugin decides which functions its Lua files get: Sourcefed adds `emit`, Chauffeur adds
 `judge`.
 
 ```lua
-function source(ctx)
+function source(ctx, state)
   while true do
-    local id, text = ctx.receive():match("^(%d+):(.+)$")
-    ctx.emit(id, text)   -- returns once the event is safely saved
+    local id, text = ctx.receive():match("^(%d+):(.+)$")   -- saves the last round before it waits
+    state.last = id
+    ctx.emit({ id = id, summary = text })
   end
 end
 ```
 
-A program may die at any time. The daemon starts it again from the last saved position: variables are lost, saved
-events are not.
+`state` is a table that lasts. Each time the source waits, its new events and its state are saved together, or neither is.
+A program may die at any time: the daemon starts it again from the last save, and only the unfinished round is repeated.
 
 ## What was tested
 
