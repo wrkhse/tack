@@ -68,7 +68,7 @@ cost is compiling each plugin once per daemon start (160 ms in the trial). Blood
 
 **Sandbox.** The kernel sandbox stays as a package for programs a plugin starts. No plugin can start one yet.
 
-**Rules.** A rule is one Lua file in `~/.tack/rules`; helpers go in `~/.tack/rules/lib`. `tack install AGENT rules`
+**Rules.** Since moved to the Chauffeur plugin, and changed a little; see [NEXT.md](NEXT.md). In the proof, a rule was one Lua file in `~/.tack/rules`; helpers go in `~/.tack/rules/lib`. `tack install AGENT rules`
 connects them, and a save counts at the next call.
 
 ```lua

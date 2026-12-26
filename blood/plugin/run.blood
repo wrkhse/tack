@@ -41,17 +41,18 @@ fn find(tools: Vec<tack.Tool>, name: str) -> view tack.Tool fails { tack.Refused
 }
 
 @derive(Copy)
-pub struct Has { pub deliver: bool, pub answer: bool }
+pub struct Has { pub deliver: bool, pub answer: bool, pub hook: bool }
 
 /// The plugin's own part of the program.
 pub service Tools {
     fn names() -> Vec<str>
     /// Runs one tool, or has it describe itself, with nothing in reach but the place and seat given.
     fn run(tool: str, asked: tack.Asked, at: Place, seat: Seat) -> str fails { tack.Refused }
-    /// Whether it has a `deliver` and an `answer` function.
+    /// Which of these functions it has.
     fn has() -> Has
     fn deliver(event: tack.Event) -> tack.Outcome fails { tack.Refused }
     fn answer(question: str, about: std.json.Value) -> std.json.Value fails { tack.Refused }
+    fn hook(seen: tack.Hook) -> tack.Verdict fails { tack.Refused }
 }
 
 fn answer(plugin: str, spec: str, at: Place, tool: tack.Tool, args: str, by: Option<By>) -> Answer needs { Tools, std.os.Libc, std.sys.Process } {
@@ -87,6 +88,7 @@ fn start(name: str) -> u8 needs { Tools, std.os.Libc, std.sys.Env, std.sys.Fs, s
         print(std.json.encode(answer))?
         return 0
     }
+    if what == "hook" && argv.len() == 2 { return hook(argv[1])? }
     if what == "trust" && argv.len() == 1 { return trust(home(), ".", true)? }
     if what == "trust" && argv.len() == 2 && argv[1] == "--remove" { return trust(home(), ".", false)? }
     if argv.len() == 2 && argv[1] == "--help" { what = "help" }

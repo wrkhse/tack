@@ -1,5 +1,5 @@
-"""The gate for stages 2 and 3 in the real Claude Code and OpenCode: `install` of a plugin and of the rules, a
-tool call through each, and `--remove`.
+"""Plugins in the real Claude Code and OpenCode: `install` of one with tools and of Chauffeur with its rules, a tool call
+through each, and `--remove`.
 
     python3 test/agents.py <folder from build.sh> [opencode|claude ...]
 
@@ -14,7 +14,8 @@ from subprocess import DEVNULL, PIPE, STDOUT, Popen, run
 names = sys.argv[2:] or ["claude", "opencode"]
 sys.argv = sys.argv[:2]
 from checks import FILES, Home
-from daemon import BIN, Daemon
+
+CHAUFFEUR = str(Path(FILES).parent / "chauffeur")
 
 MODEL = Path(__file__).resolve().parents[2] / "test/conformance/model.mjs"
 WRITE = {"path": "from-agent.md", "content": "hi"}
@@ -124,33 +125,35 @@ def check(agent, tmp):
 def follow(agent, tmp):
     """The model logs whether a request held these words, which here only a rule says."""
     words = "note-check: look once more"
-    home, work, d, env = settle(tmp, Daemon)
-    rules = d.home / "rules"
-    rules.mkdir()
+    home, work, d, env = settle(tmp, Home)
+    rules = home / "config/chauffeur/tools"
+    rules.mkdir(parents=True)
 
     def shell(command):
         step = {"name": "Bash", "input": {"command": command, "description": "test"}} if agent == "claude" else {"name": "execute", "input": {"code": f"return tools.shell({json.dumps({'command': command})})"}}
         got, seen = play(agent, env, home, work, [step])
         return (work / command.split()[-1]).exists(), any(r.get("nudged") for r in seen), (got, seen)
 
-    try:
-        got = cli(BIN, env, "install", agent, "rules")
-        assert got.returncode == 0, got
-        ran, told, why = shell("touch plain")
-        assert ran and not told, why
-        (rules / "a.lua").write_text(f'function tool_before(call) if call.tool == "shell" and call.input.command == "touch refused" then return "{words}" end end')
-        ran, told, why = shell("touch refused")
-        assert not ran and told, why
-        (rules / "a.lua").write_text(f'function tool_after(call) if call.tool == "shell" and call.input.command == "touch nudged" then return "{words}" end end')
-        ran, told, why = shell("touch nudged")
-        assert ran and told, why
-        d.stop()
-        ran, told, why = shell("touch down")
-        assert ran and not told, why
-        assert cli(BIN, env, "install", agent, "rules", "--remove").returncode == 0
-    finally:
-        if d.p.poll() is None: d.stop()
-    print(f"ok {agent}: a rule refused a command and nudged after another; calls go on without the daemon")
+    program = home / "chauffeur"
+    shutil.copy(CHAUFFEUR, program)
+    got = cli(program, env, "install", agent)
+    assert got.returncode == 0, got
+    ran, told, why = shell("touch plain")
+    assert ran and not told, why
+    (rules / "a.lua").write_text(f'function tool_before(ctx, call) if call.tool == "shell" and call.input.command == "touch refused" then return "{words}" end end')
+    ran, told, why = shell("touch refused")
+    assert not ran and told, why
+    (rules / "a.lua").write_text(f'function tool_after(ctx, call) if call.tool == "shell" and call.input.command == "touch nudged" then return "{words}" end end')
+    ran, told, why = shell("touch nudged")
+    assert ran and told, why
+    assert cli(program, env, "install", agent, "--remove").returncode == 0
+    ran, told, why = shell("touch removed")
+    assert ran and not told, why
+    assert cli(program, env, "install", agent).returncode == 0
+    program.unlink()
+    ran, told, why = shell("touch gone")
+    assert ran and not told, why
+    print(f"ok {agent}: a rule refused a command and nudged after another; calls go on when Chauffeur is gone")
 
 
 for agent in names:

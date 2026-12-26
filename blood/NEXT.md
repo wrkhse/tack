@@ -1,7 +1,7 @@
 # What to build next
 
 **Status:** steps 1 to 3 are built, tested on macOS and independently reviewed, 26 Dec 2026. What the reviews found is fixed or
-listed under known limits. Steps 4 and 5 are plans. Nothing here has run on Linux.
+listed under known limits. The first part of step 4, rules in Chauffeur, is built and tested but not reviewed. The rest is a plan. Nothing here has run on Linux.
 
 ## The idea
 
@@ -94,7 +94,7 @@ A program may die at any time: the daemon starts it again from the last save, an
 Scripts are found by name, nearest first: the folder the work was started in and its parents up to the repository's root
 when that is trusted, then home, then the plugin's own. Saving a script swaps it in at the source's next sleep, or during
 one, and a version that does not compile is never swapped in. [SOURCEFED.md](SOURCEFED.md) shows
-this working for sources. Rules from all levels are to run together, which is only partly built.
+this working for sources. Rules from all levels run together.
 
 ## What was tested before building
 
@@ -253,6 +253,45 @@ are fixed, each with a test. The fixes themselves were not reviewed again.
 
 **It took 393 lines, against an estimate of 220,** and 568 old ones went. Tack is now 2,863 lines.
 
+## Step 4, first part: rules in Chauffeur
+
+**A person can now** install Chauffeur in Claude Code or OpenCode, and it keeps the agent to their rules. It brings nine of today's
+rules with it. No daemon is needed: the agent starts `chauffeur` around each tool call. The old program is gone, and `tack` is
+only for authors.
+
+```bash
+chauffeur install claude      # or opencode
+chauffeur rules               # which rules count in this folder
+```
+
+A rule is a Lua file in `~/.config/chauffeur/tools`, or in `.chauffeur/tools` of a project you trust. Helpers go in `lib` beside it.
+
+```lua
+cooldown = 120   -- seconds before one session hears the same words again
+
+function tool_before(ctx, call)   -- the text refuses the call
+  if call.input.command == "git push --force" then return "Ask before a force push." end
+end
+
+function tool_after(ctx, call)    -- the text is told to the agent
+end
+```
+
+- **To change or switch off a rule that comes with Chauffeur,** put a file with the same name in your own folder. An empty one switches it off.
+- **A project only adds rules.** It cannot replace yours, ours, or the helpers they use.
+- **A plugin does this with one function,** `hook`. Tack translates each agent's own format.
+
+| Check                                | Result                                                                                |
+| ------------------------------------ | ------------------------------------------------------------------------------------- |
+| 108 of today's Chauffeur's own cases | Same verdicts                                                                         |
+| 26,297 recorded tool calls           | Same verdicts; 6 ms each in the middle, 48 ms at worst                                |
+| The real Claude Code and OpenCode    | A command is refused, another is commented on, and calls go on when Chauffeur is gone |
+| A broken save                        | The last working version stays in use                                                 |
+| Endless, greedy and failing rules    | Refuse the call before it, or are reported after it, within 0.1 s                     |
+| 16 calls at the same moment          | The agent hears the words once                                                        |
+
+**It added about 130 lines,** and the last 298 of the old program went. Tack is now 2,697 lines.
+
 ## After that
 
 | Step                    | A person can                                                                    | Gate                                                                |
@@ -267,13 +306,13 @@ took 79% more, so the last column is the likelier one.
 
 | Step                    | What is added                                                                      |     Added | Removed | If 60% too low |
 | ----------------------- | ---------------------------------------------------------------------------------- | --------: | ------: | -------------: |
-| Now                     |                                                                                    |     2,863 |         |          2,863 |
-| 4. Every agent          | Eight hooks and their answers 150, Claude Code 80, OpenCode 100, Codex 130, Pi 130 |       590 |     298 |            940 |
+| Now                     |                                                                                    |     2,697 |         |          2,697 |
+| 4. Every agent          | Eight hooks and their answers 150, Claude Code 80, OpenCode 100, Codex 130, Pi 130 |       590 |       0 |            940 |
 | 5. Safe to replace Rust | Traces 170, upgrade and rollback 110, removing old events 20                       |       300 |       0 |            480 |
-| **Total after step 5**  |                                                                                    | **3,455** |         |      **3,985** |
+| **Total after step 5**  |                                                                                    | **3,587** |         |      **4,117** |
 
 - **Both ends are now under the budget of 4,400 lines.**
-- **Step 4 is the largest and least certain.** Nothing has been tried in Codex or Pi yet.
+- **Step 4 is the largest and least certain.** Its estimate still includes the two hooks that are now built. Nothing has been tried in Codex or Pi yet.
 - **Not included:** sending traces to an outside service, any secret store besides token files, and the parts of today's
   Sourcefed and Chauffeur that no step names.
 
@@ -303,6 +342,7 @@ None of these affects step 1's design:
 - What a rule hands to `ctx.judge` goes to the model as it is. Today's Chauffeur removes secrets first; this one does not yet.
 - Events for a session that was deleted stay `waiting` for a week, since the session may belong to another copy of OpenCode.
 - `sourcefed watching` shows what is wrong with a watch, but not when it polls next or whether it has polled yet.
+- A new rule with a mistake in it refuses every tool call until a person fixes it, since it never had a working version.
 - What a Lua file prints is not shown anywhere.
 - Someone who can reach the webhook port can still slow it by opening connections again and again. Polling goes on meanwhile.
 - A watch's name belongs to the session that made it. Another session has to use another name, or `unwatch` it first.

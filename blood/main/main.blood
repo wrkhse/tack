@@ -4,32 +4,19 @@ namespace tackmain
 const USAGE: str = """
 usage: tack new FOLDER                          start a plugin, named after its folder
        tack build [FOLDER]                      make its program, in FOLDER/build
-       tack install AGENT rules [--remove]      have an agent follow the rules in ~/.tack/rules
-       tack serve                               run the rules
-       tack trust [FOLDER] [--remove]           let a project's own .tack/rules count there
 """
 
-fn go(argv: Vec<str>) -> u8 needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks }
+fn go(argv: Vec<str>) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, tack.Refused } {
-    let home = std.sys.Env.var("TACK_HOME") ?? "${std.sys.Env.var("HOME") ?? "."}/.tack"
     let what = if argv.is_empty() { "" } else { argv[0] }
     if what == "new" && argv.len() == 2 { return new_plugin(argv[1])? }
     if what == "build" && argv.len() <= 2 { return build(if argv.len() == 2 { argv[1] } else { "." })? }
-    if what == "serve" && argv.len() == 1 { return tackhost.serve(home)? }
-    if what == "install" && argv.len() == 3 && argv[2] == "rules" { return tackhost.install(home, argv[1])? }
-    if what == "install" && argv.len() == 4 && argv[2] == "rules" && argv[3] == "--remove" { tackplugin.disconnect(argv[1], "tack-rules")?; return 0 }
-    if what == "trust" && argv.len() <= 3 {
-        let no = argv[argv.len() - 1] == "--remove"
-        let named = argv.len() - if no { 1 } else { 0 }
-        if named <= 2 { return tackplugin.trust(home, if named == 2 { argv[1] } else { "." }, !no)? }
-    }
-    if what == "hook" && argv.len() == 3 { return tackhost.hook(argv[2], argv[1])? }
     std.sys.Stdio.eprintln(USAGE)
     2
 }
 
-pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.sys.Unix } {
-    try { provide { std.os.Libc, std.tasks.PoolTasks } { go(std.os.args())? } } catch {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    try { provide { std.os.Libc } { go(std.os.args())? } } catch {
         tack.Refused { message, .. } => { std.sys.Stdio.eprintln("Error: $message"); 1 }
         std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("Error: input or output failed $path"); 1 }
         std.Malformed { .. } => { std.sys.Stdio.eprintln("Error: input is not UTF-8"); 1 }

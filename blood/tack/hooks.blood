@@ -1,0 +1,13 @@
+/// What an agent is about to do or has done, for a plugin with a `hook` function.
+namespace tack
+
+@derive(std.Json, Copy)
+pub enum When { Before, After }
+
+/// One tool call of an agent. `tool` is in small letters, and `shell` in every agent.
+@derive(std.Json)
+pub struct Hook { pub when: When, pub tool: str, pub folder: str, pub session: str, pub input: std.json.Value }
+
+/// `refuse` stops the call, which only works before it. `tell` goes to the agent, and `problem` to the person.
+@derive(std.Json)
+pub struct Verdict { pub refuse: str = "", pub tell: str = "", pub problem: str = "" }

@@ -1,6 +1,0 @@
-Package {
-    name: "tackhost"
-    version: "0.2.0"
-    deps: [Dep { name: "tack" }, Dep { name: "tackplugin", allow_ffi: true, caps: [.Clock, .Fs] }, Dep { name: "lua_scripts" }, Dep { name: "lua", source: .Blood }]
-    ffi: Ffi {}
-}

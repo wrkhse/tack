@@ -40,7 +40,7 @@ local function from_code(code)
   end
 end
 
-function tool_after(call)
+function tool_after(ctx, call)
   local message = from_shell(call)
   if call.tool == "execute" then message = from_code(call.input.code or call.text) end
   if not message or message:find("[$`]") then return end

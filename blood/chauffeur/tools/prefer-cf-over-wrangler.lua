@@ -20,7 +20,7 @@ local function subcommand(argv)
   end
 end
 
-function tool_after(call)
+function tool_after(ctx, call)
   local used = {}
   for _, command in ipairs(shell.of(call)) do used[#used + 1] = subcommand(command.argv) end
   if call.tool == "execute" then

@@ -5,7 +5,7 @@ namespace tackmain
 const BLOOD: str = "0.0.22"
 
 /// What every plugin's command line already uses.
-const COMMANDS: [str; 13] = ["answer", "call", "daemon", "deliver", "describe", "help", "install", "letters", "mcp", "reach", "sent", "trust", "work"]
+const COMMANDS: [str; 14] = ["answer", "call", "daemon", "deliver", "describe", "help", "hook", "install", "letters", "mcp", "reach", "sent", "trust", "work"]
 
 /// Packages that end up in a plugin's program beside its own.
 const PACKAGES: [str; 12] = ["bsqlite", "daemon", "http", "jsonrpc", "keeper", "lua", "lua_scripts", "regex", "schedule", "std", "time", "tls"]
@@ -69,9 +69,11 @@ fn shipped(folder: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std
     let rows = ""
     for inner in std.sys.Fs.list(folder)? {
         if !(inner.kind is .Dir) || inner.name == "build" || inner.name.starts_with(".") { continue }
-        for entry in std.sys.Fs.list("$folder/${inner.name}")? {
-            if !(entry.kind is .File) || !entry.name.ends_with(".lua") { continue }
-            let path = "${inner.name}/${entry.name}"
+        let names: Vec<str> = []
+        for entry in std.sys.Fs.list("$folder/${inner.name}")? { if entry.kind is .File && entry.name.ends_with(".lua") { names.push(entry.name.clone()) } }
+        names.sort()
+        for name in names {
+            let path = "${inner.name}/$name"
             let text = std.json.encode(std.sys.Fs.read_text("$folder/$path")?).replace("$$", "$$$$")
             rows.push("    shipped.insert(${std.json.encode(path)}, $text)\n")
         }
@@ -91,6 +93,7 @@ fn program(name: str, tools: Vec<Tool>, defined: Vec<Defined>, daemon: bool, shi
     let given = "${if daemon { "tack.Daemon, " } else { "" }}tack.Clock, tack.Model, tack.Outside, tack.Plugin, tack.Scripts, tack.Shared"
     let deliver = daemon && defined.any({ d => d.name == "$name.deliver" })
     let answer = defined.any({ d => d.name == "$name.answer" })
+    let hook = defined.any({ d => d.name == "$name.hook" })
     let webhook = daemon && defined.any({ d => d.name == "$name.webhook" })
     let nothing = "fail tack.refuse(\"no_tool\", \"$name has no such function\")"
     let layers = if daemon { ", daemon.Shared, daemon.Worker(if argv.len() > 2 { argv[1].clone() } else { \"\" }, if argv.is_empty() { \"\" } else { argv[argv.len() - 1].clone() })" } else { "" }
@@ -154,6 +157,8 @@ fn deliver(event: tack.Event) -> tack.Outcome needs { $given } fails { tack.Refu
 
 fn answer(question: str, about: std.json.Value) -> std.json.Value needs { $given } fails { tack.Refused } { ${if answer { "$name.answer(question, about)?" } else { nothing }} }
 
+fn hook(seen: tack.Hook) -> tack.Verdict needs { $given } fails { tack.Refused } { ${if hook { "$name.hook(seen)?" } else { nothing }} }
+
 layer Me(session: str): tack.Plugin needs { std.sys.Env, std.sys.Fs } {
     fn name() -> str { "$name" }
     fn folder() -> str { tackplugin.folder() ?? "." }
@@ -165,9 +170,10 @@ layer Plugin: tackplugin.Tools needs { std.os.Libc, std.sys.Env, std.sys.Fs, std
     fn run(tool: str, asked: tack.Asked, at: tackplugin.Place, seat: tackplugin.Seat) -> str fails { tack.Refused } {
         provide { tackplugin.At(at, seat), Me(seat.session()) } { dispatch(tool, asked)? }
     }
-    fn has() -> tackplugin.Has { tackplugin.Has { deliver: $deliver, answer: $answer } }
+    fn has() -> tackplugin.Has { tackplugin.Has { deliver: $deliver, answer: $answer, hook: $hook } }
     fn deliver(event: tack.Event) -> tack.Outcome fails { tack.Refused } { deliver(event)? }
     fn answer(question: str, about: std.json.Value) -> std.json.Value fails { tack.Refused } { answer(question, about)? }
+    fn hook(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } { hook(seen)? }
 }
 
 pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.Unix } {

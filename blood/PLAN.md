@@ -61,7 +61,7 @@
 | A saved script counts at the next use | Done for rules and sources                                           | Done      |
 | A broken save keeps the last version  | Done for rules. A broken source fails its polls until it is fixed    | Partly    |
 | The strictest verdict wins            | Before a call, any refusal wins. No drop, rewrite or annotate        | Partly    |
-| A plugin's own shipped files          | Not built. Chauffeur needs it to ship its rules                      | Not built |
+| A plugin's own shipped files          | Lua files in a plugin's folders go into its program                  | Done      |
 | Config merged key by key              | Not built                                                            | Not built |
 | Project scripts replace by path       | **Changed:** they only add, so a project cannot switch off your rule | Done      |
 | A changed project file asks again     | **Changed:** trust covers later changes                              | Decided   |

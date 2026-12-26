@@ -38,7 +38,7 @@ local function printed(command)
   return files
 end
 
-function tool_after(call)
+function tool_after(ctx, call)
   local commands = shell.of(call)
   for at, command in ipairs(commands) do
     local next = commands[at + 1]

@@ -68,8 +68,8 @@ pub service Job {
     fn problem(text: str) fails { Refused }
 }
 
-/// `problem` says why a file could not be read.
-pub struct Script { pub path: str, pub text: str, pub problem: str = "" }
+/// `problem` says why a file could not be read. `level` counts from the nearest folder, which is 0, to the plugin's own files.
+pub struct Script { pub path: str, pub text: str, pub problem: str = "", pub level: u64 = 0 }
 
 /// The files a plugin finds by name.
 pub service Scripts {

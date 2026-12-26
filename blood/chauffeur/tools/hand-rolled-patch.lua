@@ -53,7 +53,7 @@ local function written(command)
   return files
 end
 
-function tool_after(call)
+function tool_after(ctx, call)
   for _, command in ipairs(shell.of(call)) do
     for _, file in ipairs(written(command)) do
       if project.owns(call, file) and not output(project.relative(call, file)) then

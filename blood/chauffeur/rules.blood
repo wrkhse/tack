@@ -1,0 +1,105 @@
+/// Finds the rules that count, and runs them.
+namespace chauffeur
+
+fn file(path: str) -> str { std.path.file_name(path) ?? path }
+
+/// The rules in a folder's reach, nearest first. One of your own takes the place of one of ours with the same name; a
+/// project's only adds.
+fn counting(inner: str, folder: str) -> Vec<tack.Script> needs { tack.Scripts } fails { tack.Refused } {
+    let all = tack.Scripts.all(inner, folder)?
+    let kept: Vec<tack.Script> = []
+    for rule in all {
+        let ours = rule.path.starts_with("chauffeur's own ")
+        if !ours || !all.any({ other => other.level + 1 == rule.level && file(other.path) == file(rule.path) }) { kept.push(rule.clone()) }
+    }
+    kept
+}
+
+/// The same, each as it last was without a mistake, so that a rule goes on working while it is edited.
+fn working(inner: str, folder: str) -> Vec<tack.Script> needs { tack.Scripts, tack.Shared } fails { tack.Refused } {
+    let rules = counting(inner, folder)?
+    let note = std.enc.hex_str_in(std.hash.blake3(std.bytes.of_str("$inner $folder")), .Lower)
+    let was = tack.Shared.get(note)
+    let known = std.json.decode<Map<str, str>>(was.encode()) ?? Map.new()
+    let now: Map<str, str> = Map.new()
+    for i in 0..rules.len() {
+        if !rules[i].problem.is_empty() { continue }
+        match try lua_scripts.check(rules[i].text) {
+            .Ok(_) => {},
+            .Err(r) => match known.get_cloned(rules[i].path) { .Some(text) => { rules[i].text = text }, .None => { rules[i].problem = r.message; continue } },
+        }
+        if !rules[i].path.starts_with("chauffeur's own ") { now.insert(rules[i].path.clone(), rules[i].text.clone()) }
+    }
+    let next = std.json.Value.parse(std.json.encode(now)) ?? .Null
+    if next != was && !(now.is_empty() && was is .Null) { tack.Shared.set(note, next)? }
+    rules
+}
+
+fn failed(path: str, why: str) -> tack.Refused { tack.Refused { code: "rule_failed", message: "$path: ${why.strip_prefix("script_failed ") ?? why}" } }
+
+/// Runs one function of a rule, after the helpers of its own level and those below, so that a project's helpers cannot
+/// change what your rules do. The furthest level comes first, and each in name order.
+fn ask(rule: tack.Script, libs: Vec<tack.Script>, function: str, given: std.json.Value) -> std.json.Value needs { tack.Model } fails { tack.Refused } {
+    let texts: Vec<str> = []
+    let top = if libs.is_empty() { 0 } else { libs[libs.len() - 1].level + 1 }
+    for back in 1..top + 1 {
+        if top - back < rule.level { break }
+        for lib in libs {
+            if lib.level != top - back { continue }
+            if !lib.problem.is_empty() { fail failed(lib.path, lib.problem) }
+            texts.push(lib.text.clone())
+        }
+    }
+    if !rule.problem.is_empty() { fail failed(rule.path, rule.problem) }
+    texts.push(rule.text.clone())
+    try { provide { lua_scripts.Scripts, ForRules } { lua_scripts.Lua.ask(texts, function, given)? } }
+        catch { tack.Refused { message, .. } => fail failed(rule.path, message) }
+}
+
+/// The functions a rule for tool calls may have. `said` is what it returned.
+const BEFORE: str = "(function(ctx, call) return { said = tool_before and tool_before(ctx, call) } end)"
+const AFTER: str = "(function(ctx, call) return { said = tool_after and tool_after(ctx, call), cooldown = cooldown } end)"
+
+/// Before a call, the first rule that says something refuses it, and so does one that fails. After it, all of them are told.
+pub fn hook(seen: tack.Hook) -> tack.Verdict needs { tack.Clock, tack.Model, tack.Scripts, tack.Shared } fails { tack.Refused } {
+    let before = seen.when is .Before
+    let call = "{\"tool\":${std.json.encode(seen.tool)},\"workspace\":${std.json.encode(seen.folder)},\"text\":${std.json.encode(seen.input.encode())},\"input\":${seen.input.encode()}}"
+    let given = std.json.Value.parse(call) ?? .Null
+    let libs = working("lib", seen.folder)?
+    let told: Vec<str> = []
+    let wrong: Vec<str> = []
+    for rule in working("tools", seen.folder)? {
+        let (said, problem) = match try ask(rule, libs, if before { BEFORE } else { AFTER }, given) { .Ok(v) => (v.clone(), ""), .Err(r) => (std.json.Value.Null, r.message.clone()) }
+        let text = match said.get("said") ?? .Null {
+            .Str { value } => value.clone(),
+            .Null => "",
+            .Bool { value: false } => "",
+            _ => { problem = "${rule.path}: it returned something other than text"; "" }
+        }
+        if !problem.is_empty() {
+            if before { return tack.Verdict { refuse: "a rule failed: $problem" } }
+            wrong.push(problem)
+        } else if !text.is_empty() {
+            if before { return tack.Verdict { refuse: text } }
+            if due(seen.session, text, (said.get("cooldown") ?? .Null).as_i64() ?? 0)? { told.push(text) }
+        }
+    }
+    tack.Verdict { tell: std.text.join(told, "\n\n"), problem: std.text.join(wrong, "; ") }
+}
+
+/// Whether to say it: not when the same session heard the same words within the rule's cooldown.
+fn due(session: str, text: str, cooldown: i64) -> bool needs { tack.Clock, tack.Shared } fails { tack.Refused } {
+    if session.is_empty() || cooldown <= 0 { return true }
+    let now = (std.time.parse_rfc3339(tack.Clock.now()) ?? fail tack.refuse("no_clock", "the time cannot be read")).ns / 1000000000
+    let key = "$session $text"
+    tack.Shared.turn("told", { => try told(key, now, cooldown) })?.as_bool() == .Some(true)
+}
+
+fn told(key: str, now: i64, cooldown: i64) -> std.json.Value needs { tack.Shared } fails { tack.Refused } {
+    let left: Map<str, i64> = Map.new()
+    for (words, until) in (std.json.decode<Map<str, i64>>(tack.Shared.get("told").encode()) ?? Map.new()).entries() { if until > now { left.insert(words.clone(), until) } }
+    if left.contains(key) { return .Bool { value: false } }
+    left.insert(key.clone(), now + cooldown)
+    tack.Shared.set("told", std.json.Value.parse(std.json.encode(left)) ?? .Null)?
+    .Bool { value: true }
+}

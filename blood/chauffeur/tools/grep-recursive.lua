@@ -44,7 +44,7 @@ local function searches(command)
   return not command.piped
 end
 
-function tool_after(call)
+function tool_after(ctx, call)
   for _, command in ipairs(shell.of(call)) do
     if searches(command) then
       return "Search file contents with the grep tool. When a shell script must search files, use rg, not grep -r: it is faster and respects .gitignore."

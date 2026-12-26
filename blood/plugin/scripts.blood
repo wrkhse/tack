@@ -48,7 +48,9 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): tack.Scripts 
     fn all(inner: str, folder: str) -> Vec<tack.Script> fails { tack.Refused } {
         let found: Vec<tack.Script> = []
         try {
-            for f in levels(plugin, home, folder) {
+            let folders = levels(plugin, home, folder)
+            for level in 0..folders.len() {
+                let f = folders[level]
                 if !std.sys.Fs.exists("$f/$inner")? { continue }
                 let names: Vec<str> = []
                 for entry in std.sys.Fs.list("$f/$inner")? { if entry.name.ends_with(".lua") && !entry.name.starts_with(".") { names.push(entry.name.clone()) } }
@@ -56,11 +58,11 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): tack.Scripts 
                 for n in names {
                     let text: Option<str> = try std.sys.Fs.read_text("$f/$inner/$n")
                     let problem = if text is .None { "it cannot be read" } else { "" }
-                    found.push(tack.Script { path: "$f/$inner/$n", text: text ?? "", problem })
+                    found.push(tack.Script { path: "$f/$inner/$n", text: text ?? "", problem, level })
                 }
             }
         } catch { _ => fail tack.refuse("fs_failed", "the folder $inner cannot be read") }
-        for (path, text) in shipped.entries() { if path.starts_with("$inner/") { found.push(tack.Script { path: "$plugin's own $path", text: text.clone() }) } }
+        for (path, text) in shipped.entries() { if path.starts_with("$inner/") { found.push(tack.Script { path: "$plugin's own $path", text: text.clone(), level: levels(plugin, home, folder).len() }) } }
         found
     }
     fn nearest(path: str, folder: str) -> tack.Script fails { tack.Refused } {

@@ -58,7 +58,7 @@ local function opened(call, site)
   return false
 end
 
-function tool_after(call)
+function tool_after(ctx, call)
   local said = {}
   for _, site in ipairs(SITES) do
     if opened(call, site) then said[#said + 1] = site.say end
