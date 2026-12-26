@@ -7,8 +7,9 @@
 Build Tack again in Blood as an SDK. Authors write a plugin in Blood, the build turns it into Wasm, and Tack's own host runs it. Files a person
 edits (rules, sources and their config) stay outside the program and take effect on the next use after a save.
 
-Do it on a `blood` branch. Rust stays the shipping version until the branch passes the gates below. Blood is
-pre-alpha, so the aim is to be ready to switch, not to switch now.
+**Steven decided on 26 Dec 2026 to move Tack to Blood.** The work stays on the `blood` branch, and Rust stays the shipping
+version until the branch can replace it. Blood is pre-alpha, so the stop conditions below still hold. [PLAN.md](PLAN.md)
+compares S4 to S6 with the proof and proposes what to build next.
 
 ## Decided
 
