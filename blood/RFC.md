@@ -9,7 +9,7 @@ edits (rules, sources and their config) stay outside the program and take effect
 
 **Steven decided on 26 Dec 2026 to move Tack to Blood.** The work stays on the `blood` branch, and Rust stays the shipping
 version until the branch can replace it. Blood is pre-alpha, so the stop conditions below still hold. [PLAN.md](PLAN.md)
-compares S4 to S6 with the proof and proposes what to build next.
+compares S4 to S6 with the proof, and [NEXT.md](NEXT.md) proposes what to build next.
 
 ## Decided
 

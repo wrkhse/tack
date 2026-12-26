@@ -37,8 +37,8 @@
 | 7. `ntfy-notify`                   | Needs the `Idle` and `Ask` hooks, and HTTP for plugins                                             | Not built |
 | 8. `opencode-agents`               | Needs session actions: start, send and stop                                                        | Not built |
 
-**Decided:** a plugin may keep running in the background, so Tack has to supervise, limit and restart it. How is open:
-today every call gets a fresh instance with a fixed amount of work.
+**Decided:** a plugin may keep running in the background, so Tack has to supervise, limit and restart it.
+[NEXT.md](NEXT.md) says how.
 
 ## S5: store and secrets
 
@@ -78,25 +78,16 @@ source works, including `emit`. Tack would then offer any plugin the four things
 3. a store that saves several documents at once,
 4. waking the plugin on a timer.
 
-Sourcefed and Chauffeur would both be built on these. Not tried yet: a plugin adding its own Lua functions, which is
-what `emit` and a judge both need.
+Sourcefed and Chauffeur would both be built on these. A later test showed that the first belongs inside the plugin:
+Lua runs in its Wasm, and the plugin adds functions such as `emit` itself. See [NEXT.md](NEXT.md).
 
-## Proposed order
+## Order
 
-| Step                    | What it brings                                                                        | Gate                                                                     |
-| ----------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| 1. Match Rust today     | The other hooks, Codex and Pi, spans and logs                                         | Rust's own hook tests pass against Blood in all four harnesses           |
-| 2. What plugins can use | HTTP, store, timers and Lua for plugins; hooks between plugins                        | Two test plugins: one drops the other's event, and state survives a kill |
-| 3. Sourcefed's shape    | Sources move out of Tack into a plugin, with `emit`                                   | The 38 recorded polls and 400 kills pass again                           |
-| 4. Chauffeur's shape    | The judge, shipped rules and merged config                                            | A rule with a judge step gives Chauffeur's verdict                       |
-| 5. Safe to release      | The daemon in the kernel sandbox, a security review, access changes flagged on update | Nothing serious left open from the review                                |
-
-The proof is 2,331 lines. The RFC's budget is 4,400, and it leaves out S7 to S11 and the workspaces proposal. Step 1
-alone is an estimated 1,100 more (about 600 for harnesses and 500 for traces), so the budget needs a fresh look after step 1.
+[NEXT.md](NEXT.md) replaces the order first proposed here.
 
 ## Decided by Steven, 26 Dec 2026
 
 1. **The Rust plan is not the template.** The next steps are to be rethought from what Tack is for, without carrying
-   over Rust's way of doing things. The proposed order above is input to that, not the plan.
+   over Rust's way of doing things. [NEXT.md](NEXT.md) is the result.
 2. **A plugin may keep running in the background.** This replaces the proposal under S4 that the daemon only wakes it.
 3. **Sourcefed owns sources,** as a plugin on Tack.
