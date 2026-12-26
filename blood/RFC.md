@@ -49,7 +49,7 @@ symlink. A remote one carries the same calls over a command's streams, such as `
 authentication. Every reach is written to the audit log before the plugin sees the result, and a call fails if it
 cannot be.
 
-**Starting the daemon.** `tack start` registers the daemon with launchd or systemd, and `tack install` does so when
+**Starting the daemon.** This was the proof's way, since deleted. `tack start` registers the daemon with launchd or systemd, and `tack install` does so when
 nothing answers. The system owns the socket and keeps the daemon running from login, so monitors are polled without a
 call. The daemon is never an agent's child and never sees an agent's environment. `tack start` again picks up new plugins; `tack stop` undoes it. After a crash
 launchd may hold the next call for ten seconds. Without launchd or systemd, run `tack serve`.
@@ -91,7 +91,7 @@ end
 - An error names the file but not the line; Blood's interpreter does not give one.
 - Rules on outside events, which may also drop one, come with the sources in stage 4.
 
-**Sources.** A source is one function:
+**Sources.** Since moved to the Sourcefed plugin, with start at login deleted; see [NEXT.md](NEXT.md). In the proof, a source was one function:
 
 ```lua
 function poll(input, cursor, now)

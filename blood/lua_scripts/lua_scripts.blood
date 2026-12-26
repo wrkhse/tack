@@ -45,7 +45,10 @@ layer Bridge: lua.Host needs { tack.Functions } {
     }
 }
 
-fn word(args: [lua.Value], at: u64) -> str { if at < args.len() { args[at].to_str() ?? "" } else { "" } }
+fn word(args: [lua.Value], at: u64) -> str {
+    if at >= args.len() { return "" }
+    match args[at] { .Num(n) => "${n.to_i64()}", v => v.to_str() ?? "" }
+}
 
 /// What every script can call beside the plugin's functions. `json` reads JSON, and `matches` tries a regular expression.
 const OWN: [str; 2] = ["json", "matches"]

@@ -1,7 +1,7 @@
 # What to build next
 
-**Status:** steps 1 and 2 are built, tested on macOS and independently reviewed, 26 Dec 2026. What the reviews found is fixed or
-listed under known limits. Steps 3 to 5 are plans. Nothing here has run on Linux.
+**Status:** steps 1 to 3 are built, tested on macOS and independently reviewed, 26 Dec 2026. What the reviews found is fixed or
+listed under known limits. Steps 4 and 5 are plans. Nothing here has run on Linux.
 
 ## The idea
 
@@ -32,10 +32,10 @@ flowchart LR
 
 Users only see the plugin's own commands. Tack supplies the first row; the plugin defines the rest. `trust` counts for every plugin at once.
 
-| Program      | Commands                                                                     |
-| ------------ | ---------------------------------------------------------------------------- |
-| Every plugin | its tools, plus `install AGENT`, `install AGENT --remove`, `mcp` and `trust` |
-| `sourcefed`  | `watch`, `watching`, `unwatch`, `send`, `events`                             |
+| Program      | Commands                                                                              |
+| ------------ | ------------------------------------------------------------------------------------- |
+| Every plugin | its tools, plus `install AGENT`, `install AGENT --remove`, `mcp` and `trust`          |
+| `sourcefed`  | `watch`, `watching`, `unwatch`, `send`, `events`, `sources`, `try-source`, `webhooks` |
 
 ## The `tack` command is for authors
 
@@ -53,14 +53,14 @@ the right compiler.
 
 ## Parts: only what a plugin uses
 
-The daemon, saving and Lua are separate Blood packages. `tack build` looks at which of Tack's services the author's code
+The daemon, saving, Lua and the web server are separate Blood packages. `tack build` looks at which of Tack's services the author's code
 names and puts in only those parts. There is no list to write; the `Parts` list in an earlier version of this page is gone.
 
-| Plugin      | Uses               | Size   |
-| ----------- | ------------------ | ------ |
-| `files`     | Tools only         | 0.9 MB |
-| `todos`     | Tools only         | 0.9 MB |
-| `sourcefed` | Tools, daemon, Lua | 6.4 MB |
+| Plugin      | Uses        | Size   |
+| ----------- | ----------- | ------ |
+| `files`     | Tools only  | 0.9 MB |
+| `todos`     | Tools only  | 0.9 MB |
+| `sourcefed` | All of them | 7.8 MB |
 
 **A plugin's code gets nothing but Tack's services.** The generated program calls it from two functions that hold those
 services and no others, so code that reaches for the disk or the network does not compile. An earlier form of this had a
@@ -217,26 +217,60 @@ The models in these tests were stand-ins; Google's real one was not called.
 
 **It took 431 lines, against an estimate of 480.** 66 of them came from the review. Tack is now 3,038 lines.
 
+## Step 3: real sources
+
+**A person can now** watch GitHub, Jira, Slack, a Yab feed or a schedule. Tack's old source code is deleted.
+
+```bash
+sourcefed sources             # what can be watched, and which fields each takes
+sourcefed watch --name pr --source github --input '{"repo":"wrkhse/tack","prNumber":7}'
+sourcefed webhooks            # optional: GitHub and Slack wake a watch, so it need not wait for its next poll
+```
+
+- **You decide what Sourcefed may reach,** in `~/.tack/access/sourcefed.json`. [SOURCEFED.md](SOURCEFED.md) shows the file. A source never
+  sees a token.
+- **A webhook brings no event itself.** It only wakes the watches it is about, and they ask the site as usual. So a forged,
+  repeated or lost delivery can neither invent an event nor lose one.
+- **A rate limit holds every watch of that source,** also one that a webhook wakes. Watches of one source poll in turn.
+- **A webhook wakes a watch 15 seconds after its last poll at the soonest,** so that nobody can use up a site's limit by
+  commenting a lot.
+
+| Check                                          | Result                                                                |
+| ---------------------------------------------- | --------------------------------------------------------------------- |
+| 38 polls recorded from today's Sourcefed       | Same requests, events, positions and errors                           |
+| 8 webhooks recorded from it                    | Accepted or refused as today; each wakes only the watches it is about |
+| 406 kills while polling                        | 116 polls, each told once, in order                                   |
+| 20 hostile sources                             | Each fails with its reason and reaches nothing                        |
+| Unsigned, changed, broken or 1.1 MB deliveries | Refused, and the listener goes on                                     |
+| 290 connections that say nothing               | Hold the listener up for seconds, not for good                        |
+| Wrong or misspelled input                      | Refused with the fields the source takes                              |
+
+The sites in these tests were stand-ins. No real account was used, and nobody has pointed a real webhook at it.
+
+The review found nothing that forges a delivery, leaks a token to another site or loses an event. It found that webhooks and
+many watches at once could use up a site's limit, that silent connections could block the listener, and smaller things. Those
+are fixed, each with a test. The fixes themselves were not reviewed again.
+
+**It took 393 lines, against an estimate of 220,** and 568 old ones went. Tack is now 2,863 lines.
+
 ## After that
 
-| Step                    | A person can                                                                    | Gate                                                                                    |
-| ----------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| 3. Real sources         | Watch GitHub, Jira, Slack and feeds through Sourcefed                           | The 38 recorded polls, 8 webhooks and 400 kills pass; Tack's own source code is deleted |
-| 4. Every agent          | Use one plugin in Claude Code, OpenCode, Codex and Pi, with all of Rust's hooks | Rust's hook tests pass in all four                                                      |
-| 5. Safe to replace Rust | Upgrade, trace an event, and go back if needed                                  | Security review with nothing serious open, and a practised rollback                     |
+| Step                    | A person can                                                                    | Gate                                                                |
+| ----------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| 4. Every agent          | Use one plugin in Claude Code, OpenCode, Codex and Pi, with all of Rust's hooks | Rust's hook tests pass in all four                                  |
+| 5. Safe to replace Rust | Upgrade, trace an event, and go back if needed                                  | Security review with nothing serious open, and a practised rollback |
 
 ## How big it gets
 
-Each estimate comes from similar code that already exists. Step 1 took 60% more than estimated and step 2 took 10% less, so
-the last column still assumes the worse of the two.
+Each estimate comes from similar code that already exists. Step 1 took 60% more than estimated, step 2 took 10% less and step 3
+took 79% more, so the last column is the likelier one.
 
-| Step                    | What is added                                                                       |     Added | Removed | If 60% too low |
-| ----------------------- | ----------------------------------------------------------------------------------- | --------: | ------: | -------------: |
-| Now                     |                                                                                     |     3,038 |         |          3,038 |
-| 3. Real sources         | Webhooks 100, shared rate limits 40, checked fields and status 60, allowed hosts 20 |       220 |     161 |            350 |
-| 4. Every agent          | Eight hooks and their answers 150, Claude Code 80, OpenCode 100, Codex 130, Pi 130  |       590 |     370 |            940 |
-| 5. Safe to replace Rust | Traces 170, upgrade and rollback 110, removing old events 20                        |       300 |       0 |            480 |
-| **Total after step 5**  |                                                                                     | **3,617** |         |      **4,277** |
+| Step                    | What is added                                                                      |     Added | Removed | If 60% too low |
+| ----------------------- | ---------------------------------------------------------------------------------- | --------: | ------: | -------------: |
+| Now                     |                                                                                    |     2,863 |         |          2,863 |
+| 4. Every agent          | Eight hooks and their answers 150, Claude Code 80, OpenCode 100, Codex 130, Pi 130 |       590 |     298 |            940 |
+| 5. Safe to replace Rust | Traces 170, upgrade and rollback 110, removing old events 20                       |       300 |       0 |            480 |
+| **Total after step 5**  |                                                                                    | **3,455** |         |      **3,985** |
 
 - **Both ends are now under the budget of 4,400 lines.**
 - **Step 4 is the largest and least certain.** Nothing has been tried in Codex or Pi yet.
@@ -268,6 +302,9 @@ None of these affects step 1's design:
 - Events reach OpenCode only. A watch made in Claude Code or a terminal keeps its events in the list, and says so.
 - What a rule hands to `ctx.judge` goes to the model as it is. Today's Chauffeur removes secrets first; this one does not yet.
 - Events for a session that was deleted stay `waiting` for a week, since the session may belong to another copy of OpenCode.
+- `sourcefed watching` shows what is wrong with a watch, but not when it polls next or whether it has polled yet.
+- What a Lua file prints is not shown anywhere.
+- Someone who can reach the webhook port can still slow it by opening connections again and again. Polling goes on meanwhile.
 - A watch's name belongs to the session that made it. Another session has to use another name, or `unwatch` it first.
 - A large backlog moves at about 33 events a second, mostly the cost of saving each step safely.
 - After a failed save, `bsqlite` must be closed and reopened, and the save may have happened. Ids make trying again safe.

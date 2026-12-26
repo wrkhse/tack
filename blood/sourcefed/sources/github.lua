@@ -205,13 +205,13 @@ end
 
 function poll(input, cursor, now) return deferring(check, input, cursor, now) end
 
--- A delivery about a pull request wakes the watches on it; any other, such as a finished check, all watches on its repository.
+-- A delivery about a pull request or an issue wakes the watches on it; any other, such as a finished check, all on its repository.
 function webhook(ctx, request)
   if not ctx.signed("github-webhook", request.body, (request.headers["x-hub-signature-256"] or ""):match("^sha256=(%x+)$")) then
     return { refused = "invalid signature" }
   end
   local said = json(request.body) or {}
   if not said.repository then return end
-  local pr = said.pull_request or said.issue and said.issue.pull_request and said.issue
+  local pr = said.pull_request or said.issue
   return { wake = { repo = said.repository.full_name, prNumber = pr and pr.number } }
 end

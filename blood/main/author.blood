@@ -132,7 +132,7 @@ layer Served: tack.Web needs { std.sys.Clock, std.sys.Net, std.sys.Poll, tack.Jo
     fn serve(port: u16, headers: Vec<str>) fails { tack.Refused } {
         try {
             provide { Hooks(headers) } {
-                http.serve_with(port, http.ServeOptions { max_conns: 32, tick_ms: .Some(1000) }, { _ => if (try tack.Job.sleep(0.0)) is .Ok(_) { .Continue } else { .Stop } })?
+                http.serve_with(port, http.ServeOptions { config: http.Config { idle_ms: 5000 }, max_conns: 256, tick_ms: .Some(1000) }, { _ => if (try tack.Job.sleep(0.0)) is .Ok(_) { .Continue } else { .Stop } })?
             }
         } catch { _ => fail tack.refuse("no_port", "nothing can listen at port $$port") }
     }

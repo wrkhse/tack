@@ -42,7 +42,7 @@ pub service Daemon {
     fn start(work: Work) fails { Refused }
     fn stop(name: str) fails { Refused }
     fn list() -> Vec<Work> fails { Refused }
-    /// Hands the work a line to receive.
+    /// Hands the work a line to receive. An empty one only wakes it, so one that is still waiting is enough.
     fn send(name: str, line: str) fails { Refused }
     fn events() -> Vec<Event> fails { Refused }
     /// Asks every installed plugin that has an `answer` function.

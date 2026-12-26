@@ -4,7 +4,7 @@ namespace sourcefed
 /// The kind and name of the work that listens.
 const WEBHOOKS: str = "webhooks"
 /// The headers that a source gets of a delivery.
-const SIGNED_BY: [str; 5] = ["authorization", "x-github-event", "x-hub-signature-256", "x-slack-request-timestamp", "x-slack-signature"]
+const SIGNED_BY: [str; 3] = ["x-hub-signature-256", "x-slack-request-timestamp", "x-slack-signature"]
 
 /// Listen for webhooks, so that watches need not wait for their next poll. Point a tunnel at the port; unwatch webhooks ends it
 @derive(tack.WriteTool)
@@ -27,7 +27,7 @@ pub fn webhook(request: tack.Request) -> tack.Response needs { tack.Clock, tack.
         if (said.get("refused") ?? .Null).as_str() is .Some(why) { return tack.Response { status: 401, text: why } }
         if said.get_view("reply") is .Some(reply) { return tack.Response { status: 200, text: reply.encode() } }
         let count: u64 = 0
-        for w in tack.Daemon.list()? { if concerns(said.get("wake") ?? .Null, w.input) { tack.Daemon.send(w.name, WEBHOOKS)?; count += 1 } }
+        for w in tack.Daemon.list()? { if concerns(said.get("wake") ?? .Null, w.input) { tack.Daemon.send(w.name, "")?; count += 1 } }
         tack.Response { status: if count > 0 { 200 } else { 202 }, text: "$count woken" }
     } catch { tack.Refused { code, .. } => tack.Response { status: if code == "no_script" || code == "invalid_args" { 404 } else { 500 }, text: code } }
 }

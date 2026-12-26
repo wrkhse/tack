@@ -30,6 +30,8 @@ pub service Web {
 pub service Shared {
     fn get(name: str) -> std.json.Value
     fn set(name: str, value: std.json.Value) fails { Refused }
+    /// Runs `f` when no other program of the plugin is in a turn of that name.
+    fn turn(name: str, f: () -> Result<std.json.Value, Refused>) -> std.json.Value fails { Refused }
 }
 
 pub service Clock {

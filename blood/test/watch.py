@@ -2,7 +2,7 @@
 
     python3 test/watch.py <folder from build.sh> [part ...]
 """
-import hashlib, hmac, http.client, http.server, json, os, random, re, shutil, signal, sqlite3, sys, tempfile, threading, time
+import hashlib, hmac, http.client, http.server, json, os, random, re, shutil, signal, socket, sqlite3, sys, tempfile, threading, time
 from pathlib import Path
 from subprocess import run
 
@@ -21,6 +21,8 @@ HOSTILE = {
     "file_url": ("http('file:///etc/passwd', {})", "only https"),
     "header_file": ("http('https://allowed.example/', { headers = { ['@/etc/passwd'] = '' } })", "bad header"),
     "header_line": ("http('https://allowed.example/', { headers = { a = 'b\\nhost: evil.example' } })", "bad header"),
+    "header_host": ("http('https://allowed.example/', { headers = { Host = 'evil.example' } })", "bad header"),
+    "header_host_space": ("http('https://allowed.example/', { headers = { ['host '] = 'evil.example' } })", "bad header"),
     "program": ("mcp('/bin/sh', 'x', {})", "is not a program"),
     "files": ("io.open('/etc/passwd')", ""),
     "command": ("os.execute('true')", ""),
@@ -32,7 +34,7 @@ HOSTILE = {
 class Site(http.server.ThreadingHTTPServer):
     """Answers /PATH with what `answers` holds for it, and counts the requests."""
     def __init__(self):
-        self.answers, self.asked = {}, []
+        self.answers, self.asked, self.slow, self.busy, self.most = {}, [], 0, 0, 0
         super().__init__(("127.0.0.1", 0), Page)
         self.at = f"127.0.0.1:{self.server_port}"
         threading.Thread(target=self.serve_forever, daemon=True).start()
@@ -42,6 +44,10 @@ class Page(http.server.BaseHTTPRequestHandler):
     def log_message(self, *_): pass
     def do_GET(self):
         self.server.asked.append((self.path, self.headers.get("authorization")))
+        self.server.busy += 1
+        self.server.most = max(self.server.most, self.server.busy)
+        time.sleep(self.server.slow)
+        self.server.busy -= 1
         status, headers, body = self.server.answers.get(self.path, (200, {}, "{}"))
         self.send_response(status)
         for k, v in headers.items(): self.send_header(k, v)
@@ -131,28 +137,60 @@ def polls(h):
     h.until(lambda s: 'c "same": 1' in s, "events")
     began = time.time()
     h("send", "--name", "c", "--line", "x")
-    h.until(lambda s: 'c "same": 2' in s, "events", seconds=5)
+    h.until(lambda s: 'c "same": 2' in s, "events", seconds=25)
     took = time.time() - began
-    time.sleep(2)
+    assert took > 12, took
+    for _ in range(20): h("send", "--name", "c", "--line", "x")
+    time.sleep(12)
     assert 'c "same": 3' not in h("events")
-    print(f"ok a line wakes a source at once ({took:.1f} s) and once; an event with the same id counts at each poll")
+    h.until(lambda s: 'c "same": 3' in s, "events", seconds=12)
+    time.sleep(3)
+    assert 'c "same": 4' not in h("events")
+    print(f"ok a line wakes a source {took:.0f} s after its last poll, and 20 lines wake it once; an event with the same id counts at each poll")
 
-    h.source("count", "if cursor == 2 then error('down', 0) end local n = (cursor or 0) + 10 return { cursor = n, events = { { id = 'same', summary = n } } }")
+    h.source("count", "if cursor == 3 then error('down', 0) end local n = (cursor or 0) + 10 return { cursor = n, events = { { id = 'same', summary = n } } }")
     h.until(lambda s: "c (count): " in s and "down" in s, "watching")
     h.source("count", "local n = (cursor or 0) + 100 return { cursor = n, events = { { id = 'same', summary = n } }, done = n > 101 }")
-    h.until(lambda s: 'c "same": 102' in s, "events")
+    h.until(lambda s: 'c "same": 103' in s, "events")
     h.until(lambda s: "c (count)" not in s, "watching")
     h("watch", "--name", "c", "--source", "count")
-    h.until(lambda s: 'c "same": 202' in s, "events")
+    h.until(lambda s: 'c "same": 203' in s, "events")
     h("watch", "--name", "c", "--source", "count", "--input", '{"every":20}')
     h.until(lambda s: 'c "same": 100' in s, "events")
     print("ok a failure keeps the cursor, a finished watch ends, and only the same input goes on from the same place")
 
 
+    h.site.slow, h.site.most = 0.3, 0
+    h.source("crowd", "http(settings.site .. '/crowd', {}) return { cursor = 1, events = { { id = 'here' } } }")
+    for i in range(10): h("watch", "--name", f"w{i}", "--source", "crowd")
+    h.until(lambda s: all(f'w{i} "here"' in s for i in range(10)), "events", seconds=30)
+    assert h.site.most == 1, h.site.most
+    print("ok 10 watches of one source poll one at a time")
+
+    (h.sources / "held.lua").write_text("function poll(input) return { wait = input.ask } end")
+    h("watch", "--name", "long", "--source", "held", "--input", '{"ask":300}')
+    h.until(lambda s: "long (held): rate limited" in s, "watching")
+    held = json.loads((h.dir / "home/shared/sourcefed-held-held.json").read_text())
+    got = h("try-source", "--source", "held", "--input", '{"ask":1}')
+    assert json.loads((h.dir / "home/shared/sourcefed-held-held.json").read_text()) == held and "rate limited" in got
+    (h.sources / "big.lua").write_text("function source(ctx, state) state.big = ('x'):rep(3900000) return { wait = 60 } end")
+    for i in range(5): h("watch", "--name", f"big{i}", "--source", "big")
+    time.sleep(5)
+    assert h("watching").count("(big)") == 5
+    (h.sources / "eager.lua").write_text("function source(ctx, state) state.n = (state.n or 0) + 1 ctx.emit({ id = state.n, summary = matches(404, 'nothing') }) return { wait = 0 } end")
+    h("watch", "--name", "eager", "--source", "eager")
+    time.sleep(5)
+    seen = [l for l in h("events").splitlines() if l.startswith("eager ")]
+    assert 2 <= len(seen) <= 6 and all(l.endswith("false") for l in seen), seen
+    print("ok a longer rate limit stays; large states and a source that never waits leave the others alone")
+
+
 def fields(h):
-    for given, want in ('{"repo":"a/b"}', "it needs prNumber (number)"), ('{"repo":"a/b","prNumber":"7"}', "it needs prNumber (number)"), ('{"repo":"a/b","prNumbr":7}', "it has no field prNumbr"), ('[]', "must be a JSON object"), ("{", "not JSON"):
+    for given, want in ('{"repo":"a/b"}', "it needs prNumber (number)"), ('{"repo":"a/b","prNumber":"7"}', "it needs prNumber (number)"), ('{"repo":"a/b","prNumbr":7}', "it has no field prNumbr"), ('{"repo":"a/b","prNumber":7,"every":5}', "15 or more"), ('[]', "must be a JSON object"), ("{", "not JSON"):
         got = h.raw("watch", "--name", "x", "--source", "github", "--input", given)
         assert got.returncode == 1 and want in got.stderr, (given, got.stderr)
+    got = h.raw("watch", "--name", "webhooks", "--source", "lines")
+    assert got.returncode == 1 and "name of the listener" in got.stderr, got
     assert h("watching") == "nothing is watched"
     assert "prNumber (number), repo (text)" in h("sources")
     (h.sources / "github.lua").write_text("-- Mine.\nfields = { x = 'text' }")
@@ -202,7 +240,7 @@ def webhooks(h):
             assert status == case["status"] and case.get("said", "") in said, (case["name"], status, said)
             for name in case.get("wakes", []):
                 polls[name] += 1
-                h.until(lambda s: f'{name} "p": {polls[name]}' in s, "events", seconds=5)
+                h.until(lambda s: f'{name} "p": {polls[name]}' in s, "events", seconds=25)
     time.sleep(2)
     got = h("events").splitlines()
     assert {n: sum(l.startswith(n + " ") for l in got) for n in inputs} == polls, got
@@ -217,6 +255,28 @@ def webhooks(h):
                                               ("/lines", "{}", {}, "POST", 404), ("/github", b"\xff\xfe", {}, "POST", 400), ("/github", "x" * 1_100_000, {}, "POST", 413), ("/github", None, {}, "GET", 405)):
         got = post(path, body, headers, method)
         assert got[0] == want, (path, method, got)
+    comment = json.dumps({"action": "created", "issue": {"number": 9}, "repository": {"full_name": "example-org/example-repo"}})
+    signed = {"x-hub-signature-256": "sha256=" + hmac.new(secrets["github"]["secret"].encode(), comment.encode(), hashlib.sha256).hexdigest()}
+    assert post("/github", comment, signed) == (202, "0 woken")
+    (h.sources / "github.lua").write_text((h.sources / "github.lua").read_text() + "\nfunction poll() error('down', 0) end")
+    h.until(lambda s: "seven (github): " in s and "down" in s, "watching", seconds=25)
+    for _ in range(30): assert post("/github", review["body"], review["headers"])[0] == 200
+    left = sqlite3.connect(h.dir / "home/daemon.db").execute("select count(*) from lines where key = 'sourcefed/seven'").fetchone()[0]
+    assert left <= 1, left
+    idle = [socket.create_connection(("127.0.0.1", port)) for _ in range(60)]
+    assert post("/github", "{}", {})[0] == 401
+    slow = [socket.create_connection(("127.0.0.1", port)) for _ in range(230)]
+    for s in slow: s.sendall(b"POST /github HTTP/1.1\r\n")
+    began = time.time()
+    while True:
+        try:
+            assert post("/github", "{}", {})[0] == 401
+            break
+        except OSError:
+            assert time.time() - began < 9, "still blocked"
+            time.sleep(0.2)
+    for s in idle + slow: s.close()
+    print("ok deliveries wait as one for a watch that fails; 290 silent connections hold the listener up for seconds only")
     (h.dir / "home/tokens/github-webhook").unlink()
     empty = {"x-hub-signature-256": "sha256=" + hmac.new(b"", review["body"].encode(), hashlib.sha256).hexdigest()}
     assert post("/github", review["body"], empty)[0] == 401, "no secret, no entry"

@@ -29,7 +29,7 @@
 | 1. Tasks that restart with backoff | Only sources run by themselves, and they do back off. A plugin cannot                              | Partly    |
 | 1. Deadline, cancel, test clock    | Calls have a work limit. No cancel signal or test clock                                            | Partly    |
 | 2. Shared daemon                   | Done, with one call at a time in a workspace. No limit per caller                                  | Mostly    |
-| 3. `--service`                     | `tack start` and `tack stop`, on launchd and systemd                                               | Done      |
+| 3. `--service`                     | Deleted. The first program that needs the daemon starts it                                         | Dropped   |
 | 3. A span per task                 | No spans at all; only the audit log                                                                | Not built |
 | 4. Egress proxy, `cx.http`         | Sources reach listed hosts through `curl`. Plugins have no HTTP                                    | Partly    |
 | 5. Asking for a grant              | **Drop.** Goes against the decision that nothing is approved                                       | Dropped   |

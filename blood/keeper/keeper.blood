@@ -104,14 +104,20 @@ fn obey(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Messa
             end(mut runs, key)
             return .Done
         }
-        .List => { return .Works(works(mut db, first, last)?) }
+        .List => {
+            // Without the states, which together can be more than one answer holds.
+            let all = works(mut db, first, last)?
+            for i in 0..all.len() { all[i].state = .Null }
+            return .Works(all)
+        }
         .Send { line } => {
             if works(mut db, key, key)?.is_empty() { fail tack.refuse("no_work", "${m.name} is not running") }
             let now = std.sys.Clock.wall().ns / 1000000
             db.transaction_immediate { mut d => {
                 let _ = d.exec_params("DELETE FROM sent WHERE at < ?", [.Int(now - 3600000)])?
                 if d.exec_params("INSERT OR IGNORE INTO sent(id, at) VALUES(?, ?)", [text(m.id), .Int(now)])? > 0 {
-                    let _ = d.exec_params("INSERT INTO lines(key, line) VALUES(?, ?)", [text(key), text(line)])?
+                    let given = if run_of(runs, key) is .Some(i) { runs[i].given } else { 0 }
+                    let _ = d.exec_params("INSERT INTO lines(key, line) SELECT ?1, ?2 WHERE ?2 != '' OR NOT EXISTS (SELECT 1 FROM lines WHERE key = ?1 AND line = '' AND id > ?3)", [text(key), text(line), .Int(given)])?
                 }
             } }?
             return .Done

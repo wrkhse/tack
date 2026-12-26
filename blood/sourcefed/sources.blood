@@ -32,16 +32,23 @@ fn look(work: tack.Work, running: str, problem: str) needs { tack.Job, tack.Scri
     fail tack.refuse("changed", seen.path)
 }
 
+/// How soon after a poll a line can bring the next, so that nobody can use up a site's limit by sending many.
+const REST: f64 = 15.0
+
 /// With `wakes`, the state as saved, a line ends the wait.
 fn wait(work: tack.Work, seconds: f64, running: str, problem: str, wakes: Option<std.json.Value>) needs { tack.Job, tack.Scripts } fails { tack.Refused } {
     let left = seconds
     while left > 0.0 {
         look(work, running, problem)?
-        if wakes is .Some(state) && tack.Job.receive()? is .Some(_) {
-            // Lines that come together count as one.
-            while tack.Job.receive()? is .Some(_) {}
-            tack.Job.save([], state)?
-            return
+        if wakes is .Some(state) && seconds - left >= REST {
+            if tack.Job.receive()? is .Some(_) {
+                // Lines that come together count as one.
+                while tack.Job.receive()? is .Some(_) {}
+                tack.Job.save([], state)?
+                return
+            }
+            // Looking for a line took this long.
+            left -= 0.2
         }
         tack.Job.sleep(if left < 1.0 { left } else { 1.0 })?
         left -= 1.0
@@ -61,6 +68,10 @@ fn events_in(got: std.json.Value) -> Vec<std.json.Value> {
     events
 }
 
+fn run(work: tack.Work, source: Code) -> std.json.Value needs { tack.Clock, tack.Job, tack.Outside, tack.Scripts, tack.Shared } fails { tack.Refused } {
+    provide { lua_scripts.Scripts, ForSources(work) } { lua_scripts.Lua.run(source.texts, "source", given(work, source.mark))? }
+}
+
 /// Runs one watch until it is stopped, each time from its saved state. A source that returns `{ wait = seconds, why = text }`
 /// is run again after that time, or when the watch is sent a line, and one that returns `{ done = true }` never again. One
 /// that fails or returns nothing is run again after a growing wait. An edit counts at once.
@@ -69,6 +80,7 @@ pub fn work() needs { tack.Clock, tack.Daemon, tack.Job, tack.Outside, tack.Scri
     while true {
         let work = tack.Job.work()?
         if work.kind == WEBHOOKS {
+            tack.Job.problem("")?
             let went = try tack.Web.serve((work.input.as_i64() ?? 0).to_u16(), SIGNED_BY.to_vec())
             if went is .Err(r) { tack.Job.problem(r.message)? }
             tack.Job.sleep(5.0)?
@@ -79,7 +91,8 @@ pub fn work() needs { tack.Clock, tack.Daemon, tack.Job, tack.Outside, tack.Scri
             .Err(r) => { tack.Job.problem(r.message)?; tack.Job.sleep(1.0)?; continue }
         }
         let went = try {
-            let got = provide { lua_scripts.Scripts, ForSources(work) } { lua_scripts.Lua.run(source.texts, "source", given(work, source.mark))? }
+            // Watches of one source poll in turn, or many would ask a site at the same moment.
+            let got = if ask(source, "(function() return poll ~= nil end)", .Null)?.as_bool() == .Some(true) { tack.Shared.turn(work.kind, { => try run(work, source) })? } else { run(work, source)? }
             tack.Job.save(events_in(got), got.get("state") ?? .Null)?
             got
         }
@@ -90,7 +103,7 @@ pub fn work() needs { tack.Clock, tack.Daemon, tack.Job, tack.Outside, tack.Scri
         }
         let next = got.get("got") ?? .Null
         if (next.get("done") ?? .Null).as_bool() == .Some(true) { tack.Daemon.stop(work.name)?; return }
-        let asked = (next.get("wait") ?? .Null).as_f64()
+        let asked = (next.get("wait") ?? .Null).as_f64().map({ move s => if s < 1.0 { 1.0 } else { s } })
         let wakes: Option<std.json.Value> = if asked is .Some(_) { .Some(got.get("state") ?? .Null) } else { .None }
         match try wait(work, asked ?? pause, source.mark, problem, wakes) {
             .Ok(_) => { if asked is .Some(_) { pause = 5.0 } else if pause < 300.0 { pause *= 2.0 } },
@@ -141,7 +154,7 @@ layer ForSources(work: tack.Work): tack.Functions needs { tack.Clock, tack.Job, 
             "sleep" => wait(work, first.as_f64() ?? 60.0, (args.get_cloned(1) ?? .Null).as_str() ?? "", "", .None)?,
             "receive" => loop {
                 for _ in 0..5 {
-                    if tack.Job.receive()? is .Some(line) {
+                    if tack.Job.receive()? is .Some(line) && !line.is_empty() {
                         look(work, first.as_str() ?? "", "")?
                         return .Str { value: line }
                     }

@@ -3,8 +3,8 @@
 **Status:** a design sketch of the whole plugin, 26 Dec 2026. The code below ran only with stand-ins for Tack: a daemon that
 prints, two canned GitHub comments, and a filter that drops bots.
 
-**A small version is built** in `sourcefed/`, on the real daemon: `watch`, `watching`, `unwatch`, `send` and `events`, with
-Lua sources found, swapped and restarted as described here, and `deliver` sends events to OpenCode sessions. It has no HTTP yet.
+**It is built** in `sourcefed/`, on the real daemon, with sources for GitHub, Jira, Slack, Yab and schedules. Lua sources are
+found, swapped and restarted as described here, and `deliver` sends events to OpenCode sessions.
 Where the two differ, the built one counts:
 
 - There is no `Parts` list. `tack build` adds the daemon and Lua, and `work` provides its own layers.
@@ -12,6 +12,42 @@ Where the two differ, the built one counts:
 - There is no `tack.Session`. `tack.Plugin.session()` names the session, and `deliver` returns the message instead of sending it.
 - `tack.Daemon.ask` returns what every plugin said, not one verdict, and starts their programs without the daemon.
 - Old errors are cleared at the next save. `watch` says which file runs.
+
+## Setting it up
+
+Sourcefed reaches nothing until you say so in `~/.tack/access/sourcefed.json`. `token` names a file in `~/.tack/tokens`:
+
+```json
+{
+  "sites": {
+    "api.github.com": { "token": "github" },
+    "slack.com": { "token": "slack-bot" },
+    "user@slack.com": { "token": "slack-user" },
+    "you.atlassian.net": { "token": "jira", "user": "jira-email" }
+  },
+  "programs": { "yab": ["/Applications/yab.app/Contents/MacOS/yab", "mcp"] },
+  "settings": { "jira": "https://you.atlassian.net" }
+}
+```
+
+`user@slack.com` is optional: your own token, for what the bot may not see. A site that needs a name and a password takes the
+name from the file named by `user`.
+
+An edit counts at the next poll. For webhooks, run `sourcefed webhooks`, point a tunnel at `http://127.0.0.1:8788`, and put the
+secrets in `~/.tack/tokens/github-webhook` and `slack-webhook`. The paths are `/github` and `/slack`.
+
+## A source that only polls
+
+Most sources need no loop. They have a `poll` function, and say which fields they take:
+
+```lua
+fields = { repo = "text", since = "text?" }
+
+function poll(input, cursor, now)
+  local reply = http("https://api.example.com/items?repo=" .. encode(input.repo), {})
+  return { cursor = reply.json.latest, events = {} }   -- or { wait = seconds }, or done = true to end the watch
+end
+```
 
 ## Who does what
 
@@ -273,14 +309,8 @@ shipped one ran.
 
 ## Still to design
 
-- **Helper files.** Only the source's own file is watched so far, not files it shares with others.
 - **Untrusted project files.** They are skipped silently. `sourcefed watching` should say so, and show which file runs.
 - **Ids still matter.** GitHub includes the last comment again when asked for changes since its time. The daemon
   recognises it by its id, so a source must give the same thing the same id each time.
-- **Misspelled arguments.** A tool refuses a missing or wrong argument, but does not yet refuse one it does not know.
-- **What a source accepts.** `input` is plain JSON text here. Today each source has its own checked fields, and agents see
-  them. Each Lua file should declare its fields.
-- **Which hosts a source may reach.** Parts cannot take settings yet.
-- **Many monitors at once.** Proposed: one background program, one thread per monitor, with a shared rate limit per
-  source. Not tried.
-- **Webhooks**, `monitor_status`, and the OpenCode sidebar and `/sourcefed` view are not covered.
+- **Many monitors at once.** Each watch is a program of its own. How many a computer can carry was not tried.
+- **`monitor_status`**, and the OpenCode sidebar and `/sourcefed` view are not covered.

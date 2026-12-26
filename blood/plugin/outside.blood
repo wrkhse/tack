@@ -68,7 +68,8 @@ fn request(home: str, access: Access, url: str, options: std.json.Value) -> std.
     if (options.get("headers") ?? .Null) is .Object { keys, values } {
         for i in 0..keys.len() {
             let line = "${keys[i]}: ${values[i].as_str() ?? values[i].encode()}"
-            if line.starts_with("@") || line.contains("\n") || line.contains("\r") { fail no("bad header") }
+            // A host of its own could take the token to another customer of the same server.
+            if !plain(std.text.lower(keys[i])) || std.text.lower(keys[i]) == "host" || line.contains("\n") || line.contains("\r") { fail no("bad header") }
             cmd.args.append_cloned(["-H", line].to_vec())
         }
     }
@@ -173,5 +174,15 @@ pub layer Notes(plugin: str, home: str): tack.Shared needs { std.sys.Fs } {
             std.sys.Fs.make_dir_all("$home/shared")?
             std.sys.Fs.write_atomic("$home/shared/$plugin-$name.json", std.bytes.of_str(value.encode()))?
         } catch { std.sys.IoError { path, .. } => fail tack.refuse("fs_failed", "$path cannot be written") }
+    }
+    fn turn(name: str, f: () -> Result<std.json.Value, tack.Refused>) -> std.json.Value fails { tack.Refused } {
+        let _ = parts_of(name)?
+        let lock = try {
+            std.sys.Fs.make_dir_all("$home/shared")?
+            std.sys.Fs.open("$home/shared/$plugin-$name.lock", .ReadWriteCreate)?
+        } catch { std.sys.IoError { path, .. } => fail tack.refuse("fs_failed", "$path cannot be written") }
+        defer std.sys.Fs.close_quiet(move lock)
+        try { std.sys.Fs.lock(lock, .Exclusive)? } catch { std.sys.IoError { path, .. } => fail tack.refuse("fs_failed", "$path cannot be locked") }
+        f()?
     }
 }

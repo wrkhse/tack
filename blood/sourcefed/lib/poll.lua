@@ -11,7 +11,7 @@ function source(ctx, state)
   if next(shared) then ctx.share(ctx.kind, shared) end
   if type(got) == "table" and got.wait then
     local wait = math.max(1, math.min(got.wait, 3600))
-    ctx.share(ctx.kind .. "-held", epoch(now) + wait)
+    ctx.share(ctx.kind .. "-held", math.max(ctx.shared(ctx.kind .. "-held") or 0, epoch(now) + wait))
     return { wait = wait, why = "rate limited" }
   end
   if type(got) ~= "table" or type(got.events) ~= "table" then error("poll must return { cursor =, events = } or { wait = }", 0) end
@@ -49,5 +49,5 @@ function check_fields(_, input)
       return "it needs " .. name .. " (" .. kind:gsub("%?", "") .. "); it takes " .. describe_fields()
     end
   end
-  if input.every and not is(input.every, "number") then return "every is a number of seconds" end
+  if input.every and (not is(input.every, "number") or input.every < 15) then return "every is a number of seconds, 15 or more" end
 end

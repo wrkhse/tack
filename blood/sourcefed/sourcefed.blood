@@ -6,6 +6,7 @@ namespace sourcefed
 pub fn watch(name: str, source: Option<str>, input: Option<str>) -> str needs { tack.Daemon, tack.Plugin, tack.Scripts } fails { tack.Refused } {
     let kind = source ?? "lines"
     if name.is_empty() || name.contains("/") || kind.contains("/") || kind.starts_with(".") { fail tack.refuse("invalid_args", "names have no / in them") }
+    if name == WEBHOOKS || kind == WEBHOOKS { fail tack.refuse("invalid_args", "webhooks is the name of the listener; use another") }
     let given = std.json.Value.parse(input ?? "{}") ?? fail tack.refuse("invalid_args", "input is not JSON")
     let folder = tack.Plugin.folder()
     let script = code(kind, folder)?
