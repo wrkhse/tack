@@ -1,4 +1,5 @@
 -- One Jira issue: comments, its description, and changes to the fields people follow.
+fields = { issueKey = "text" }
 local FOLLOWED = set { "summary", "status", "assignee", "priority", "labels" }
 
 local function read(path)

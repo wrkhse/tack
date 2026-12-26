@@ -14,7 +14,7 @@ pub struct Work {
     pub problem: str = ""
 }
 
-/// Something that happened, as its work told it. `data.id` is the same each time the same thing is told. `state` is `kept`
+/// Something that happened, as its work told it. The same `data.mark`, or `data.id` without one, counts once. `state` is `kept`
 /// when it goes to no agent, and otherwise `new`, `waiting` for the agent, `sent` or `dropped`, with what there is to say.
 @derive(std.Json)
 pub struct Event { pub id: i64, pub work: str, pub folder: str, pub at: i64, pub data: std.json.Value, pub state: str, pub why: str }
@@ -38,7 +38,7 @@ pub service Plugin {
 
 /// The work of this plugin. The daemon runs the plugin's own program for each piece until it is stopped.
 pub service Daemon {
-    /// Starts it, or starts it again with new input and the state it had.
+    /// Starts it, or starts it again. The state it had is kept as long as its kind and input stay the same.
     fn start(work: Work) fails { Refused }
     fn stop(name: str) fails { Refused }
     fn list() -> Vec<Work> fails { Refused }

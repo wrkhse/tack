@@ -2,5 +2,5 @@ Package {
     name: "lua_scripts"
     version: "0.2.0"
     caps: []
-    deps: [Dep { name: "tack" }, Dep { name: "lua", source: .Blood }]
+    deps: [Dep { name: "tack" }, Dep { name: "lua", source: .Blood }, Dep { name: "regex", source: .Blood }]
 }

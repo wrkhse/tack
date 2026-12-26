@@ -2,6 +2,6 @@ Package {
     name: "tackmain"
     version: "0.2.0"
     entry: "tackmain.main"
-    deps: [Dep { name: "tack" }, Dep { name: "tackplugin", allow_ffi: true }, Dep { name: "tackhost", allow_ffi: true, caps: [.Clock, .Fs] }]
+    deps: [Dep { name: "tack" }, Dep { name: "tackplugin", allow_ffi: true, caps: [.Clock, .Fs] }, Dep { name: "tackhost", allow_ffi: true, caps: [.Clock, .Fs] }]
     ffi: Ffi {}
 }

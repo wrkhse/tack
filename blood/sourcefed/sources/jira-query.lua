@@ -1,4 +1,5 @@
 -- Jira issues matching a JQL query.
+fields = { jql = "text", includeExisting = "yes or no?" }
 local function search(jql)
   if not jql:lower():find("%f[%w]order%s+by%f[%W]") then jql = jql .. " ORDER BY key ASC" end
   local found, token = {}, nil

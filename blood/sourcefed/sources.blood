@@ -1,83 +1,142 @@
 /// Runs the Lua file behind a watch, and what that file can call.
 namespace sourcefed
 
-fn nearest(work: tack.Work) -> tack.Script needs { tack.Scripts } fails { tack.Refused } {
-    tack.Scripts.nearest("sources/${work.kind}.lua", work.folder)?
+/// A source with the files in `lib` before it, the plugin's own first so that yours can replace what they define. `mark`
+/// changes when any of them does.
+struct Code { path: str, texts: Vec<str>, mark: str }
+
+fn code(kind: str, folder: str) -> Code needs { tack.Scripts } fails { tack.Refused } {
+    let script = tack.Scripts.nearest("sources/$kind.lua", folder)?
+    let texts: Vec<str> = [script.text.clone()]
+    for l in tack.Scripts.all("lib", folder)? {
+        if !l.problem.is_empty() { fail tack.refuse("no_script", "${l.path}: ${l.problem}") }
+        texts.push(l.text.clone())
+    }
+    texts.reverse()
+    Code { path: script.path.clone(), mark: "${script.path}\n${std.text.join(texts, "\n")}", texts }
 }
-
-fn mark(script: tack.Script) -> str { "${script.path}\n${script.text}" }
-
-/// The script that counts now, or nothing.
-fn current(work: tack.Work) -> str needs { tack.Scripts } { match try nearest(work) { .Ok(script) => mark(script), .Err(_) => "" } }
 
 /// Fails when the script that is `running` no longer counts. Only a mistake in the same file leaves it running, with the
 /// mistake shown; otherwise people see `problem`. The file has to read the same twice, so one caught halfway through a
 /// save does not count.
 fn look(work: tack.Work, running: str, problem: str) needs { tack.Job, tack.Scripts } fails { tack.Refused } {
-    let seen = current(work)
-    if seen == running { tack.Job.problem(problem)?; return }
+    let seen = code(work.kind, work.folder) ?? Code { path: "", texts: [], mark: "" }
+    if seen.mark == running { tack.Job.problem(problem)?; return }
     tack.Job.sleep(0.3)?
-    if current(work) != seen { return }
-    let path = std.text.split(seen, "\n")[0]
-    let mistake = try lua_scripts.check(seen[path.len()..])
-    if mistake is .Err(e) && running.starts_with("$path\n") { tack.Job.problem("$path: ${e.message}")? } else { fail tack.refuse("changed", path) }
+    if (code(work.kind, work.folder) ?? Code { path: "", texts: [], mark: "" }).mark != seen.mark { return }
+    if running.starts_with("${seen.path}\n") {
+        for t in seen.texts {
+            if (try lua_scripts.check(t)) is .Err(e) { tack.Job.problem("${seen.path}: ${e.message}")?; return }
+        }
+    }
+    fail tack.refuse("changed", seen.path)
 }
 
-fn wait(work: tack.Work, seconds: f64, running: str, problem: str) needs { tack.Job, tack.Scripts } fails { tack.Refused } {
+/// With `wakes`, the state as saved, a line ends the wait.
+fn wait(work: tack.Work, seconds: f64, running: str, problem: str, wakes: Option<std.json.Value>) needs { tack.Job, tack.Scripts } fails { tack.Refused } {
     let left = seconds
     while left > 0.0 {
         look(work, running, problem)?
+        if wakes is .Some(state) && tack.Job.receive()? is .Some(_) { tack.Job.save([], state)?; return }
         tack.Job.sleep(if left < 1.0 { left } else { 1.0 })?
         left -= 1.0
     }
 }
 
 @derive(std.Json)
-struct Given { name: str, input: std.json.Value, state: std.json.Value, script: str }
+struct Given { name: str, kind: str, input: std.json.Value, state: std.json.Value, script: str }
 
-/// Runs one watch until it is stopped, each time from its saved state. A script that fails is tried again after a growing
-/// wait, or as soon as it is edited.
-pub fn work() needs { tack.Job, tack.Scripts } fails { tack.Refused } {
+fn given(work: tack.Work, running: str) -> std.json.Value {
+    std.json.Value.parse(std.json.encode(Given { name: work.name.clone(), kind: work.kind.clone(), input: work.input.clone(), state: work.state.clone(), script: running.clone() })) ?? .Null
+}
+
+fn events_in(got: std.json.Value) -> Vec<std.json.Value> {
+    let events: Vec<std.json.Value> = []
+    if (got.get("events") ?? .Null) is .List { items } { for i in 0..items.len() { events.push(items[i].clone()) } }
+    events
+}
+
+/// Runs one watch until it is stopped, each time from its saved state. A source that returns `{ wait = seconds, why = text }`
+/// is run again after that time, or when the watch is sent a line, and one that returns `{ done = true }` never again. One
+/// that fails or returns nothing is run again after a growing wait. An edit counts at once.
+pub fn work() needs { tack.Clock, tack.Daemon, tack.Job, tack.Outside, tack.Scripts, tack.Shared } fails { tack.Refused } {
     let pause = 5.0f64
     while true {
         let work = tack.Job.work()?
-        let script = match try nearest(work) {
+        let source = match try code(work.kind, work.folder) {
             .Ok(found) => found,
             .Err(r) => { tack.Job.problem(r.message)?; tack.Job.sleep(1.0)?; continue }
         }
-        let running = mark(script)
-        let given = std.json.Value.parse(std.json.encode(Given { name: work.name.clone(), input: work.input.clone(), state: work.state.clone(), script: running.clone() })) ?? .Null
-        let went = provide { lua_scripts.Scripts, ForSources(work) } { try lua_scripts.Lua.run(script.text, "source", given) }
+        let went = try {
+            let got = provide { lua_scripts.Scripts, ForSources(work) } { lua_scripts.Lua.run(source.texts, "source", given(work, source.mark))? }
+            tack.Job.save(events_in(got), got.get("state") ?? .Null)?
+            got
+        }
         if tack.Job.work()?.state != work.state { pause = 5.0 }
-        let problem = match went { .Ok(_) => "", .Err(e) => "${script.path}: ${e.message}" }
-        match try wait(work, pause, running, problem) {
-            .Ok(_) => { if pause < 300.0 { pause *= 2.0 } },
+        let (got, problem) = match went {
+            .Ok(got) => (got.clone(), ((got.get("got") ?? .Null).get("why") ?? .Null).as_str() ?? ""),
+            .Err(e) => (std.json.Value.Null, "${source.path}: ${e.message}"),
+        }
+        let next = got.get("got") ?? .Null
+        if (next.get("done") ?? .Null).as_bool() == .Some(true) { tack.Daemon.stop(work.name)?; return }
+        let asked = (next.get("wait") ?? .Null).as_f64()
+        let wakes: Option<std.json.Value> = if asked is .Some(_) { .Some(got.get("state") ?? .Null) } else { .None }
+        match try wait(work, asked ?? pause, source.mark, problem, wakes) {
+            .Ok(_) => { if asked is .Some(_) { pause = 5.0 } else if pause < 300.0 { pause *= 2.0 } },
             .Err(r) => { if r.code != "changed" { fail r.clone() }; pause = 5.0 }
         }
     }
 }
 
-/// What every source gets on `ctx`, besides `emit`.
-layer ForSources(work: tack.Work): tack.Functions needs { tack.Job, tack.Scripts } {
-    fn names() -> Vec<str> { ["save", "sleep", "receive"] }
+/// What every source gets on `ctx`, and by the same names, that changes nothing in the daemon.
+const REACH: [str; 7] = ["firings", "http", "mcp", "now", "settings", "share", "shared"]
+
+fn reach(name: str, args: Vec<std.json.Value>) -> std.json.Value needs { tack.Clock, tack.Outside, tack.Shared } fails { tack.Refused } {
+    let first = if args.is_empty() { "" } else { args[0].as_str() ?? "" }
+    let second = args.get_cloned(1) ?? .Null
+    match name {
+        "firings" => tack.Clock.firings(first, second.as_str() ?? "", (args.get_cloned(2) ?? .Null).as_i64() ?? 0, (args.get_cloned(3) ?? .Null).as_i64() ?? 0)?,
+        "http" => tack.Outside.http(first, second)?,
+        "mcp" => .Str { value: tack.Outside.mcp(first, second.as_str() ?? "", args.get_cloned(2) ?? .Null)? },
+        "now" => .Str { value: tack.Clock.now() },
+        "settings" => tack.Outside.settings()?,
+        "share" => { tack.Shared.set(first, second)?; .Null },
+        "shared" => tack.Shared.get(first),
+        _ => fail tack.refuse("invalid_args", "$name works in a watch only"),
+    }
+}
+
+fn names() -> Vec<str> {
+    let all: Vec<str> = ["save", "sleep", "receive"]
+    all.append_cloned(REACH.to_vec())
+    all
+}
+
+/// For a source that is only tried.
+layer ForTrying(now: str): tack.Functions needs { tack.Clock, tack.Outside, tack.Shared } {
+    fn names() -> Vec<str> { names() }
     fn call(name: str, args: Vec<std.json.Value>) -> std.json.Value fails { tack.Refused } {
-        if args.is_empty() { fail tack.refuse("invalid_args", "$name needs a value") }
+        if name == "now" && !now.is_empty() { .Str { value: now.clone() } } else { reach(name, args)? }
+    }
+}
+
+layer ForSources(work: tack.Work): tack.Functions needs { tack.Clock, tack.Job, tack.Outside, tack.Scripts, tack.Shared } {
+    fn names() -> Vec<str> { names() }
+    fn call(name: str, args: Vec<std.json.Value>) -> std.json.Value fails { tack.Refused } {
+        let first = args.get_cloned(0) ?? .Null
         match name {
-            "save" => {
-                let events: Vec<std.json.Value> = []
-                if (args[0].get("events") ?? .Null) is .List { items } { for i in 0..items.len() { events.push(items[i].clone()) } }
-                tack.Job.save(events, args[0].get("state") ?? .Null)?
-            },
-            "sleep" => wait(work, args[0].as_f64() ?? 60.0, if args.len() > 1 { args[1].as_str() ?? "" } else { "" }, "")?,
-            _ => loop {
+            "save" => tack.Job.save(events_in(first), first.get("state") ?? .Null)?,
+            "sleep" => wait(work, first.as_f64() ?? 60.0, (args.get_cloned(1) ?? .Null).as_str() ?? "", "", .None)?,
+            "receive" => loop {
                 for _ in 0..5 {
                     if tack.Job.receive()? is .Some(line) {
-                        look(work, args[0].as_str() ?? "", "")?
+                        look(work, first.as_str() ?? "", "")?
                         return .Str { value: line }
                     }
                 }
-                look(work, args[0].as_str() ?? "", "")?
-            }
+                look(work, first.as_str() ?? "", "")?
+            },
+            _ => { return reach(name, args)? }
         }
         .Null
     }

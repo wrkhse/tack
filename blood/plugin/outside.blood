@@ -1,0 +1,170 @@
+/// The sites and programs a plugin may reach. No plugin sees a token: curl reads it from its own file.
+namespace tackplugin
+
+const CURL_LIMITS: [str; 6] = ["--max-time", "30", "--max-filesize", "8388608", "--proto", "=https"]
+const MCP_PATIENCE: u64 = 45000000000
+
+/// `token` and `user` name files in `~/.tack/tokens`. A site with both gets them as a user name and password.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct Site { token: str = "", user: str = "" }
+
+/// `sites` by host name, or by `*.example.com` for the names under one.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct Access { sites: Map<str, Site>, programs: Map<str, Vec<str>>, settings: std.json.Value = .Null }
+
+fn no(why: str) -> tack.Refused { tack.refuse("outside", why) }
+
+fn field(v: std.json.Value, key: str) -> str { (v.get(key) ?? .Null).as_str() ?? "" }
+
+fn site(access: Access, host: str, account: str) -> Site fails { tack.Refused } {
+    // Anything else in it could make curl read another host than we do.
+    for b in std.bytes.of_str(host) {
+        if !(b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '.' || b == '-' || b == ':') { fail no("requests to $host are not allowed") }
+    }
+    if !account.is_empty() { return access.sites.get("$account@$host") ?? fail no("requests to $host as $account are not allowed") }
+    if access.sites.get_cloned(host) is .Some(s) { return s }
+    let under = "*.${std.text.join(host.split(".")[1..].to_vec(), ".")}"
+    access.sites.get(under) ?? fail no("requests to $host are not allowed")
+}
+
+/// Hands curl a token's file under a name to use in its arguments, so the token is in neither.
+fn lend(mut cmd: std.sys.Command, home: str, variable: str, name: str) needs { std.sys.Fs } fails { tack.Refused } {
+    let file = "$home/tokens/$name"
+    if name.contains("/") || !(std.sys.Fs.exists(file) ?? false) { fail no("there is no token at $file") }
+    cmd.args.push("--variable")
+    cmd.args.push("$variable@$file")
+}
+
+@derive(std.Json)
+struct Said { status: u64, headers: Map<str, Vec<str>> }
+
+@derive(std.Json)
+struct Response { status: u64, headers: Map<str, str>, text: str, json: std.json.Value }
+
+fn request(home: str, access: Access, url: str, options: std.json.Value) -> std.json.Value needs { std.sys.Fs, std.sys.Process } fails { tack.Refused } {
+    let local = url.starts_with("http://127.0.0.1:")
+    let rest = url.strip_prefix(if local { "http://" } else { "https://" }) ?? fail no("only https URLs can be requested")
+    let host = rest.split("/")[0].clone()
+    let to = site(access, host, field(options, "account"))?
+    let cmd = std.sys.command("curl")
+    cmd.args = ["-q", "-sg", "-w", "%{stderr}{\"status\":%{http_code},\"headers\":%{header_json}}"]
+    for limit in CURL_LIMITS { cmd.args.push(if local && limit == "=https" { "=http" } else { limit.clone() }) }
+    if !to.token.is_empty() {
+        lend(mut cmd, home, "token", to.token)?
+        if to.user.is_empty() {
+            cmd.args.append_cloned(["--expand-header", "authorization: Bearer {{token:trim}}"].to_vec())
+        } else {
+            lend(mut cmd, home, "user", to.user)?
+            cmd.args.append_cloned(["--expand-user", "{{user:trim}}:{{token:trim}}"].to_vec())
+        }
+    }
+    let body = field(options, "body")
+    if options.get_view("json") is .Some(json) {
+        body = json.encode()
+        cmd.args.append_cloned(["-H", "content-type: application/json"].to_vec())
+    }
+    if (options.get("headers") ?? .Null) is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let line = "${keys[i]}: ${values[i].as_str() ?? values[i].encode()}"
+            if line.starts_with("@") || line.contains("\n") || line.contains("\r") { fail no("bad header") }
+            cmd.args.append_cloned(["-H", line].to_vec())
+        }
+    }
+    if !body.is_empty() { cmd.args.append_cloned(["--data-raw", body].to_vec()) }
+    cmd.args.append_cloned(["--url", url.clone()].to_vec())
+    let out = try { std.sys.Process.run(cmd)? } catch {
+        std.sys.IoError { .. } => fail no("curl cannot run")
+        std.sys.Nonzero { .. } => fail no("the request to $host failed")
+    }
+    let head = std.json.decode<Said>(out.stderr) ?? fail no("curl 8.3 or newer is needed")
+    let headers: Map<str, str> = Map.new()
+    for (name, values) in head.headers.entries() { headers.insert(name.clone(), std.text.join(values, ", ")) }
+    let json = std.json.Value.parse(out.stdout) ?? .Null
+    std.json.Value.parse(std.json.encode(Response { status: head.status, headers, text: out.stdout.clone(), json })) ?? .Null
+}
+
+/// Reads lines until the answer with this id.
+fn reply_to(mut c: std.sys.IoChild, mut inbox: std.bytes.Bytes, id: i64, until: u64) -> std.json.Value
+    needs { std.sys.Clock } fails { tack.Refused, std.sys.IoError, std.Malformed } {
+    let from: u64 = 0
+    loop {
+        let end = std.bytes.find_byte(inbox, from, inbox.len(), 10)
+        if end < inbox.len() {
+            let said = std.json.Value.parse(inbox.to_str_range(0, end)?) ?? .Null
+            inbox.consume(end + 1)
+            from = 0
+            if (said.get("id") ?? .Null).as_i64() == .Some(id) { return said }
+            continue
+        }
+        from = inbox.len()
+        if from > MAX_FRAME { fail no("answered too much") }
+        let now = std.sys.Clock.now()
+        if now >= until { fail no("did not answer in 45 s") }
+        if c.read_stdout_within(mut inbox, until - now)? == 0 {
+            fail no(if std.sys.Clock.now() >= until { "did not answer in 45 s" } else { "stopped before answering" })
+        }
+    }
+}
+
+/// Starts the program for one call. Its own words can quote a secret address, so no failure repeats them.
+fn mcp_text(argv: Vec<str>, tool: str, args: std.json.Value) -> str needs { std.sys.Clock, std.sys.Process } fails { tack.Refused } {
+    let cmd = std.sys.command(argv[0])
+    cmd.args = argv[1..].to_vec()
+    let c = try { std.sys.spawn_io(cmd, .{ stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true })? }
+        catch { std.sys.IoError { .. } => fail no("could not start (${argv[0]})") }
+    defer std.sys.IoChild.abort(move c)
+    let until = std.sys.Clock.now() + MCP_PATIENCE
+    let inbox = std.bytes.Bytes.new()
+    let answer = try {
+        c.write_all("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"tack\",\"version\":\"0.2.0\"}}}\n")?
+        let hello = reply_to(mut c, mut inbox, 1, until)?
+        if hello.get_view("error") is .None {
+            c.write_all("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")?
+            c.write_all("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":${std.json.encode(tool)},\"arguments\":${args.encode()}}}\n")?
+            reply_to(mut c, mut inbox, 2, until)?
+        } else { hello }
+    } catch {
+        tack.Refused { message, .. } => fail no(message)
+        _ => fail no("stopped before answering")
+    }
+    if answer.get_view("error") is .Some(e) { fail no("answered with an error (code ${(e.get("code") ?? .Null).encode()})") }
+    let result = answer.get("result") ?? .Null
+    if (result.get("isError") ?? .Null).as_bool() == .Some(true) { fail no("reported the $tool failed") }
+    let parts: Vec<str> = []
+    if (result.get("content") ?? .Null) is .List { items } {
+        for i in 0..items.len() { if (items[i].get("text") ?? .Null).as_str() is .Some(said) { parts.push(said) } }
+    }
+    std.text.join(parts, "\n")
+}
+
+pub layer Reach(plugin: str, home: str): tack.Outside needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    fn http(url: str, options: std.json.Value) -> std.json.Value fails { tack.Refused } { request(home, access(plugin, home)?, url, options)? }
+    fn mcp(program: str, tool: str, args: std.json.Value) -> str fails { tack.Refused } {
+        let argv = access(plugin, home)?.programs.get(program) ?? fail no("$program is not a program in $home/access/$plugin.json")
+        if argv.is_empty() { fail no("$program has no command") }
+        mcp_text(argv, tool, args)?
+    }
+    fn settings() -> std.json.Value fails { tack.Refused } { access(plugin, home)?.settings }
+}
+
+/// Read again each time, so an edit counts at once.
+fn access(plugin: str, home: str) -> Access needs { std.sys.Fs } fails { tack.Refused } {
+    let file = "$home/access/$plugin.json"
+    try {
+        if !std.sys.Fs.exists(file)? { return Access { sites: Map.new(), programs: Map.new() } }
+        std.json.decode<Access>(std.sys.Fs.read_text(file)?)?
+    } catch { _ => fail no("$file cannot be read") }
+}
+
+pub layer Notes(plugin: str, home: str): tack.Shared needs { std.sys.Fs } {
+    fn get(name: str) -> std.json.Value { std.json.Value.parse(std.sys.Fs.read_text("$home/shared/$plugin-$name.json") ?? "") ?? .Null }
+    fn set(name: str, value: std.json.Value) fails { tack.Refused } {
+        let _ = parts_of(name)?
+        try {
+            std.sys.Fs.make_dir_all("$home/shared")?
+            std.sys.Fs.write_atomic("$home/shared/$plugin-$name.json", std.bytes.of_str(value.encode()))?
+        } catch { std.sys.IoError { path, .. } => fail tack.refuse("fs_failed", "$path cannot be written") }
+    }
+}

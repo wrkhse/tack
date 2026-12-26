@@ -32,7 +32,7 @@ fn judged(event: std.json.Value, folder: str) -> std.json.Value needs { tack.Mod
     let wrong: Vec<str> = []
     for rule in tack.Scripts.all("events", folder)? {
         if !rule.problem.is_empty() { wrong.push("${rule.path}: ${rule.problem}"); continue }
-        match provide { lua_scripts.Scripts, ForRules } { try lua_scripts.Lua.ask(rule.text, "event", event) } {
+        match provide { lua_scripts.Scripts, ForRules } { try lua_scripts.Lua.ask([rule.text.clone()], "event", event) } {
             .Ok(.Str { value }) => { return one("drop", "$value (${rule.path})") },
             .Ok(.Null) => {},
             .Ok(.Bool { value: false }) => {},

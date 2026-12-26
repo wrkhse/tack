@@ -1,15 +1,10 @@
-/// The program that keeps rules and monitors. Clients send it one order per connection.
+/// The program that keeps the rules. Clients send it one order per connection.
 namespace tackhost
 
 const WORKERS: u64 = 16
 
 @derive(std.Json)
-enum Order {
-    Rules { seen: Seen },
-    Watch { name: str, source: str, input: str, every: i64 },
-    Unwatch { name: str },
-    Watching,
-}
+enum Order { Rules { seen: Seen } }
 
 fn socket_of(home: str) -> str { "$home/tack.sock" }
 
@@ -28,7 +23,7 @@ fn line_from(fd: std.os.Fd, patience: u64) -> str needs { std.os.Libc } fails { 
 /// Sends one order to the daemon and waits for its answer.
 fn ask(home: str, order: Order) -> tackplugin.Answer needs { std.os.Libc, std.sys.Net, std.sys.Unix } {
     let fd = try { std.sys.Unix.connect(socket_of(home))? } catch {
-        std.sys.IoError { .. } => { return .Refused(tack.refuse("no_daemon", "nothing answers at ${socket_of(home)}; start it with `tack start`")) }
+        std.sys.IoError { .. } => { return .Refused(tack.refuse("no_daemon", "nothing answers at ${socket_of(home)}; start it with `tack serve`")) }
     }
     defer std.sys.Net.close_quiet(move fd)
     try {
@@ -37,39 +32,21 @@ fn ask(home: str, order: Order) -> tackplugin.Answer needs { std.os.Libc, std.sy
     } catch { _ => .Refused(tack.refuse("daemon_failed", "it did not answer")) }
 }
 
-fn carry_out(rules: view std.sync.Shared<std.sync.Mutex<Rules>>, watch: view std.sync.Shared<std.sync.Mutex<Watch>>, order: Order) -> tackplugin.Answer
-    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, tack.Refused } {
-    match order {
-        .Rules { seen } => std.sync.Shared.with_mutex(rules) { mut r => consult(mut r, seen) },
-        .Watch { name, source, input, every } => std.sync.Shared.with_mutex(watch) { mut w => w.add(name, source, input, every)? },
-        .Unwatch { name } => std.sync.Shared.with_mutex(watch) { mut w => w.remove(name)? },
-        .Watching => std.sync.Shared.with_mutex(watch) { mut w => w.list(seconds()) },
-    }
-}
-
-fn attend(rules: view std.sync.Shared<std.sync.Mutex<Rules>>, watch: view std.sync.Shared<std.sync.Mutex<Watch>>, fd: std.os.Fd)
+fn attend(rules: view std.sync.Shared<std.sync.Mutex<Rules>>, fd: std.os.Fd)
     needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Stdio } {
     try {
         let order = std.json.decode<Order>(line_from(fd, tackplugin.PATIENCE)?)?
-        let answer = try { carry_out(rules, watch, order)? } catch {
-            tack.Refused { code, message } => .Refused(tack.Refused { code, message })
-            std.sys.IoError { path, .. } => .Refused(tack.refuse("io_failed", "$path could not be read or written"))
-        }
+        let answer = match order { .Rules { seen } => std.sync.Shared.with_mutex(rules) { mut r => consult(mut r, seen) } }
         std.sys.Net.send(fd, "${std.json.encode(answer)}\n")?
     } catch { _ => {} }
 }
 
-/// Listens on the socket the system handed us, or on our own when a person started us.
-fn listen(home: str, handed: i32)
+fn listen(home: str)
     needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks }
     fails { std.sys.IoError, tack.Refused } {
-    let watch = std.sync.Shared.new_mutex<Watch>(open_watch(home)?)
-    defer std.sync.Shared.release_mutex(move watch)
     let socket = socket_of(home)
-    let listener = if handed >= 0 { std.os.from_raw(handed) } else {
-        if std.sys.Fs.exists(socket)? { std.sys.Fs.remove(socket)? }
-        std.sys.Unix.listen_with_mode(socket, 64, 0o600)?
-    }
+    if std.sys.Fs.exists(socket)? { std.sys.Fs.remove(socket)? }
+    let listener = std.sys.Unix.listen_with_mode(socket, 64, 0o600)?
     defer std.sys.Net.close_quiet(move listener)
     std.sys.Stdio.eprintln("ready at $socket")
     let rules = std.sync.Shared.new_mutex<Rules>(Rules { home: home.clone(), scripts: Map.new(), told: Map.new() })
@@ -83,12 +60,11 @@ fn listen(home: str, handed: i32)
             workers.push(fork {
                 loop {
                     let fd = try { waiting.recv()? } catch { std.sync.ChannelClosed { .. } => break }
-                    attend(rules, watch, fd)
+                    attend(rules, fd)
                     std.sys.Net.close_quiet(move fd)
                 }
             })
         }
-        for _ in 0..POLLERS { workers.push(fork { keep_polling(watch, home, waiting) }) }
         defer waiting.close()
         while true {
             match move waiting.send(std.sys.Unix.accept(listener)?) {
@@ -100,24 +76,14 @@ fn listen(home: str, handed: i32)
     }
 }
 
-fn make_home(home: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    if !std.sys.Fs.exists(home)? { std.sys.Fs.create_dir_mode(home, 0o700)? }
-    for part in ["sources", "tokens"] {
-        if !std.sys.Fs.exists("$home/$part")? { std.sys.Fs.create_dir_mode("$home/$part", 0o700)? }
-    }
-}
-
 /// Runs until stopped. The lock, not the socket, is what makes it the only one for `home`.
 pub fn serve(home: str) -> u8
-    needs { Launch, std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks }
+    needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks }
     fails { std.sys.IoError, tack.Refused } {
-    make_home(home)?
-    let handed = Launch.handed()
-    // Taking the socket's place would cut the system off from the daemon it starts.
-    if handed < 0 && answers(home) { fail tack.refuse("already_running", home) }
+    if !std.sys.Fs.exists(home)? { std.sys.Fs.create_dir_mode(home, 0o700)? }
     let lock = std.sys.Fs.open("$home/lock", .ReadWriteCreate)?
     defer std.sys.Fs.close_quiet(move lock)
     try { std.sys.Fs.lock(lock, .ExclusiveNonBlocking)? } catch { std.sys.IoError { .. } => fail tack.refuse("already_running", home) }
-    listen(home, handed)?
+    listen(home)?
     0
 }

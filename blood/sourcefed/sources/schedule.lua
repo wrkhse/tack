@@ -1,4 +1,5 @@
 -- A cron schedule. One time found promptly has fired; times that came while nobody looked were missed.
+fields = { cron = "text", job = "text", timezone = "text?" }
 every = 15
 
 function poll(input, cursor, now)

@@ -1,20 +1,56 @@
 /// Watches things outside and keeps what happens there as events.
 namespace sourcefed
 
-/// Watch something and bring its events into this session; what a source does is in its Lua file
+/// Watch something and bring its events into this session. `sources` lists what there is, and which fields go in input, a JSON object
 @derive(tack.WriteTool)
 pub fn watch(name: str, source: Option<str>, input: Option<str>) -> str needs { tack.Daemon, tack.Plugin, tack.Scripts } fails { tack.Refused } {
     let kind = source ?? "lines"
     if name.is_empty() || name.contains("/") || kind.contains("/") || kind.starts_with(".") { fail tack.refuse("invalid_args", "names have no / in them") }
     let given = std.json.Value.parse(input ?? "{}") ?? fail tack.refuse("invalid_args", "input is not JSON")
     let folder = tack.Plugin.folder()
-    let script = tack.Scripts.nearest("sources/$kind.lua", folder)?
+    let script = code(kind, folder)?
+    if !(given is .Object { .. }) { fail tack.refuse("invalid_args", "input must be a JSON object") }
+    if ask(script, "check_fields", given)?.as_str() is .Some(wrong) { fail tack.refuse("invalid_args", "$kind: $wrong") }
     let session = tack.Plugin.session()
     for w in tack.Daemon.list()? {
         if w.name == name && !w.session.is_empty() && w.session != session { fail tack.refuse("taken", "$name is watched by another session; use another name, or unwatch it first") }
     }
     tack.Daemon.start(tack.Work { name: name.clone(), kind: kind.clone(), folder, session: session.clone(), input: given })?
     "watching $name with ${script.path}${if session.is_empty() { "; its events are only kept, since nothing can be sent to where you are" } else { "" }}"
+}
+
+/// List the sources there are, and what each takes as input
+@derive(tack.ReadTool)
+pub fn sources() -> str needs { tack.Plugin, tack.Scripts } fails { tack.Refused } {
+    let rows: Map<str, str> = Map.new()
+    for s in tack.Scripts.all("sources", tack.Plugin.folder())? {
+        let kind = (std.path.file_name(s.path) ?? "").replace(".lua", "")
+        // The nearest one counts.
+        if rows.contains(kind) { continue }
+        let about = std.text.split(s.text, "\n")[0]
+        let takes = match try ask(code(kind, tack.Plugin.folder())?, "describe_fields", .Null) { .Ok(v) => v.as_str() ?? "", .Err(e) => e.message.clone() }
+        rows.insert(kind.clone(), "$kind: ${about.replace("-- ", "")}${if takes.is_empty() { "" } else { "\n  $takes" }}")
+    }
+    std.text.join(rows.values(), "\n")
+}
+
+layer NoFunctions: tack.Functions {
+    fn names() -> Vec<str> { [] }
+    fn call(name: str, args: Vec<std.json.Value>) -> std.json.Value fails { tack.Refused } { fail tack.refuse("invalid_args", name) }
+}
+
+fn ask(source: Code, function: str, given: std.json.Value) -> std.json.Value fails { tack.Refused } {
+    try { provide { lua_scripts.Scripts, NoFunctions } { lua_scripts.Lua.ask(source.texts, function, given)? } }
+        catch { tack.Refused { code, message } => fail tack.refuse(code, "${source.path}: $message") }
+}
+
+/// Run a source once and show what it finds, without watching it. state is what an earlier run gave, and now a time to pretend it is
+@derive(tack.ReadTool)
+pub fn try_source(source: str, input: str, state: Option<str>, now: Option<str>) -> str needs { tack.Clock, tack.Outside, tack.Plugin, tack.Scripts, tack.Shared } fails { tack.Refused } {
+    let found = code(source, tack.Plugin.folder())?
+    let trial = tack.Work { name: "try", kind: source.clone(), folder: "", input: std.json.Value.parse(input) ?? fail tack.refuse("invalid_args", "input is not JSON"), state: std.json.Value.parse(state ?? "{}") ?? .Null }
+    if ask(found, "check_fields", trial.input)?.as_str() is .Some(wrong) { fail tack.refuse("invalid_args", "$source: $wrong") }
+    provide { lua_scripts.Scripts, ForTrying(now ?? "") } { lua_scripts.Lua.run(found.texts, "source", given(trial, ""))?.encode() }
 }
 
 /// List what is watched, and what is wrong with it
@@ -25,7 +61,7 @@ pub fn watching() -> str needs { tack.Daemon } fails { tack.Refused } {
     if rows.is_empty() { "nothing is watched" } else { std.text.join(rows, "\n") }
 }
 
-/// Stop watching; a later watch of that name goes on from the same place
+/// Stop watching; a later watch of that name, source and input goes on from the same place
 @derive(tack.WriteTool)
 pub fn unwatch(name: str) -> str needs { tack.Daemon } fails { tack.Refused } {
     tack.Daemon.stop(name)?

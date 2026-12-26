@@ -90,6 +90,11 @@ fn obey(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Messa
     match m.order {
         .Start { work } => {
             if m.name.is_empty() { fail tack.refuse("invalid_args", "work needs a name") }
+            // The state of one pull request means nothing to another.
+            let was = db.query_params("SELECT work FROM works WHERE key = ?", [text(key)])?
+            let old = json(cell(was, 0, 0))
+            let same = ((old.get("kind") ?? .Null).as_str() ?? "") == work.kind && (old.get("input") ?? .Null) == work.input
+            if !same { let _ = db.exec_params("UPDATE works SET state = 'null' WHERE key = ?", [text(key)])? }
             let _ = db.exec_params("INSERT INTO works(key, work) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET work = excluded.work, problem = '', running = 1", [text(key), text(std.json.encode(work))])?
             end(mut runs, key)
             return .Done
@@ -160,7 +165,7 @@ fn obey(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Messa
             let session = works(mut db, key, key)?[0].session.clone()
             db.transaction_immediate { mut d => {
                 for e in events {
-                    let added = d.exec_params("INSERT OR IGNORE INTO events(key, at, mark, data) VALUES(?, ?, ?, ?)", [text(key), .Int(now), text((e.get("id") ?? .Null).encode()), text(e.encode())])?
+                    let added = d.exec_params("INSERT OR IGNORE INTO events(key, at, mark, data) VALUES(?, ?, ?, ?)", [text(key), .Int(now), text((e.get("mark") ?? e.get("id") ?? .Null).encode()), text(e.encode())])?
                     if added > 0 && !session.is_empty() { let _ = d.exec_params("INSERT INTO deliveries(event, plugin, session) VALUES(last_insert_rowid(), ?, ?)", [text(m.plugin), text(session)])? }
                 }
                 let _ = d.exec_params("UPDATE works SET state = ?, problem = '' WHERE key = ?", [text(state.encode()), text(key)])?

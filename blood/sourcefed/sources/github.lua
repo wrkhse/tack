@@ -1,4 +1,5 @@
 -- One pull request: reviews, comments, failing checks, conflicts, and its end.
+fields = { repo = "text", prNumber = "number" }
 local QUERY = [[
 
 query PullRequestData($owner: String!, $name: String!, $number: Int!, $reviewsAfter: String, $contextsAfter: String) {

@@ -21,7 +21,7 @@ function ask(order, deadline) {
     });
     socket.on("error", (error) => {
       const down = error.code === "ENOENT" || error.code === "ECONNREFUSED";
-      reject(down ? new Error(PLUGIN + ": start the daemon with `tack start`") : error);
+      reject(down ? new Error(PLUGIN + ": start the daemon with `tack serve`") : error);
     });
     socket.on("close", () => {
       clearTimeout(timer);
@@ -72,11 +72,10 @@ fn hooks_of(bin: str, root: str) -> str {
     "\"hooks\":{\"PreToolUse\":$run,\"PostToolUse\":$run,\"PostToolUseFailure\":$run}"
 }
 
-pub fn install(home: str, harness: str) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks }
+pub fn install(home: str, harness: str) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, tack.Refused } {
-    if !answers(home) { let _ = start(home)? }
     let root = std.sys.Fs.resolve(home)?
     tackplugin.connect(harness, "tack-rules", "const SOCKET = ${std.json.encode(socket_of(root))};\n$ASK$RULES", hooks_of(tackplugin.own_path()?, root))?
-    tackplugin.print("rules: $home/rules, and $PROJECT_RULES in projects you trust")?
+    tackplugin.print("rules: $home/rules, and $PROJECT_RULES in projects you trust; keep `tack serve` running")?
     0
 }

@@ -3,7 +3,7 @@ namespace daemon
 
 /// Raise this with every change to the daemon: a program that brings a newer one replaces the older. Orders and tables
 /// are only ever added to, because older programs go on using them.
-pub const VERSION: u64 = 2
+pub const VERSION: u64 = 3
 
 @derive(std.Json)
 pub enum Order {

@@ -3,7 +3,7 @@ namespace lua_scripts
 
 fn row(key: str, move value: lua.Value) -> lua.Entry { lua.Entry { key: lua.Value.from_str(key), value: move value } }
 
-fn to_lua(v: std.json.Value) -> lua.Value {
+pub fn to_lua(v: std.json.Value) -> lua.Value {
     match v {
         .Null => .Nil,
         .Bool { value } => .Bool(value),

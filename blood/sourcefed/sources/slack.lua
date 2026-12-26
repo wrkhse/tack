@@ -1,4 +1,5 @@
 -- New messages in a Slack thread, or in a whole DM when there is no threadTs. Read-only.
+fields = { channelId = "text", threadTs = "text?" }
 local function call(method, body, account)
   local reply = http("https://slack.com/api/" .. method, { body = body, account = account, headers = { ["content-type"] = "application/x-www-form-urlencoded" } })
   local said = reply.json or {}

@@ -1,0 +1,26 @@
+/// What lies beyond the workspace, as far as the person lets a plugin reach it.
+namespace tack
+
+/// Sites and programs. Which ones, with their tokens, is in `~/.tack/access/PLUGIN.json`, which only a person edits.
+pub service Outside {
+    /// `options` can hold `headers`, `body` or `json`, and `account`. Returns `status`, `headers`, `text` and `json`. A redirect
+    /// is returned, not followed.
+    fn http(url: str, options: std.json.Value) -> std.json.Value fails { Refused }
+    /// Calls a tool of an MCP server that is started for it, and returns its text.
+    fn mcp(program: str, tool: str, args: std.json.Value) -> str fails { Refused }
+    /// What the person wrote under `settings`.
+    fn settings() -> std.json.Value fails { Refused }
+}
+
+/// Small values that all programs of a plugin share, such as how long a site asked them to wait. The last one written counts.
+pub service Shared {
+    fn get(name: str) -> std.json.Value
+    fn set(name: str, value: std.json.Value) fails { Refused }
+}
+
+pub service Clock {
+    /// Now, as 2026-12-26T12:00:00.000Z.
+    fn now() -> str
+    /// The times of a cron line after `after` and up to `until`, in seconds: their `count`, the `latest` and the `zone`.
+    fn firings(cron: str, zone: str, after: i64, until: i64) -> std.json.Value fails { Refused }
+}

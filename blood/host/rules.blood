@@ -59,7 +59,7 @@ fn call_table(seen: Seen) -> lua.Value fails { std.json.Bad } {
         lua.Entry { key: lua.Value.from_str("tool"), value: lua.Value.from_str(seen.tool) },
         lua.Entry { key: lua.Value.from_str("workspace"), value: lua.Value.from_str(seen.workspace) },
         lua.Entry { key: lua.Value.from_str("text"), value: lua.Value.from_str(seen.input) },
-        lua.Entry { key: lua.Value.from_str("input"), value: to_lua(std.json.Value.parse(seen.input)?) },
+        lua.Entry { key: lua.Value.from_str("input"), value: lua_scripts.to_lua(std.json.Value.parse(seen.input)?) },
     ])
 }
 

@@ -1,4 +1,5 @@
 -- Each line sent to the watch is one event, written as ID:TEXT.
+fields = {}
 function source(ctx, state)
   while true do
     local line = ctx.receive()

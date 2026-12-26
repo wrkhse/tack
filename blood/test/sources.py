@@ -1,4 +1,4 @@
-"""Replays polls recorded from Sourcefed against the Lua sources, with a curl and a Yab of our own.
+"""Replays polls recorded from today's Sourcefed against ours, with a curl and a Yab of our own.
 
     python3 test/sources.py <folder from build.sh>
 """
@@ -7,7 +7,7 @@ from pathlib import Path
 from subprocess import run
 
 HERE = Path(__file__).resolve().parent
-BIN = str(Path(sys.argv[1]).resolve() / "tack")
+BIN = str(Path(sys.argv[1]).resolve() / "sourcefed")
 SITES = {"api.github.com": {"token": "github"}, "slack.com": {"token": "slack"}, "jira.example": {"token": "jira", "user": "jira-user"}}
 
 STANDIN = '''#!/usr/bin/env python3
@@ -70,8 +70,8 @@ def request(r):
 def lines(file): return [json.loads(x) for x in file.read_text().splitlines()] if file.exists() else []
 
 
-def replay(home, kind, case, shared):
-    """One poll. What it shares goes to the next, as it does inside one daemon."""
+def replay(home, kind, case):
+    """One poll. What it shares goes to the next, but not how long to wait, since the recorded times go back and forth."""
     box = home / "box"
     shutil.rmtree(box, ignore_errors=True)
     box.mkdir()
@@ -79,26 +79,25 @@ def replay(home, kind, case, shared):
     (box / "mcp").write_text(json.dumps(case.get("mcpReplies") or []))
     source = dict(case["source"])
     source.pop("type")
-    turn = {"source": kind, "input": source, "cursor": case.get("cursor"), "shared": shared, **({"now": case["now"]} if case.get("now") else {})}
-    got = run([BIN, "try"], input=json.dumps(turn), text=True, capture_output=True, timeout=60,
-              env={"TACK_HOME": str(home / "tack"), "REPLAY": str(box), "PATH": f"{home}:{os.environ['PATH']}"})
+    (home / f"tack/shared/sourcefed-{kind}-held.json").unlink(missing_ok=True)
+    args = {"source": kind, "input": json.dumps(source), "state": json.dumps({"cursor": case.get("cursor")}), **({"now": case["now"]} if case.get("now") else {})}
+    got = run([BIN, "call"], input=json.dumps({"tool": "try_source", "args": json.dumps(args)}), text=True, capture_output=True, timeout=60, cwd=home,
+              env={"HOME": str(home), "TACK_HOME": str(home / "tack"), "REPLAY": str(box), "PATH": f"{home}:{os.environ['PATH']}"})
     wrong = []
     def same(what, ours, theirs):
         if plain(ours) != plain(theirs): wrong.append(f"{what}\n    ours   {json.dumps(plain(ours), ensure_ascii=False)}\n    theirs {json.dumps(plain(theirs), ensure_ascii=False)}")
     same("requests", [request(r) for r in lines(box / "asked")], [request(r) for r in case.get("requests") or []])
     same("tool calls", lines(box / "called"), case.get("mcpCalls") or [])
     if case.get("error"):
-        if got.returncode == 0 or case["error"] not in got.stderr: wrong.append(f"error\n    ours   {got.stdout}{got.stderr}\n    theirs {case['error']}")
+        if case["error"] not in str(json.loads(got.stdout).get("Refused")): wrong.append(f"error\n    ours   {got.stdout}{got.stderr}\n    theirs {case['error']}")
         return wrong
-    if got.returncode: return wrong + [f"failed: {got.stderr}"]
-    ours = json.loads(got.stdout)
-    shared.clear()
-    shared.update(ours["shared"] or {})
-    if case.get("deferred"): same("wait", ours["wait"], int(case["replies"][-1]["headers"]["retry-after"]))
+    if got.returncode or "Text" not in json.loads(got.stdout): return wrong + [f"failed: {got.stdout}{got.stderr}"]
+    ours = json.loads(json.loads(got.stdout)["Text"]["0"])
+    if case.get("deferred"): same("wait", ours["got"]["wait"], int(case["replies"][-1]["headers"]["retry-after"]))
     else:
-        same("events", ours["events"], case["events"])
-        same("cursor", ours["cursor"], case["cursorAfter"])
-        same("done", ours["done"], case["terminal"])
+        same("events", [{k: v for k, v in e.items() if k != "mark"} for e in ours["events"] or []], case["events"])
+        same("cursor", ours["state"]["cursor"], case["cursorAfter"])
+        same("done", bool(ours["got"].get("done")), bool(case["terminal"]))
     return wrong
 
 
@@ -111,13 +110,12 @@ def main():
             (home / name).chmod(0o755)
         (home / "tack" / "tokens").mkdir(parents=True)
         for name in ("github", "slack", "jira", "jira-user"): (home / "tack" / "tokens" / name).write_text(f"{name}-secret\n")
-        shutil.copytree(HERE.parent / "sources", home / "tack" / "sources")
-        (home / "tack" / "sources.json").write_text(json.dumps({"sites": SITES, "programs": {"yab": ["yab"]}, "settings": {"jira": "https://jira.example"}}))
+        (home / "tack" / "access").mkdir()
+        (home / "tack" / "access/sourcefed.json").write_text(json.dumps({"sites": SITES, "programs": {"yab": ["yab"]}, "settings": {"jira": "https://jira.example"}}))
         for file in sorted((HERE / "recorded").glob("*.json")):
-            shared = {}
             for case in json.loads(file.read_text())["cases"]:
                 total += 1
-                wrong = replay(home, file.stem, case, shared)
+                wrong = replay(home, file.stem, case)
                 bad += bool(wrong)
                 print("FAIL" if wrong else "ok  ", file.stem, case["name"])
                 for w in wrong: print("  " + w)

@@ -1,5 +1,6 @@
 -- New entries of an Atom, RSS or JSON feed, read through the Yab browser with its sign-ins.
 -- Characters that mail and newsletters pad their previews with.
+fields = { url = "text", space = "text?", match = "text?", exclude = "text?" }
 local INVISIBLE = { "\194\173", "\205\143", "\216\156", "\225\133\159", "\225\133\160", "\225\158\180", "\225\158\181", "\225\160\142",
   "\226\128[\139-\143]", "\226\128[\170-\174]", "\226\129[\160-\164]", "\227\133\164", "\239\187\191" }
 

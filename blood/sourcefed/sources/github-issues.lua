@@ -1,4 +1,5 @@
 -- Open GitHub issues matching labels, a query or numbers.
+fields = { repo = "text", labels = "list?", issueNumbers = "list?", assignee = "text?", author = "text?", query = "text?", includeExisting = "yes or no?" }
 local LIMIT, MAX_PAGES = COLLECTION_LIMIT, 20
 
 local function describe(input)

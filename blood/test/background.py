@@ -226,6 +226,9 @@ def scripts(tmp):
         h("watch", "good")
         broken, endless = h.sources / "broken.lua", h.sources / "endless.lua"
         broken.write_text("function source(")
+        p = h.start("watch", "broken", "broken")
+        assert p.wait() == 1 and "broken.lua: " in p.stderr.read()
+        broken.write_text("function source() missing() end")
         endless.write_text("function source() while true do end end")
         for n in "broken", "endless": h("watch", n, n)
         h.until(lambda s: "broken.lua: script_failed" in s and "endless.lua: script_failed" in s, "watching", seconds=30)
