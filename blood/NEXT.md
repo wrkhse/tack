@@ -91,6 +91,8 @@ A small version with a daemon part that only prints, a Lua part and a Python par
 **Not solved yet:** a part in this list cannot take settings, such as the hosts an HTTP part may reach. TypeScript was not
 tried. Parts that add their own commands were not tried either.
 
+[SOURCEFED.md](SOURCEFED.md) shows a whole plugin built this way.
+
 ## What an author writes
 
 Background work is an ordinary Blood function that runs in the plugin's own program, so it can loop and wait as it
