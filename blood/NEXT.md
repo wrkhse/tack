@@ -117,8 +117,8 @@ A program may die at any time: the daemon starts it again from the last save, an
 
 Scripts are found by name, nearest first: the folder the work was started in and its parents up to the repository's root
 when that is trusted, then home, then the plugin's own. Saving a script swaps it in at the source's next sleep, or during
-one, and a version that does not compile is never swapped in. Rules from all levels run together.
-[SOURCEFED.md](SOURCEFED.md) shows both working.
+one, and a version that does not compile is never swapped in. [SOURCEFED.md](SOURCEFED.md) shows
+this working for sources. Rules from all levels are to run together, which is only partly built.
 
 ## What was tested
 
