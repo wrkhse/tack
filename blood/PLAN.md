@@ -78,8 +78,8 @@ source works, including `emit`. Tack would then offer any plugin the four things
 3. a store that saves several documents at once,
 4. waking the plugin on a timer.
 
-Sourcefed and Chauffeur would both be built on these. A later test showed that the first belongs inside the plugin:
-Lua runs in its Wasm, and the plugin adds functions such as `emit` itself. See [NEXT.md](NEXT.md).
+Sourcefed and Chauffeur would both be built on these. The first belongs inside the plugin's own program, which
+adds functions such as `emit` itself. See [NEXT.md](NEXT.md).
 
 ## Order
 

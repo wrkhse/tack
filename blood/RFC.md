@@ -9,24 +9,25 @@ edits (rules, sources and their config) stay outside the program and take effect
 
 **Steven decided on 26 Dec 2026 to move Tack to Blood.** The work stays on the `blood` branch, and Rust stays the shipping
 version until the branch can replace it. Blood is pre-alpha, so the stop conditions below still hold. [PLAN.md](PLAN.md)
-compares S4 to S6 with the proof, and [NEXT.md](NEXT.md) proposes what to build next.
+compares S4 to S6 with the proof, and [NEXT.md](NEXT.md) proposes what to build next. Where NEXT.md differs from the design
+below, NEXT.md is newer.
 
 ## Decided
 
-| Question                 | Decision                                                                                                                                                                        | By     |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| Shape of a plugin        | Authors write Blood; the build turns it into Wasm without them needing to know, and Tack supplies the host that runs it. Replaces "one self-contained program, no generic host" | Steven |
-| Defining tools           | One enum, one variant per tool; the compiler derives schemas, CLI and MCP                                                                                                       | Steven |
-| What hot reloads         | Rules, sources and config; never compiled code                                                                                                                                  | Steven |
-| Rule and source language | Lua 5.1, on Blood's own interpreter; replaces Luau                                                                                                                              | Steven |
-| Access                   | The plugin declares what it reaches; no saved grants and no approval step                                                                                                       | Steven |
-| Where things are         | Plugins use roles such as "workspace"; the host connects each to a local folder or another machine                                                                              | Steven |
-| Containment              | Wasm, run by Tack's own host. Runtime: Wasmtime 48 (long-term support)                                                                                                          | Steven |
-| Kernel sandbox           | Only around programs a plugin starts, such as git                                                                                                                               | Steven |
-| Showing access           | Show it at install and flag an update that asks for more; nothing to approve                                                                                                    | Steven |
-| Symlinks in a workspace  | All refused for now                                                                                                                                                             | Steven |
-| HTTP                     | Run the system `curl` for now, behind one small interface so it can be replaced                                                                                                 | Steven |
-| Shared daemon            | One small daemon: declarations, workspace connections and the audit log. Reverses "never shared" in `architecture.md`                                                           | Steven |
+| Question                 | Decision                                                                                                                                             | By       |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Shape of a plugin        | Each plugin ships as its own small program, with no Tack to install. Replaces Wasm plugins run by Tack's host, which the proof below still describes | Steven   |
+| Defining tools           | One enum, one variant per tool; the compiler derives schemas, CLI and MCP                                                                            | Steven   |
+| What hot reloads         | Rules, sources and config; never compiled code                                                                                                       | Steven   |
+| Rule and source language | Lua 5.1, on Blood's own interpreter; replaces Luau                                                                                                   | Steven   |
+| Access                   | The plugin declares what it reaches; no saved grants and no approval step                                                                            | Steven   |
+| Where things are         | Plugins use roles such as "workspace"; the host connects each to a local folder or another machine                                                   | Steven   |
+| Containment              | Follows from the shape: a plugin's author is trusted, as with any program. Wasm and Wasmtime go. Blood still checks what plugin code uses            | Proposed |
+| Kernel sandbox           | Only around programs a plugin starts, such as git                                                                                                    | Steven   |
+| Showing access           | Show it at install and flag an update that asks for more; nothing to approve                                                                         | Steven   |
+| Symlinks in a workspace  | All refused for now                                                                                                                                  | Steven   |
+| HTTP                     | Run the system `curl` for now, behind one small interface so it can be replaced                                                                      | Steven   |
+| Shared daemon            | The first plugin program to need it starts it, and the others connect to it                                                                          | Steven   |
 
 ## Design
 

@@ -1,24 +1,49 @@
 # What to build next
 
-**Status:** draft for Steven's review, 26 Dec 2026. Nothing here is built. Based on a fresh design by GPT-6.3 Astra that
-did not start from the Rust plan, then checked and changed where the tests below disagreed.
+**Status:** draft for Steven's review, 26 Dec 2026. Nothing here is built. It replaces this morning's version, in which
+users had to install Tack and plugins ran as Wasm.
 
 ## The idea
 
-**A plugin can wait.** Tools and hooks stay as they are: a short call in a fresh Wasm instance. A plugin can also start
-a **job**: a named Blood function that runs until it needs something, sleeps, and carries on where it was, with its
-variables intact. That is all a background plugin is.
+**Each plugin is one small program, and nobody installs Tack.** Tack is the library inside it. You install Sourcefed or
+Chauffeur, and that is all.
 
-Everything else follows from it:
+**Programs share one daemon, which the first one starts.** Every program carries the same daemon code. A program that
+needs the daemon and finds none starts it; the others connect to it. If it dies, the next program that needs it starts
+it again.
 
-- **Lua runs inside the plugin,** so the plugin decides which functions its Lua files get. Sourcefed adds `emit`;
-  Chauffeur adds `judge`. Tack knows about neither.
-- **A job may die at any time.** The daemon saves what matters and starts the job again from there. Variables are lost;
-  saved events are not.
-- **Plugins meet through named events.** Sourcefed announces an event, Chauffeur listens and may drop it. The daemon
-  makes an ordinary call to each listener, so there are no sockets between plugins.
+```mermaid
+flowchart LR
+    A[Agent] --> S[sourcefed]
+    A --> C[chauffeur]
+    A --> F[files]
+    S <--> D[shared daemon<br>started by whichever came first]
+    C <--> D
+    D --> B[(saved events<br>and positions)]
+```
 
-For a person writing a source, it looks like this. They choose when to ask, wait and emit:
+- **The daemon only saves, passes on and wakes.** It never contains a plugin's code, because it may have been started by
+  a different plugin. When a plugin has work to do, the daemon starts that plugin's own program.
+- **A plugin with only tools never needs it.** Files runs by itself.
+- **Plugins meet there.** Sourcefed hands over an event, the daemon asks Chauffeur, and Chauffeur may drop it.
+
+## Commands
+
+Users only see the plugin's own commands. Tack supplies the first row; the plugin defines the rest.
+
+| Program      | Commands                                                            |
+| ------------ | ------------------------------------------------------------------- |
+| Every plugin | its tools, plus `install AGENT`, `install AGENT --remove` and `mcp` |
+| `sourcefed`  | `watch`, `watching`, `unwatch`, `try`                               |
+| `chauffeur`  | `trust`                                                             |
+
+The `tack` program goes away. Plugin authors build with `blood build`.
+
+## What an author writes
+
+Background work is an ordinary Blood function that runs in the plugin's own program, so it can loop and wait as it
+likes. Lua runs there too. The plugin decides which functions its Lua files get: Sourcefed adds `emit`, Chauffeur adds
+`judge`.
 
 ```lua
 function source(ctx)
@@ -29,75 +54,79 @@ function source(ctx)
 end
 ```
 
+A program may die at any time. The daemon starts it again from the last saved position: variables are lost, saved
+events are not.
+
 ## What was tested
 
-Throwaway programs on macOS, using the proof's Wasmtime code. None of it ran inside the daemon.
+Small throwaway programs on macOS. Linux was not tested.
 
-| Question                                        | Result                                                                                             |
-| ----------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Can Lua run inside a plugin and call `emit`?    | Yes. It slept inside a Lua loop and carried on                                                     |
-| What does a sleeping job cost?                  | About 0.1 MB, and no thread. 1,000 took 101 MB                                                     |
-| How fast does it wake and emit?                 | About 7 millionths of a second, before saving                                                      |
-| Can one source run for a long time?             | 5 million events, 0.1 MB of growth                                                                 |
-| Is an endless loop stopped?                     | Yes, in under 2 ms, by Wasm's work limit                                                           |
-| Can Blood's own SQLite, `bsqlite`, hold events? | 200 kills while writing: nothing reported as saved was lost, and position and events always agreed |
-| What does saving cost?                          | About 0.6 ms for an event with its position                                                        |
+| Question                                                   | Result                                                                                             |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| How big is a plugin?                                       | Files is 1.1 MB. A test program with Lua and SQLite is 5.4 MB. Today's `tack` is 15.3 MB           |
+| Can 20 programs starting together end up with two daemons? | No, in 50 tries. The slowest try took about half a second                                          |
+| Does work survive the daemon dying?                        | 161 kills while six programs sent 9,000 events: all arrived, 22 of them twice                      |
+| Can a newer plugin replace an older daemon?                | Yes. The old one stepped aside, and all 1,800 events from old and new programs arrived             |
+| Can Blood's own SQLite, `bsqlite`, hold events?            | 200 kills while writing: nothing reported as saved was lost, and position and events always agreed |
+| What does saving cost?                                     | About 0.6 ms for an event with its position                                                        |
 
-**Not tested:** jobs inside the real daemon, power loss, larger scripts' memory, a model call from a rule, and Linux.
+## What this gives up
 
-## What changed from Astra's design
+**Wasm no longer contains a plugin.** Installing one means trusting its author, as with any program. Wasm inside the
+author's own program would not change that, because the author builds that part too. Blood still refuses to compile
+plugin code that uses something it did not declare, which catches mistakes.
 
-- **Lua's own step limit goes.** It counts over the whole life of a script, so with the standard limit a healthy source
-  stopped after 123,454 events. Wasm's limit, renewed each time the job wakes, replaces it. Lua's memory limit stays.
-- **`bsqlite` instead of our own SQLite binding.** Less code, and no C.
-- **No JSON file per plugin.** What a plugin reaches stays declared in Blood. Generating the nine-line entry file each
-  plugin has can wait until there are more plugins.
+## Step 1: two programs, one daemon
 
-## Step 1: one source that waits
-
-**Afterwards a person can** start a watch, send it lines, and see each one arrive as an event, while other tools keep
-working and even if the daemon is killed. Events go to a list you can print, not yet to an agent.
+**Afterwards a person can** run a small Sourcefed without installing Tack, start a watch, send it lines, and see each
+one arrive as an event, even if the daemon or Sourcefed is killed. Events go to a list you can print, not yet to an
+agent.
 
 ```bash
-tack call sourcefed watch --name builds
-tack send builds "17:Build failed"
-tack events
+sourcefed watch builds
+sourcefed send builds "17:Build failed"
+sourcefed events
 ```
 
-| Part                                                                                                                  | Lines | Check                                                                                                         |
-| --------------------------------------------------------------------------------------------------------------------- | ----: | ------------------------------------------------------------------------------------------------------------- |
-| **1a. Jobs.** A plugin starts, stops and lists named jobs. The daemon parks a waiting one and wakes it with input     |  ~200 | 100 jobs sleep while Files answers as fast as before. A job in an endless loop is stopped, and the rest go on |
-| **1b. Saving.** `bsqlite` holds jobs, unread input, position and events. `emit` saves the event and position together |  ~120 | 400 kills: no event lost, no id stored twice, and every job comes back                                        |
-| **1c. Sourcefed.** A small plugin that runs a Lua file with `receive` and `emit`                                      |   ~80 | Two lines give two events, in order. A broken Lua file pauses its own watch, with the reason shown            |
-| **1d. Restarting.** A job that fails starts again after a growing wait; a saved Lua file restarts its job             |   ~60 | A source that always fails does not keep the daemon busy. A good save resumes from the saved position         |
+| Part                                                                                                   | Lines      | Check                                                                                             |
+| ------------------------------------------------------------------------------------------------------ | ---------- | ------------------------------------------------------------------------------------------------- |
+| **1a. Own programs.** Files and Todos become programs. Wasm, Wasmtime and the plugin folder go         | ~100, −390 | Today's file, symlink and escape checks pass. Two programs changing one file at once lose nothing |
+| **1b. Shared daemon.** Started by the first program, connected to by the rest, replaced by a newer one | ~120       | The three daemon tests above pass with the real code                                              |
+| **1c. Saving.** `bsqlite` holds watches, unread input, positions and events                            | ~120       | 400 kills: no event lost, no id stored twice, every watch comes back                              |
+| **1d. Sourcefed.** Runs a Lua file with `receive` and `emit`, and starts it again after a growing wait | ~120       | A broken or endless Lua file pauses only its own watch, with the reason shown                     |
 
-About 460 lines, an estimate. Every existing test must still pass. The old sources stay until step 3, so nothing that
-works now is lost.
+About 460 lines added and 390 removed, estimates. The rules and old sources are moved, not rewritten, until steps 2 and 3.
 
-**Stop and rethink if** `bsqlite` loses or damages data in any kill test, or sleeping jobs slow down ordinary calls.
+**Stop and rethink if** `bsqlite` loses or damages data, or two daemons ever run at once.
+
+**To settle while building**
+
+- **An agent that runs its tools in a sandbox** could start the daemon inside that sandbox, and pass on its environment.
+  The daemon has to start clean. The proof does this through launchd and systemd, which may be the answer here too.
+- **An endless loop in Lua.** Lua's own step limit counts over a script's whole life and stopped a healthy source after
+  123,454 events. Proposed: when it is reached, start again from the saved position if any event was saved since the last
+  start, and pause the watch if not.
 
 ## After that
 
-| Step                    | A person can                                                                         | Gate                                                                                    |
-| ----------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| 2. Filter and deliver   | Get an event in OpenCode, and drop some with a rule, including one that asks a model | Allow, drop, model failure and offline agent each end in a recorded result              |
-| 3. Real sources         | Watch GitHub, Jira, Slack and feeds through Sourcefed                                | The 38 recorded polls, 8 webhooks and 400 kills pass; Tack's own source code is deleted |
-| 4. Every agent          | Use one plugin in Claude Code, OpenCode, Codex and Pi, with all of Rust's hooks      | Rust's hook tests pass in all four                                                      |
-| 5. Safe to replace Rust | Upgrade, trace an event, and go back if needed                                       | Security review with nothing serious open, and a practised rollback                     |
+| Step                    | A person can                                                                                   | Gate                                                                                    |
+| ----------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| 2. Filter and deliver   | Get an event in OpenCode, and drop some with a Chauffeur rule, including one that asks a model | Allow, drop, model failure and offline agent each end in a recorded result              |
+| 3. Real sources         | Watch GitHub, Jira, Slack and feeds through Sourcefed                                          | The 38 recorded polls, 8 webhooks and 400 kills pass; Tack's own source code is deleted |
+| 4. Every agent          | Use one plugin in Claude Code, OpenCode, Codex and Pi, with all of Rust's hooks                | Rust's hook tests pass in all four                                                      |
+| 5. Safe to replace Rust | Upgrade, trace an event, and go back if needed                                                 | Security review with nothing serious open, and a practised rollback                     |
 
-Astra estimates 4,171 lines at the end, against the budget of 4,400. That is not reliable yet: measure again after
-step 1.
+The budget stays at 4,400 lines. Measure again after step 1.
 
 ## Defaults to use unless Steven objects
 
-Neither affects step 1.
-
-1. **If the model cannot answer, the event is still delivered,** with a warning. Sourcefed does this today.
-2. **If an agent cannot be woken, the event waits for its next turn,** and `install` says so for that agent.
+1. **After a restart of the computer, watches resume when the first plugin runs.** Starting at login is an option.
+2. **If the model cannot answer, the event is still delivered,** with a warning. Sourcefed does this today.
+3. **If an agent cannot be woken, the event waits for its next turn,** and `install` says so for that agent.
 
 ## Known limits
 
-- An event can arrive twice if the daemon dies just after handing it over. It keeps the same id, so it can be recognised.
+- An event can arrive twice if the daemon dies just after saving it. It keeps the same id, so it can be recognised.
 - `bsqlite` does not force data to the disk's own storage unless asked (`fullfsync`). A kill is safe either way; a power
-  cut may not be. Step 1b measures what turning it on costs.
+  cut may not be. Step 1c measures what turning it on costs.
 - After a failed save, `bsqlite` must be closed and reopened, and the save may have happened. Ids make trying again safe.
