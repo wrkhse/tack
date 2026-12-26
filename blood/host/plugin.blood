@@ -40,6 +40,7 @@ fn load(file: str) -> Plugin needs { Engine, std.sys.Fs } fails { std.sys.IoErro
         .Text(text) => {
             let declared = std.json.decode<tack.Declared>(text) ?? fail tack.refuse("plugin_refused", "its declaration does not parse")
             if !plain(declared.name) { fail tack.refuse("plugin_refused", "its name needs to be 1 to 64 of a-z, 0-9, - and _") }
+            if declared.name == RULES_NAME { fail tack.refuse("plugin_refused", "the name $RULES_NAME is taken") }
             Plugin { module, declared: move declared }
         }
         .Refused(r) => fail r,

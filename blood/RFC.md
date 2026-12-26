@@ -66,8 +66,28 @@ cost is compiling each plugin once per daemon start (160 ms in the trial). Blood
 
 **Sandbox.** The kernel sandbox stays as a package for programs a plugin starts. No plugin can start one yet.
 
-**Rules.** A rule returns nothing, or one of `deny`, `drop` and `annotate`. The strictest answer wins. A failing
-tool rule denies the call; a failing event rule keeps the event.
+**Rules.** A rule is one Lua file in `~/.tack/rules`; helpers go in `~/.tack/rules/lib`. `tack install AGENT rules`
+connects them, and a save counts at the next call.
+
+```lua
+cooldown = 120   -- seconds before one session hears the same words again
+
+function tool_before(call)   -- the text refuses the call
+  if call.input.command == "git push --force" then return "Ask before a force push." end
+end
+
+function tool_after(call)    -- the text is told to the agent
+end
+```
+
+- Before a call, rules run in name order until one refuses. After it, all run and their texts are joined.
+- A rule that fails before a call refuses it. One that fails after a call is only reported in the daemon's log.
+- A broken save keeps the last version that worked.
+- When the daemon is down or slow, calls go on: rules guide the agent and are not a security boundary.
+- A project's own `.tack/rules` count only after `tack trust` there. They add rules and never replace yours.
+  Trust covers later changes to them too, so it means trusting whoever can change the project.
+- An error names the file but not the line; Blood's interpreter does not give one.
+- Rules on outside events, which may also drop one, come with the sources in stage 4.
 
 **Sources.** A source is one function:
 
@@ -105,6 +125,9 @@ end
 | Critical and high advisories in 2026                                                                        | Wasmtime 14, WAMR 8. In the parts Tack would use: Wasmtime 7, five of them critical compiler bugs; WAMR up to 2, one critical. All 9 are fixed in the versions tested                                                   |
 | Stage 1 gate, with the shared daemon and Wasm plugins                                                       | All pass on macOS arm64, Linux arm64 and emulated Linux x86_64: two plugins in two workspaces, 160 reaches all logged; 12 hostile plugins contained and 10 broken ones left out; the daemon stayed up                   |
 | Stage 2 gate, in Claude Code 2.1.358 and OpenCode 2.6.7 on macOS arm64, with a scripted model               | Both pass: installed, wrote a file through the plugin, the log named the agent's session and call, removed. On Linux arm64 and emulated x86_64 only the files `install` writes and removes were checked, not the agents |
+| Stage 3 gate: nine of Chauffeur's rules in Lua, on macOS arm64 and Linux arm64                              | Same verdict as Chauffeur on 108 of its own test cases and 26,297 recorded tool calls; about 1 ms per call, 41 ms at worst. Two rules broken on purpose were both caught                                                |
+| Rules in Claude Code and OpenCode on macOS arm64, with a scripted model                                     | Both: a rule refused a command before it ran, another's words reached the model after a command, and commands still ran with the daemon stopped                                                                         |
+| Hostile rules                                                                                               | Endless loop, memory, recursion, slow pattern, files and `os.execute`: each refused the call before it, or was ignored after it, and the daemon stayed up                                                               |
 | Found by these checks and fixed                                                                             | A trap in an asynchronous import aborted the whole daemon, against Wasmtime's own docs. Without a lock per workspace, simultaneous changes to one file lost about 230 of 240                                            |
 | Stage 1 gate, before grants were replaced                                                                   | All pass: macOS arm64; Linux arm64 on 5.15, 6.1 and 7.2; Linux x86_64 on 5.15, 6.1 and 6.6                                                                                                                              |
 | Rust's own 8 sandbox tests against the Blood sandbox                                                        | 8 of 8 on macOS and Linux arm64                                                                                                                                                                                         |
@@ -120,17 +143,17 @@ Non-blank, non-comment production lines. "Built" is measured; "budget" is an est
 
 | Part                                                         |     Built |    Budget |
 | ------------------------------------------------------------ | --------: | --------: |
-| Tools, CLI, MCP, workspaces, audit, shared daemon, Wasm host |     1,299 |     1,000 |
+| Tools, CLI, MCP, workspaces, audit, shared daemon, Wasm host |     1,312 |     1,000 |
 | Sandbox for started programs                                 |       256 |       400 |
-| Rules, config layers, reload                                 |       160 |       250 |
+| Rules and reload                                             |       130 |       250 |
 | Sources, HTTP, cursors, delivery                             |       169 |       400 |
-| Install and project trust                                    |         0 |       250 |
-| Four harness adapters (two built, without hooks)             |       116 |       800 |
+| Project trust                                                |        22 |       250 |
+| Four harness adapters (two built), with install              |       195 |       800 |
 | Traces and export                                            |         0 |       500 |
 | Tasks, judge, actions                                        |         0 |       800 |
-| **Total**                                                    | **2,000** | **4,400** |
+| **Total**                                                    | **2,084** | **4,400** |
 
-Today's Rust crates are about 11,900 lines and cover much more than the 2,000. The GitHub issues source is 139 lines
+Today's Rust crates are about 11,900 lines and cover much more than these 2,084. The GitHub issues source is 139 lines
 of Lua against 359 in the matching TypeScript files. Those counts are close but not equal: the Lua handles
 rate limits itself, and does not have the TypeScript's webhook matching or shared rate limiter.
 
@@ -155,7 +178,9 @@ Each stage ends with its gate. Failing one stops the branch until the cause is u
    the daemon: `test/service.py` passes with launchd on macOS and systemd 257 on Linux arm64. Still open: an update that
    asks for more is not flagged yet.
 3. **Chauffeur's rules.** Gate: a chosen set of real rules, ported to Lua, gives the same verdicts as Chauffeur.
-   Includes the judge and project trust.
+   Includes the judge and project trust. **Passed 26 Dec 2026 except the judge**, which is not designed yet: nothing
+   says how a Lua rule asks a model a question. The nine ported rules decide in code; Chauffeur's rules with a judge
+   step, such as `docs-before-source`, wait for it.
 4. **Sourcefed's sources.** Gate: every recorded fixture passes, sources poll side by side, and one week of
    running next to the current Sourcefed shows no missing events.
 5. **Codex and Pi adapters, traces.** Gate: feature match with the shipping Rust version.

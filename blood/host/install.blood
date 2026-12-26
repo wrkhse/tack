@@ -5,19 +5,18 @@ namespace tackhost
 /// In every file we write, so that we never replace or remove someone else's.
 const MARK: str = "Written by tack install"
 
-/// OpenCode's side: it lists the tools and passes each call to the daemon.
-const OPENCODE: str = r#"
+/// OpenCode's side of the daemon's socket.
+const ASK: str = r#"
 import { connect } from "node:net";
 
-const DEADLINE_MS = 75_000;
 const MAX_REPLY = 32 * 1024 * 1024;
 
-function ask(order, signal) {
+function ask(order, deadline, signal) {
   return new Promise((resolve, reject) => {
     const socket = connect(SOCKET);
     const stop = (why) => socket.destroy(new Error(PLUGIN + ": " + why));
     const cancel = () => stop("cancelled");
-    const timer = setTimeout(() => stop("no answer in time"), DEADLINE_MS);
+    const timer = setTimeout(() => stop("no answer in time"), deadline);
     let reply = "";
     socket.setEncoding("utf8");
     socket.on("connect", () => socket.write(JSON.stringify(order) + "\n"));
@@ -35,7 +34,8 @@ function ask(order, signal) {
       try {
         const { Text, Refused, Usage } = JSON.parse(reply);
         if (Text) resolve(Text[0]);
-        else reject(new Error(Refused?.[0].message ?? Usage.text));
+        else if (Text === undefined) reject(Object.assign(new Error(Refused?.[0].message ?? Usage.text), { code: Refused?.[0].code }));
+        else resolve("");
       } catch {
         reject(new Error(PLUGIN + ": the daemon did not answer"));
       }
@@ -44,11 +44,16 @@ function ask(order, signal) {
     signal?.addEventListener("abort", cancel, { once: true });
   });
 }
+"#
+
+/// Lists the plugin's tools and passes each call to the daemon.
+const TOOLS: str = r#"
+const DEADLINE_MS = 75_000;
 
 export default {
   id: PLUGIN,
   async setup(ctx) {
-    const { tools } = JSON.parse(await ask({ Declare: { plugin: PLUGIN } }));
+    const { tools } = JSON.parse(await ask({ Declare: { plugin: PLUGIN } }, DEADLINE_MS));
     const workspace = process.env.TACK_WORKSPACE ?? ctx.location.directory;
     await ctx.tool.transform((editor) => {
       editor.namespace({ name: PLUGIN, description: PLUGIN });
@@ -62,7 +67,7 @@ export default {
             const by = { harness: "opencode", session: sessionID, id };
             const args = JSON.stringify(input ?? {});
             const call = { plugin: PLUGIN, workspace, tool: name, args, by };
-            return { content: await ask({ Call: call }, signal) };
+            return { content: await ask({ Call: call }, DEADLINE_MS, signal) };
           },
         });
       }
@@ -71,19 +76,58 @@ export default {
 };
 "#
 
+/// Asks the rules around every tool call. A refusal stops the call; a daemon that is down does not.
+const RULES: str = r#"
+const DEADLINE_MS = 5_000;
+
+export default {
+  id: PLUGIN,
+  async setup(ctx) {
+    const workspace = process.env.TACK_WORKSPACE ?? ctx.location.directory;
+    const consult = (when, { tool, input, sessionID }) =>
+      ask({ Rules: { seen: { when, tool, workspace, input: JSON.stringify(input ?? {}), session: sessionID } } }, DEADLINE_MS);
+    await ctx.tool.hook("execute.before", async (event) => {
+      try {
+        await consult("Before", event);
+      } catch (error) {
+        if (error.code?.startsWith("rule_")) throw error;
+        console.error("tack rules:", error.message);
+      }
+    });
+    await ctx.tool.hook("execute.after", async (event) => {
+      try {
+        const text = await consult("After", event);
+        if (text) await ctx.session.synthetic({ sessionID: event.sessionID, text, description: "Tack rule", delivery: "steer" });
+      } catch (error) {
+        console.error("tack rules:", error.message);
+      }
+    });
+  },
+};
+"#
+
+/// `tack install AGENT rules` connects your rules rather than a plugin.
+const RULES_NAME: str = "rules"
+
+fn hooks_of(bin: str, root: str) -> str {
+    let run = "[{\"hooks\":[{\"type\":\"command\",\"command\":${std.json.encode(bin)},\"args\":[\"hook\",\"claude\",${std.json.encode(root)}],\"timeout\":10}]}]"
+    "\"hooks\":{\"PreToolUse\":$run,\"PostToolUse\":$run,\"PostToolUseFailure\":$run}"
+}
+
 /// The folder that is ours in one agent, and the file in it that the agent reads.
 struct Spot { folder: str, inner: str, file: str }
 
 fn spot(harness: str, plugin: str) -> Spot needs { std.sys.Env } fails { tack.Refused } {
     if !plain(plugin) { fail tack.refuse("no_plugin", plugin) }
     let user = std.sys.Env.var("HOME") ?? "."
+    let name = if plugin == RULES_NAME { "tack-rules" } else { plugin.clone() }
     match harness {
         "opencode" => {
-            let folder = "${std.sys.Env.var("XDG_CONFIG_HOME") ?? "$user/.config"}/opencode/plugins/$plugin"
+            let folder = "${std.sys.Env.var("XDG_CONFIG_HOME") ?? "$user/.config"}/opencode/plugins/$name"
             Spot { folder: folder.clone(), inner: folder.clone(), file: "$folder/index.js" }
         }
         "claude" => {
-            let folder = "${std.sys.Env.var("CLAUDE_CONFIG_DIR") ?? "$user/.claude"}/skills/$plugin"
+            let folder = "${std.sys.Env.var("CLAUDE_CONFIG_DIR") ?? "$user/.claude"}/skills/$name"
             Spot { folder: folder.clone(), inner: "$folder/.claude-plugin", file: "$folder/.claude-plugin/plugin.json" }
         }
         _ => fail tack.refuse("no_harness", "$harness: use opencode or claude"),
@@ -105,18 +149,22 @@ pub fn install(home: str, harness: str, plugin: str) -> u8 needs { std.os.Libc, 
     fails { std.sys.IoError, std.Malformed, tack.Refused } {
     let at = spot(harness, plugin)?
     if !answers(home) { let _ = start(home)? }
-    let about = declared(home, plugin)?
+    let rules = plugin == RULES_NAME
+    let about = if rules { "rules: ${home}/rules, and ${PROJECT_RULES} in projects you trust" } else { access(declared(home, plugin)?) }
     let _ = installed(at)?
     let root = std.sys.Fs.resolve(home)?
     let name = std.json.encode(plugin)
     let text = if harness == "opencode" {
-        "// $MARK opencode. Run it again to update.\nconst PLUGIN = $name;\nconst SOCKET = ${std.json.encode(socket_of(root))};\n$OPENCODE"
+        "// $MARK opencode. Run it again to update.\nconst PLUGIN = $name;\nconst SOCKET = ${std.json.encode(socket_of(root))};\n$ASK${if rules { RULES } else { TOOLS }}"
     } else {
-        "{\"name\":$name,\"version\":\"0.0.0\",\"description\":\"$MARK claude\",\"mcpServers\":{$name:{\"command\":${std.json.encode(own_path()?)},\"args\":[\"mcp\",$name],\"env\":{\"TACK_HOME\":${std.json.encode(root)}}}}}\n"
+        let inside = if rules { hooks_of(own_path()?, root) } else {
+            "\"mcpServers\":{$name:{\"command\":${std.json.encode(own_path()?)},\"args\":[\"mcp\",$name],\"env\":{\"TACK_HOME\":${std.json.encode(root)}}}}"
+        }
+        "{\"name\":$name,\"version\":\"0.0.0\",\"description\":\"$MARK claude\",$inside}\n"
     }
     std.sys.Fs.make_dir_all(at.inner)?
     std.sys.Fs.write(at.file, std.bytes.of_str(text))?
-    print("${access(about)}\nwrote ${at.file}")?
+    print("$about\nwrote ${at.file}")?
     0
 }
 

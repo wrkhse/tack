@@ -6,6 +6,8 @@ usage: tack start                               have the system run the daemon w
        tack stop                                undo that
        tack serve                               run the daemon here
        tack install AGENT PLUGIN [--remove]     add a plugin to opencode or claude
+       tack install AGENT rules [--remove]      have an agent follow the rules in ~/.tack/rules
+       tack trust [FOLDER] [--remove]           let a project's own .tack/rules count there
        tack mcp PLUGIN                          serve a plugin to an agent over MCP
        tack call PLUGIN TOOL [ARGS]             run one tool
        tack reach FOLDER                        serve a folder to a daemon elsewhere
@@ -21,6 +23,12 @@ fn go(argv: Vec<str>) -> u8 needs { tackhost.Engine, tackhost.Launch, std.os.Lib
     if what == "mcp" && argv.len() == 2 { return tackhost.mcp(home, argv[1])? }
     if what == "install" && argv.len() == 3 { return tackhost.install(home, argv[1], argv[2])? }
     if what == "install" && argv.len() == 4 && argv[3] == "--remove" { return tackhost.uninstall(argv[1], argv[2])? }
+    if what == "trust" && argv.len() <= 3 {
+        let no = argv[argv.len() - 1] == "--remove"
+        let named = argv.len() - if no { 1 } else { 0 }
+        if named <= 2 { return tackhost.trust(home, if named == 2 { argv[1] } else { "." }, !no)? }
+    }
+    if what == "hook" && argv.len() == 3 { return tackhost.hook(argv[2], argv[1])? }
     if what == "call" && argv.len() >= 2 { return tackhost.call_once(home, argv[1], argv[2..].to_vec())? }
     if what == "reach" && argv.len() == 2 { return tackhost.reach(argv[1])? }
     std.sys.Stdio.eprintln(USAGE)

@@ -1,4 +1,5 @@
-"""The gate for stage 2: `install` in the real Claude Code and OpenCode, a tool call each, and `--remove`.
+"""The gate for stages 2 and 3 in the real Claude Code and OpenCode: `install` of a plugin and of the rules, a
+tool call through each, and `--remove`.
 
     python3 test/agents.py <folder from build.sh> [opencode|claude ...]
 
@@ -42,7 +43,7 @@ def turn(agent, env, port, home, work):
     base = f"http://127.0.0.1:{port}"
     if agent == "claude":
         env = dict(env, ANTHROPIC_BASE_URL=base, ANTHROPIC_API_KEY="dummy", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_AUTOUPDATER="1")
-        command = ["claude", "-p", "go", "--model", "claude-sonnet-4-5", "--allowedTools", "mcp__plugin_filesystem_filesystem__write_file"]
+        command = ["claude", "-p", "go", "--model", "claude-sonnet-4-5", "--allowedTools", "mcp__plugin_filesystem_filesystem__write_file,Bash"]
         return run(command, env=env, cwd=work, stdin=DEVNULL, capture_output=True, text=True, timeout=120)
     model = {"capabilities": {"tools": True, "input": ["text"], "output": ["text"]}, "limit": {"context": 32768, "output": 4096}}
     (home / "config/opencode/opencode.json").write_text(json.dumps({
@@ -59,15 +60,32 @@ def turn(agent, env, port, home, work):
         server.wait()
 
 
-def check(agent, tmp):
+def play(agent, env, home, work, script):
+    """A turn in which the model makes these calls: what the agent printed, and each request it sent the model."""
+    (home / "script.json").write_text(json.dumps(script))
+    seen = home / "requests.jsonl"
+    seen.unlink(missing_ok=True)
+    model = Popen(["node", MODEL, home / "script.json", seen], stdout=PIPE)
+    try: got = turn(agent, env, first_line(model, r"(\d+)\n"), home, work)
+    finally:
+        model.kill()
+        model.wait()
+    return got, [json.loads(line) for line in seen.read_text().splitlines()] if seen.exists() else []
+
+
+def settle(tmp):
     home = Path(tmp).resolve()
     work = home / "work"
     for folder in "work", "claude", "config/opencode", "state", "cache", "data", "tmp": (home / folder).mkdir(parents=True)
     d = Daemon(home)
     env = dict(d.env, HOME=str(home), SHELL="/bin/sh", TMPDIR=str(home / "tmp"), CLAUDE_CONFIG_DIR=str(home / "claude"),
                **{f"XDG_{k.upper()}_HOME": str(home / k) for k in ("config", "state", "cache", "data")})
+    return home, work, d, env
+
+
+def check(agent, tmp):
+    home, work, d, env = settle(tmp)
     file = home / FILE[agent]
-    model = None
     try:
         for bad in ("nobody", "filesystem"), (agent, "../filesystem"), (agent, "missing"):
             assert tack(env, "install", *bad).returncode == 1, bad
@@ -81,11 +99,7 @@ def check(agent, tmp):
             got = tack(env, "install", agent, "filesystem")
             assert got.returncode == 0 and "write_file (writes)" in got.stdout, got
 
-        script = home / "script.json"
-        script.write_text(json.dumps(SCRIPT[agent]))
-        model = Popen(["node", MODEL, script, home / "requests.jsonl"], stdout=PIPE)
-        got = turn(agent, env, first_line(model, r"(\d+)\n"), home, work)
-        seen = (home / "requests.jsonl").read_text() if (home / "requests.jsonl").exists() else "no requests"
+        got, seen = play(agent, env, home, work, SCRIPT[agent])
         assert (work / "from-agent.md").exists() and (work / "from-agent.md").read_text() == "hi", (got, seen)
         reach, = d.log()
         by = reach.pop("by")
@@ -106,10 +120,42 @@ def check(agent, tmp):
         assert not ours.exists() and ours.parent.exists()
         assert "nothing to remove" in tack(env, "install", agent, "filesystem", "--remove").stdout
     finally:
-        if model: model.kill(); model.wait()
         if d.p.poll() is None: d.stop()
     print(f"ok {agent}: installed, called as {by}, removed")
 
 
+def follow(agent, tmp):
+    """The model logs whether a request held these words, which here only a rule says."""
+    words = "note-check: look once more"
+    home, work, d, env = settle(tmp)
+    rules = d.home / "rules"
+    rules.mkdir()
+
+    def shell(command):
+        step = {"name": "Bash", "input": {"command": command, "description": "test"}} if agent == "claude" else {"name": "execute", "input": {"code": f"return tools.shell({json.dumps({'command': command})})"}}
+        got, seen = play(agent, env, home, work, [step])
+        return (work / command.split()[-1]).exists(), any(r.get("nudged") for r in seen), (got, seen)
+
+    try:
+        got = tack(env, "install", agent, "rules")
+        assert got.returncode == 0, got
+        ran, told, why = shell("touch plain")
+        assert ran and not told, why
+        (rules / "a.lua").write_text(f'function tool_before(call) if call.tool == "shell" and call.input.command == "touch refused" then return "{words}" end end')
+        ran, told, why = shell("touch refused")
+        assert not ran and told, why
+        (rules / "a.lua").write_text(f'function tool_after(call) if call.tool == "shell" and call.input.command == "touch nudged" then return "{words}" end end')
+        ran, told, why = shell("touch nudged")
+        assert ran and told, why
+        d.stop()
+        ran, told, why = shell("touch down")
+        assert ran and not told, why
+        assert tack(env, "install", agent, "rules", "--remove").returncode == 0
+    finally:
+        if d.p.poll() is None: d.stop()
+    print(f"ok {agent}: a rule refused a command and nudged after another; calls go on without the daemon")
+
+
 for agent in names:
-    with tempfile.TemporaryDirectory(dir="/tmp") as tmp: check(agent, tmp)
+    for gate in check, follow:
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp: gate(agent, tmp)

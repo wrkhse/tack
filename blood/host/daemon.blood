@@ -10,6 +10,7 @@ enum Order {
     Declare { plugin: str },
     Call { plugin: str, workspace: str, tool: str, args: str, by: Option<By> },
     Cli { plugin: str, workspace: str, argv: Vec<str> },
+    Rules { seen: Seen },
 }
 
 fn socket_of(home: str) -> str { "$home/tack.sock" }
@@ -50,9 +51,10 @@ fn seat(p: Plugin, workspace: str, tool: str, by: Option<By>) -> Seat {
     seat
 }
 
-fn carry_out(plugins: Vec<Plugin>, links: view std.sync.Shared<std.sync.Mutex<Links>>, turns: Vec<std.sync.Shared<std.sync.Mutex<()>>>, order: Order) -> tack.Answer
-    needs { Engine, Audit, std.os.Libc, std.sys.Process } fails { tack.Refused } {
+fn carry_out(plugins: Vec<Plugin>, links: view std.sync.Shared<std.sync.Mutex<Links>>, turns: Vec<std.sync.Shared<std.sync.Mutex<()>>>, rules: view std.sync.Shared<std.sync.Mutex<Rules>>, order: Order) -> tack.Answer
+    needs { Engine, Audit, std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { tack.Refused } {
     let (p, workspace, tool, ask, by): (view Plugin, str, str, tack.Ask, Option<By>) = match order {
+        .Rules { seen } => { return std.sync.Shared.with_mutex(rules) { mut r => consult(mut r, seen) } },
         .Declare { plugin } => { return .Text(std.json.encode(find(plugins, plugin)?.declared)) },
         .Call { plugin, workspace, tool, args, by } =>
             (find(plugins, plugin)?, workspace.clone(), tool.clone(), .Call("{${std.json.encode(tool)}:$args}"), by.clone()),
@@ -67,11 +69,11 @@ fn carry_out(plugins: Vec<Plugin>, links: view std.sync.Shared<std.sync.Mutex<Li
     }
 }
 
-fn attend(plugins: Vec<Plugin>, links: view std.sync.Shared<std.sync.Mutex<Links>>, turns: Vec<std.sync.Shared<std.sync.Mutex<()>>>, fd: std.os.Fd)
-    needs { Engine, Audit, std.os.Libc, std.sys.Net, std.sys.Process } {
+fn attend(plugins: Vec<Plugin>, links: view std.sync.Shared<std.sync.Mutex<Links>>, turns: Vec<std.sync.Shared<std.sync.Mutex<()>>>, rules: view std.sync.Shared<std.sync.Mutex<Rules>>, fd: std.os.Fd)
+    needs { Engine, Audit, std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio } {
     try {
         let order = std.json.decode<Order>(line_from(fd, PATIENCE)?)?
-        let answer = try { carry_out(plugins, links, turns, order)? } catch { tack.Refused { code, message } => .Refused(tack.Refused { code, message }) }
+        let answer = try { carry_out(plugins, links, turns, rules, order)? } catch { tack.Refused { code, message } => .Refused(tack.Refused { code, message }) }
         std.sys.Net.send(fd, "${std.json.encode(answer)}\n")?
     } catch { _ => {} }
 }
@@ -103,7 +105,7 @@ fn load_all(folder: str) -> Vec<Plugin> needs { Engine, std.sys.Fs, std.sys.Stdi
 
 /// Listens on the socket the system handed us, or on our own when a person started us.
 fn listen(home: str, handed: i32, plugins: Vec<Plugin>)
-    needs { Engine, Audit, std.os.Libc, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks }
+    needs { Engine, Audit, std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks }
     fails { std.sys.IoError } {
     let socket = socket_of(home)
     let listener = if handed >= 0 { std.os.from_raw(handed) } else {
@@ -114,6 +116,8 @@ fn listen(home: str, handed: i32, plugins: Vec<Plugin>)
     std.sys.Stdio.eprintln("ready at $socket")
     let links = std.sync.Shared.new_mutex<Links>(Links { known: [] })
     defer std.sync.Shared.release_mutex_with(move links) { move l => l.close() }
+    let rules = std.sync.Shared.new_mutex<Rules>(Rules { home: home.clone(), scripts: Map.new(), told: Map.new() })
+    defer std.sync.Shared.release_mutex(move rules)
     let turns: Vec<std.sync.Shared<std.sync.Mutex<()>>> = []
     defer { for t in move turns { std.sync.Shared.release_mutex(move t) } }
     for _ in 0..TURNS { turns.push(std.sync.Shared.new_mutex<()>(())) }
@@ -126,7 +130,7 @@ fn listen(home: str, handed: i32, plugins: Vec<Plugin>)
             workers.push(fork {
                 loop {
                     let fd = try { waiting.recv()? } catch { std.sync.ChannelClosed { .. } => break }
-                    attend(plugins, links, turns, fd)
+                    attend(plugins, links, turns, rules, fd)
                     std.sys.Net.close_quiet(move fd)
                 }
             })
