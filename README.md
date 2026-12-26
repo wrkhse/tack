@@ -176,5 +176,4 @@ The toolchain is pinned in `rust-toolchain.toml` (Rust 1.100).
 
 [Architecture plan](https://github.com/wrkhse/tack/issues/1) ·
 [Plan index](docs/plans/README.md) ·
-[Contributing](CONTRIBUTING.md) ·
-[Agent guide](AGENTS.md)
+[Contributing](CONTRIBUTING.md)
