@@ -137,7 +137,7 @@ fn Watch.settle(mut w: Watch, id: str, was: Turn, now: i64, move got: Result<Pol
 }
 
 /// Starts a monitor, afresh when there was one of that name.
-fn Watch.add(mut w: Watch, name: str, source: str, input: str, every: i64) -> tack.Answer needs { std.sys.Fs } fails { std.sys.IoError, tack.Refused } {
+fn Watch.add(mut w: Watch, name: str, source: str, input: str, every: i64) -> tackplugin.Answer needs { std.sys.Fs } fails { std.sys.IoError, tack.Refused } {
     if name.is_empty() || source.contains("/") || !std.sys.Fs.exists("${w.home}/sources/$source.lua")? { fail tack.refuse("no_source", "there is no source ${w.home}/sources/$source.lua") }
     let given = std.json.Value.parse(input) ?? .Null
     if !(given is .Object { .. }) { fail tack.refuse("invalid_args", "the input must be a JSON object") }
@@ -147,14 +147,14 @@ fn Watch.add(mut w: Watch, name: str, source: str, input: str, every: i64) -> ta
     .Text("watching $name")
 }
 
-fn Watch.remove(mut w: Watch, name: str) -> tack.Answer needs { std.sys.Fs } fails { std.sys.IoError, tack.Refused } {
+fn Watch.remove(mut w: Watch, name: str) -> tackplugin.Answer needs { std.sys.Fs } fails { std.sys.IoError, tack.Refused } {
     if w.monitors.remove(name) is .None { fail tack.refuse("no_monitor", name) }
     w.save()?
     .Text("stopped watching $name")
 }
 
 /// One line for each monitor. An input can hold a secret address, so none is shown.
-fn Watch.list(w: Watch, now: i64) -> tack.Answer {
+fn Watch.list(w: Watch, now: i64) -> tackplugin.Answer {
     let rows: Vec<str> = []
     for (id, m) in w.monitors.entries() {
         let held = w.held.get(m.source) ?? 0
@@ -188,11 +188,10 @@ fn keep_polling(watch: view std.sync.Shared<std.sync.Mutex<Watch>>, home: str, c
 
 /// Runs one poll by hand and remembers nothing: a turn as JSON on standard input, what came of it on standard output.
 pub fn try_source(home: str) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, tack.Refused } {
-    let given = std.bytes.Bytes.new()
-    while std.sys.Stdio.read_in_max(mut given, MAX_FRAME)? > 0 {}
+    let given = std.sys.Stdio.read_all_bytes(tackplugin.MAX_FRAME)?
     let turn = std.json.decode<Turn>(given.to_str()?) ?? fail tack.refuse("invalid_args", "give { \"source\": .., \"input\": {..} } on standard input")
     if turn.now.is_empty() { turn.now = stamp(std.sys.Clock.wall()) }
     let got = try { poll(home, turn)? } catch { lua.Error { message, .. } => fail tack.refuse("poll_failed", message) }
-    print(std.json.encode(got))?
+    tackplugin.print(std.json.encode(got))?
     0
 }

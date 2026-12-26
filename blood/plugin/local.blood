@@ -1,8 +1,7 @@
 /// A workspace on this machine: a folder held open, and every path opened beneath that handle.
-namespace tackhost
+namespace tackplugin
 
 const MAX_PATH: u64 = 4096
-const REGULAR: u16 = 0o100000
 
 /// Opens one part at a time and never through a symlink, so no `..`, link or rename race leads outside.
 fn open_under(dir: std.os.BorrowedDirFd, parts: Vec<str>, at: u64, flags: i32) -> std.os.Fd
@@ -26,20 +25,10 @@ fn open_in(root: std.os.BorrowedDirFd, path: str, flags: i32) -> std.os.Fd needs
     }
 }
 
-fn read_local(root: std.os.BorrowedDirFd, path: str, max: u64) -> std.bytes.Bytes needs { std.os.Libc } fails { tack.Refused } {
+fn read_local(root: std.os.BorrowedDirFd, path: str, max: u64) -> std.bytes.Bytes needs { std.os.Libc, std.sys.Fs } fails { tack.Refused } {
     let fd = open_in(root, path, std.os.O_RDONLY)?
     defer std.os.close(move fd) ?? {}
-    try {
-        if std.sys.stat_mode(fd.fstat()?) & 0o170000 != REGULAR { fail tack.refuse("fs_failed", path) }
-        let bytes = std.bytes.Bytes.new()
-        while bytes.len() <= max {
-            if bytes.read_from_fd_upto(fd, max + 1 - bytes.len())? == 0 { return bytes }
-        }
-        fail tack.refuse("fs_failed", path)
-    } catch {
-        std.os.Errno { .. } => fail tack.refuse("fs_failed", path)
-        _ => ?
-    }
+    try { std.sys.Fs.read_regular_bounded_fd(fd, max)? } catch { std.sys.IoError { .. } => fail tack.refuse("fs_failed", path) }
 }
 
 fn write_local(root: std.os.BorrowedDirFd, path: str, content: [u8]) needs { std.os.Libc } fails { tack.Refused } {
@@ -48,8 +37,9 @@ fn write_local(root: std.os.BorrowedDirFd, path: str, content: [u8]) needs { std
     try { std.os.write_all(fd, content)? } catch { std.os.Errno { .. } => fail tack.refuse("fs_failed", path) }
 }
 
-/// The folder `root` as a workspace.
-layer Local(root: view std.os.DirFd): tack.Workspace needs { std.os.Libc } {
-    fn read(path: str, max: u64) -> std.bytes.Bytes fails { tack.Refused } { read_local(root.borrow_dir(), path, max)? }
-    fn write(path: str, content: [u8]) fails { tack.Refused } { write_local(root.borrow_dir(), path, content)? }
+/// Waits for the folder's lock, or lets it go. Everyone who opens the same folder shares it, whatever name they used.
+fn lock_folder(root: std.os.DirFd, on: bool) needs { std.os.Libc } fails { tack.Refused } {
+    try { let _ = std.os.Libc.flock(root.raw_fd(), if on { std.os.LOCK_EX } else { std.os.LOCK_UN })? } catch {
+        std.os.Errno { .. } => fail tack.refuse("fs_failed", "the workspace cannot be locked")
+    }
 }

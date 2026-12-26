@@ -13,19 +13,20 @@ from subprocess import DEVNULL, PIPE, STDOUT, Popen, run
 
 names = sys.argv[2:] or ["claude", "opencode"]
 sys.argv = sys.argv[:2]
-from checks import BIN, Daemon
+from checks import FILES, Home
+from daemon import BIN, Daemon
 
 MODEL = Path(__file__).resolve().parents[2] / "test/conformance/model.mjs"
 WRITE = {"path": "from-agent.md", "content": "hi"}
 SCRIPT = {
     "claude": [{"name": "ToolSearch", "input": {"query": "write_file"}}, {"own": "write_file", "input": WRITE}],
-    "opencode": [{"name": "execute", "input": {"code": f"return tools.filesystem.write_file({json.dumps(WRITE)})"}}],
+    "opencode": [{"name": "execute", "input": {"code": f"return tools.files.write_file({json.dumps(WRITE)})"}}],
 }
-FILE = {"claude": "claude/skills/filesystem/.claude-plugin/plugin.json", "opencode": "config/opencode/plugins/filesystem/index.js"}
+FILE = {"claude": "claude/skills/files/.claude-plugin/plugin.json", "opencode": "config/opencode/plugins/files/index.js"}
 
 
-def tack(env, *args):
-    return run([BIN, *args], env=env, capture_output=True, text=True, timeout=30)
+def cli(program, env, *args):
+    return run([program, *args], env=env, capture_output=True, text=True, timeout=30)
 
 
 def first_line(p, pattern):
@@ -43,7 +44,7 @@ def turn(agent, env, port, home, work):
     base = f"http://127.0.0.1:{port}"
     if agent == "claude":
         env = dict(env, ANTHROPIC_BASE_URL=base, ANTHROPIC_API_KEY="dummy", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_AUTOUPDATER="1")
-        command = ["claude", "-p", "go", "--model", "claude-sonnet-4-5", "--allowedTools", "mcp__plugin_filesystem_filesystem__write_file,Bash"]
+        command = ["claude", "-p", "go", "--model", "claude-sonnet-4-5", "--allowedTools", "mcp__plugin_files_files__write_file,Bash"]
         return run(command, env=env, cwd=work, stdin=DEVNULL, capture_output=True, text=True, timeout=120)
     model = {"capabilities": {"tools": True, "input": ["text"], "output": ["text"]}, "limit": {"context": 32768, "output": 4096}}
     (home / "config/opencode/opencode.json").write_text(json.dumps({
@@ -73,61 +74,57 @@ def play(agent, env, home, work, script):
     return got, [json.loads(line) for line in seen.read_text().splitlines()] if seen.exists() else []
 
 
-def settle(tmp):
+def settle(tmp, kind):
     home = Path(tmp).resolve()
     work = home / "work"
     for folder in "work", "claude", "config/opencode", "state", "cache", "data", "tmp": (home / folder).mkdir(parents=True)
-    d = Daemon(home)
+    d = kind(home)
     env = dict(d.env, HOME=str(home), SHELL="/bin/sh", TMPDIR=str(home / "tmp"), CLAUDE_CONFIG_DIR=str(home / "claude"),
                **{f"XDG_{k.upper()}_HOME": str(home / k) for k in ("config", "state", "cache", "data")})
     return home, work, d, env
 
 
 def check(agent, tmp):
-    home, work, d, env = settle(tmp)
+    home, work, d, env = settle(tmp, Home)
+    def files(*args): return cli(FILES, env, *args)
     file = home / FILE[agent]
-    try:
-        for bad in ("nobody", "filesystem"), (agent, "../filesystem"), (agent, "missing"):
-            assert tack(env, "install", *bad).returncode == 1, bad
-        file.parent.mkdir(parents=True)
-        file.write_text("someone else's")
-        for more in [], ["--remove"]:
-            got = tack(env, "install", agent, "filesystem", *more)
-            assert got.returncode == 1 and "not written by tack" in got.stderr and file.read_text() == "someone else's", got
-        shutil.rmtree(file.parent)
-        for _ in range(2):
-            got = tack(env, "install", agent, "filesystem")
-            assert got.returncode == 0 and "write_file (writes)" in got.stdout, got
+    assert files("install", "nobody").returncode == 1
+    file.parent.mkdir(parents=True)
+    file.write_text("someone else's")
+    for more in [], ["--remove"]:
+        got = files("install", agent, *more)
+        assert got.returncode == 1 and "not written by tack" in got.stderr and file.read_text() == "someone else's", got
+    shutil.rmtree(file.parent)
+    for _ in range(2):
+        got = files("install", agent)
+        assert got.returncode == 0 and "write_file (writes)" in got.stdout, got
 
-        got, seen = play(agent, env, home, work, SCRIPT[agent])
-        assert (work / "from-agent.md").exists() and (work / "from-agent.md").read_text() == "hi", (got, seen)
-        reach, = d.log()
-        by = reach.pop("by")
-        assert (reach["plugin"], reach["workspace"], reach["tool"], reach["path"]) == ("filesystem", str(work), "write_file", "from-agent.md"), reach
-        assert by and by["harness"] == agent and by["session"] and by["id"], by
-        if agent == "claude":
-            assert by["id"].startswith("toolu_"), by
-            assert list((home / "claude/projects").rglob(f"{by['session']}.jsonl")), f"no such session: {by}"
+    got, seen = play(agent, env, home, work, SCRIPT[agent])
+    assert (work / "from-agent.md").exists() and (work / "from-agent.md").read_text() == "hi", (got, seen)
+    reach, = d.log()
+    by = reach.pop("by")
+    assert (reach["plugin"], reach["workspace"], reach["tool"], reach["path"]) == ("files", str(work), "write_file", "from-agent.md"), reach
+    assert by and by["harness"] == agent and by["session"] and by["id"], by
+    if agent == "claude":
+        assert by["id"].startswith("toolu_"), by
+        assert list((home / "claude/projects").rglob(f"{by['session']}.jsonl")), f"no such session: {by}"
 
-        (file.parent / "mine").write_text("kept")
-        assert tack(env, "install", agent, "filesystem", "--remove").returncode == 0
-        assert not file.exists() and (file.parent / "mine").exists(), "only our file goes"
-        (file.parent / "mine").unlink()
-        assert tack(env, "install", agent, "filesystem").returncode == 0
-        d.stop()
-        assert tack(env, "install", agent, "filesystem", "--remove").returncode == 0, "removing needs no daemon"
-        ours = home / Path(*Path(FILE[agent]).parts[:4 if agent == "opencode" else 3])
-        assert not ours.exists() and ours.parent.exists()
-        assert "nothing to remove" in tack(env, "install", agent, "filesystem", "--remove").stdout
-    finally:
-        if d.p.poll() is None: d.stop()
+    (file.parent / "mine").write_text("kept")
+    assert files("install", agent, "--remove").returncode == 0
+    assert not file.exists() and (file.parent / "mine").exists(), "only our file goes"
+    (file.parent / "mine").unlink()
+    assert files("install", agent).returncode == 0
+    assert files("install", agent, "--remove").returncode == 0
+    ours = home / Path(*Path(FILE[agent]).parts[:4 if agent == "opencode" else 3])
+    assert not ours.exists() and ours.parent.exists()
+    assert "nothing to remove" in files("install", agent, "--remove").stdout
     print(f"ok {agent}: installed, called as {by}, removed")
 
 
 def follow(agent, tmp):
     """The model logs whether a request held these words, which here only a rule says."""
     words = "note-check: look once more"
-    home, work, d, env = settle(tmp)
+    home, work, d, env = settle(tmp, Daemon)
     rules = d.home / "rules"
     rules.mkdir()
 
@@ -137,7 +134,7 @@ def follow(agent, tmp):
         return (work / command.split()[-1]).exists(), any(r.get("nudged") for r in seen), (got, seen)
 
     try:
-        got = tack(env, "install", agent, "rules")
+        got = cli(BIN, env, "install", agent, "rules")
         assert got.returncode == 0, got
         ran, told, why = shell("touch plain")
         assert ran and not told, why
@@ -150,7 +147,7 @@ def follow(agent, tmp):
         d.stop()
         ran, told, why = shell("touch down")
         assert ran and not told, why
-        assert tack(env, "install", agent, "rules", "--remove").returncode == 0
+        assert cli(BIN, env, "install", agent, "rules", "--remove").returncode == 0
     finally:
         if d.p.poll() is None: d.stop()
     print(f"ok {agent}: a rule refused a command and nudged after another; calls go on without the daemon")

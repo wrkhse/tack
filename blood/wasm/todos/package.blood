@@ -1,7 +1,0 @@
-Package {
-    name: "todoswasm"
-    version: "0.2.0"
-    caps: []
-    deps: [Dep { name: "tack" }, Dep { name: "todos", caps: [] }, Dep { name: "tackguest", allow_ffi: true }]
-    ffi: Ffi { symbols: ["tack_*"], common: Link { ld_flags: ["--allow-undefined"] } }
-}

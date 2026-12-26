@@ -1,35 +1,21 @@
 namespace tack
 
-@derive(Tools, std.Json, cli.Command)
-@std.Json(rename_all: "snake_case", deny_unknown_fields)
-enum Sample {
-    /// Look "here"
-    @Tools(access: .Read)
-    LookUp { names: Vec<str>, deep: bool, limit: Option<u64> },
-    /// Stop
-    @Tools(access: .Write)
-    Stop,
+/// Join words
+@derive(WriteTool)
+fn join_words(first: str, more: Option<str>, times: u64) -> str fails { Refused } { "$first${more ?? ""}$times" }
+
+fn joined(args: str) -> str fails { Refused } {
+    WriteTool_for_join_words(.Run(std.json.Value.parse(args) ?? .Null))?
 }
 
-test "the enum is the catalog" {
-    let all = Tools.tools<Sample>()
-    assert all.len() == 2
-    assert all[0].name == "look_up" && all[0].description == "Look \"here\"" && all[0].access is .Read
-    assert all[0].schema == r#"{"type":"object","additionalProperties":false,"properties":{"names":{"type":"array","items":{"type":"string"}},"deep":{"type":"boolean"},"limit":{"type":"integer","minimum":0}},"required":["names","deep"]}"#
-    assert all[1].access is .Write
+test "a function describes and runs itself" {
+    assert WriteTool_for_join_words(.Describe)? == r#"{"name":"join_words","description":"Join words","access":"Write","schema":{"type":"object","additionalProperties":false,"properties":{"first":{"type":"string"},"more":{"type":"string"},"times":{"type":"integer","minimum":0}},"required":["first","times"]}}"#
+    assert joined(r#"{"first":"a","times":2}"#)? == "a2"
+    assert joined(r#"{"first":"a","more":"b","times":2}"#)? == "ab2"
 }
 
-fn accepts(call: str) -> bool {
-    try { std.json.decode<Sample>(call)?; true } catch { std.json.Bad { .. } => false }
-}
-
-test "decoding agrees with the published schema" {
-    assert accepts(r#"{"look_up":{"names":["a"],"deep":true}}"#)
-    assert !accepts(r#"{"look_up":{"names":["a"]}}"#)
-    assert !accepts(r#"{"look_up":{"names":"a","deep":true}}"#)
-    assert !accepts(r#"{"look_up":{"names":[],"deep":true,"extra":1}}"#)
-    assert !accepts(r#"{"look_up":{"names":[],"deep":true,"deep":true}}"#)
-    assert !accepts(r#"{"look_up":{"names":[],"deep":true},"stop":{}}"#)
-    // MCP always sends an arguments object, also for a tool without arguments.
-    assert accepts(r#"{"stop":{}}"#)
+test "a missing or wrong argument is refused" {
+    for bad in ["{}", r#"{"first":"a"}"#, r#"{"first":1,"times":2}"#, r#"{"first":"a","times":-1}"#, r#"{"first":"a","more":3,"times":2}"#] {
+        assert (try joined(bad)) is .Err(_)
+    }
 }

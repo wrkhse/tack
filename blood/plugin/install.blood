@@ -1,0 +1,119 @@
+/// Makes a plugin's tools native in a coding agent, and takes them away again. Each agent reads one
+/// file of ours; nothing else in its settings is touched.
+namespace tackplugin
+
+/// In every file we write, so that we never replace or remove someone else's.
+const MARK: str = "Written by tack install"
+
+/// OpenCode's side: starts this program for each call, with the call as JSON on its standard input.
+const TOOLS: str = r#"
+import { execFile } from "node:child_process";
+
+const LIMITS = { timeout: 75_000, maxBuffer: 32 * 1024 * 1024 };
+
+async function start(args, input, options) {
+  const said = await new Promise((resolve, reject) => {
+    const child = execFile(PROGRAM, args, { ...LIMITS, ...options }, (error, stdout, stderr) =>
+      error ? reject(new Error(stderr.trim() || PLUGIN + ": " + error.message)) : resolve(stdout),
+    );
+    child.stdin.on("error", () => {});
+    child.stdin.end(input);
+  });
+  return JSON.parse(said);
+}
+
+export default {
+  id: PLUGIN,
+  async setup(ctx) {
+    const cwd = ctx.location.directory;
+    const tools = await start(["describe"], "", { cwd });
+    await ctx.tool.transform((editor) => {
+      editor.namespace({ name: PLUGIN, description: PLUGIN });
+      for (const { name, description, schema } of tools) {
+        editor.add({
+          name,
+          description,
+          input: schema,
+          options: { namespace: PLUGIN },
+          execute: async (input, { sessionID, id, signal }) => {
+            const by = { harness: "opencode", session: sessionID, id };
+            const order = { tool: name, args: JSON.stringify(input ?? {}), by };
+            const { Text, Refused } = await start(["call"], JSON.stringify(order), { cwd, signal });
+            if (Refused) throw Object.assign(new Error(Refused[0].message), { code: Refused[0].code });
+            return { content: Text[0] };
+          },
+        });
+      }
+    });
+  },
+};
+"#
+
+/// A name that is safe as a file name and inside another program's settings.
+pub fn plain(name: str) -> bool {
+    for b in std.bytes.of_str(name) { if !(b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '-' || b == '_') { return false } }
+    !name.is_empty() && name.len() <= 64
+}
+
+/// The folder that is ours in one agent, and the file in it that the agent reads.
+struct Spot { folder: str, inner: str, file: str }
+
+fn spot(harness: str, name: str) -> Spot needs { std.sys.Env } fails { tack.Refused } {
+    if !plain(name) { fail tack.refuse("no_plugin", name) }
+    let user = std.sys.Env.var("HOME") ?? "."
+    match harness {
+        "opencode" => {
+            let folder = "${std.sys.Env.var("XDG_CONFIG_HOME") ?? "$user/.config"}/opencode/plugins/$name"
+            Spot { folder: folder.clone(), inner: folder.clone(), file: "$folder/index.js" }
+        }
+        "claude" => {
+            let folder = "${std.sys.Env.var("CLAUDE_CONFIG_DIR") ?? "$user/.claude"}/skills/$name"
+            Spot { folder: folder.clone(), inner: "$folder/.claude-plugin", file: "$folder/.claude-plugin/plugin.json" }
+        }
+        _ => fail tack.refuse("no_harness", "$harness: use opencode or claude"),
+    }
+}
+
+/// Whether our file is there. Someone else's in its place is a refusal.
+fn installed(at: Spot) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, tack.Refused } {
+    if !std.sys.Fs.exists(at.file)? { return false }
+    if !std.sys.Fs.read_text(at.file)?.contains(MARK) { fail tack.refuse("not_ours", "${at.file} was not written by tack") }
+    true
+}
+
+pub fn own_path() -> str needs { std.os.Libc } fails { tack.Refused } {
+    try { std.os.self_path()? } catch { std.os.Errno { .. } => fail tack.refuse("install_failed", "this program cannot find its own path") }
+}
+
+/// Writes our one file: `script` for OpenCode, or `settings`, the members of a JSON object, for Claude Code.
+pub fn connect(harness: str, name: str, script: str, settings: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, tack.Refused } {
+    let at = spot(harness, name)?
+    let _ = installed(at)?
+    let id = std.json.encode(name)
+    std.sys.Fs.make_dir_all(at.inner)?
+    std.sys.Fs.write(at.file, std.bytes.of_str(if harness == "opencode" { "// $MARK opencode. Run it again to update.\nconst PLUGIN = $id;\n$script" }
+        else { "{\"name\":$id,\"version\":\"0.0.0\",\"description\":\"$MARK claude\",$settings}\n" }))?
+    print("wrote ${at.file}")?
+}
+
+/// Removes our file, and the folders it was in when nothing else is there.
+pub fn disconnect(harness: str, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, tack.Refused } {
+    let at = spot(harness, name)?
+    if !installed(at)? { return print("nothing to remove")? }
+    std.sys.Fs.remove(at.file)?
+    print("removed ${at.file}")?
+    for folder in [at.inner, at.folder] {
+        if std.sys.Fs.exists(folder)? && std.sys.Fs.list(folder)?.is_empty() { std.sys.Fs.remove(folder)? }
+    }
+}
+
+fn install(harness: str, name: str, tools: Vec<tack.Tool>) needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, tack.Refused } {
+    let program = std.json.encode(own_path()?)
+    connect(harness, name, "const PROGRAM = $program;\n$TOOLS", "\"mcpServers\":{${std.json.encode(name)}:{\"command\":$program,\"args\":[\"mcp\"]}}")?
+    let rows: Vec<str> = []
+    for t in tools { rows.push("${t.name} (${if t.access is .Read { "reads" } else { "writes" }})") }
+    print("$name: ${std.text.join(rows, ", ")}")?
+}

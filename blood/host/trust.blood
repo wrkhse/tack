@@ -23,6 +23,6 @@ pub fn trust(home: str, folder: str, yes: bool) -> u8 needs { std.sys.Fs, std.sy
     for known in trusted(home)? { if !known.is_empty() && known != root { kept.push(known.clone()) } }
     if yes { kept.push(root.clone()) }
     std.sys.Fs.write("$home/trusted", std.bytes.of_str("${std.text.join(kept, "\n")}\n"))?
-    print(if yes { "rules in $root/$PROJECT_RULES now apply there, and so will later changes to them" } else { "$root is not trusted" })?
+    tackplugin.print(if yes { "rules in $root/$PROJECT_RULES now apply there, and so will later changes to them" } else { "$root is not trusted" })?
     0
 }

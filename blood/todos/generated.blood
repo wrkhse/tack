@@ -1,0 +1,12 @@
+namespace todos
+
+pub fn tools() -> Vec<str> { ["list_todos", "add_todo", "finish_todo"] }
+
+pub fn run(tool: str, asked: tack.Asked) -> str needs { tack.Workspace } fails { tack.Refused } {
+    match tool {
+        "list_todos" => ReadTool_for_list_todos(asked)?,
+        "add_todo" => WriteTool_for_add_todo(asked)?,
+        "finish_todo" => WriteTool_for_finish_todo(asked)?,
+        _ => fail tack.refuse("no_tool", tool),
+    }
+}

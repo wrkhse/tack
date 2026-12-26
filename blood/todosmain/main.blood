@@ -1,0 +1,15 @@
+namespace todosmain
+
+/// The plugin's code is called through this signature, so it can hold what it declared and nothing more.
+fn body(tool: str, asked: tack.Asked) -> str needs { tack.Workspace } fails { tack.Refused } { todos.run(tool, asked)? }
+
+layer Plugin: tackplugin.Tools needs { std.os.Libc, std.sys.Fs, std.sys.Process, tackplugin.Audit } {
+    fn names() -> Vec<str> { todos.tools() }
+    fn run(tool: str, asked: tack.Asked, at: tackplugin.Place, seat: tackplugin.Seat) -> str fails { tack.Refused } {
+        provide { tackplugin.At(at, seat) } { body(tool, asked)? }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    provide { std.os.Libc, tackplugin.Journal(tackplugin.log_file()), Plugin } { tackplugin.main("todos") }
+}

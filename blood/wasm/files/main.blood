@@ -1,9 +1,0 @@
-/// The root of the plugin's build: the same few lines for every plugin.
-namespace fileswasm
-
-fn body(call: files.Files) -> Result<str, tack.Refused> needs { tack.Workspace } { try files.run(call) }
-
-@export("tack_call")
-pub fn call(size: u64) {
-    provide { tackguest.Host, tackguest.Far } { tackguest.serve<files.Files>("filesystem", size) { c => body(c) } }
-}

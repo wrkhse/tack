@@ -11,7 +11,7 @@ from pathlib import Path
 from subprocess import run
 
 RECORDED = sys.argv.pop(2) if len(sys.argv) > 2 else None
-from checks import BIN, Daemon
+from daemon import BIN, Daemon
 
 SHIPPED = Path(__file__).resolve().parents[1] / "rules"
 WORK = "/work/app"

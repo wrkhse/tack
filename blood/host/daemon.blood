@@ -1,15 +1,10 @@
-/// The one program that runs plugins and reaches workspaces. Clients send it one order per connection.
+/// The program that keeps rules and monitors. Clients send it one order per connection.
 namespace tackhost
 
 const WORKERS: u64 = 16
-/// Workspaces share this many locks; two that share one only wait for each other.
-const TURNS: u64 = 64
 
 @derive(std.Json)
 enum Order {
-    Declare { plugin: str },
-    Call { plugin: str, workspace: str, tool: str, args: str, by: Option<By> },
-    Cli { plugin: str, workspace: str, argv: Vec<str> },
     Rules { seen: Seen },
     Watch { name: str, source: str, input: str, every: i64 },
     Unwatch { name: str },
@@ -26,60 +21,37 @@ fn line_from(fd: std.os.Fd, patience: u64) -> str needs { std.os.Libc } fails { 
         let end = std.bytes.find_byte(inbox, from, inbox.len(), 10)
         if end < inbox.len() { return inbox.to_str_range(0, end)? }
         from = inbox.len()
-        if from > 2 * MAX_FRAME || std.sys.read_fd_within(fd.borrow().raw_fd(), "tack", mut inbox, patience, false)? == 0 { fail std.Malformed { at: from } }
+        if from > 2 * tackplugin.MAX_FRAME || std.sys.read_fd_within(fd.borrow().raw_fd(), "tack", mut inbox, patience, false)? == 0 { fail std.Malformed { at: from } }
     }
 }
 
 /// Sends one order to the daemon and waits for its answer.
-fn ask(home: str, order: Order) -> tack.Answer needs { std.os.Libc, std.sys.Net, std.sys.Unix } {
+fn ask(home: str, order: Order) -> tackplugin.Answer needs { std.os.Libc, std.sys.Net, std.sys.Unix } {
     let fd = try { std.sys.Unix.connect(socket_of(home))? } catch {
         std.sys.IoError { .. } => { return .Refused(tack.refuse("no_daemon", "nothing answers at ${socket_of(home)}; start it with `tack start`")) }
     }
     defer std.sys.Net.close_quiet(move fd)
     try {
         std.sys.Net.send(fd, "${std.json.encode(order)}\n")?
-        std.json.decode<tack.Answer>(line_from(fd, 60000000000)?)?
+        std.json.decode<tackplugin.Answer>(line_from(fd, 60000000000)?)?
     } catch { _ => .Refused(tack.refuse("daemon_failed", "it did not answer")) }
 }
 
-fn find(plugins: Vec<Plugin>, name: str) -> view Plugin fails { tack.Refused } {
-    for p in plugins { if p.declared.name == name { return p } }
-    fail tack.refuse("no_plugin", name)
-}
-
-/// The authority of one call comes from what the plugin declared, never from the caller.
-fn seat(p: Plugin, workspace: str, tool: str, by: Option<By>) -> Seat {
-    let seat = Seat { plugin: p.declared.name.clone(), place: workspace.clone(), tool: "", access: .Read, by: by.clone() }
-    for t in p.declared.tools { if t.name == tool { seat.tool = t.name.clone(); seat.access = t.access } }
-    seat
-}
-
-fn carry_out(plugins: Vec<Plugin>, links: view std.sync.Shared<std.sync.Mutex<Links>>, turns: Vec<std.sync.Shared<std.sync.Mutex<()>>>, rules: view std.sync.Shared<std.sync.Mutex<Rules>>, watch: view std.sync.Shared<std.sync.Mutex<Watch>>, order: Order) -> tack.Answer
-    needs { Engine, Audit, std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, tack.Refused } {
-    let (p, workspace, tool, ask, by): (view Plugin, str, str, tack.Ask, Option<By>) = match order {
-        .Rules { seen } => { return std.sync.Shared.with_mutex(rules) { mut r => consult(mut r, seen) } },
-        .Watch { name, source, input, every } => { return std.sync.Shared.with_mutex(watch) { mut w => w.add(name, source, input, every)? } },
-        .Unwatch { name } => { return std.sync.Shared.with_mutex(watch) { mut w => w.remove(name)? } },
-        .Watching => { return std.sync.Shared.with_mutex(watch) { mut w => w.list(seconds()) } },
-        .Declare { plugin } => { return .Text(std.json.encode(find(plugins, plugin)?.declared)) },
-        .Call { plugin, workspace, tool, args, by } =>
-            (find(plugins, plugin)?, workspace.clone(), tool.clone(), .Call("{${std.json.encode(tool)}:$args}"), by.clone()),
-        .Cli { plugin, workspace, argv } =>
-            (find(plugins, plugin)?, workspace.clone(), if argv.is_empty() { "" } else { argv[0].replace("-", "_") }, .Cli(argv.clone()), .None),
-    }
-    let at = place(links, workspace)?
-    defer at.close()
-    // One call at a time in a workspace, or two that read, change and write a file would lose one change.
-    std.sync.Shared.with_mutex(turns[std.hash.wyhash(workspace, 0) % TURNS]) {
-        mut _ => provide { At(at, seat(p, workspace, tool, by)) } { run(p.module, ask) }
+fn carry_out(rules: view std.sync.Shared<std.sync.Mutex<Rules>>, watch: view std.sync.Shared<std.sync.Mutex<Watch>>, order: Order) -> tackplugin.Answer
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, tack.Refused } {
+    match order {
+        .Rules { seen } => std.sync.Shared.with_mutex(rules) { mut r => consult(mut r, seen) },
+        .Watch { name, source, input, every } => std.sync.Shared.with_mutex(watch) { mut w => w.add(name, source, input, every)? },
+        .Unwatch { name } => std.sync.Shared.with_mutex(watch) { mut w => w.remove(name)? },
+        .Watching => std.sync.Shared.with_mutex(watch) { mut w => w.list(seconds()) },
     }
 }
 
-fn attend(plugins: Vec<Plugin>, links: view std.sync.Shared<std.sync.Mutex<Links>>, turns: Vec<std.sync.Shared<std.sync.Mutex<()>>>, rules: view std.sync.Shared<std.sync.Mutex<Rules>>, watch: view std.sync.Shared<std.sync.Mutex<Watch>>, fd: std.os.Fd)
-    needs { Engine, Audit, std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio } {
+fn attend(rules: view std.sync.Shared<std.sync.Mutex<Rules>>, watch: view std.sync.Shared<std.sync.Mutex<Watch>>, fd: std.os.Fd)
+    needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Stdio } {
     try {
-        let order = std.json.decode<Order>(line_from(fd, PATIENCE)?)?
-        let answer = try { carry_out(plugins, links, turns, rules, watch, order)? } catch {
+        let order = std.json.decode<Order>(line_from(fd, tackplugin.PATIENCE)?)?
+        let answer = try { carry_out(rules, watch, order)? } catch {
             tack.Refused { code, message } => .Refused(tack.Refused { code, message })
             std.sys.IoError { path, .. } => .Refused(tack.refuse("io_failed", "$path could not be read or written"))
         }
@@ -87,34 +59,9 @@ fn attend(plugins: Vec<Plugin>, links: view std.sync.Shared<std.sync.Mutex<Links
     } catch { _ => {} }
 }
 
-/// What a plugin asks for, in one line.
-fn access(about: tack.Declared) -> str {
-    let tools: Vec<str> = []
-    for t in about.tools { tools.push("${t.name} (${if t.access is .Read { "reads" } else { "writes" }})") }
-    "${about.name}: reaches ${std.text.join(about.reaches, ", ")}; ${std.text.join(tools, ", ")}"
-}
-
-/// Compiles every plugin in `folder`. One that is refused is reported and left out.
-fn load_all(folder: str) -> Vec<Plugin> needs { Engine, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    let plugins: Vec<Plugin> = []
-    for entry in std.sys.Fs.list(folder)? {
-        if !entry.name.ends_with(".wasm") { continue }
-        try {
-            let p = load("$folder/${entry.name}")?
-            if (try find(plugins, p.declared.name)) is .Ok(_) { fail tack.refuse("plugin_refused", "another plugin is already called ${p.declared.name}") }
-            std.sys.Stdio.eprintln(access(p.declared))
-            plugins.push(move p)
-        } catch {
-            tack.Refused { message, .. } => std.sys.Stdio.eprintln("left out ${entry.name}: $message")
-            std.sys.IoError { .. } => std.sys.Stdio.eprintln("left out ${entry.name}: it could not be read")
-        }
-    }
-    plugins
-}
-
 /// Listens on the socket the system handed us, or on our own when a person started us.
-fn listen(home: str, handed: i32, plugins: Vec<Plugin>)
-    needs { Engine, Audit, std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks }
+fn listen(home: str, handed: i32)
+    needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks }
     fails { std.sys.IoError, tack.Refused } {
     let watch = std.sync.Shared.new_mutex<Watch>(open_watch(home)?)
     defer std.sync.Shared.release_mutex(move watch)
@@ -125,13 +72,8 @@ fn listen(home: str, handed: i32, plugins: Vec<Plugin>)
     }
     defer std.sys.Net.close_quiet(move listener)
     std.sys.Stdio.eprintln("ready at $socket")
-    let links = std.sync.Shared.new_mutex<Links>(Links { known: [] })
-    defer std.sync.Shared.release_mutex_with(move links) { move l => l.close() }
     let rules = std.sync.Shared.new_mutex<Rules>(Rules { home: home.clone(), scripts: Map.new(), told: Map.new() })
     defer std.sync.Shared.release_mutex(move rules)
-    let turns: Vec<std.sync.Shared<std.sync.Mutex<()>>> = []
-    defer { for t in move turns { std.sync.Shared.release_mutex(move t) } }
-    for _ in 0..TURNS { turns.push(std.sync.Shared.new_mutex<()>(())) }
     let waiting = std.sync.Channel.new<std.os.Fd>(WORKERS)
     defer std.sync.Channel.close_drain(move waiting) { move fd => std.sys.Net.close_quiet(move fd) }
     scope {
@@ -141,7 +83,7 @@ fn listen(home: str, handed: i32, plugins: Vec<Plugin>)
             workers.push(fork {
                 loop {
                     let fd = try { waiting.recv()? } catch { std.sync.ChannelClosed { .. } => break }
-                    attend(plugins, links, turns, rules, watch, fd)
+                    attend(rules, watch, fd)
                     std.sys.Net.close_quiet(move fd)
                 }
             })
@@ -160,14 +102,14 @@ fn listen(home: str, handed: i32, plugins: Vec<Plugin>)
 
 fn make_home(home: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     if !std.sys.Fs.exists(home)? { std.sys.Fs.create_dir_mode(home, 0o700)? }
-    for part in ["plugins", "sources", "tokens"] {
+    for part in ["sources", "tokens"] {
         if !std.sys.Fs.exists("$home/$part")? { std.sys.Fs.create_dir_mode("$home/$part", 0o700)? }
     }
 }
 
 /// Runs until stopped. The lock, not the socket, is what makes it the only one for `home`.
 pub fn serve(home: str) -> u8
-    needs { Engine, Launch, std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks }
+    needs { Launch, std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks }
     fails { std.sys.IoError, tack.Refused } {
     make_home(home)?
     let handed = Launch.handed()
@@ -176,9 +118,6 @@ pub fn serve(home: str) -> u8
     let lock = std.sys.Fs.open("$home/lock", .ReadWriteCreate)?
     defer std.sys.Fs.close_quiet(move lock)
     try { std.sys.Fs.lock(lock, .ExclusiveNonBlocking)? } catch { std.sys.IoError { .. } => fail tack.refuse("already_running", home) }
-    provide { Journal("$home/audit.jsonl") } {
-        let plugins = load_all("$home/plugins")?
-        listen(home, handed, plugins)?
-    }
+    listen(home, handed)?
     0
 }

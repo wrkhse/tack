@@ -1,9 +1,5 @@
-/// Makes a plugin's tools native in a coding agent, and takes them away again. Each agent reads one
-/// file of ours; nothing else in its settings is touched.
+/// Has a coding agent follow your rules.
 namespace tackhost
-
-/// In every file we write, so that we never replace or remove someone else's.
-const MARK: str = "Written by tack install"
 
 /// OpenCode's side of the daemon's socket.
 const ASK: str = r#"
@@ -11,11 +7,10 @@ import { connect } from "node:net";
 
 const MAX_REPLY = 32 * 1024 * 1024;
 
-function ask(order, deadline, signal) {
+function ask(order, deadline) {
   return new Promise((resolve, reject) => {
     const socket = connect(SOCKET);
     const stop = (why) => socket.destroy(new Error(PLUGIN + ": " + why));
-    const cancel = () => stop("cancelled");
     const timer = setTimeout(() => stop("no answer in time"), deadline);
     let reply = "";
     socket.setEncoding("utf8");
@@ -30,50 +25,16 @@ function ask(order, deadline, signal) {
     });
     socket.on("close", () => {
       clearTimeout(timer);
-      signal?.removeEventListener("abort", cancel);
       try {
-        const { Text, Refused, Usage } = JSON.parse(reply);
-        if (Text) resolve(Text[0]);
-        else if (Text === undefined) reject(Object.assign(new Error(Refused?.[0].message ?? Usage.text), { code: Refused?.[0].code }));
-        else resolve("");
+        const { Text, Refused } = JSON.parse(reply);
+        if (Refused) reject(Object.assign(new Error(Refused[0].message), { code: Refused[0].code }));
+        else resolve(Text[0]);
       } catch {
         reject(new Error(PLUGIN + ": the daemon did not answer"));
       }
     });
-    if (signal?.aborted) cancel();
-    signal?.addEventListener("abort", cancel, { once: true });
   });
 }
-"#
-
-/// Lists the plugin's tools and passes each call to the daemon.
-const TOOLS: str = r#"
-const DEADLINE_MS = 75_000;
-
-export default {
-  id: PLUGIN,
-  async setup(ctx) {
-    const { tools } = JSON.parse(await ask({ Declare: { plugin: PLUGIN } }, DEADLINE_MS));
-    const workspace = process.env.TACK_WORKSPACE ?? ctx.location.directory;
-    await ctx.tool.transform((editor) => {
-      editor.namespace({ name: PLUGIN, description: PLUGIN });
-      for (const { name, description, schema } of tools) {
-        editor.add({
-          name,
-          description,
-          input: schema,
-          options: { namespace: PLUGIN },
-          execute: async (input, { sessionID, id, signal }) => {
-            const by = { harness: "opencode", session: sessionID, id };
-            const args = JSON.stringify(input ?? {});
-            const call = { plugin: PLUGIN, workspace, tool: name, args, by };
-            return { content: await ask({ Call: call }, DEADLINE_MS, signal) };
-          },
-        });
-      }
-    });
-  },
-};
 "#
 
 /// Asks the rules around every tool call. A refusal stops the call; a daemon that is down does not.
@@ -106,77 +67,16 @@ export default {
 };
 "#
 
-/// `tack install AGENT rules` connects your rules rather than a plugin.
-const RULES_NAME: str = "rules"
-
 fn hooks_of(bin: str, root: str) -> str {
     let run = "[{\"hooks\":[{\"type\":\"command\",\"command\":${std.json.encode(bin)},\"args\":[\"hook\",\"claude\",${std.json.encode(root)}],\"timeout\":10}]}]"
     "\"hooks\":{\"PreToolUse\":$run,\"PostToolUse\":$run,\"PostToolUseFailure\":$run}"
 }
 
-/// The folder that is ours in one agent, and the file in it that the agent reads.
-struct Spot { folder: str, inner: str, file: str }
-
-fn spot(harness: str, plugin: str) -> Spot needs { std.sys.Env } fails { tack.Refused } {
-    if !plain(plugin) { fail tack.refuse("no_plugin", plugin) }
-    let user = std.sys.Env.var("HOME") ?? "."
-    let name = if plugin == RULES_NAME { "tack-rules" } else { plugin.clone() }
-    match harness {
-        "opencode" => {
-            let folder = "${std.sys.Env.var("XDG_CONFIG_HOME") ?? "$user/.config"}/opencode/plugins/$name"
-            Spot { folder: folder.clone(), inner: folder.clone(), file: "$folder/index.js" }
-        }
-        "claude" => {
-            let folder = "${std.sys.Env.var("CLAUDE_CONFIG_DIR") ?? "$user/.claude"}/skills/$name"
-            Spot { folder: folder.clone(), inner: "$folder/.claude-plugin", file: "$folder/.claude-plugin/plugin.json" }
-        }
-        _ => fail tack.refuse("no_harness", "$harness: use opencode or claude"),
-    }
-}
-
-/// Whether our file is there. Someone else's in its place is a refusal.
-fn installed(at: Spot) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, tack.Refused } {
-    if !std.sys.Fs.exists(at.file)? { return false }
-    if !std.sys.Fs.read_text(at.file)?.contains(MARK) { fail tack.refuse("not_ours", "${at.file} was not written by tack") }
-    true
-}
-
-fn own_path() -> str needs { std.os.Libc } fails { tack.Refused } {
-    try { std.os.self_path()? } catch { std.os.Errno { .. } => fail tack.refuse("install_failed", "tack cannot find its own path") }
-}
-
-pub fn install(home: str, harness: str, plugin: str) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks }
+pub fn install(home: str, harness: str) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks }
     fails { std.sys.IoError, std.Malformed, tack.Refused } {
-    let at = spot(harness, plugin)?
     if !answers(home) { let _ = start(home)? }
-    let rules = plugin == RULES_NAME
-    let about = if rules { "rules: ${home}/rules, and ${PROJECT_RULES} in projects you trust" } else { access(declared(home, plugin)?) }
-    let _ = installed(at)?
     let root = std.sys.Fs.resolve(home)?
-    let name = std.json.encode(plugin)
-    let text = if harness == "opencode" {
-        "// $MARK opencode. Run it again to update.\nconst PLUGIN = $name;\nconst SOCKET = ${std.json.encode(socket_of(root))};\n$ASK${if rules { RULES } else { TOOLS }}"
-    } else {
-        let inside = if rules { hooks_of(own_path()?, root) } else {
-            "\"mcpServers\":{$name:{\"command\":${std.json.encode(own_path()?)},\"args\":[\"mcp\",$name],\"env\":{\"TACK_HOME\":${std.json.encode(root)}}}}"
-        }
-        "{\"name\":$name,\"version\":\"0.0.0\",\"description\":\"$MARK claude\",$inside}\n"
-    }
-    std.sys.Fs.make_dir_all(at.inner)?
-    std.sys.Fs.write(at.file, std.bytes.of_str(text))?
-    print("$about\nwrote ${at.file}")?
-    0
-}
-
-/// Removes our file, and the folders it was in when nothing else is there.
-pub fn uninstall(harness: str, plugin: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
-    fails { std.sys.IoError, std.Malformed, tack.Refused } {
-    let at = spot(harness, plugin)?
-    if !installed(at)? { print("nothing to remove")?; return 0 }
-    std.sys.Fs.remove(at.file)?
-    print("removed ${at.file}")?
-    for folder in [at.inner, at.folder] {
-        if std.sys.Fs.exists(folder)? && std.sys.Fs.list(folder)?.is_empty() { std.sys.Fs.remove(folder)? }
-    }
+    tackplugin.connect(harness, "tack-rules", "const SOCKET = ${std.json.encode(socket_of(root))};\n$ASK$RULES", hooks_of(tackplugin.own_path()?, root))?
+    tackplugin.print("rules: $home/rules, and $PROJECT_RULES in projects you trust")?
     0
 }

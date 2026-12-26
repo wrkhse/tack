@@ -128,7 +128,7 @@ fn judge(mut rules: Rules, seen: Seen) -> str needs { std.sys.Clock, std.sys.Fs,
 }
 
 /// Asks every rule about one call. When they cannot be asked before a call, the call is refused.
-fn consult(mut rules: Rules, seen: Seen) -> tack.Answer needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+fn consult(mut rules: Rules, seen: Seen) -> tackplugin.Answer needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     try { .Text(judge(mut rules, seen)?) } catch {
         tack.Refused { code, message } => .Refused(tack.Refused { code, message })
         _ => .Refused(tack.refuse("rule_failed", "the rules could not be read"))

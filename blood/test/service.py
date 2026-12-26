@@ -2,11 +2,11 @@
 
 Registers a scratch home with this user's real launchd or systemd, and takes it away again.
 """
-import os, re, shutil, signal, socket, sys, tempfile, time
+import os, re, signal, socket, sys, tempfile, time
 from pathlib import Path
 from subprocess import run
 
-from checks import BIN, OUT
+from daemon import BIN
 
 LINUX = sys.platform == "linux"
 
@@ -34,25 +34,22 @@ def check(tmp):
         env["XDG_CONFIG_HOME"] = str(Path.home() / ".config")
 
     def tack(*args): return run([BIN, *args], env=env, cwd=work, capture_output=True, text=True, timeout=60)
-    def write(name): return tack("call", "filesystem", "write-file", "--path", name, "--content", "hi")
+    def up(): return tack("watching").returncode == 0
 
-    (home / "plugins").mkdir(parents=True)
-    shutil.copy(OUT / "files.wasm", home / "plugins")
-    assert "tack start" in write("early.md").stderr
+    assert "tack start" in tack("watching").stderr
     try:
-        got = tack("install", "claude", "filesystem")
+        got = tack("install", "claude", "rules")
         assert got.returncode == 0, got
         files = [Path(f) for f in re.findall(r"wrote (.*tack-\d+\.\w+)", got.stdout)]
         assert len(files) == (2 if LINUX else 1) and all(f.exists() for f in files), got
         label = files[0].stem
-        got = write("one.md")
-        assert got.returncode == 0 and (work / "one.md").read_text() == "hi", got
+        assert up()
         first = daemon(label)
         assert first and "TACK_HOME=" in seen_by(first) and "leaked" not in seen_by(first), seen_by(first)
         assert (home / "tack.sock").stat().st_mode & 0o777 == 0o600
 
         got = tack("serve")
-        assert got.returncode == 1 and write("two.md").returncode == 0 and daemon(label) == first, got
+        assert got.returncode == 1 and up() and daemon(label) == first, got
 
         os.kill(first, signal.SIGSTOP)
         for _ in range(20):
@@ -63,20 +60,18 @@ def check(tmp):
 
         os.kill(first, signal.SIGKILL)
         began = time.monotonic()
-        got = write("three.md")
-        assert got.returncode == 0 and (work / "three.md").exists() and daemon(label) not in (0, first), got
+        assert up() and daemon(label) not in (0, first)
         waited = time.monotonic() - began
 
-        shutil.copy(OUT / "todos.wasm", home / "plugins")
         for _ in range(3):
             got = tack("start")
             assert got.returncode == 0, got
-        got = tack("install", "claude", "todos")
+        got = tack("install", "opencode", "rules")
         assert got.returncode == 0 and "wrote" in got.stdout and str(files[0]) not in got.stdout, got
     finally:
         got = tack("stop")
     assert got.returncode == 0 and not any(f.exists() for f in files) and not (home / "tack.sock").exists() and not daemon(label), got
-    assert "tack start" in write("late.md").stderr and not (work / "late.md").exists()
+    assert "tack start" in tack("watching").stderr
     assert "nothing to stop" in tack("stop").stdout
     print(f"ok the system starts the daemon, without the caller's environment; {waited:.1f}s to come back after a kill; stopped")
 

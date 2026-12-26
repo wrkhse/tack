@@ -87,13 +87,13 @@ pub fn start(home: str) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.
     fails { std.sys.IoError, std.Malformed, tack.Refused } {
     make_home(home)?
     let root = clean(std.sys.Fs.resolve(home)?)?
-    let bin = clean(own_path()?)?
+    let bin = clean(tackplugin.own_path()?)?
     release(root)
     if !settles(root, false) { fail tack.refuse("already_running", "`tack serve` is running for $root; stop it first") }
     for u in units(root, bin) {
         std.sys.Fs.make_dir_all(std.path.parent(u.file) ?? ".")?
         std.sys.Fs.write(u.file, std.bytes.of_str(u.text))?
-        print("wrote ${u.file}")?
+        tackplugin.print("wrote ${u.file}")?
     }
     let socket = "${label(root)}.socket"
     let done = if std.os.linux() { told("systemctl", ["--user", "daemon-reload"]) && told("systemctl", ["--user", "enable", "--now", socket, "${label(root)}.service"]) }
@@ -114,9 +114,9 @@ pub fn stop(home: str) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.s
         if !std.sys.Fs.exists(u.file)? { continue }
         if !gone { release(root); gone = true }
         std.sys.Fs.remove(u.file)?
-        print("removed ${u.file}")?
+        tackplugin.print("removed ${u.file}")?
     }
-    if !gone { print("nothing to stop")?; return 0 }
+    if !gone { tackplugin.print("nothing to stop")?; return 0 }
     if std.os.linux() { let _ = told("systemctl", ["--user", "daemon-reload"]) }
     if std.sys.Fs.exists(socket_of(root))? { std.sys.Fs.remove(socket_of(root))? }
     0

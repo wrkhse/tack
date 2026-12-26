@@ -1,17 +1,15 @@
-"""The tools, the log and the break-out attempts, against one daemon and every place a workspace can be.
+"""The tools, the log and the break-out attempts, in every place a workspace can be.
 
     python3 test/checks.py <folder from build.sh> [--far '<command with {folder}>']
-
-test/hostile.py has the plugins that attack the daemon itself.
 """
-import json, os, shlex, shutil, socket, sys, tempfile, threading, time
+import json, os, shlex, sys, tempfile, threading, time
 from pathlib import Path
 from select import select
 from subprocess import DEVNULL, PIPE, Popen, run
 
 OUT = Path(sys.argv[1]).resolve()
-BIN = str(OUT / "tack")
-FAR = sys.argv[sys.argv.index("--far") + 1] if "--far" in sys.argv else "echo $$ > {folder}/../far.pid; exec " + shlex.quote(BIN) + " reach {folder}"
+FILES, TODOS = str(OUT / "files"), str(OUT / "todos")
+FAR = sys.argv[sys.argv.index("--far") + 1] if "--far" in sys.argv else "echo $$ > {folder}/../far.pid; exec " + shlex.quote(FILES) + " reach {folder}"
 READ, WRITE = "read_text_file", "write_file"
 
 
@@ -22,38 +20,23 @@ def request(method, params=None, ident="λ"):
     return json.dumps(message, ensure_ascii=False).encode() + b"\n"
 
 
-class Daemon:
-    """`tack serve` with a home of its own, holding the plugins given."""
-    def __init__(self, home, plugins=("files.wasm", "todos.wasm")):
-        self.home = Path(home) / "tack"
+class Home:
+    """Where programs keep their log, and the environment that names it."""
+    def __init__(self, folder):
+        self.home = Path(folder) / "tack"
+        self.home.parent.mkdir(exist_ok=True)
         self.env = {"TACK_HOME": str(self.home), "PATH": os.environ["PATH"]}
-        (self.home / "plugins").mkdir(parents=True, exist_ok=True)
-        for plugin in plugins: shutil.copy(OUT / plugin, self.home / "plugins")
-        self.start()
-
-    def start(self):
-        self.p = Popen([BIN, "serve"], env=self.env, stdout=DEVNULL, stderr=PIPE, text=True)
-        self.said = ""
-        while "ready at" not in self.said:
-            line = self.p.stderr.readline()
-            assert line, self.said
-            self.said += line
 
     def log(self):
         file = self.home / "audit.jsonl"
         return [json.loads(l) for l in file.read_text().splitlines()] if file.exists() else []
 
-    def stop(self):
-        self.p.kill()
-        self.p.wait()
-        self.p.stderr.close()
-
 
 class Client:
-    """`tack mcp PLUGIN`, as a harness starts it."""
-    def __init__(self, daemon, plugin, cwd, workspace=None):
-        self.env = dict(daemon.env, **({"TACK_WORKSPACE": workspace} if workspace else {}))
-        self.args, self.cwd = [BIN, "mcp", plugin], cwd
+    """`PROGRAM mcp`, as a harness starts it."""
+    def __init__(self, home, program, cwd, workspace=None):
+        self.env = dict(home.env, **({"TACK_WORKSPACE": workspace} if workspace else {}))
+        self.args, self.cwd = [program, "mcp"], cwd
         self.p = Popen(self.args, env=self.env, cwd=cwd, stdin=PIPE, stdout=PIPE, stderr=DEVNULL)
 
     def send(self, data):
@@ -69,6 +52,11 @@ class Client:
     def ask(self, method, params=None):
         self.send(request(method, params))
         return self.reply()
+
+    def begin(self):
+        self.ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})
+        self.send(request("notifications/initialized", ident=None))
+        return self
 
     def tool(self, name, **args):
         got = self.ask("tools/call", {"name": name, "arguments": args})["result"]
@@ -87,7 +75,7 @@ def handshake(s):
     s.send(init[:14])
     assert not select([s.p.stdout], [], [], 0.03)[0], "half a line gets no answer"
     s.send(init[14:])
-    assert s.reply()["result"]["serverInfo"]["name"] == "filesystem"
+    assert s.reply()["result"]["serverInfo"]["name"] == "files"
     s.send(request("notifications/initialized", ident=None))
     listed = {t["name"]: t for t in s.ask("tools/list")["result"]["tools"]}
     assert set(listed) == {READ, WRITE} and listed[WRITE]["inputSchema"]["required"] == ["path", "content"]
@@ -184,68 +172,81 @@ def disconnect(s, far):
     assert s.tool(READ, path="sub/deep.txt") == (None, "deep"), "dialled again on the next call"
 
 
+def broken_link(tmp):
+    """The far end takes the lock and dies. Nothing may be dialled again while the call cleans up."""
+    d, far = Home(tmp), Path(tmp) / "far.py"
+    far.write_text("import sys\nopen('dials', 'a').write('x')\nsys.stdin.readline()\nprint('{}', flush=True)\nsys.stdin.readline()\n")
+    got = run([TODOS, "add-todo", "--text", "x"], env=dict(d.env, TACK_WORKSPACE=f"|exec {sys.executable} far.py"), cwd=tmp, capture_output=True, text=True)
+    assert got.returncode == 1 and "did not answer" in got.stderr and (Path(tmp) / "dials").read_text() == "x", got
+
+
 def unwritable_log(tmp):
-    d = Daemon(tmp)
-    try:
-        (d.home / "audit.jsonl").mkdir()
-        (Path(tmp) / "secret").write_text("deep")
-        got = run([BIN, "call", "filesystem", "read-text-file", "--path", "secret"], env=d.env, cwd=tmp, capture_output=True)
-        assert got.returncode == 1 and b"audit_failed" in got.stderr and b"deep" not in got.stdout, got
-    finally:
-        d.stop()
+    d = Home(tmp)
+    (d.home / "audit.jsonl").mkdir(parents=True)
+    (Path(tmp) / "secret").write_text("deep")
+    got = run([FILES, "read-text-file", "--path", "secret"], env=d.env, cwd=tmp, capture_output=True)
+    assert got.returncode == 1 and b"audit_failed" in got.stderr and b"deep" not in got.stdout, got
 
 
-def together(d, room):
-    """Changes to one file sent at the same moment, over connections that are already open."""
-    order = {"Call": {"plugin": "todos", "workspace": str(room), "tool": "add_todo", "args": '{"text":"at once"}'}}
-    for _ in range(20):
-        lines = [socket.socket(socket.AF_UNIX) for _ in range(12)]
-        for l in lines: l.connect(str(d.home / "tack.sock"))
-        for l in lines: l.sendall(json.dumps(order).encode() + b"\n")
-        for l in lines:
-            assert b"added" in l.recv(4096)
-            l.close()
+def command_line(tmp):
+    d = Home(tmp)
+    def files(*args, **more): return run([FILES, *args], env=d.env, cwd=tmp, capture_output=True, text=True, **more)
+    assert files("write-file", "--path", "a", "--content", "3").stdout == "wrote a\n" and (Path(tmp) / "a").read_text() == "3"
+    for bad in ["read-text-file"], ["read-text-file", "--path"], ["read-text-file", "--path", "a", "--path", "a"], ["read-text-file", "--path", "a", "--more", "1"], ["read-text-file", "--path", "a", "--head", "x"], ["read-text-file", "--path", "a", "--head", "null"], ["nothing"]:
+        got = files(*bad)
+        assert got.returncode == 1 and got.stderr.startswith("Error: ") and not got.stdout, got
+    assert d.home.stat().st_mode & 0o777 == 0o700, "the log is private"
+    for args in ["--help"], ["read-text-file", "--help"]:
+        assert files(*args).returncode == 0 and "read-text-file --path VALUE [--head VALUE] [--tail VALUE]" in files(*args).stdout
+    assert files().returncode == 2
+    gone = run([FILES, "install", "claude", "--remove"], env=dict(d.env, HOME=tmp, TACK_WORKSPACE="/nowhere"), capture_output=True, text=True)
+    assert gone.returncode == 0 and "nothing to remove" in gone.stdout, gone
+    for text in "", "one\n\n", "🦀" * 65536:
+        said = files("call", input=json.dumps({"tool": WRITE, "args": json.dumps({"path": "a", "content": text})}))
+        assert "wrote a" in said.stdout, said
+        assert json.loads(files("call", input=json.dumps({"tool": READ, "args": '{"path":"a"}'})).stdout) == {"Text": {"0": text}}
+
+
+def together(tmp, far):
+    """Changes to one file by programs that start at the same moment, in a home that is not there yet."""
+    room, alias = Path(tmp) / "room", Path(tmp) / "alias"
+    room.mkdir()
+    alias.symlink_to(room)
+    for i in range(10):
+        homes = [Home(Path(tmp) / f"{i}-{n}") for n in range(2)]
+        spec = ["|" + FAR.format(folder=shlex.quote(str(room)))] * 2 if far else [str(room), str(alias)]
+        ps = [Popen([TODOS, "add-todo", "--text", "at once"], env=dict(homes[n // 2 % 2 if far else 0].env, TACK_WORKSPACE=spec[n % 2]), stdout=DEVNULL, stderr=PIPE) for n in range(24)]
+        for p in ps: assert p.wait(20) == 0, p.stderr.read()
+        if not far: assert len(homes[0].log()) == 48
     kept = (room / "TODO.md").read_text().count("at once")
     assert kept == 240, f"{240 - kept} of 240 changes to one file were lost"
 
 
 def two_plugins(tmp):
-    """The gate for stage 1: one daemon, two plugins, two workspaces at once, and a log of every reach."""
-    d = Daemon(tmp)
-    try:
-        rooms = [Path(tmp).resolve() / n for n in ("one", "two")]
-        clients = []
-        for room in rooms:
-            room.mkdir()
-            clients += [Client(d, "filesystem", room), Client(d, "todos", room)]
-        for c in clients: c.ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}}); c.send(request("notifications/initialized", ident=None))
+    """Two programs in each of two workspaces at once, and a log of every reach."""
+    d = Home(tmp)
+    rooms = [Path(tmp).resolve() / n for n in ("one", "two")]
+    clients = []
+    for room in rooms:
+        room.mkdir()
+        clients += [Client(d, FILES, room).begin(), Client(d, TODOS, room).begin()]
 
-        def work(files, todos, room):
-            for i in range(20):
-                assert files.tool(WRITE, path="note", content=f"{room} {i}")[0] is None
-                assert files.tool(READ, path="note") == (None, f"{room} {i}")
-                assert todos.tool("add_todo", text=f"{room.name} {i}") == (None, f"added {room.name} {i}")
-        threads = [threading.Thread(target=work, args=(*clients[2 * i:2 * i + 2], room)) for i, room in enumerate(rooms)]
-        for t in threads: t.start()
-        for t in threads: t.join()
-        for i, room in enumerate(rooms):
-            assert (room / "TODO.md").read_text() == "".join(f"- [ ] {room.name} {n}\n" for n in range(20))
-            for plugin, want in ("filesystem", [(WRITE, "write", "note"), (READ, "read", "note")]), ("todos", [("add_todo", "read", "TODO.md"), ("add_todo", "write", "TODO.md")]):
-                got = [(l["tool"], l["op"], l["path"]) for l in d.log() if l["workspace"] == str(room) and l["plugin"] == plugin]
-                assert got == want * 20, (room, plugin, len(got))
-        assert len(d.log()) == 160
-        together(d, rooms[0])
-        again = run([BIN, "serve"], env=d.env, capture_output=True, text=True)
-        assert again.returncode == 1 and "already_running" in again.stderr, again
-        d.stop()
-        assert clients[0].tool(READ, path="note")[0] == "no_daemon"
-        d.start()
-        got = clients[0].tool(READ, path="note")
-        assert got == (None, f"{rooms[0]} 19"), f"a client outlives a daemon that was killed: {got}"
-        for c in clients: c.close()
-    finally:
-        d.stop()
-    print("ok two plugins, two workspaces: 160 reaches, all logged; 240 changes to one file, 12 at once, all kept; the daemon came back after a kill")
+    def work(files, todos, room):
+        for i in range(20):
+            assert files.tool(WRITE, path="note", content=f"{room} {i}")[0] is None
+            assert files.tool(READ, path="note") == (None, f"{room} {i}")
+            assert todos.tool("add_todo", text=f"{room.name} {i}") == (None, f"added {room.name} {i}")
+    threads = [threading.Thread(target=work, args=(*clients[2 * i:2 * i + 2], room)) for i, room in enumerate(rooms)]
+    for t in threads: t.start()
+    for t in threads: t.join()
+    for room in rooms:
+        assert (room / "TODO.md").read_text() == "".join(f"- [ ] {room.name} {n}\n" for n in range(20))
+        for plugin, want in ("files", [(WRITE, "write", "note"), (READ, "read", "note")]), ("todos", [("add_todo", "read", "TODO.md"), ("add_todo", "write", "TODO.md")]):
+            got = [(l["tool"], l["op"], l["path"]) for l in d.log() if l["workspace"] == str(room) and l["plugin"] == plugin]
+            assert got == want * 20, (room, plugin, len(got))
+    assert len(d.log()) == 160
+    for c in clients: c.close()
+    print("ok two programs, two workspaces: 160 reaches, all logged")
 
 
 def world(tmp):
@@ -261,7 +262,7 @@ def world(tmp):
 
 def audit(d, at_least):
     lines = d.log()
-    assert len(lines) >= at_least and all(l["plugin"] == "filesystem" and l["tool"] in (READ, WRITE) for l in lines)
+    assert len(lines) >= at_least and all(l["plugin"] == "files" and l["tool"] in (READ, WRITE) for l in lines)
     refused = [l for l in lines if l["refused"]]
     assert any(l["path"] == "../out/file" and l["refused"] == "fs_denied" for l in refused)
     assert not any(l["tool"] == READ and l["op"] == "write" for l in lines)
@@ -271,8 +272,8 @@ def audit(d, at_least):
 def everywhere(place):
     with tempfile.TemporaryDirectory() as tmp:
         home, work = world(tmp)
-        d = Daemon(home)
-        s = Client(d, "filesystem", work) if place == "here" else Client(d, "filesystem", home / "empty", "|" + FAR.format(folder=shlex.quote(str(work))))
+        d = Home(home)
+        s = Client(d, FILES, work) if place == "here" else Client(d, FILES, home / "empty", "|" + FAR.format(folder=shlex.quote(str(work))))
         done = ["handshake", "malformed", "files"]
         try:
             assert run(s.args, env=s.env, cwd=s.cwd, input=b"x" * (16 << 20), capture_output=True).returncode != 0, "a line has a limit"
@@ -287,7 +288,6 @@ def everywhere(place):
             s.close()
         finally:
             s.p.kill()
-            d.stop()
         print(f"ok {place}: " + "; ".join(done))
 
 
@@ -295,4 +295,11 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp: two_plugins(tmp)
     with tempfile.TemporaryDirectory() as tmp: unwritable_log(tmp)
     print("ok no log, no answer")
+    with tempfile.TemporaryDirectory() as tmp: broken_link(tmp)
+    print("ok a broken link stays broken for its call")
+    with tempfile.TemporaryDirectory() as tmp: command_line(tmp)
+    print("ok command line")
+    for far in False, True:
+        with tempfile.TemporaryDirectory() as tmp: together(tmp, far)
+    print("ok 240 changes to one file, 24 programs at once, all kept: under two names, and from two homes over a link")
     for place in "here", "there": everywhere(place)

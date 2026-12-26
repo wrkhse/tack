@@ -1,11 +1,11 @@
-namespace tackhost
+namespace tackplugin
 
 layer Quiet: Audit {
     fn note(seat: Seat, op: str, path: str, size: u64, refused: str) fails { tack.Refused } {}
 }
 
 test "a tool that declared read access cannot write" {
-    provide { std.os.Libc, std.sys.SystemProcess, Quiet } {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess, Quiet } {
         let at: Place = .Here { root: std.os.DirFd.open_dir(".")? }
         defer at.close()
         let seat = Seat { plugin: "p", place: ".", tool: "reader", access: .Read, by: .None }

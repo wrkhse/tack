@@ -1,0 +1,7 @@
+Package {
+    name: "todosmain"
+    version: "0.2.0"
+    entry: "todosmain.main"
+    deps: [Dep { name: "tack" }, Dep { name: "todos", caps: [] }, Dep { name: "tackplugin", allow_ffi: true }]
+    ffi: Ffi {}
+}

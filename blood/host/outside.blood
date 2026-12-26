@@ -163,7 +163,7 @@ fn reply_to(mut c: std.sys.IoChild, mut inbox: std.bytes.Bytes, id: i64, until: 
             continue
         }
         from = inbox.len()
-        if from > MAX_FRAME { fail lua.Error.host("answered too much") }
+        if from > tackplugin.MAX_FRAME { fail lua.Error.host("answered too much") }
         let now = std.sys.Clock.now()
         if now >= until { fail lua.Error.host("did not answer in 45 s") }
         if c.read_stdout_within(mut inbox, until - now)? == 0 {

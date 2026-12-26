@@ -1,0 +1,50 @@
+/// Turns what an agent or a person gave into a tool's arguments, and refuses anything the tool does not name.
+namespace tackplugin
+
+fn bad(why: str) -> tack.Refused { tack.refuse("invalid_args", why) }
+
+/// The arguments of one call. Kinds and missing ones are checked by the tool itself.
+fn arguments(tool: tack.Tool, json: str) -> std.json.Value fails { tack.Refused } {
+    try {
+        let known = std.json.Value.parse(tool.schema)?.get("properties")?
+        let given = std.json.Value.parse(json)?
+        let .Object { keys, values } = given else { fail bad("the arguments are not a JSON object") }
+        let seen: Set<str> = Set.new()
+        for i in 0..keys.len() {
+            if known.get_view(keys[i]) is .None { fail bad("${tool.name} has no argument ${keys[i]}") }
+            if !seen.insert(keys[i].clone()) { fail bad("${keys[i]} is given twice") }
+            if values[i] is .Null { fail bad("${keys[i]} is null; leave it out instead") }
+        }
+        given
+    } catch {
+        tack.Refused { code, message } => fail tack.Refused { code, message }
+        _ => fail bad("the arguments are not a JSON object")
+    }
+}
+
+/// `--path a.txt --head 3` as JSON, by the kinds in the tool's schema.
+fn from_flags(tool: tack.Tool, argv: Vec<str>) -> str fails { tack.Refused } {
+    let known = std.json.Value.parse(tool.schema) ?? .Null
+    let parts: Vec<str> = []
+    let i: u64 = 0
+    while i < argv.len() {
+        let name = (std.text.strip_prefix(argv[i], "--") ?? fail bad("expected --name, not ${argv[i]}")).replace("-", "_")
+        if i + 1 == argv.len() { fail bad("${argv[i]} needs a value") }
+        let kind = ((known.get("properties") ?? .Null).get(name) ?? .Null).get("type") ?? .Null
+        let value = if kind.as_str() == .Some("string") { std.json.encode(argv[i + 1]) } else { argv[i + 1].clone() }
+        if (try std.json.Value.parse(value)) is .Err(_) { fail bad("${argv[i]} is not the right kind") }
+        parts.push("${std.json.encode(name)}:$value")
+        i += 2
+    }
+    "{${std.text.join(parts, ",")}}"
+}
+
+test "only the tool's own arguments, once each" {
+    let tool = tack.tool("t", "", .Read, [tack.field<str>("path"), tack.field<Option<u64>>("head")])
+    assert arguments(tool, from_flags(tool, ["--path", "a \"b\"", "--head", "3"])?)?.get("path")?.as_str() == .Some("a \"b\"")
+    for wrong in [r#"{"path":"a","more":1}"#, r#"{"path":"a","pa\u0074h":"b"}"#, r#"{"path":"a","head":null}"#, "[]", "{", ""] {
+        assert (try arguments(tool, wrong)) is .Err(_)
+    }
+    assert (try from_flags(tool, ["path"])) is .Err(_)
+    assert (try from_flags(tool, ["--path"])) is .Err(_)
+}

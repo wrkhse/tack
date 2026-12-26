@@ -1,26 +1,19 @@
+/// Reads and writes text files in the project.
 namespace files
 
-@derive(tack.Tools, std.Json, cli.Command)
-@std.Json(rename_all: "snake_case", deny_unknown_fields)
-pub enum Files {
-    /// Read UTF-8 text, optionally the first or last lines
-    @tack.Tools(access: .Read)
-    ReadTextFile { path: str, head: Option<u64>, tail: Option<u64> },
-    /// Create a file, or overwrite one
-    @tack.Tools(access: .Write)
-    WriteFile { path: str, content: str },
+/// Read UTF-8 text, optionally the first or last lines
+@derive(tack.ReadTool)
+pub fn read_text_file(path: str, head: Option<u64>, tail: Option<u64>) -> str needs { tack.Workspace } fails { tack.Refused } {
+    if head is .Some(_) && tail is .Some(_) { fail tack.refuse("invalid_args", "head and tail cannot both be given") }
+    try { select_lines(tack.Workspace.read(path, 8388608)?.to_str()?, head, tail)? } catch {
+        std.Malformed { .. } => fail tack.refuse("fs_failed", path)
+        _ => ?
+    }
 }
 
-pub fn run(call: Files) -> str needs { tack.Workspace } fails { tack.Refused } {
-    match call {
-        .ReadTextFile { head: .Some(_), tail: .Some(_), .. } =>
-            fail tack.refuse("invalid_args", "head and tail cannot both be given"),
-        .ReadTextFile { path, head, tail } => try {
-            select_lines(tack.Workspace.read(path, 8388608)?.to_str()?, head, tail)?
-        } catch {
-            std.Malformed { .. } => fail tack.refuse("fs_failed", path)
-            _ => ?
-        },
-        .WriteFile { path, content } => { tack.Workspace.write(path, content)?; "wrote $path" },
-    }
+/// Create a file, or overwrite one
+@derive(tack.WriteTool)
+pub fn write_file(path: str, content: str) -> str needs { tack.Workspace } fails { tack.Refused } {
+    tack.Workspace.write(path, content)?
+    "wrote $path"
 }

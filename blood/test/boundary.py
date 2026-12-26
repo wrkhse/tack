@@ -19,8 +19,8 @@ for name, (start, want) in ATTEMPTS.items():
         shutil.copytree(HERE, copy, ignore=shutil.ignore_patterns("vendor", ".blood"))
         plugin = copy / "files/files.blood"
         source = plugin.read_text()
-        assert source.count(RUN) == 1
-        plugin.write_text(source.replace(RUN, start))
+        assert source.count(RUN) == 2
+        plugin.write_text(source.replace(RUN, start, 1))
         got = run(["blood", "check"], cwd=copy, capture_output=True, text=True)
         said = got.stdout + got.stderr
         assert (got.returncode == 0) == (want is None) and (want or "") in said, f"{name}: {said}"

@@ -1,14 +1,6 @@
 /// Claude Code starts `tack hook claude` around each tool call; this asks the daemon's rules about it.
 namespace tackhost
 
-fn read_all() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
-    let inbox = std.bytes.Bytes.new()
-    loop {
-        if std.sys.Stdio.read_in_max(mut inbox, MAX_FRAME)? == 0 { return inbox.to_str_range(0, inbox.len())? }
-        if inbox.len() > MAX_FRAME { fail std.Malformed { at: inbox.len() } }
-    }
-}
-
 /// Rules know each tool by one name, whichever agent calls it.
 fn common(tool: str) -> str { if tool == "Bash" { "shell" } else { std.text.lower(tool) } }
 
@@ -27,7 +19,7 @@ fn seen_by_claude(payload: str) -> Seen needs { std.sys.Env } fails { std.json.B
 pub fn hook(home: str, harness: str) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Net, std.sys.Stdio, std.sys.Unix }
     fails { std.sys.IoError, std.Malformed, tack.Refused } {
     if harness != "claude" { fail tack.refuse("no_harness", harness) }
-    let payload = read_all()?
+    let payload = std.sys.Stdio.read_all_bytes(tackplugin.MAX_FRAME)?.to_str()?
     let seen = seen_by_claude(payload) ?? fail tack.refuse("invalid_args", "this is not a tool call from Claude Code")
     let before = seen.when is .Before
     let event = std.json.Cursor.new(payload).field("hook_event_name") ?? fail tack.refuse("invalid_args", "no event")
@@ -39,8 +31,7 @@ pub fn hook(home: str, harness: str) -> u8 needs { std.os.Libc, std.sys.Env, std
             if !before || !r.code.starts_with("rule_") { fail r.clone() }
             "\"permissionDecision\":\"deny\",\"permissionDecisionReason\":${std.json.encode(r.message)}"
         }
-        .Usage { text, .. } => fail tack.refuse("daemon_failed", text),
     }
-    print("{\"hookSpecificOutput\":{\"hookEventName\":$name,$said}}")?
+    tackplugin.print("{\"hookSpecificOutput\":{\"hookEventName\":$name,$said}}")?
     0
 }

@@ -1,0 +1,6 @@
+Package {
+    name: "tackplugin"
+    version: "0.2.0"
+    deps: [Dep { name: "tack" }, Dep { name: "jsonrpc", source: .Blood }]
+    ffi: Ffi {}
+}

@@ -1,9 +1,15 @@
 /// Where a plugin's workspace is, and the one layer that takes its calls there.
-namespace tackhost
+namespace tackplugin
 
-enum Place {
+pub enum Place {
     Here { root: std.os.DirFd },
     There { link: std.sync.Shared<std.sync.Mutex<Link>> },
+}
+
+/// The workspace named by `spec`: a folder, or `|command` whose standard streams reach one elsewhere.
+fn place(spec: str) -> Place needs { std.os.Libc } fails { tack.Refused } {
+    if (try std.text.strip_prefix(spec, "|")) is .Ok(command) { return .There { link: std.sync.Shared.new_mutex<Link>(dial(command)) } }
+    try { .Here { root: std.os.DirFd.open_dir(spec)? } } catch { std.os.Errno { .. } => fail tack.refuse("no_workspace", spec) }
 }
 
 fn Place.close(move p: Place) needs { std.os.Libc, std.sys.Process } {
@@ -13,53 +19,25 @@ fn Place.close(move p: Place) needs { std.os.Libc, std.sys.Process } {
     }
 }
 
-/// Connections to other machines, kept between calls. The oldest makes way for a new one.
-const MAX_LINKS: u64 = 32
-
-struct Known { command: str, link: std.sync.Shared<std.sync.Mutex<Link>> }
-
-struct Links { known: Vec<Known> }
-
-fn Links.close(move l: Links) needs { std.sys.Process } {
-    for Known { link, .. } in move l.known { std.sync.Shared.release_mutex_with(move link) { move k => k.close() } }
-}
-
-fn connected(mut links: Links, command: str) -> std.sync.Shared<std.sync.Mutex<Link>> needs { std.sys.Process } {
-    for k in links.known { if k.command == command { return std.sync.Shared.share(k.link) } }
-    if links.known.len() >= MAX_LINKS {
-        match move links.known.try_remove(0) {
-            .Some(Known { link, .. }) => std.sync.Shared.release_mutex_with(move link) { move l => l.close() },
-            .None => {},
-        }
-    }
-    let link = std.sync.Shared.new_mutex<Link>(dial(command))
-    let mine = std.sync.Shared.share(link)
-    links.known.push(Known { command: command.clone(), link: move link })
-    mine
-}
-
-/// The workspace named by `spec`: a folder, or `|command` whose standard streams reach one elsewhere.
-fn place(links: view std.sync.Shared<std.sync.Mutex<Links>>, spec: str) -> Place needs { std.os.Libc, std.sys.Process } fails { tack.Refused } {
-    if spec.starts_with("|") {
-        let command = std.text.strip_prefix(spec, "|") ?? ""
-        return .There { link: std.sync.Shared.with_mutex(links) { mut l => connected(mut l, command) } }
-    }
-    try { .Here { root: std.os.DirFd.open_dir(spec)? } } catch {
-        std.os.Errno { .. } => fail tack.refuse("no_workspace", spec)
+/// One call at a time in a workspace, or two that read, change and write a file would lose one change.
+fn Place.lock(p: view Place, on: bool) needs { std.os.Libc, std.sys.Process } fails { tack.Refused } {
+    match p {
+        .Here { root } => lock_folder(root, on)?,
+        .There { link } => match (std.sync.Shared.with_mutex(link) { l => try l.lock(on) }) { .Ok(_) => {}, .Err(r) => fail r },
     }
 }
 
 /// The agent's tool call behind ours, in the agent's own ids. The caller says so: it explains a log
 /// line and grants nothing.
 @derive(std.Json)
-struct By { harness: str, session: str, id: str }
+pub struct By { harness: str, session: str, id: str }
 
 /// One tool call's authority: the place, narrowed to what the tool declared.
-struct Seat { plugin: str, place: str, tool: str, access: tack.Access, by: Option<By> }
+pub struct Seat { plugin: str, place: str, tool: str, access: tack.Access, by: Option<By> }
 
 /// Every reach is written down, refused or not, before the plugin sees the result. When it cannot be
 /// written down the call fails, though a write has already landed.
-service Audit {
+pub service Audit {
     fn note(seat: Seat, op: str, path: str, size: u64, refused: str) fails { tack.Refused }
 }
 
@@ -67,7 +45,7 @@ service Audit {
 struct Entry { at: i64, plugin: str, workspace: str, tool: str, op: str, path: str, bytes: u64, refused: str, by: Option<By> }
 
 /// One JSON line per reach, appended to `file`.
-layer Journal(move file: str): Audit needs { std.sys.Clock, std.sys.Fs } {
+pub layer Journal(move file: str): Audit needs { std.sys.Clock, std.sys.Fs } {
     fn note(seat: Seat, op: str, path: str, size: u64, refused: str) fails { tack.Refused } {
         let line = std.json.encode(Entry {
             at: std.sys.Clock.wall().ns / 1000000, plugin: seat.plugin.clone(), workspace: seat.place.clone(), tool: seat.tool.clone(),
@@ -82,7 +60,7 @@ layer Journal(move file: str): Audit needs { std.sys.Clock, std.sys.Fs } {
 }
 
 /// One call's workspace, narrowed to what its tool declared.
-layer At(at: view Place, seat: view Seat): tack.Workspace needs { std.os.Libc, std.sys.Process, Audit } {
+pub layer At(at: view Place, seat: view Seat): tack.Workspace needs { std.os.Libc, std.sys.Fs, std.sys.Process, Audit } {
     fn read(path: str, max: u64) -> std.bytes.Bytes fails { tack.Refused } {
         let got = try {
             match at {

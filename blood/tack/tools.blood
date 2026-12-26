@@ -1,4 +1,4 @@
-/// A plugin is one enum: each variant is a tool, its fields are the arguments.
+/// A tool is one function: its name, comment and parameters are what an agent sees.
 namespace tack
 
 @derive(std.Json, Copy)
@@ -11,15 +11,6 @@ pub struct Tool {
     pub access: Access
     @std.Json(raw)
     pub schema: str
-}
-
-@derive(Copy)
-pub struct ToolAttrs { pub access: Access = Access.Write }
-
-/// Requires a doc comment and an explicit `@tack.Tools(access: ..)` on every variant.
-@deriver(derive_tools, attrs: ToolAttrs, uses: [tool, field, Access])
-pub trait Tools {
-    fn tools() -> Vec<Tool>
 }
 
 /// A type usable as a tool argument.
@@ -73,45 +64,63 @@ pub fn tool(name: str, description: str, access: Access, fields: Vec<Field>) -> 
     }
 }
 
-fn list(mut b: std.meta.Builder, items: Vec<std.meta.ListItem>) -> std.meta.Expr {
-    std.meta.push_expr(mut b, .List { items: items.clone(), clause: .None })
-}
+/// What a tool is asked: to describe itself, or to run with these arguments.
+pub enum Asked { Describe, Run(std.json.Value) }
 
-fn describe(mut b: std.meta.Builder, s: std.meta.Schema, v: std.meta.Variant) -> std.meta.Expr
-    fails { std.meta.Refused } {
-    let .Some(access) = std.meta.attr_variant(v.attrs, "access")? else {
-        fail std.meta.Refused { field: v.name.clone(), reason: "state its authority: @tack.Tools(access: .Read) or Write" }
-    }
-    if v.doc.is_empty() {
-        fail std.meta.Refused { field: v.name.clone(), reason: "a tool needs a doc comment; agents read it" }
-    }
-    let field = std.meta.declared_use(s, "tack.field")?
-    let tool = std.meta.declared_use(s, "tack.tool")?
-    let fields: Vec<std.meta.ListItem> = []
-    for f in v.fields {
-        let name = f.name
-        let ty = f.ty
-        fields.push(.Value { expr: quote { $field::<$(ty)>($name) } })
-    }
-    let args = list(mut b, fields)
-    let name = std.text.camel_case(v.name, '_')
-    let doc = v.doc
-    let level = std.meta.enum_unit(mut b, std.meta.declared_use(s, "tack.Access")?, access)
-    quote { $tool($name, $doc, $level, $args) }
+/// Makes a function a tool that only reads.
+@deriver(derive_read, uses: [Asked, Access, field, tool, described, is_describe, arg])
+pub trait ReadTool {}
+
+/// Makes a function a tool that changes something.
+@deriver(derive_write, uses: [Asked, Access, field, tool, described, is_describe, arg])
+pub trait WriteTool {}
+
+pub fn is_describe(a: Asked) -> bool { a is .Describe }
+
+pub fn described(t: Tool) -> str { std.json.encode(t) }
+
+/// One argument, by name.
+pub fn arg<T: std.Json>(a: Asked, name: str) -> T fails { Refused } {
+    let given: std.json.Value = match a { .Run(v) => v.get(name) ?? .Null, .Describe => .Null }
+    std.json.decode<T>(std.json.encode(given)) ?? fail refuse("invalid_args", "$name is missing or not the right kind")
 }
 
 @budget(max_steps: 2000000)
-pub fn derive_tools(s: std.meta.Schema) -> std.meta.DerivePlan {
-    try {
-        let .Enum { variants, .. } = std.meta.def_info(s, s.target).shape else {
-            fail std.meta.Refused { field: "", reason: "Tools expects an enum with one variant per tool" }
-        }
-        let b = std.meta.builder(s)
-        let items: Vec<std.meta.ListItem> = []
-        for v in variants { items.push(.Value { expr: describe(mut b, s, v)? }) }
-        let body = list(mut b, items)
-        std.meta.emit_one(b, "tools", .Default, body)
-    } catch {
-        std.meta.Refused { field, reason } => .Refuse { field, reason }
+pub fn derive_read(s: std.meta.Schema) -> std.meta.DerivePlan { planned(s, "Read") }
+
+@budget(max_steps: 2000000)
+pub fn derive_write(s: std.meta.Schema) -> std.meta.DerivePlan { planned(s, "Write") }
+
+fn planned(s: std.meta.Schema, access: str) -> std.meta.DerivePlan {
+    try { wrap(s, access)? } catch { std.meta.Refused { field, reason } => .Refuse { field, reason } }
+}
+
+fn wrap(s: std.meta.Schema, access: str) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let info = std.meta.def_info(s, s.target)
+    let std.meta.DefShape.Fn { sig, doc } = info.shape else { fail std.meta.Refused { field: "", reason: "only a function is a tool" } }
+    if doc.is_empty() { fail std.meta.Refused { field: "", reason: "a tool needs a doc comment; agents read it" } }
+    let b = std.meta.builder(s)
+    let asked_t = std.meta.named_ty(mut b, std.meta.declared_use(s, "tack.Asked")?)
+    let str_t = std.meta.push_ty(mut b, std.meta.TyNode.Str)
+    let asked = std.meta.param(mut b, 0)
+    let field = std.meta.declared_use(s, "tack.field")?
+    let arg = std.meta.declared_use(s, "tack.arg")?
+    let fields: Vec<std.meta.ListItem> = []
+    let args: Vec<std.meta.CallArg> = []
+    for p in sig.params {
+        let name = p.name
+        let ty = p.ty
+        fields.push(.Value { expr: quote { $field::<$(ty)>($name) } })
+        args.push(std.meta.read_arg(quote { $arg::<$(ty)>($asked, $name)? }))
     }
+    let rows = std.meta.push_expr(mut b, .List { items: move fields, clause: .None })
+    let name = info.name
+    let level = std.meta.enum_unit(mut b, std.meta.declared_use(s, "tack.Access")?, access)
+    let tool = std.meta.declared_use(s, "tack.tool")?
+    let described = std.meta.declared_use(s, "tack.described")?
+    let is_describe = std.meta.declared_use(s, "tack.is_describe")?
+    let target = s.target
+    let body = quote { if $is_describe($asked) { $described($tool($name, $doc, $level, $rows)) } else { $target(..$args)? } }
+    let params: Vec<std.meta.ParamSig> = [std.meta.ParamSig { name: "asked", ty: asked_t, convention: .Read, attrs: [], refined: .None }]
+    std.meta.define(b, params, str_t, body)
 }
