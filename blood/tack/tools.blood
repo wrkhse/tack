@@ -77,7 +77,8 @@ pub trait WriteTool {}
 
 pub fn is_describe(a: Asked) -> bool { a is .Describe }
 
-pub fn described(t: Tool) -> str { std.json.encode(t) }
+/// Says it can fail so that every tool can, and all are called alike.
+pub fn described(t: Tool) -> str fails { Refused } { std.json.encode(t) }
 
 /// One argument, by name.
 pub fn arg<T: std.Json>(a: Asked, name: str) -> T fails { Refused } {
@@ -121,7 +122,7 @@ fn wrap(s: std.meta.Schema, access: str) -> std.meta.DerivePlan fails { std.meta
     let is_describe = std.meta.declared_use(s, "tack.is_describe")?
     let target = s.target
     let called = if sig.fails.is_empty() { quote { $target(..$args) } } else { quote { $target(..$args)? } }
-    let body = quote { if $is_describe($asked) { $described($tool($name, $doc, $level, $rows)) } else { $called } }
+    let body = quote { if $is_describe($asked) { $described($tool($name, $doc, $level, $rows))? } else { $called } }
     let params: Vec<std.meta.ParamSig> = [std.meta.ParamSig { name: "asked", ty: asked_t, convention: .Read, attrs: [], refined: .None }]
     std.meta.define(b, params, str_t, body)
 }

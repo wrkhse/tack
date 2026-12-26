@@ -1,0 +1,107 @@
+/// How programs talk to the daemon: one JSON line each way over a socket only its owner can open.
+namespace daemon
+
+/// Raise this with every change to the daemon: a program that brings a newer one replaces the older. Orders and tables
+/// are only ever added to, because older programs go on using them.
+pub const VERSION: u64 = 1
+
+@derive(std.Json)
+pub enum Order {
+    Start { work: tack.Work }, Stop, List, Send { line: str }, Events,
+    // From the program that does the work.
+    Resume, Receive, Save { events: Vec<std.json.Value>, state: std.json.Value }, Problem { text: str }, Alive,
+}
+
+/// `token` is what the daemon gave the program it started for this work, and empty from anyone else.
+@derive(std.Json)
+pub struct Message { pub version: u64, pub plugin: str, pub program: str, pub name: str, pub token: str, pub order: Order }
+
+@derive(std.Json)
+pub enum Reply { Done, Works(Vec<tack.Work>), Events(Vec<tack.Event>), Line(str), Refused(tack.Refused) }
+
+/// Reads one line from a connection, waiting `patience` ns for each part of it.
+pub fn line_from(fd: std.os.Fd, patience: u64) -> str needs { std.os.Libc } fails { std.sys.IoError, std.Malformed } {
+    let inbox = std.bytes.Bytes.new()
+    let from: u64 = 0
+    loop {
+        let end = std.bytes.find_byte(inbox, from, inbox.len(), 10)
+        if end < inbox.len() { return inbox.to_str_range(0, end)? }
+        from = inbox.len()
+        if from > 2 * tackplugin.MAX_FRAME || std.sys.read_fd_within(fd.borrow().raw_fd(), "tack", mut inbox, patience, false)? == 0 { fail std.Malformed { at: from } }
+    }
+}
+
+pub fn socket_of(home: str) -> str { "$home/daemon.sock" }
+
+fn tell(home: str, message: Message) -> Reply needs { std.os.Libc, std.sys.Net, std.sys.Unix } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let fd = std.sys.Unix.connect(socket_of(home))?
+    defer std.sys.Net.close_quiet(move fd)
+    std.sys.Net.send(fd, "${std.json.encode(message)}\n")?
+    std.json.decode<Reply>(line_from(fd, 10000000000)?)?
+}
+
+/// Starts this program again as the daemon, on its own and with nothing of the caller's environment but where the person's folders are.
+fn launch(home: str) needs { std.os.Libc, std.sys.Env, std.sys.Process } fails { std.sys.IoError, tack.Refused } {
+    let env: Vec<str> = ["TACK_HOME=$home", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"]
+    for name in ["HOME", "XDG_CONFIG_HOME"] { if std.sys.Env.var(name) is .Some(folder) { env.push("$name=$folder") } }
+    let cmd = std.sys.Command { program: tackplugin.own_path()?, args: ["daemon"], cwd: home.clone(), env: .Some(move env), stdout: .Null, stderr: .Null, timeout_ns: 0 }
+    let log = std.sys.Stream.File { path: "$home/daemon.log", append: true }
+    let child = std.sys.spawn_io(cmd, .{ stdin: .Null, stdout: .Null, stderr: log, own_group: true, reset_sigpipe: true, detached: true })?
+    match move std.sys.IoChild.detach(move child) {
+        .Ok(_) => {},
+        .Err(std.sys.IoDetachError { child: left, .. }) => std.sys.IoChild.abort(move left),
+    }
+}
+
+/// Sends an order, and starts the daemon when none answers. Programs that do so at once all start one; its lock lets one stay.
+fn ask(message: Message) -> Reply needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { tack.Refused } {
+    let home = tackplugin.home()
+    for i in 0..400 {
+        let got: Option<Reply> = try tell(home, message)
+        match got {
+            .Some(.Refused(r)) => fail r.clone(),
+            .Some(reply) => { return reply.clone() },
+            .None => {},
+        }
+        if i % 40 == 0 { try { launch(home)? } catch { std.sys.IoError { .. } => fail tack.refuse("no_daemon", "the daemon cannot be started"), _ => ? } }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    fail tack.refuse("no_daemon", "the daemon does not answer; see $home/daemon.log")
+}
+
+fn from_here(name: str, token: str, order: Order) -> Message needs { std.os.Libc, tack.Plugin } fails { tack.Refused } {
+    Message { version: VERSION, plugin: tack.Plugin.name(), program: tackplugin.own_path()?, name: name.clone(), token: token.clone(), order: order.clone() }
+}
+
+/// The daemon all plugins share.
+pub layer Shared: tack.Daemon needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix, tack.Plugin } {
+    fn start(work: tack.Work) fails { tack.Refused } { let _ = ask(from_here(work.name, "", .Start { work: work.clone() })?)? }
+    fn stop(name: str) fails { tack.Refused } { let _ = ask(from_here(name, "", .Stop)?)? }
+    fn send(name: str, line: str) fails { tack.Refused } { let _ = ask(from_here(name, "", .Send { line: line.clone() })?)? }
+    fn list() -> Vec<tack.Work> fails { tack.Refused } {
+        match ask(from_here("", "", .List)?)? { .Works(all) => all.clone(), _ => [] }
+    }
+    fn events() -> Vec<tack.Event> fails { tack.Refused } {
+        match ask(from_here("", "", .Events)?)? { .Events(all) => all.clone(), _ => [] }
+    }
+}
+
+/// The work a daemon started this program for.
+pub layer Worker(name: str, token: str): tack.Job needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix, tack.Plugin } {
+    fn work() -> tack.Work fails { tack.Refused } {
+        match ask(from_here(name, token, .Resume)?)? { .Works(all) => all[0].clone(), _ => fail tack.refuse("stopped", name) }
+    }
+    fn receive() -> Option<str> fails { tack.Refused } {
+        if ask(from_here(name, token, .Receive)?)? is .Line(line) { return .Some(line) }
+        std.sys.Clock.sleep(std.time.millis(200))
+        .None
+    }
+    fn save(events: Vec<std.json.Value>, state: std.json.Value) fails { tack.Refused } {
+        let _ = ask(from_here(name, token, .Save { events: events.clone(), state: state.clone() })?)?
+    }
+    fn sleep(seconds: f64) fails { tack.Refused } {
+        std.sys.Clock.sleep(std.time.millis((seconds * 1000.0).to_i64()))
+        let _ = ask(from_here(name, token, .Alive)?)?
+    }
+    fn problem(text: str) fails { tack.Refused } { let _ = ask(from_here(name, token, .Problem { text: text.clone() })?)? }
+}

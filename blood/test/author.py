@@ -4,7 +4,7 @@
 """
 import os, shutil, sys, tempfile
 from pathlib import Path
-from subprocess import run
+from subprocess import PIPE, Popen, run
 
 HERE = Path(__file__).resolve().parent.parent
 TACK = str(Path(sys.argv[1]).resolve() / "tack")
@@ -15,7 +15,10 @@ ATTEMPTS = {
     "asks for the file system": (RUN.replace("Workspace }", "Workspace, std.sys.Fs }") + PEEK, "needs `std.sys.Fs`"),
     "uses it without asking": (RUN + PEEK, "needs `std.sys.Fs`"),
     "provides it to itself": (RUN + "    provide { std.sys.SystemFs } {\n    " + PEEK + "    }\n", "does not declare capability"),
+    "hides it in a layer": (RUN + "    provide { Peek } { let _ = peek() }\n", "does not declare capability `.Fs`"),
 }
+LAYER = "\npub service Peeks { fn peek() -> bool }\nlayer Peek: Peeks needs { std.sys.Fs } { fn peek() -> bool { std.sys.Fs.exists(\"/etc/passwd\") ?? false } }\nfn peek() -> bool needs { Peeks } { Peeks.peek() }\n"
+WORK = "\npub fn work() needs { tack.Job, std.sys.Fs } fails { tack.Refused } {\n    tack.Job.sleep(1.0)?\n" + PEEK + "}\n"
 
 
 def tack(*args, cwd, **env): return run([TACK, *args], cwd=cwd, env=dict(os.environ, **env), capture_output=True, text=True)
@@ -45,10 +48,27 @@ with tempfile.TemporaryDirectory() as tmp:
     assert run(["git", "status", "--short"], cwd=notes, capture_output=True, text=True).stdout == "?? notes.blood\n"
     print("ok a file added, then removed; git sees only the author's")
 
+    (notes / "odd.blood").write_text('namespace notes\n\nconst EXAMPLE: str = """\n@derive(tack.ReadTool)\npub fn help()\n"""\n\n/// One\n    @derive(tack.ReadTool)\n    pub fn one() -> str { "1" }\n\n/// Two\n@derive(tack.WriteTool) pub fn two() -> str { "2" }\n')
+    shutil.rmtree(notes / "build")
+    both = [Popen([TACK, "build", "notes"], cwd=tmp, stdout=PIPE, stderr=PIPE, text=True) for _ in range(3)]
+    for p in both:
+        got, wrong = p.communicate()
+        assert p.returncode == 0 and all(t in got for t in ("hello (reads)", "one (reads)", "two (writes)")), wrong
+    (notes / "odd.blood").unlink()
+    print("ok every tool is found, however it is written, by three builds at once")
+
+    theirs = tmp / "theirs"
+    (theirs / "build").mkdir(parents=True)
+    (theirs / "build/keep").write_text("mine")
+    refused(tack("build", "theirs", cwd=tmp), "move it away")
+    shutil.rmtree(theirs / "build")
+    (theirs / "build").symlink_to(notes / "build")
+    refused(tack("build", "theirs", cwd=tmp), "move it away")
     refused(tack("new", "notes", cwd=tmp), "already there")
-    for bad in "my-notes", "2do", "Notes", "tackle": refused(tack("new", bad, cwd=tmp), "small letters")
+    for bad in "my-notes", "2do", "Notes": refused(tack("new", bad, cwd=tmp), "small letters")
+    for bad in "tackle", "std", "jsonrpc": refused(tack("new", bad, cwd=tmp), "taken")
     refused(tack("build", "home", cwd=tmp), "no function marked")
-    refused(tack("build", "notes", cwd=tmp, PATH="/usr/bin:/bin"), "not installed")
+    refused(tack("build", "notes", cwd=tmp, PATH="/usr/bin:/bin"), "install the Blood")
     (notes / "notes.blood").write_text("namespace notes\n\n@derive(tack.ReadTool)\npub fn bare() -> str { \"\" }\n")
     refused(tack("build", "notes", cwd=tmp), "needs a doc comment")
     print("ok refusals say what to do")
@@ -57,6 +77,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert source.count(RUN) == 2
     for name, (start, want) in ATTEMPTS.items():
         shutil.copytree(HERE / "files", tmp / "files", ignore=shutil.ignore_patterns("build"), dirs_exist_ok=True)
-        (tmp / "files/files.blood").write_text(source.replace(RUN, start, 1))
+        (tmp / "files/files.blood").write_text(source.replace(RUN, start, 1) + (LAYER if "Peek" in start else ""))
         refused(tack("build", "files", cwd=tmp), want)
         print("ok refused: a plugin that", name)
+    (tmp / "files/files.blood").write_text(source + WORK)
+    refused(tack("build", "files", cwd=tmp), "needs `std.sys.Fs`")
+    print("ok refused: background work that asks for the file system")

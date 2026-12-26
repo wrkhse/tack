@@ -5,15 +5,21 @@ namespace tackplugin
 @derive(std.Json)
 struct Order { tool: str, args: str, by: Option<By> }
 
-/// Where every reach is written down, in a folder made on first use that only its owner can open.
-pub fn log_file() -> str needs { std.sys.Env, std.sys.Fs } {
+/// What programs keep between runs, in a folder made on first use that only its owner can open.
+pub fn home() -> str needs { std.sys.Env, std.sys.Fs } {
     let home = std.sys.Env.var("TACK_HOME") ?? "${std.sys.Env.var("HOME") ?? "."}/.tack"
     std.sys.Fs.create_dir_mode(home, 0o700) ?? {}
-    "$home/audit.jsonl"
+    home
+}
+
+/// The folder the person or agent is working in, as a name that stays the same.
+pub fn folder() -> str needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } {
+    let spec = std.sys.Env.var("TACK_WORKSPACE") ?? "."
+    if spec.starts_with("|") { spec } else { std.sys.Fs.resolve(spec) ?? fail tack.refuse("no_workspace", spec) }
 }
 
 fn usage(name: str, tools: Vec<tack.Tool>) -> str {
-    let rows: Vec<str> = ["usage: $name TOOL [--argument VALUE ...]", "       $name install opencode|claude [--remove]", "       $name mcp", ""]
+    let rows: Vec<str> = ["usage: $name TOOL [--argument VALUE ...]", "       $name install opencode|claude [--remove]", "       $name mcp", "       $name trust [--remove]                   let this project's own scripts count", ""]
     for t in tools {
         let row = "  ${t.name.replace("_", "-")}"
         let schema = std.json.Value.parse(t.schema) ?? .Null
@@ -65,9 +71,10 @@ fn start(name: str) -> u8 needs { Tools, std.os.Libc, std.sys.Env, std.sys.Fs, s
     let what = if argv.is_empty() { "" } else { argv[0].clone() }
     if what == "reach" && argv.len() == 2 { return reach(argv[1])? }
     if what == "install" && argv.len() == 3 && argv[2] == "--remove" { disconnect(argv[1], name)?; return 0 }
+    if what == "trust" && argv.len() == 1 { return trust(home(), ".", true)? }
+    if what == "trust" && argv.len() == 2 && argv[1] == "--remove" { return trust(home(), ".", false)? }
     if argv.len() == 2 && argv[1] == "--help" { what = "help" }
-    let spec = std.sys.Env.var("TACK_WORKSPACE") ?? "."
-    if !spec.starts_with("|") { spec = std.sys.Fs.resolve(spec) ?? fail tack.refuse("no_workspace", spec) }
+    let spec = folder()?
     let at = place(spec)?
     defer at.close()
     let tools: Vec<tack.Tool> = []

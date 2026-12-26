@@ -1,0 +1,55 @@
+/// Runs a plugin's Lua files.
+namespace lua_scripts
+
+/// Holds what a script emits, and saves it with the script's state each time it waits or ends.
+const DURABLE: str = r#"
+function tack_durable(f, ctx)
+  local state, events, sleep, receive = ctx.state or {}, {}, ctx.sleep, ctx.receive
+  local function save()
+    ctx.save({ events = events, state = state })
+    events = {}
+  end
+  ctx.emit = function(event) events[#events + 1] = event end
+  ctx.sleep = function(seconds) save() sleep(seconds, ctx.script) end
+  ctx.receive = function() save() return receive(ctx.script) end
+  f(ctx, state)
+  save()
+end
+"#
+
+pub service Lua {
+    /// Loads a file and calls one of its functions with `ctx`, the values given and the plugin's functions, and
+    /// `state`, a table that is saved for it.
+    fn run(text: str, function: str, given: std.json.Value) fails { tack.Refused }
+}
+
+/// Refuses text that is not Lua, without running it.
+pub fn check(text: str) fails { tack.Refused } {
+    try { let _ = lua.compile(std.bytes.of_str(text))? } catch { lua.Error { message, .. } => fail tack.refuse("script_failed", message) }
+}
+
+layer Bridge: lua.Host needs { tack.Functions } {
+    fn print(line: str) {}
+    fn call(name: str, args: [lua.Value]) -> Vec<lua.Value> fails { lua.Error } {
+        let given: Vec<std.json.Value> = []
+        for a in args { given.push(from_lua(a)?) }
+        let got = try { tack.Functions.call(name, given)? } catch { tack.Refused { message, .. } => fail lua.Error.host(message) }
+        [to_lua(got)]
+    }
+}
+
+pub layer Scripts: Lua needs { tack.Functions } {
+    fn run(text: str, function: str, given: std.json.Value) fails { tack.Refused } {
+        try {
+            let vm = lua.Vm.with_limits(lua.Limits.standard())?
+            let add = ""
+            for n in tack.Functions.names() { vm.register_fn(n)?; add.push("ctx.$n = $n ") }
+            provide { Bridge } {
+                let _ = vm.eval_with_host(std.bytes.of_str(DURABLE))?
+                let _ = vm.eval_with_host(std.bytes.of_str(text))?
+                let _ = vm.eval_with_host(std.bytes.of_str("function tack_run(ctx) $add tack_durable($function, ctx) end"))?
+                let _ = vm.call_with_host("tack_run", [to_lua(given)])?
+            }
+        } catch { lua.Error { message, .. } => fail tack.refuse("script_failed", message) }
+    }
+}

@@ -2,6 +2,8 @@
 /// refuses the call; from `tool_after` it is told to the agent.
 namespace tackhost
 
+const PROJECT_RULES: str = ".tack/rules"
+
 const MAX_RULES: u64 = 64
 const MAX_RULE: u64 = 1048576
 /// How many texts the daemon remembers saying, to keep to each rule's cooldown.
@@ -101,7 +103,7 @@ fn due(mut rules: Rules, session: str, said: Said) -> bool needs { std.sys.Clock
 fn judge(mut rules: Rules, seen: Seen) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio }
     fails { std.sys.IoError, std.json.Bad, std.Malformed, tack.Refused } {
     let folders: Vec<str> = ["${rules.home}/rules"]
-    if trusts(rules.home, seen.workspace)? { folders.push("${seen.workspace}/$PROJECT_RULES") }
+    if tackplugin.trusts(rules.home, seen.workspace)? { folders.push("${seen.workspace}/$PROJECT_RULES") }
     let hook = match seen.when { .Before => "tool_before", .After => "tool_after" }
     let call = call_table(seen)?
     for known in rules.scripts.keys() { if !std.sys.Fs.exists(known)? { rules.scripts.remove(known) } }

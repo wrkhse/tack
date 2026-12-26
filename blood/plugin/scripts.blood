@@ -1,0 +1,51 @@
+/// Where a plugin's scripts come from. Your own always count; a cloned project's do not until you say so.
+namespace tackplugin
+
+fn trusted(home: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if !std.sys.Fs.exists("$home/trusted")? { return [] }
+    std.text.split(std.sys.Fs.read_text("$home/trusted")?.trim(), "\n")
+}
+
+pub fn trusts(home: str, workspace: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    for known in trusted(home)? { if !known.is_empty() && known == workspace { return true } }
+    false
+}
+
+/// Trusts this folder's scripts, for every plugin, now and as they change, or stops trusting them.
+pub fn trust(home: str, folder: str, yes: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, tack.Refused } {
+    let root = std.sys.Fs.resolve(folder)?
+    if root.contains("\n") { fail tack.refuse("invalid_args", "tack cannot trust a folder with a line break in its name") }
+    let kept: Vec<str> = []
+    for known in trusted(home)? { if !known.is_empty() && known != root { kept.push(known.clone()) } }
+    if yes { kept.push(root.clone()) }
+    std.sys.Fs.write("$home/trusted", std.bytes.of_str("${std.text.join(kept, "\n")}\n"))?
+    print(if yes { "scripts in $root now apply there, and so will later changes to them" } else { "$root is not trusted" })?
+    0
+}
+
+/// `folder` and its parents up to the repository's root, or nothing when that root is not trusted.
+fn project(home: str, folder: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let at = std.sys.Fs.resolve(folder)?
+    let found: Vec<str> = [at.clone()]
+    while !std.sys.Fs.exists("$at/.git")? {
+        at = std.path.parent(at) ?? break
+        found.push(at.clone())
+    }
+    if std.sys.Fs.exists("$at/.git")? && trusts(home, at)? { found } else if trusts(home, found[0])? { [found[0].clone()] } else { [] }
+}
+
+/// `shipped` holds the files inside the program, by path.
+pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): tack.Scripts needs { std.sys.Env, std.sys.Fs } {
+    fn nearest(path: str, folder: str) -> tack.Script fails { tack.Refused } {
+        try {
+            let folders: Vec<str> = []
+            for f in project(home, folder) ?? [] { folders.push("$f/.$plugin") }
+            folders.push("${std.sys.Env.var("XDG_CONFIG_HOME") ?? "${std.sys.Env.var("HOME") ?? "."}/.config"}/$plugin")
+            for f in folders {
+                if std.sys.Fs.exists("$f/$path")? { return tack.Script { path: "$f/$path", text: std.sys.Fs.read_text("$f/$path")? } }
+            }
+        } catch { _ => fail tack.refuse("fs_failed", "$path cannot be read") }
+        tack.Script { path: "$plugin's own $path", text: shipped.get(path) ?? fail tack.refuse("no_script", "there is no $path") }
+    }
+}

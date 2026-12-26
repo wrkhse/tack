@@ -22,29 +22,37 @@ fn arguments(tool: tack.Tool, json: str) -> std.json.Value fails { tack.Refused 
     }
 }
 
-/// `--path a.txt --head 3` as JSON, by the kinds in the tool's schema.
+/// `a.txt --head 3` as JSON, by the kinds in the tool's schema. A value without a name is the next argument in order.
 fn from_flags(tool: tack.Tool, argv: Vec<str>) -> str fails { tack.Refused } {
-    let known = std.json.Value.parse(tool.schema) ?? .Null
+    let known = (std.json.Value.parse(tool.schema) ?? .Null).get("properties") ?? .Null
     let parts: Vec<str> = []
+    let next: u64 = 0
     let i: u64 = 0
     while i < argv.len() {
-        let name = (std.text.strip_prefix(argv[i], "--") ?? fail bad("expected --name, not ${argv[i]}")).replace("-", "_")
-        if i + 1 == argv.len() { fail bad("${argv[i]} needs a value") }
-        let kind = ((known.get("properties") ?? .Null).get(name) ?? .Null).get("type") ?? .Null
-        let value = if kind.as_str() == .Some("string") { std.json.encode(argv[i + 1]) } else { argv[i + 1].clone() }
-        if (try std.json.Value.parse(value)) is .Err(_) { fail bad("${argv[i]} is not the right kind") }
+        let name = ""
+        if (try std.text.strip_prefix(argv[i], "--")) is .Ok(flag) {
+            name = flag.replace("-", "_")
+            i += 1
+            if i == argv.len() { fail bad("--$flag needs a value") }
+        } else {
+            name = match known { .Object { keys, .. } if next < keys.len() => keys[next].clone(), _ => fail bad("${argv[i]} is one value too many") }
+            next += 1
+        }
+        let kind = (known.get(name) ?? .Null).get("type") ?? .Null
+        let value = if kind.as_str() == .Some("string") { std.json.encode(argv[i]) } else { argv[i].clone() }
+        if (try std.json.Value.parse(value)) is .Err(_) { fail bad("$name is not the right kind") }
         parts.push("${std.json.encode(name)}:$value")
-        i += 2
+        i += 1
     }
     "{${std.text.join(parts, ",")}}"
 }
 
 test "only the tool's own arguments, once each" {
     let tool = tack.tool("t", "", .Read, [tack.field<str>("path"), tack.field<Option<u64>>("head")])
-    assert arguments(tool, from_flags(tool, ["--path", "a \"b\"", "--head", "3"])?)?.get("path")?.as_str() == .Some("a \"b\"")
+    assert arguments(tool, from_flags(tool, ["a \"b\"", "--head", "3"])?)?.get("path")?.as_str() == .Some("a \"b\"")
     for wrong in [r#"{"path":"a","more":1}"#, r#"{"path":"a","pa\u0074h":"b"}"#, r#"{"path":"a","head":null}"#, "[]", "{", ""] {
         assert (try arguments(tool, wrong)) is .Err(_)
     }
-    assert (try from_flags(tool, ["path"])) is .Err(_)
+    assert (try from_flags(tool, ["a", "3", "4"])) is .Err(_)
     assert (try from_flags(tool, ["--path"])) is .Err(_)
 }

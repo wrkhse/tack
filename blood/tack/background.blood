@@ -1,0 +1,63 @@
+/// Work that goes on when nobody is calling, and the shared daemon that keeps it.
+namespace tack
+
+/// One piece of background work. `state` and `problem` are the daemon's to fill in.
+@derive(std.Json)
+pub struct Work {
+    pub name: str
+    pub kind: str
+    pub folder: str
+    pub input: std.json.Value = .Null
+    pub state: std.json.Value = .Null
+    pub problem: str = ""
+}
+
+/// Something that happened, as its work told it. `data.id` is the same each time the same thing is told.
+@derive(std.Json)
+pub struct Event { pub work: str, pub at: i64, pub data: std.json.Value }
+
+/// The plugin this program is.
+pub service Plugin {
+    fn name() -> str
+    /// The folder the person or agent is working in.
+    fn folder() -> str
+}
+
+/// The work of this plugin. The daemon runs the plugin's own program for each piece until it is stopped.
+pub service Daemon {
+    /// Starts it, or starts it again with new input and the state it had.
+    fn start(work: Work) fails { Refused }
+    fn stop(name: str) fails { Refused }
+    fn list() -> Vec<Work> fails { Refused }
+    /// Hands the work a line to receive.
+    fn send(name: str, line: str) fails { Refused }
+    fn events() -> Vec<Event> fails { Refused }
+}
+
+/// The piece of work this program was started for. Each call fails once the work is stopped or another program has it.
+pub service Job {
+    /// The work as last saved. Lines received since then will be received again.
+    fn work() -> Work fails { Refused }
+    /// The next line, or none when none comes within a fifth of a second.
+    fn receive() -> Option<str> fails { Refused }
+    /// Saves the events and the state, and lets go of the lines received: all of it together, or none.
+    fn save(events: Vec<std.json.Value>, state: std.json.Value) fails { Refused }
+    fn sleep(seconds: f64) fails { Refused }
+    /// Shows people what is wrong, until the next save.
+    fn problem(text: str) fails { Refused }
+}
+
+pub struct Script { pub path: str, pub text: str }
+
+/// The files a plugin finds by name.
+pub service Scripts {
+    /// The one nearest to `folder`: in the plugin's folder there or in a parent, up to the repository's root when that is
+    /// trusted, then the person's own, then the plugin's.
+    fn nearest(path: str, folder: str) -> Script from {} fails { Refused }
+}
+
+/// What a plugin gives its scripts to call, whatever language they are in.
+pub service Functions {
+    fn names() -> Vec<str>
+    fn call(name: str, args: Vec<std.json.Value>) -> std.json.Value fails { Refused }
+}

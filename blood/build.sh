@@ -11,8 +11,8 @@ target=
 blood build tackmain.main --release $target -o "$out/tack"
 rm -rf "$out/library"
 mkdir "$out/library"
-cp -R tack plugin "$out/library"
-for plugin in files todos; do
+cp -R tack plugin daemon keeper lua_scripts "$out/library"
+for plugin in files todos sourcefed; do
     "$out/tack" build "$plugin"
     cp "$plugin/build/$plugin" "$out/$plugin"
 done

@@ -38,7 +38,7 @@ fn write_local(root: std.os.BorrowedDirFd, path: str, content: [u8]) needs { std
 }
 
 /// Waits for the folder's lock, or lets it go. Everyone who opens the same folder shares it, whatever name they used.
-fn lock_folder(root: std.os.DirFd, on: bool) needs { std.os.Libc } fails { tack.Refused } {
+pub fn lock_folder(root: std.os.DirFd, on: bool) needs { std.os.Libc } fails { tack.Refused } {
     try { let _ = std.os.Libc.flock(root.raw_fd(), if on { std.os.LOCK_EX } else { std.os.LOCK_UN })? } catch {
         std.os.Errno { .. } => fail tack.refuse("fs_failed", "the workspace cannot be locked")
     }

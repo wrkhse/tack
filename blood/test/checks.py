@@ -192,7 +192,7 @@ def command_line(tmp):
     d = Home(tmp)
     def files(*args, **more): return run([FILES, *args], env=d.env, cwd=tmp, capture_output=True, text=True, **more)
     assert files("write-file", "--path", "a", "--content", "3").stdout == "wrote a\n" and (Path(tmp) / "a").read_text() == "3"
-    for bad in ["read-text-file"], ["read-text-file", "--path"], ["read-text-file", "--path", "a", "--path", "a"], ["read-text-file", "--path", "a", "--more", "1"], ["read-text-file", "--path", "a", "--head", "x"], ["read-text-file", "--path", "a", "--head", "null"], ["nothing"]:
+    for bad in ["read-text-file"], ["read-text-file", "--path"], ["read-text-file", "a", "1", "2", "3"], ["read-text-file", "--path", "a", "--path", "a"], ["read-text-file", "--path", "a", "--more", "1"], ["read-text-file", "--path", "a", "--head", "x"], ["read-text-file", "--path", "a", "--head", "null"], ["nothing"]:
         got = files(*bad)
         assert got.returncode == 1 and got.stderr.startswith("Error: ") and not got.stdout, got
     assert d.home.stat().st_mode & 0o777 == 0o700, "the log is private"

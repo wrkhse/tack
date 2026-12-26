@@ -1,0 +1,180 @@
+/// The daemon itself. It saves what plugins ask it to, and keeps a program running for each piece of their work. It never holds a plugin's code:
+/// any plugin's program may have started it.
+namespace keeper
+
+/// A program that ended is not started again sooner than this after its last start.
+const GAP: u64 = 5000000000
+/// How long a daemon with nothing to do stays.
+const IDLE: u64 = 60000000000
+
+const TABLES: [str; 3] = [
+    "CREATE TABLE IF NOT EXISTS works(key TEXT PRIMARY KEY, program TEXT, work TEXT, state TEXT DEFAULT 'null', problem TEXT DEFAULT '', running INTEGER DEFAULT 1)",
+    "CREATE TABLE IF NOT EXISTS lines(id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT, line TEXT)",
+    "CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, key TEXT, at INTEGER, mark TEXT, data TEXT, UNIQUE(key, mark))",
+]
+
+/// A program at work. `given` is the last line it received; saving lets go of all up to there.
+linear struct Run { key: str, token: str, began: u64, given: i64, child: std.sys.IoChild }
+
+fn text(s: str) -> bsqlite.OwnedVal { bsqlite.OwnedVal.text(s) }
+
+fn cell(rows: bsqlite.RowSet, row: u64, column: u64) -> str { match rows.cell(row, column) { .Some(v) => v.as_str() ?? "", .None => "" } }
+
+fn json(s: str) -> std.json.Value { std.json.Value.parse(s) ?? .Null }
+
+fn run_of(runs: view Vec<Run>, key: str) -> Option<u64> {
+    for i in 0..runs.len() { if runs[i].key == key { return .Some(i) } }
+    .None
+}
+
+fn end(mut runs: Vec<Run>, key: str) needs { std.sys.Process } {
+    if run_of(runs, key) is .Some(i) {
+        if (try runs.swap_remove(i)) is .Ok(run) { let Run { child, .. } = move run; std.sys.IoChild.abort(move child) }
+    }
+}
+
+fn works(mut db: bsqlite.Database, plugin: str) -> Vec<tack.Work> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let rows = db.query("SELECT key, work, state, problem FROM works WHERE running ORDER BY key")?
+    let found: Vec<tack.Work> = []
+    for i in 0..rows.len() {
+        if !cell(rows, i, 0).starts_with("$plugin/") { continue }
+        let work = std.json.decode<tack.Work>(cell(rows, i, 1)) ?? continue
+        work.state = json(cell(rows, i, 2))
+        work.problem = cell(rows, i, 3)
+        found.push(work)
+    }
+    found
+}
+
+/// Carries out one order. An order about work in progress counts only from the program that has it now.
+fn obey(mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Message) -> daemon.Reply needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { bsqlite.Error, tack.Refused } {
+    let key = "${m.plugin}/${m.name}"
+    match m.order {
+        .Start { work } => {
+            let _ = db.exec_params("INSERT INTO works(key, program, work) VALUES(?, ?, ?) ON CONFLICT(key) DO UPDATE SET program = excluded.program, work = excluded.work, problem = '', running = 1", [text(key), text(m.program), text(std.json.encode(work))])?
+            end(mut runs, key)
+            return .Done
+        }
+        .Stop => {
+            if db.exec_params("UPDATE works SET running = 0 WHERE key = ? AND running", [text(key)])? == 0 { fail tack.refuse("no_work", "${m.name} is not running") }
+            end(mut runs, key)
+            return .Done
+        }
+        .List => { return .Works(works(mut db, m.plugin)?) }
+        .Send { line } => {
+            if db.exec_params("INSERT INTO lines(key, line) SELECT key, ? FROM works WHERE key = ? AND running", [text(line), text(key)])? == 0 { fail tack.refuse("no_work", "${m.name} is not running") }
+            return .Done
+        }
+        .Events => {
+            let rows = db.query("SELECT key, at, data FROM events ORDER BY id")?
+            let found: Vec<tack.Event> = []
+            for i in 0..rows.len() {
+                let name = std.text.strip_prefix(cell(rows, i, 0), "${m.plugin}/") ?? continue
+                found.push(tack.Event { work: name.clone(), at: match rows.cell(i, 1) { .Some(v) => v.as_i64() ?? 0, .None => 0 }, data: json(cell(rows, i, 2)) })
+            }
+            return .Events(found)
+        }
+        _ => {}
+    }
+    let i = run_of(runs, key) ?? fail tack.refuse("stopped", m.name)
+    if runs[i].token != m.token { fail tack.refuse("stopped", m.name) }
+    match m.order {
+        .Resume => {
+            runs[i].given = 0
+            for w in works(mut db, m.plugin)? { if w.name == m.name { return .Works([w.clone()]) } }
+        }
+        .Receive => {
+            let rows = db.query_params("SELECT id, line FROM lines WHERE key = ? AND id > ? ORDER BY id LIMIT 1", [text(key), .Int(runs[i].given)])?
+            if rows.cell(0, 0) is .Some(id) {
+                runs[i].given = id.as_i64() ?? 0
+                return .Line(cell(rows, 0, 1))
+            }
+        }
+        .Save { events, state } => {
+            for e in events { if e.get_view("id") is .None { fail tack.refuse("invalid_args", "an event needs an id") } }
+            let now = std.sys.Clock.wall().ns / 1000000
+            let given = runs[i].given
+            db.transaction_immediate { mut d => {
+                for e in events {
+                    let _ = d.exec_params("INSERT OR IGNORE INTO events(key, at, mark, data) VALUES(?, ?, ?, ?)", [text(key), .Int(now), text((e.get("id") ?? .Null).encode()), text(e.encode())])?
+                }
+                let _ = d.exec_params("UPDATE works SET state = ?, problem = '' WHERE key = ?", [text(state.encode()), text(key)])?
+                let _ = d.exec_params("DELETE FROM lines WHERE key = ? AND id <= ?", [text(key), .Int(given)])?
+            } }?
+        }
+        .Problem { text: said } => { let _ = db.exec_params("UPDATE works SET problem = ? WHERE key = ?", [text(said), text(key)])? }
+        _ => {}
+    }
+    .Done
+}
+
+/// Starts the program of each piece of work that has none.
+fn tend(mut db: bsqlite.Database, mut runs: Vec<Run>) -> bool needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } fails { bsqlite.Error } {
+    let rows = db.query("SELECT key, program FROM works WHERE running")?
+    let now = std.sys.Clock.now()
+    for i in 0..rows.len() {
+        let key = cell(rows, i, 0)
+        if run_of(runs, key) is .Some(at) {
+            if (runs[at].child.try_wait() ?? .None) is .None || now - runs[at].began < GAP { continue }
+            end(mut runs, key)
+        }
+        let token = std.enc.hex_str_in(std.sys.Random.bytes(16) ?? continue, .Lower)
+        let cmd = std.sys.command(cell(rows, i, 1))
+        cmd.args = ["work", (std.text.split_once(key, "/") ?? continue).after.clone(), token.clone()]
+        let child = std.sys.spawn_io(cmd, .{ stdin: .Null, stdout: .Null, stderr: .Inherit, own_group: true, reset_sigpipe: true }) ?? continue
+        runs.push(Run { key, token, began: now, given: 0, child: move child })
+    }
+    !rows.is_empty()
+}
+
+/// Answers one connection. False when a newer program wants this daemon's place.
+fn attend(mut db: bsqlite.Database, mut runs: Vec<Run>, fd: std.os.Fd) -> bool
+    needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } fails { bsqlite.Error } {
+    let m = try { std.json.decode<daemon.Message>(daemon.line_from(fd, 1000000000)?)? } catch { _ => { return true } }
+    if m.version > daemon.VERSION { return false }
+    let reply = try { obey(mut db, mut runs, m)? } catch {
+        tack.Refused { code, message } => .Refused(tack.Refused { code, message })
+        e => {
+            std.sys.Net.send(fd, "${std.json.encode(daemon.Reply.Refused(tack.refuse("save_failed", bsqlite.error_text(e))))}\n") ?? {}
+            fail e
+        }
+    }
+    std.sys.Net.send(fd, "${std.json.encode(reply)}\n") ?? {}
+    true
+}
+
+/// Runs until it is replaced or has had nothing to do for a while. The lock makes it the only one for this home. After a
+/// failed save it ends, since what it holds of the database may be wrong; the next order starts it afresh.
+pub fn serve() -> u8 needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.Unix } {
+    let home = tackplugin.home()
+    try { serve_in(home)?; 0 } catch {
+        std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("Error: input or output failed $path"); 1 }
+        std.os.Errno { .. } => { std.sys.Stdio.eprintln("Error: the socket failed"); 1 }
+        e => { std.sys.Stdio.eprintln("Error: ${bsqlite.error_text(e)}"); 1 }
+    }
+}
+
+fn serve_in(home: str) needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.sys.Unix } fails { std.os.Errno, std.sys.IoError, bsqlite.Error } {
+    let lock = std.sys.Fs.open("$home/daemon.lock", .ReadWriteCreate)?
+    defer std.sys.Fs.close_quiet(move lock)
+    try { std.sys.Fs.lock(lock, .ExclusiveNonBlocking)? } catch { std.sys.IoError { .. } => { return } }
+    let db = bsqlite.Database.open_rw("$home/daemon.db")?
+    defer bsqlite.Database.close(move db)
+    let _ = db.exec("PRAGMA journal_mode=WAL")?
+    let _ = db.exec("PRAGMA synchronous=FULL")?
+    for t in TABLES { let _ = db.exec(t)? }
+    if std.sys.Fs.exists(daemon.socket_of(home))? { std.sys.Fs.remove(daemon.socket_of(home))? }
+    let listener = std.sys.Unix.listen_with_mode(daemon.socket_of(home), 128, 0o600)?
+    defer std.sys.Net.close_quiet(move listener)
+    let runs: Vec<Run> = Vec.new_linear<Run>()
+    defer { for run in move runs { let Run { child, .. } = move run; std.sys.IoChild.abort(move child) } }
+    let asked = std.sys.Clock.now()
+    while tend(mut db, mut runs)? || std.sys.Clock.now() - asked < IDLE {
+        let ready = std.os.poll_batch_fd(listener.borrow(), std.os.POLLIN)
+        if std.os.Libc.poll(mut ready, std.ffi.CNfds.from_u64(1), 1000)? == 0 { continue }
+        asked = std.sys.Clock.now()
+        let fd = std.sys.Unix.accept(listener)?
+        defer std.sys.Net.close_quiet(move fd)
+        if !attend(mut db, mut runs, fd)? { return }
+    }
+}
