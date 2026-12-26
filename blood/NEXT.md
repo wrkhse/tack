@@ -115,6 +115,11 @@ end
 `state` is a table that lasts. Each time the source waits, its new events and its state are saved together, or neither is.
 A program may die at any time: the daemon starts it again from the last save, and only the unfinished round is repeated.
 
+Scripts are found by name, nearest first: the folder the work was started in and its parents up to the repository's root
+when that is trusted, then home, then the plugin's own. Saving a script swaps it in at the source's next sleep, or during
+one, and a version that does not compile is never swapped in. Rules from all levels run together.
+[SOURCEFED.md](SOURCEFED.md) shows both working.
+
 ## What was tested
 
 Small throwaway programs on macOS. Nothing here ran on Linux.

@@ -46,7 +46,7 @@ namespace sourcefed
 @derive(tack.WriteTool)
 pub fn monitor_create(name: str, source: str, input: str) -> str needs { tack.Daemon, tack.Session } fails { tack.Refused } {
     let input = std.json.Value.parse(input) ?? fail tack.refuse("invalid_args", "input must be JSON")
-    tack.Daemon.start(tack.Work { name: name.clone(), kind: source.clone(), session: tack.Session.here()?, input })?
+    tack.Daemon.start(tack.Work { name: name.clone(), kind: source.clone(), session: tack.Session.here()?, folder: tack.Session.folder()?, input })?
 }
 
 /// List this session's monitors
@@ -87,15 +87,60 @@ pub layer Parts = { daemon.Shared, http.Curl, lua_scripts.Scripts, ForSources }
 ```blood
 namespace sourcefed
 
-/// Runs one monitor until it is stopped. If it ends early, the daemon runs it again from its saved state.
-pub fn work() needs { tack.Job, tack.Files, lua_scripts.Lua } fails { tack.Refused } {
+fn nearest() -> tack.Script needs { tack.Job, tack.Files } fails { tack.Refused } {
     let work = tack.Job.work()
-    let file = tack.Files.read("sources/${work.kind}.lua")?
-    lua_scripts.Lua.run(file, "source", tack.value(work))?
+    if work.kind.contains("/") || work.kind.starts_with(".") { fail tack.refuse("invalid_args", "${work.kind} is not a source's name") }
+    tack.Files.nearest("sources/${work.kind}.lua", work.folder)?
 }
 
+fn mark(script: tack.Script) -> str { "${script.path}\n${script.text}" }
+
+/// Waits, or returns true early once another working script has taken the place of `running`. A change counts when two
+/// looks a second apart agree, so a file caught halfway through a save does not.
+fn wait(seconds: f64, running: str) -> bool needs { tack.Job, tack.Files } fails { tack.Refused } {
+    let left = seconds
+    let last = running.clone()
+    while left > 0.0 {
+        let nap = if left < 1.0 { left } else { 1.0 }
+        tack.Job.sleep(nap)?
+        left -= nap
+        let script = nearest() ?? continue
+        let now = mark(script)
+        if now != running && now == last {
+            match try lua_scripts.check(script.text) {
+                .Ok(_) => { return true },
+                .Err(e) => tack.Job.problem("${script.path}: ${e.message}"),
+            }
+        }
+        last = now
+    }
+    false
+}
+
+/// Runs one monitor until it is stopped, each time from its saved state. A failure is tried again after a growing wait,
+/// or as soon as the script is edited.
+pub fn work() needs { tack.Job, tack.Files, lua_scripts.Lua } fails { tack.Refused } {
+    let pause = 5.0f64
+    while true {
+        let script = nearest()?
+        let running = mark(script)
+        let given = tack.value(Given { name: tack.Job.work().name, input: tack.Job.work().input, state: tack.Job.work().state, script: running.clone() })
+        match try lua_scripts.Lua.run(script.text, "source", given) {
+            .Ok(_) => { return },
+            .Err(e) => {
+                if mark(nearest() ?? script) != running { pause = 5.0; continue }
+                tack.Job.problem("${script.path}: ${e.message}")
+                if wait(pause, running)? { pause = 5.0 } else if pause < 300.0 { pause *= 2.0 }
+            }
+        }
+    }
+}
+
+@derive(std.Json)
+struct Given { name: str, input: std.json.Value, state: std.json.Value, script: str }
+
 /// What every source gets on `ctx`, besides `emit`.
-layer ForSources: tack.Functions needs { tack.Job, tack.Http } {
+layer ForSources: tack.Functions needs { tack.Job, tack.Files, tack.Http } {
     fn names() -> Vec<str> { ["save", "http", "sleep"] }
     fn call(name: str, args: Vec<std.json.Value>) -> std.json.Value fails { tack.Refused } {
         if args.is_empty() { fail tack.refuse("bad_call", "$name needs a value") }
@@ -106,7 +151,10 @@ layer ForSources: tack.Functions needs { tack.Job, tack.Http } {
                 if given.is_array() { for i in 0..given.len() { events.push(given.at(i) ?? .Null) } }
                 tack.Job.save(events, args[0].get("state") ?? .Null)?
             },
-            "sleep" => tack.Job.sleep(args[0].as_f64() ?? 60.0)?,
+            "sleep" => {
+                let running = if args.len() > 1 { args[1].as_str() ?? "" } else { "" }
+                if wait(args[0].as_f64() ?? 60.0, running)? { fail tack.refuse("changed", "the script was edited") }
+            },
             _ => { return tack.Http.get(args[0].as_str() ?? "")? }
         }
         .Null
@@ -178,8 +226,46 @@ daemon: saved 0 events with state {"since":"2026-12-26T10:01:00Z"}
 A source that changed its state, emitted an event and then failed before sleeping saved neither. Killing the program
 in the middle of a save was not tried here.
 
+## Where scripts come from, and editing them
+
+A file in the right folder counts; there is nothing to register. The nearest source with the name wins (Steven,
+26 Dec 2026):
+
+| Level, nearest first                                             | Folder                         | Needs trust        |
+| ---------------------------------------------------------------- | ------------------------------ | ------------------ |
+| The monitor's folder, then each parent up to the repository root | `.sourcefed/sources/`          | Yes, once per repo |
+| Home                                                             | `~/.config/sourcefed/sources/` | No                 |
+| Shipped with the plugin                                          | Inside the program             | No                 |
+
+Each monitor remembers the folder it was made in, because the daemon has none. Rules use the same levels but add up: all
+of them run, so a project cannot switch off one of yours.
+
+**An edit takes effect while the source sleeps.** The sleep has already saved the events and the state. It then looks at
+the script each second, ends early when another working version is there, and starts that one from the saved state.
+
+One run, with the script changed underneath it:
+
+| Change                              | Result                                                       |
+| ----------------------------------- | ------------------------------------------------------------ |
+| Home file saved with a syntax error | The old version stays; the error is shown                    |
+| Home file fixed                     | The new version starts and `state.n` goes on from 1 to 2     |
+| File added at the project's root    | It takes over from home                                      |
+| File added in a subfolder           | It takes over from the root                                  |
+| That file fails after `emit`        | Neither its event nor its state is saved; the error is shown |
+| That file fixed                     | It starts at once, without waiting for the next try          |
+| Both project files deleted          | Home takes over again                                        |
+
+In separate runs, an untrusted project and a folder outside the project both used the home file, and with no home file the
+shipped one ran.
+
+- **A source that fails is tried again** after 5 seconds, then 10, and so on up to about 5 minutes, or at once when edited.
+- **A new version gets the old state,** so scripts need defaults such as `state.since or ...`.
+
 ## Still to design
 
+- **Helper files.** Only the source's own file is watched so far, not files it shares with others.
+- **Untrusted project files.** They are skipped silently. `sourcefed watching` should say so, and show which file runs.
+- **Old errors.** A shown error has to be cleared once the source works again.
 - **Ids still matter.** GitHub includes the last comment again when asked for changes since its time. The daemon
   recognises it by its id, so a source must give the same thing the same id each time.
 - **Misspelled arguments.** A tool refuses a missing or wrong argument, but does not yet refuse one it does not know.
