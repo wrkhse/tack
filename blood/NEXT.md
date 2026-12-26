@@ -1,7 +1,7 @@
 # What to build next
 
 **Status:** steps 1 to 3 are built, tested on macOS and independently reviewed, 26 Dec 2026. What the reviews found is fixed or
-listed under known limits. The first part of step 4, rules in Chauffeur, is built, tested and reviewed. The rest is a plan. Nothing here has run on Linux.
+listed under known limits. The first part of step 4, rules in Chauffeur, is built, tested and reviewed. The second, Codex, is built and tested but not reviewed. The rest is a plan. Nothing here has run on Linux.
 
 ## The idea
 
@@ -302,6 +302,34 @@ folders above and give their functions `ctx` as first argument. Then delete the 
 
 **It added about 150 lines,** and the last 298 of the old program went. Tack is now 2,716 lines.
 
+## Step 4, second part: Codex
+
+**A person can now** use any plugin in Codex, and Chauffeur keeps Codex to the same rules as the other agents.
+
+```bash
+chauffeur install codex       # and --remove to take it away
+```
+
+- **Codex reads plugins from marketplaces,** so each plugin gets a small one in `~/.tack/codex` with only itself in it. Codex adds and
+  removes it with its own commands.
+- **Installing also approves the plugin's hooks.** Codex runs a hook only once a person has approved it, and `codex exec` skips the
+  others without a word. Steven decided on 27 Dec 2026 that `install` gives that approval, as the Rust version does. It approves
+  only the plugin's own hooks and says so. `/hooks` in Codex shows them, and `--remove` takes the approval back.
+- **We never work out the approval ourselves.** We ask Codex for its hooks and hand back the marks it gives them. Codex 0.180 already
+  stores a second mark that the Rust version does not write.
+- **Codex asks the person before a tool that writes,** as it does for every plugin. In `codex exec` nobody can answer, so such a tool has
+  to be allowed in Codex's settings first.
+- **Codex edits files with a tool called `apply_patch`,** and that is the name a rule sees there.
+
+| Check, in the real Codex 0.180 with a scripted model | Result                                                                       |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------- |
+| A plugin's own tool                                  | Called, with Codex's session and call in the log                             |
+| Rules                                                | A command is refused, another is commented on, with no flag to skip approval |
+| `--remove`                                           | Codex's settings are as they were, including someone else's approved hook    |
+| Codex is not installed                               | Install says so; `--remove` still removes our files                          |
+
+**It took 73 lines.** Tack is now 2,789 lines.
+
 ## After that
 
 | Step                    | A person can                                                                    | Gate                                                                |
@@ -314,15 +342,15 @@ folders above and give their functions `ctx` as first argument. Then delete the 
 Each estimate comes from similar code that already exists. Step 1 took 60% more than estimated, step 2 took 10% less and step 3
 took 79% more, so the last column is the likelier one.
 
-| Step                    | What is added                                                                      |     Added | Removed | If 60% too low |
-| ----------------------- | ---------------------------------------------------------------------------------- | --------: | ------: | -------------: |
-| Now                     |                                                                                    |     2,716 |         |          2,716 |
-| 4. Every agent          | Eight hooks and their answers 150, Claude Code 80, OpenCode 100, Codex 130, Pi 130 |       590 |       0 |            940 |
-| 5. Safe to replace Rust | Traces 170, upgrade and rollback 110, removing old events 20                       |       300 |       0 |            480 |
-| **Total after step 5**  |                                                                                    | **3,606** |         |      **4,136** |
+| Step                    | What is added                                                                             |     Added | Removed | If 60% too low |
+| ----------------------- | ----------------------------------------------------------------------------------------- | --------: | ------: | -------------: |
+| Now                     |                                                                                           |     2,789 |         |          2,789 |
+| 4. Every agent          | Eight hooks and their answers 150, Claude Code 80, OpenCode 100, rest of Codex 60, Pi 130 |       520 |       0 |            830 |
+| 5. Safe to replace Rust | Traces 170, upgrade and rollback 110, removing old events 20                              |       300 |       0 |            480 |
+| **Total after step 5**  |                                                                                           | **3,609** |         |      **4,099** |
 
 - **Both ends are now under the budget of 4,400 lines.**
-- **Step 4 is the largest and least certain.** Its estimate still includes the two hooks that are now built. Nothing has been tried in Codex or Pi yet.
+- **Step 4 is the largest and least certain.** Its estimate still includes the two hooks that are now built. Nothing has been tried in Pi yet.
 - **Not included:** sending traces to an outside service, any secret store besides token files, and the parts of today's
   Sourcefed and Chauffeur that no step names.
 

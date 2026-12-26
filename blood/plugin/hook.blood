@@ -12,9 +12,10 @@ fn hook(harness: str) -> u8 needs { Tools, std.sys.Env, std.sys.Stdio } fails { 
     let name = field(given, "hook_event_name")
     let seen = match harness {
         "opencode" => std.json.decode<tack.Hook>(given.encode()) ?? fail bad("this is not a tool call from OpenCode"),
-        "claude" if !name.is_empty() => tack.Hook {
+        // Codex took over Claude Code's format.
+        "claude" | "codex" if !name.is_empty() => tack.Hook {
             when: if name == "PreToolUse" { .Before } else { .After }, tool: field(given, "tool_name"), session: field(given, "session_id"), helper: field(given, "agent_id"),
-            folder: std.sys.Env.var("CLAUDE_PROJECT_DIR") ?? field(given, "cwd"), input: given.get("tool_input") ?? .Null
+            folder: if harness == "claude" { std.sys.Env.var("CLAUDE_PROJECT_DIR") ?? field(given, "cwd") } else { field(given, "cwd") }, input: given.get("tool_input") ?? .Null
         },
         _ => fail bad("this is not a tool call from $harness"),
     }

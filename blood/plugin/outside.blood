@@ -109,8 +109,9 @@ fn reply_to(mut c: std.sys.IoChild, mut inbox: std.bytes.Bytes, id: i64, until: 
     }
 }
 
-/// Starts the program for one call. Its own words can quote a secret address, so no failure repeats them.
-fn mcp_text(argv: Vec<str>, tool: str, args: std.json.Value) -> str needs { std.sys.Clock, std.sys.Process } fails { tack.Refused } {
+/// Starts the program for one request, and returns its result. Its own words can quote a secret address, so no failure
+/// repeats them.
+fn converse(argv: Vec<str>, method: str, params: str) -> std.json.Value needs { std.sys.Clock, std.sys.Process } fails { tack.Refused } {
     let cmd = std.sys.command(argv[0])
     cmd.args = argv[1..].to_vec()
     let c = try { std.sys.spawn_io(cmd, .{ stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true })? }
@@ -123,7 +124,7 @@ fn mcp_text(argv: Vec<str>, tool: str, args: std.json.Value) -> str needs { std.
         let hello = reply_to(mut c, mut inbox, 1, until)?
         if hello.get_view("error") is .None {
             c.write_all("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")?
-            c.write_all("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":${std.json.encode(tool)},\"arguments\":${args.encode()}}}\n")?
+            c.write_all("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"$method\",\"params\":$params}\n")?
             reply_to(mut c, mut inbox, 2, until)?
         } else { hello }
     } catch {
@@ -131,7 +132,11 @@ fn mcp_text(argv: Vec<str>, tool: str, args: std.json.Value) -> str needs { std.
         _ => fail no("stopped before answering")
     }
     if answer.get_view("error") is .Some(e) { fail no("answered with an error (code ${(e.get("code") ?? .Null).encode()})") }
-    let result = answer.get("result") ?? .Null
+    answer.get("result") ?? .Null
+}
+
+fn mcp_text(argv: Vec<str>, tool: str, args: std.json.Value) -> str needs { std.sys.Clock, std.sys.Process } fails { tack.Refused } {
+    let result = converse(argv, "tools/call", "{\"name\":${std.json.encode(tool)},\"arguments\":${args.encode()}}")?
     if (result.get("isError") ?? .Null).as_bool() == .Some(true) { fail no("reported the $tool failed") }
     let parts: Vec<str> = []
     if (result.get("content") ?? .Null) is .List { items } {

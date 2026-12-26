@@ -29,9 +29,15 @@ fn respond(id: jsonrpc.Id, answer: jsonrpc.Outcome) -> str {
         ?? r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"encoding failed"}}"#
 }
 
-/// Claude Code sends its id for the call along, and names the session in our environment.
-fn claude(params: str) -> Option<By> needs { std.sys.Env } fails { std.json.Bad } {
+/// Codex sends its ids for the session and the call along. Claude Code sends only the second, and names the session in our
+/// environment.
+fn caller(params: str) -> Option<By> needs { std.sys.Env } fails { std.json.Bad } {
     let .Some(meta) = std.json.Cursor.new(params).opt_field("_meta")? else { return .None }
+    if meta.opt_field("x-codex-turn-metadata")? is .Some(_) {
+        let .Some(session) = meta.opt_str("sessionId")? else { return .None }
+        let .Some(id) = meta.opt_str("callId")? else { return .None }
+        return .Some(By { harness: "codex", session, id })
+    }
     let .Some(id) = meta.opt_str("claudecode/toolUseId")? else { return .None }
     let .Some(session) = std.sys.Env.var("CLAUDE_CODE_SESSION_ID") else { return .None }
     .Some(By { harness: "claude", session, id })
@@ -44,7 +50,7 @@ struct Params { name: str, @std.Json(raw) arguments: str = "{}" }
 fn call(tools: Vec<tack.Tool>, id: jsonrpc.Id, params: str) -> Step needs { std.sys.Env } fails { std.json.Bad } {
     let given = std.json.decode<Params>(params)?
     for t in tools {
-        if given.name == t.name { return .Run { id: id.clone(), tool: t.clone(), args: given.arguments.clone(), by: claude(params)? } }
+        if given.name == t.name { return .Run { id: id.clone(), tool: t.clone(), args: given.arguments.clone(), by: caller(params)? } }
     }
     .Reply(respond(id, error(-32602, "unknown tool")))
 }

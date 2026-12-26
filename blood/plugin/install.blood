@@ -152,7 +152,7 @@ pub fn plain(name: str) -> bool {
 /// The folder that is ours in one agent, and the file in it that the agent reads.
 struct Spot { folder: str, inner: str, file: str }
 
-fn spot(harness: str, name: str) -> Spot needs { std.sys.Env } fails { tack.Refused } {
+fn spot(harness: str, name: str) -> Spot needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } {
     if !plain(name) { fail tack.refuse("no_plugin", name) }
     let user = std.sys.Env.var("HOME") ?? "."
     match harness {
@@ -164,7 +164,11 @@ fn spot(harness: str, name: str) -> Spot needs { std.sys.Env } fails { tack.Refu
             let folder = "${std.sys.Env.var("CLAUDE_CONFIG_DIR") ?? "$user/.claude"}/skills/$name"
             Spot { folder: folder.clone(), inner: "$folder/.claude-plugin", file: "$folder/.claude-plugin/plugin.json" }
         }
-        _ => fail tack.refuse("no_harness", "$harness: use opencode or claude"),
+        "codex" => {
+            let folder = "${home()}/codex/$name"
+            Spot { folder: folder.clone(), inner: "$folder/.codex-plugin", file: "$folder/.codex-plugin/plugin.json" }
+        }
+        _ => fail tack.refuse("no_harness", "$harness: use opencode, claude or codex"),
     }
 }
 
@@ -179,23 +183,29 @@ pub fn own_path() -> str needs { std.os.Libc } fails { tack.Refused } {
     try { std.os.self_path()? } catch { std.os.Errno { .. } => fail tack.refuse("install_failed", "this program cannot find its own path") }
 }
 
-/// Writes our one file: `script` for OpenCode, or `settings`, the members of a JSON object, for Claude Code.
-pub fn connect(harness: str, name: str, script: str, settings: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
+/// Writes our one file: `script` for OpenCode, or `settings`, the members of a JSON object, for the others.
+fn connect(harness: str, name: str, script: str, settings: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, tack.Refused } {
     let at = spot(harness, name)?
     let _ = installed(at)?
     let id = std.json.encode(name)
     std.sys.Fs.make_dir_all(at.inner)?
     std.sys.Fs.write(at.file, std.bytes.of_str(if harness == "opencode" { "// $MARK opencode. Run it again to update.\nconst PLUGIN = $id;\n$script" }
-        else { "{\"name\":$id,\"version\":\"0.0.0\",\"description\":\"$MARK claude\",$settings}\n" }))?
+        else { "{\"name\":$id,\"version\":\"0.0.0\",\"description\":\"$MARK $harness\",$settings}\n" }))?
     print("wrote ${at.file}")?
+    if harness == "codex" { enlist(at.folder, name)? }
 }
 
 /// Removes our file, and the folders it was in when nothing else is there.
-pub fn disconnect(harness: str, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
+fn disconnect(harness: str, name: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, tack.Refused } {
     let at = spot(harness, name)?
     if !installed(at)? { return print("nothing to remove")? }
+    if harness == "codex" {
+        let _ = approve(at.folder, name, false) ?? 0
+        if (try leave(name)) is .Err(r) { print(r.message)? }
+        std.sys.Fs.remove_tree("${at.folder}/.agents") ?? {}
+    }
     std.sys.Fs.remove(at.file)?
     print("removed ${at.file}")?
     for folder in [at.inner, at.folder] {
@@ -205,17 +215,18 @@ pub fn disconnect(harness: str, name: str) needs { std.sys.Env, std.sys.Fs, std.
 
 /// Whether any agent still has this plugin.
 fn connected(name: str) -> bool needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed, tack.Refused } {
-    for harness in ["opencode", "claude"] { if installed(spot(harness, name)?)? { return true } }
+    for harness in ["opencode", "claude", "codex"] { if installed(spot(harness, name)?)? { return true } }
     false
 }
 
-fn install(harness: str, name: str, tools: Vec<tack.Tool>) needs { Tools, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+fn install(harness: str, name: str, tools: Vec<tack.Tool>) needs { Tools, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, tack.Refused } {
-    let program = std.json.encode(own_path()?)
+    let path = own_path()?
+    let program = std.json.encode(path)
     let letters = std.json.encode(if Tools.has().deliver { "${home()}/letters" } else { "" })
     let run = "[{\"hooks\":[{\"type\":\"command\",\"command\":$program,\"args\":[\"hook\",\"claude\"],\"timeout\":60}]}]"
     let hooks = if Tools.has().hook { ",\"hooks\":{\"PreToolUse\":$run,\"PostToolUse\":$run,\"PostToolUseFailure\":$run}" } else { "" }
-    connect(harness, name, "const PROGRAM = $program;\nconst LETTERS = $letters;\nconst HOOKS = ${Tools.has().hook};\n$TOOLS", "\"mcpServers\":{${std.json.encode(name)}:{\"command\":$program,\"args\":[\"mcp\"]}}$hooks")?
+    connect(harness, name, "const PROGRAM = $program;\nconst LETTERS = $letters;\nconst HOOKS = ${Tools.has().hook};\n$TOOLS", if harness == "codex" { for_codex(name, path, Tools.has().hook) } else { "\"mcpServers\":{${std.json.encode(name)}:{\"command\":$program,\"args\":[\"mcp\"]}}$hooks" })?
     let rows: Vec<str> = []
     for t in tools { rows.push("${t.name} (${if t.access is .Read { "reads" } else { "writes" }})") }
     print("$name: ${std.text.join(rows, ", ")}")?
