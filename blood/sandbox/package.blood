@@ -1,5 +1,0 @@
-Package {
-    name: "sandbox"
-    version: "0.2.0"
-    ffi: Ffi { symbols: ["sandbox_init", "syscall", "prctl", "open", "memcpy"] }
-}

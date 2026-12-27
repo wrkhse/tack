@@ -1,7 +1,0 @@
-{
-  "name": "tack-codex-conformance",
-  "private": true,
-  "dependencies": {
-    "@openai/codex": "0.175.0"
-  }
-}

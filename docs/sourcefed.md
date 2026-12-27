@@ -1,0 +1,101 @@
+# Sourcefed
+
+Sourcefed watches things outside and brings what happens there to your agent. In OpenCode an event arrives in the session that asked for it, and
+wakes the agent. In the other agents and in a terminal, events are kept in a list.
+
+```bash
+sourcefed install opencode
+sourcefed sources             # what can be watched, and which fields each takes
+sourcefed watch --name pr --source github --input '{"repo":"wrkhse/tack","prNumber":7}'
+sourcefed watching            # what is watched, and what is wrong with it
+sourcefed events              # what happened, and what became of each event
+sourcefed trace pr 17         # each step of one event, with its time
+sourcefed unwatch pr
+```
+
+An agent has the same commands as tools, so you can also just ask it to watch something.
+
+## What it may reach
+
+Sourcefed reaches nothing until you say so in `~/.tack/access/sourcefed.json`. `token` names a file in `~/.tack/tokens`:
+
+```json
+{
+  "sites": {
+    "api.github.com": { "token": "github" },
+    "slack.com": { "token": "slack-bot" },
+    "user@slack.com": { "token": "slack-user" },
+    "you.atlassian.net": { "token": "jira", "user": "jira-email" }
+  },
+  "programs": { "yab": ["/Applications/yab.app/Contents/MacOS/yab", "mcp"] },
+  "settings": { "jira": "https://you.atlassian.net" }
+}
+```
+
+- **A source never sees a token.** It belongs to one site and is added on the way there.
+- **`user@slack.com` is optional:** your own token, for what the bot may not see.
+- **`user` names a file too,** for a site that needs a name and a password.
+- **An edit counts at the next poll.**
+
+## Webhooks
+
+They are optional, and only save waiting for the next poll:
+
+1. Run `sourcefed webhooks`.
+2. Point a tunnel at `http://127.0.0.1:8788`. The paths are `/github` and `/slack`.
+3. Put the secrets in `~/.tack/tokens/github-webhook` and `~/.tack/tokens/slack-webhook`.
+
+**A webhook brings no event itself.** It wakes the watches it is about, and they ask the site as usual. So a forged or repeated delivery
+cannot invent an event, and a lost one loses none.
+
+## The path of an event
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> new: saved
+    [*] --> kept: watch made outside OpenCode
+    new --> dropped: a rule said so
+    new --> waiting: let through
+    new --> new: failed, tried again later
+    waiting --> sent: in the session
+```
+
+- **[Chauffeur](chauffeur.md) can drop an event,** if it is installed. Without it, every event arrives.
+- **When OpenCode is off, the event waits** and arrives when the project is opened again.
+- **Events lose their content after 30 days.**
+
+## Your own source
+
+Save a Lua file in `~/.config/sourcefed/sources`, or in `.sourcefed/sources` of a project you trust. The nearest file with the name
+counts, so you can also replace one of ours. Most sources only need `poll`:
+
+```lua
+-- Items from Example.
+fields = { repo = "text", since = "text?" }
+
+function poll(input, cursor, now)
+  local reply = http("https://api.example.com/items?repo=" .. encode(input.repo), {})
+  return { cursor = reply.json.latest, events = {} }   -- or { wait = seconds }, or done = true to end the watch
+end
+```
+
+`sourcefed try-source` runs one once and shows what it finds.
+
+A source that has to wait for something itself has a `source` function instead, and loops as it likes:
+
+```lua
+function source(ctx, state)
+  while true do
+    local id, text = ctx.receive():match("^(%d+):(.+)$")
+    state.last = id
+    ctx.emit({ id = id, summary = text })
+  end
+end
+```
+
+- **`state` is a table that lasts.** Each time the source waits, its new events and its state are saved together, or neither is.
+- **Give the same thing the same id each time.** An event counts once for each id.
+- **A save takes effect while the source sleeps,** and it goes on from its saved state. A version that does not compile is not used.
+- **A source that fails is tried again** after 5 seconds, then after longer and longer waits up to about 5 minutes, or at once when you edit it.
+- **A rate limit holds every watch of that source.** Watches of one source poll in turn.

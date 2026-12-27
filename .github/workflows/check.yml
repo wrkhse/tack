@@ -3,319 +3,53 @@ name: check
 on:
   push:
     branches: [main]
-  # Stacked pull requests run no CI; a pull request runs it once its base is
-  # main, including when GitHub retargets it there (edited).
   pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
-    inputs:
-      # Set to bounded-io to run stress-repros, which repeats the bounded-I/O
-      # transport tests 50 times to show they do not flake.
-      stress_tests:
-        description: "bounded-io runs the 50x bounded-I/O test loop; empty skips it"
-        type: string
-        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: check-${{ github.workflow }}-${{ github.ref }}
+  group: check-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  changes:
-    uses: ./.github/workflows/changes.yml
-
-  # Runs each bounded-I/O transport test 50 times, one exact test per command,
-  # when dispatched with stress_tests=bounded-io. Any failed run fails the job.
-  stress-repros:
-    needs: [changes]
-    if: inputs.stress_tests == 'bounded-io'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+  suites:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      OUT: /tmp/tack-out
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
-        with:
-          toolchain: 1.100
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          key: ${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo test --locked -p tack_daemon --lib --no-run
-      - name: Run the bounded-I/O tests 50 times
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          tests=(
-            transport::tests::a_refused_peer_past_the_drain_limit_is_closed_at_once
-            transport::tests::an_overflow_client_sending_a_small_request_gets_busy
-            transport::tests::an_overflow_request_is_always_denied
-            transport::tests::a_slow_but_progressing_frame_is_handled
-            transport::tests::many_idle_overflow_peers_do_not_delay_a_served_request
-            transport::tests::a_peer_cannot_outlive_the_io_lifetime_by_trickling_bytes
-          )
-          log="$RUNNER_TEMP/stress-test.log"
-
-          for run in $(seq 1 50); do
-            for test in "${tests[@]}"; do
-              echo "run $run: $test"
-              cargo test --locked -p tack_daemon --lib -- --exact "$test" 2>&1 | tee "$log"
-
-              # A filter that matched no test would pass silently.
-              if ! grep -Fq 'test result: ok. 1 passed;' "$log"; then
-                echo "::error::run $run: $test did not run exactly one passing test"
-                exit 1
-              fi
-            done
-          done
-
-  e2e:
-    needs: [changes]
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      # No API key: the fake provider is a local model started by the runner.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
-        with:
-          toolchain: 1.100
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          key: ${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24.22.3
-      - name: Install OpenCode
-        run: |
-          bin="$RUNNER_TEMP/opencode-bin"
-          mkdir -p "$bin"
-          cd "$bin"
-          curl -fsSLO https://github.com/anomalyco/opencode/releases/download/v2.5.1/opencode-linux-x64.tar.gz
-          echo '44fb9fb3de611c98ea42a1f5b5fc016952044f69afafd392b86f867b64291def  opencode-linux-x64.tar.gz' | sha256sum -c -
-          tar -xzf opencode-linux-x64.tar.gz
-          chmod +x opencode
-          echo "$bin" >> "$GITHUB_PATH"
-          export PATH="$bin:$PATH"
-          opencode --version
-      - run: cargo build --workspace --bins --locked
-      - name: Build barn at the pinned rev
-        run: .github/scripts/install-barn.sh debug
-      - name: Real-stall control conformance
-        env:
-          TACK_BARN_BIN: ${{ github.workspace }}/target/debug/barn
-        run: cargo test -p tack_daemon --features control-conformance --test control_conformance -- --nocapture
-      - name: tack build --target mcp, sandboxed
-        shell: bash
-        run: |
-          set -euo pipefail
-          log="$RUNNER_TEMP/build-mcp.log"
-          cargo test --locked -p tack-cli --test build_mcp -- --ignored 2>&1 | tee "$log"
-          grep -Fq 'test result: ok. 1 passed;' "$log" || { echo '::error::the build_mcp proof did not run exactly one passing test'; exit 1; }
-      - run: cargo run --locked -p tack-cli -- build fixtures/note-check --target mcp --out dist
-      # Every hook OpenCode has, fired by a scripted turn against a loopback
-      # model, read back from note-check's hook log.
-      - run: node test/conformance/run.mjs opencode
-        env:
-          TACK_CONFORMANCE_ARTIFACTS: ${{ runner.temp }}/opencode-artifacts
-      # ToolList and Models rewritten on each replay; codemode-only's
-      # original tests over its generated plugin.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: anomalyco/blood/.github/actions/setup-blood@427981f4d5a53da52eaa1f70b75170bd23c2de46 # v0.0.25
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang lld musl-dev
+      - if: runner.os == 'macOS'
+        run: brew install lld
+      - run: sh build.sh "$OUT"
+      # The parts with real agents run by hand; CONTRIBUTING.md says how.
       - run: |
-          cargo run --locked -p tack-cli -- build fixtures/codemode-only --target mcp --out dist
-          cargo run --locked -p tack-cli -- build fixtures/openai-context-limit --target mcp --out dist
-      - run: node test/conformance/transforms.mjs
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: conformance-opencode
-          path: ${{ runner.temp }}/opencode-artifacts
-          if-no-files-found: ignore
+          for suite in checks author rules sources watch background upgrade; do
+            python3 "test/$suite.py" "$OUT"
+          done
+          python3 test/deliver.py "$OUT" rules model stuck adapter kills
+      - if: runner.os == 'Linux'
+        run: sudo python3 test/owner.py "$OUT"
 
-  smoke:
-    needs: [changes]
-    if: needs.changes.outputs.code == 'true'
-    name: smoke
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
-        with:
-          toolchain: 1.100.1
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          key: ${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24.22.3
-      - name: Build
-        run: |
-          set -euo pipefail
-
-          cargo build --release --locked \
-            -p tack-cli -p tack_daemon -p tack-exec
-      - name: Smoke test the packaged binaries
-        run: |
-          set -euo pipefail
-
-          version=$(cargo metadata --locked --no-deps --format-version 1 | \
-            python3 -c 'import json, sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "tack-cli"))')
-
-          tarball="$RUNNER_TEMP/tack-smoke.tar.gz"
-          tar -czf "$tarball" \
-            -C target/release \
-            tack tack-daemon tack-exec
-
-          node test/smoke/run.mjs \
-            "$tarball" \
-            "$version" \
-            "$GITHUB_WORKSPACE/fixtures/note-check"
-
-  deny:
-    needs: [changes]
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
-        with:
-          toolchain: 1.100.1
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          key: ${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@4a76afe23f9e08d2d9550fb56e556444e8611d21 # v2
-        with:
-          tool: cargo-deny@0.20.2
-      - run: cargo deny check
-
-  # Instruction counts and heap use under Valgrind, peak RSS, binary sizes and
-  # files written per call, checked against crates/perf/snapshots/. Ubuntu
-  # 26.04 ships Valgrind 3.26, the first with the Landlock syscalls tack-exec
-  # makes. The measured files are uploaded either way, for tack-perf bless.
-  perf:
-    needs: [changes]
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
-        with:
-          toolchain: 1.100
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          key: ${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends valgrind
-      - uses: taiki-e/install-action@4a76afe23f9e08d2d9550fb56e556444e8611d21 # v2
-        with:
-          tool: gungraun-runner@0.20.1
-      - run: cargo build --release --locked -p filesystem -p tack-exec -p tack-perf
-      # On its own: in one build, filesystem would get note-check's features.
-      - run: cargo build --release --locked -p note-check
-      - name: Measure under Valgrind
-        shell: bash
-        run: |
-          set -euo pipefail
-          valgrind --version
-          cargo bench --locked -p tack-perf --bench calls -- --output-format=json > "$RUNNER_TEMP/gungraun.json"
-      # Reported, never compared: latency on a shared runner is noise.
-      - name: Report the overhead by tool, layer and hook
-        shell: bash
-        run: |
-          set -euo pipefail
-          target/release/tack-perf overhead | tee -a "$GITHUB_STEP_SUMMARY"
-      - run: target/release/tack-perf check "$RUNNER_TEMP/gungraun.json"
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (Node 24)
-        with:
-          name: perf-snapshots
-          path: target/perf-snapshots/
-          if-no-files-found: ignore
-
-  homebrew:
-    needs: [changes]
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: 3.13
-      - run: python3 scripts/homebrew_test.py
-
-  # tidy runs here, never on a developer's machine. Exit 1 lists unformatted
-  # files; exit 2 is a file that would not parse or a bad option.
-  format:
-    needs: [changes]
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+  hook:
+    strategy:
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The archive URL and its SHA-256 are pinned, so CI installs one immutable
-      # tidy release and never pipes a download into a shell.
-      - name: Install tidy
-        run: |
-          set -euo pipefail
-
-          bin="$RUNNER_TEMP/tidy-bin"
-          mkdir -p "$bin"
-          cd "$bin"
-          curl -fsSLO https://github.com/lukeed/tidy/releases/download/v2.0.0/tidy-x86_64-unknown-linux-musl.tar.gz
-          echo '4b8166b1cdde610fd783f2d59511b0fb35d15ef96069ef20642b948ab90907ea  tidy-x86_64-unknown-linux-musl.tar.gz' | sha256sum -c -
-          tar -xzf tidy-x86_64-unknown-linux-musl.tar.gz
-          chmod +x tidy
-          echo "$bin" >> "$GITHUB_PATH"
-      # tidy check exits 1 for unformatted files and 2 for a parse or config
-      # error; the case below reports each apart, and both fail the job.
-      - name: Check formatting
-        run: |
-          set -uo pipefail
-
-          set +e
-          tidy check .
-          status=$?
-          set -e
-
-          case "$status" in
-            0) ;;
-            1)
-              echo "::error::tidy check: the files listed above are not formatted" >&2
-              exit 1
-              ;;
-            2)
-              echo "::error::tidy check: a file would not parse, a path could not be read, or tidy.json is invalid" >&2
-              exit 2
-              ;;
-            *)
-              echo "::error::tidy check exited with unexpected status $status" >&2
-              exit "$status"
-              ;;
-          esac
+      - run: bash .github/scripts/test-pre-commit.sh

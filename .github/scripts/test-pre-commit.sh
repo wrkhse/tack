@@ -11,12 +11,7 @@ trap 'rm -rf "$work"' EXIT
 
 export TIDY_CACHE_ROOT="$work/cache"
 mkdir -p "$work/repo/.githooks" "$work/repo/.github" "$TIDY_CACHE_ROOT"
-cp "$repo_root/rust-toolchain.toml" "$work/repo/rust-toolchain.toml"
-for cfg in tidy.json rustfmt.toml .rustfmt.toml; do
-  if [[ -f "$repo_root/$cfg" ]]; then
-    cp "$repo_root/$cfg" "$work/repo/$cfg"
-  fi
-done
+cp "$repo_root/tidy.json" "$work/repo/tidy.json"
 cd "$work/repo"
 git init -q -b main
 git config user.email precommit@example.invalid
@@ -28,11 +23,6 @@ git config core.hooksPath .githooks
 printf '# hook selftest\n' > README.md
 git add .githooks/pre-commit .github/tidy.env README.md
 git commit -qm 'chore: setup'
-
-printf '#[must_use]\npub fn badly_formatted()->usize{ 1 }\n' > bad.rs
-git add bad.rs
-git commit -qm 'fmt: badly formatted'
-git show HEAD:bad.rs | grep -q 'pub fn badly_formatted() -> usize {'
 
 printf 'const value={a:1};\n' > tidy-input.ts
 git add tidy-input.ts
@@ -49,30 +39,20 @@ grep -q 'FAILED at tidy format' "$work/tidyparse.out"
 git restore --staged --worktree tidy-parse.ts
 rm -f tidy-parse.ts
 
-printf 'fn broken( {\n}\n' > parse.rs
-git add parse.rs
-if git commit -qm 'fmt: parse error' > "$work/parse.out" 2>&1; then
-  echo 'parse error commit unexpectedly succeeded' >&2
-  exit 1
-fi
-grep -q 'FAILED at rustfmt' "$work/parse.out"
-git restore --staged --worktree parse.rs
-rm -f parse.rs
-
-printf 'pub fn multi_a()->usize{ 1 }\n' > multi-a.rs
-printf 'fn broken( {\n}\n' > multi-b.rs
-git add multi-a.rs multi-b.rs
+printf 'const value={a:1};\n' > multi-a.ts
+printf 'const = ;\n' > multi-b.ts
+git add multi-a.ts multi-b.ts
 if git commit -qm 'fmt: multi file failure' > "$work/multi.out" 2>&1; then
   echo 'multi-file failure commit unexpectedly succeeded' >&2
   exit 1
 fi
-grep -q 'FAILED at rustfmt' "$work/multi.out"
-if ! git show :multi-a.rs | grep -q 'pub fn multi_a() -> usize {'; then
+grep -q 'FAILED at tidy format' "$work/multi.out"
+if ! git show :multi-a.ts | grep -q 'const value = { a: 1 };'; then
   echo 'successfully formatted file was not staged' >&2
   exit 1
 fi
-git restore --staged --worktree multi-a.rs multi-b.rs
-rm -f multi-a.rs multi-b.rs
+git restore --staged --worktree multi-a.ts multi-b.ts
+rm -f multi-a.ts multi-b.ts
 
 printf 'one\n' > partial.md
 git add partial.md
@@ -87,10 +67,10 @@ fi
 grep -q 'partially staged: partial.md' "$work/partial.out"
 git restore --staged --worktree partial.md
 
-printf '#[must_use]\npub fn dash()->usize{ 1 }\n' > --dash.rs
-git add -- --dash.rs
+printf 'const dash={a:1};\n' > --dash.ts
+git add -- --dash.ts
 git commit -qm 'fmt: dash filename'
-git show 'HEAD:--dash.rs' | grep -q 'pub fn dash() -> usize {'
+git show 'HEAD:--dash.ts' | grep -q 'const dash = { a: 1 };'
 
 for cache_dir in "$TIDY_CACHE_ROOT"/tidy-*; do
   printf 'corrupt archive\n' > "$cache_dir/tidy.tar.gz"
@@ -195,7 +175,7 @@ git restore --staged --worktree .github/tidy.env
 git restore --staged --worktree download.md
 rm -f download.md
 
-# Prove the hook works under the system bash on macOS with no staged Rust files.
+# Prove the hook works under the system bash on macOS.
 printf '# bash probe\n' > bash32.md
 git add bash32.md
 if [[ "$(uname -s)" == "Darwin" ]]; then
@@ -221,21 +201,6 @@ if [[ "$(cat "$work/outside-target.md")" != 'probe' ]]; then
 fi
 git restore --staged staged-link.md
 rm -f staged-link.md "$work/outside-target.md"
-
-printf 'probe\n' > "$work/outside-target.rs"
-ln -s "$work/outside-target.rs" staged-link.rs
-git add staged-link.rs
-if git commit -qm 'fmt: staged symlink rs' > "$work/symlink-rs.out" 2>&1; then
-  echo 'staged symlink rs commit unexpectedly succeeded' >&2
-  exit 1
-fi
-grep -q 'FAILED at staged path' "$work/symlink-rs.out"
-if [[ "$(cat "$work/outside-target.rs")" != 'probe' ]]; then
-  echo 'rustfmt wrote through staged symlink rs' >&2
-  exit 1
-fi
-git restore --staged staged-link.rs
-rm -f staged-link.rs "$work/outside-target.rs"
 
 printf 'probe\n' > "$work/mode-target.md"
 ln -s "$work/mode-target.md" mode-link.md

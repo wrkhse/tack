@@ -1,60 +1,48 @@
 # Contributing
 
-## One-time local setup
+## Set up
 
-Enable this repository's pre-commit hook once per checkout:
+Install [Blood](https://github.com/anomalyco/blood) and turn on the commit hook, which formats the files you commit:
 
-```sh
+```bash
 git config core.hooksPath .githooks
 ```
 
-On each commit the hook formats only staged files: rustfmt (edition 2024) on staged
-.rs paths, and tidy v2.0.0 on the other staged files using the repository's
-tidy.json, then re-stages them. tidy skips file types it does
-not recognize, and the hook leaves binary files (those git counts no lines in) to
-it untouched. A recognized file it cannot parse, a partially staged file, or a tidy
-download/checksum/platform failure stops the commit with a named reason. It runs no
-clippy, compile or tests. The tidy pins are plain data in .github/tidy.env; the
-binary is verified by SHA-256 on first use and the cached archive is verified on
-every run at `~/.cache/wrkhse/tidy-<sha>/`. CI runs the hook selftest on Ubuntu and
-macOS on pull requests that change hook paths, on pushes to main, daily on main, and
-on demand. The hook is opt-in; it never runs unless you enable it as above.
+It formats Markdown, JSON, YAML and JavaScript with [tidy](https://github.com/lukeed/tidy). Blood has no formatter yet.
 
-## CRAP scores
+## Where things are
 
-CI's crap job scores each function's cyclomatic complexity against its line
-coverage with [cargo-crap](https://github.com/minikin/cargo-crap) 0.11.0 and
-[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) 0.9.4, both dev
-tools. It fails when a score rises above `crap-baseline.json`, a new function
-scores above 30, or a structural signal (nesting, bumps, boolean operators,
-stubs) rises on a function, or a new function has a stub or panic site. `.cargo-crap.toml` holds the settings. To score the tree
-locally:
+| Folder                                     | What it holds                                                    |
+| ------------------------------------------ | ---------------------------------------------------------------- |
+| `tack`                                     | What a plugin's author uses                                      |
+| `plugin`                                   | The program around a plugin: commands, MCP, hooks and installing |
+| `daemon`, `keeper`                         | Background work, and the shared daemon                           |
+| `lua_scripts`                              | Running Lua                                                      |
+| `main`                                     | The `tack` command                                               |
+| `sourcefed`, `chauffeur`, `files`, `todos` | Plugins                                                          |
+| `test`                                     | The suites                                                       |
 
-```sh
-rustup component add llvm-tools
-cargo install cargo-llvm-cov --version 0.9.4 --locked
-cargo install cargo-crap --version 0.11.0 --locked
+## Test
 
-cargo llvm-cov --workspace --exclude filesystem --locked \
-  --lcov --output-path lcov.info
-cargo crap --workspace --lcov lcov.info --baseline crap-baseline.json
+```bash
+./build.sh out
+python3 test/checks.py out
 ```
 
-Scores depend on the platform, since some code runs only on Linux or macOS, so
-the baseline comes from CI's Linux run. When a change lowers scores, download the
-run's `crap-report` artifact and commit its `crap-report.json` as
-`crap-baseline.json`:
+| Suite        | What it covers                                                           |
+| ------------ | ------------------------------------------------------------------------ |
+| `checks`     | Tools, the log, and attempts to leave the workspace                      |
+| `author`     | `tack new`, `build` and `release`, and plugins that must not compile     |
+| `rules`      | Chauffeur's rules                                                        |
+| `sources`    | Sourcefed's sources, against recorded answers                            |
+| `watch`      | Sources in the daemon, webhooks and hostile sources                      |
+| `background` | The daemon: races, kills and newer versions                              |
+| `deliver`    | What becomes of events. Its part `agent` needs OpenCode                  |
+| `upgrade`    | Upgrading and going back                                                 |
+| `agents`     | The real Claude Code, OpenCode, Codex and Pi, which have to be installed |
+| `owner`      | Another user's files. Needs root, so run it in a Linux container         |
 
-```sh
-gh run download <run-id> -n crap-report
-mv crap-report.json crap-baseline.json
-```
+The suites use scratch folders and stand-ins for models and sites, so they need no accounts. CI runs all of them except those with real agents,
+so run `agents` and `deliver` yourself when you change something an agent sees. In Docker, Codex needs `--security-opt seccomp=unconfined`.
 
-## Performance snapshots
-
-CI's `perf` job measures the `filesystem` plugin (instructions, heap, peak RSS,
-binary sizes, files written) and fails when a number leaves its tolerance. A change
-that moves one commits the updated file from the job's `perf-snapshots` artifact
-into `crates/perf/snapshots/`. [crates/perf/README.md](crates/perf/README.md) has
-the details and the local commands. The job's summary also reports each tool's
-latency by layer; no number there fails it.
+Moving to a newer Blood means changing its version in `workspace.blood`, `main/author.blood` and `.github/workflows/check.yml`.
