@@ -189,14 +189,18 @@ def dripping_link(tmp):
     # 900 KB in about 70 s.
     (Path(tmp) / "slow.py").write_text("import json, sys, time\no = sys.stdout.buffer\nfor l in sys.stdin:\n    b = b'a' * 900000 if json.loads(l)['op'] == 'read' else b''\n    o.write(json.dumps({'len': len(b)}).encode() + b'\\n'); o.flush()\n    for i in range(0, len(b), 13000): o.write(b[i:i + 13000]); o.flush(); time.sleep(1)\n")
 
+    # Takes it all at once, and says so 20 s later, as when much is still on its way.
+    (Path(tmp) / "late.py").write_text("import json, sys, time\ni = sys.stdin.buffer\nfor l in i:\n    n = json.loads(l)['len']; i.read(n); time.sleep(20 if n else 0); print('{}', flush=True)\n")
+
     def ask(script, tool, args):
         began = time.time()
         got = run([FILES, "call"], input=json.dumps({"tool": tool, "args": json.dumps(args)}), env=dict(d.env, TACK_WORKSPACE=f"|exec {sys.executable} {script}.py"), cwd=tmp, capture_output=True, text=True, timeout=110)
         return got.stdout, time.time() - began
     with ThreadPoolExecutor() as pool:
-        asked = [pool.submit(ask, *a) for a in (("far", READ, {"path": "x"}), ("deaf", WRITE, {"path": "x", "content": "b" * 1000000}), ("slow", READ, {"path": "x"}))]
-        far, deaf, slow = [a.result() for a in asked]
+        asked = [pool.submit(ask, *a) for a in (("far", READ, {"path": "x"}), ("deaf", WRITE, {"path": "x", "content": "b" * 1000000}), ("slow", READ, {"path": "x"}), ("late", WRITE, {"path": "x", "content": "b" * 1000000}))]
+        far, deaf, slow, late = [a.result() for a in asked]
     for said, took in far, deaf: assert "did not answer" in said and 50 < took < 75, (said, took)
+    assert "wrote x" in late[0] and late[1] > 20, late
     assert slow[0].count("a") == 900000 and slow[1] > 60, (slow[0][:200], slow[1])
 
 

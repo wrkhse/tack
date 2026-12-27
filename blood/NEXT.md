@@ -440,7 +440,10 @@ are fixed too: links that a later `git pull` brings into a build folder, `NAME.b
 did not count when the home folder could not be used, and an old daemon that stayed after an upgrade. A test for these found one
 more: on Linux, an agent that was open during a rollback brought back the version that was left.
 
-**It took 98 lines, and the fixes 81.** Tack is now 3,322 lines.
+**The third check found nothing serious open, so the security review is passed.** Its five minor findings are fixed as well. Those last
+fixes have tests, but the reviewer has not seen them. It did not check real SSH links, Linux on x86_64, a power cut, or a full disk during an upgrade.
+
+**It took 98 lines, and the fixes 86.** Tack is now 3,327 lines.
 
 **Still open before Blood can replace Rust:** a way to publish downloads for macOS and Linux (`tack release`), and
 the real agents on Linux.
@@ -459,7 +462,7 @@ took 79% more, so the last column is the likelier one.
 
 | Step             | What is added | Added | Removed | If 60% too low |
 | ---------------- | ------------- | ----: | ------: | -------------: |
-| Now, with step 5 |               | 3,322 |         |          3,322 |
+| Now, with step 5 |               | 3,327 |         |          3,327 |
 
 - **It is under the budget of 4,400 lines.**
 - **Step 4 took about 515 lines:** rules 150, Codex 73, Pi and the other hooks 215, fixes 76.
@@ -500,7 +503,8 @@ None of these affects step 1's design:
 - A script that is a symlink is followed, since people link their own settings. A project has to be trusted either way.
 - Trust belongs to a folder's path. Another repository put there later is trusted too, and `trust` says so.
 - `tack build` keeps a work folder for each plugin in `~/.tack/build`, and nothing removes old ones.
-- A workspace on another machine has to send or take at least 256 KB a minute, or finish within one.
+- A workspace on another machine has to send or take at least 256 KB a minute, or finish within one. After a large
+  upload it has a minute to start its answer.
 - After going back to an older version, an agent that was open may have to be restarted. Its watches go on meanwhile.
 - Events reach OpenCode only. A watch made in Claude Code or a terminal keeps its events in the list, and says so.
 - What a rule hands to `ctx.judge` goes to the model as it is. Today's Chauffeur removes secrets first; this one does not yet.

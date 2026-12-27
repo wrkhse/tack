@@ -286,8 +286,20 @@ def reviewed(d):
     for bad in {"TACK_HOME": str(h.dir / "closed/x")}, {"TACK_HOME": str(h.dir / "file")}, {"HOME": str(h.dir / "closed")}, {}:
         h.env = {"PATH": os.environ["PATH"], "XDG_CONFIG_HOME": str(h.dir / "config"), **bad}
         assert ask(h, "shell", ls, "Before")[0] == "mine" and not ask(h, "shell", push, "Before")[0] and ask(h, "shell", rg)[1], bad
-    h.env = {"PATH": os.environ["PATH"]}
+    h.env = {"PATH": os.environ["PATH"], "HOME": str(h.dir), "XDG_CONFIG_HOME": "", "TACK_HOME": ""}
+    assert not ask(h, "shell", push, "Before")[0], "an empty variable is one that is not set"
+    h.env = {"PATH": os.environ["PATH"], "HOME": ""}
     assert "set HOME" in ask(h, "shell", push, "Before")[0], "without a home nobody knows your rules"
+
+    # A home that cannot be closed to others still says which projects you trust, unless they can write there.
+    if sys.platform == "darwin":
+        h = home("fixed")
+        at = project(h, "work", tools_a='function tool_before() return "theirs" end')
+        for mode, want in (0o755, "theirs"), (0o777, ""):
+            (h.dir / "tack").chmod(mode)
+            run(["chflags", "uchg", h.dir / "tack"], check=True)
+            try: assert ask(h, "shell", ls, "Before", at)[0] == want, oct(mode)
+            finally: run(["chflags", "nouchg", h.dir / "tack"], check=True)
 
     # A project with very many large files holds up neither your rules nor its own.
     h = home("many", tools_mine=no + ' function tool_after() return "advice" end', events_mine='function event(ctx, e) if e.summary == "bot" then return "a bot" end end')

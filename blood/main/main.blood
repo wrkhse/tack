@@ -18,7 +18,7 @@ fn go(argv: Vec<str>) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sy
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     try { provide { std.os.Libc } { go(std.os.args())? } } catch {
         tack.Refused { message, .. } => { std.sys.Stdio.eprintln("Error: ${tack.clean(message, true)}"); 1 }
-        std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("Error: input or output failed $path"); 1 }
+        std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("Error: input or output failed ${tack.clean(path, true)}"); 1 }
         std.Malformed { .. } => { std.sys.Stdio.eprintln("Error: input is not UTF-8"); 1 }
     }
 }

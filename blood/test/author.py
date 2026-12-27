@@ -80,6 +80,15 @@ with tempfile.TemporaryDirectory() as tmp:
         assert os.listdir(documents) == ["theirs"] and os.listdir(documents / "theirs") == ["thesis.txt"] and (documents / "theirs/thesis.txt").read_text() == "thesis", link
         assert not (theirs / "build/theirs").is_symlink() and run([theirs / "build/theirs", "hello", "Bo"], env=env, capture_output=True).stdout == b"hello Bo\n"
         shutil.rmtree(theirs / "build")
+    for mark in lambda at: at.symlink_to("/dev/zero"), os.mkfifo:
+        (theirs / "build").mkdir()
+        mark(theirs / "build/.gitignore")
+        refused(run([TACK, "build", "theirs"], cwd=tmp, env=dict(os.environ, TACK_HOME=str(tmp / "home")), capture_output=True, text=True, timeout=10), "move it away")
+        shutil.rmtree(theirs / "build")
+    (theirs / "\x1b[31m.blood").mkdir()
+    refused(got := tack("build", "theirs", cwd=tmp), "failed")
+    assert "\x1b" not in got.stderr, got
+    (theirs / "\x1b[31m.blood").rmdir()
     print("ok links in a repository's own build folder lead nowhere")
     refused(tack("new", "notes", cwd=tmp), "already there")
     for bad in "my-notes", "2do", "Notes": refused(tack("new", bad, cwd=tmp), "small letters")

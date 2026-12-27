@@ -239,7 +239,7 @@ fn build(given: str) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys
     if !std.sys.Fs.exists(out)? {
         std.sys.Fs.make_dir_all(out)?
         put("$out/.gitignore", MARK)?
-    } else if std.sys.Fs.resolve(out)? != out || (std.sys.Fs.read_text("$out/.gitignore") ?? "") != MARK {
+    } else if std.sys.Fs.resolve(out)? != out || (std.sys.Fs.read_regular_bounded("$out/.gitignore", 1024) ?? std.bytes.Bytes.new()) != std.bytes.of_str(MARK) {
         fail tack.refuse("not_ours", "$out was not made by tack build; move it away first")
     }
     std.sys.Fs.make_dir_all("$work/${name}main")?
