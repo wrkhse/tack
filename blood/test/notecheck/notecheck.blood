@@ -30,6 +30,8 @@ pub fn on_before(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { 
 pub fn on_after(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
     note("after", seen)?
     if runs(seen, "echo loud") { return tack.Verdict { tell: "notecheck: heard it", change: swapped(seen.result, "loud", "hushed") } }
+    if runs(seen, "echo zeb") || seen.input.encode().contains("secret.txt") { return tack.Verdict { change: .Str { value: "notecheck: covered" } } }
+    if runs(seen, "echo bent") { return tack.Verdict { tell: "notecheck: still told", change: .Bool { value: true } } }
     tack.Verdict {}
 }
 
@@ -63,6 +65,7 @@ fn without(list: std.json.Value, word: str, from: str, to: str) -> std.json.Valu
 
 pub fn on_tools(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
     note("tools", seen)?
+    if tack.Shared.get("broken") != .Null { return tack.Verdict { change: std.json.Value.parse("[null]") ?? .Null } }
     tack.Verdict { change: without(seen.input, "\"webfetch\"", "-", "-") }
 }
 

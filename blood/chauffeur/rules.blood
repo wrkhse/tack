@@ -79,7 +79,9 @@ fn seconds() -> i64 needs { tack.Clock } fails { tack.Refused } {
     (std.time.parse_rfc3339(tack.Clock.now()) ?? fail tack.refuse("no_clock", "the time cannot be read")).ns / 1000000000
 }
 
-pub fn on_before(seen: tack.Hook) -> tack.Verdict needs { tack.Clock, tack.Model, tack.Scripts, tack.Shared } fails { tack.Refused } { checked(seen, true)? }
+pub fn on_before(seen: tack.Hook) -> tack.Verdict needs { tack.Clock, tack.Model, tack.Scripts, tack.Shared } {
+    try { checked(seen, true)? } catch { tack.Refused { message, .. } => tack.Verdict { refuse: "the rules cannot be applied: $message" } }
+}
 
 pub fn on_after(seen: tack.Hook) -> tack.Verdict needs { tack.Clock, tack.Model, tack.Scripts, tack.Shared } fails { tack.Refused } { checked(seen, false)? }
 
@@ -88,7 +90,7 @@ pub fn on_after(seen: tack.Hook) -> tack.Verdict needs { tack.Clock, tack.Model,
 fn checked(seen: tack.Hook, before: bool) -> tack.Verdict needs { tack.Clock, tack.Model, tack.Scripts, tack.Shared } fails { tack.Refused } {
     let begun = seconds()?
     let call = "{\"tool\":${std.json.encode(seen.tool)},\"workspace\":${std.json.encode(seen.folder)},\"text\":${std.json.encode(seen.input.encode())},\"input\":${seen.input.encode()}}"
-    let given = std.json.Value.parse(call) ?? .Null
+    let given = std.json.Value.parse(call) ?? fail tack.refuse("invalid_args", "the call is too large or too deep")
     let libs = working("lib", seen.folder)?
     let told: Vec<str> = []
     let wrong: Vec<str> = []

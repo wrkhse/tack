@@ -72,6 +72,8 @@ with tempfile.TemporaryDirectory() as tmp:
     first = (notes / "notes.blood").read_text()
     (notes / "notes.blood").write_text(first + '\npub fn on_idel(seen: tack.Hook) -> tack.Verdict { tack.Verdict {} }\n')
     refused(tack("build", "notes", cwd=tmp), "there is no hook on_idel")
+    (notes / "notes.blood").write_text('namespace notes\n\nfn on_monday() -> str { "more" }\n\npub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: on_monday() } }\n')
+    assert tack("build", "notes", cwd=tmp).returncode == 0, "hooks are enough, and a helper may be called on_monday"
     (notes / "notes.blood").write_text(first + '\npub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: "more" } }\n')
     assert tack("build", "notes", cwd=tmp).returncode == 0
     idle = run([program, "hook", "pi", "idle"], input='{"folder":"/"}', cwd=tmp, env=env, capture_output=True, text=True)

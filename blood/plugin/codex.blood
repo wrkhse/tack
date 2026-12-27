@@ -2,19 +2,23 @@
 /// its own settings, which we only change by asking it to.
 namespace tackplugin
 
-fn codex(args: Vec<str>) needs { std.sys.Process } fails { tack.Refused } {
+fn codex(args: Vec<str>, seconds: u64 = 60) needs { std.sys.Process } fails { tack.Refused } {
     let cmd = std.sys.command("codex")
     cmd.args = args.clone()
+    cmd.timeout_ns = seconds * 1000000000
     try { let _ = std.sys.Process.run(cmd)? } catch {
-        std.sys.IoError { .. } => fail tack.refuse("install_failed", "codex cannot be started; is it installed?")
+        std.sys.IoError { kind, .. } => fail tack.refuse("install_failed", if kind is .TimedOut { "codex does not answer" } else { "codex cannot be started; is it installed?" })
         std.sys.Nonzero { output } => fail tack.refuse("install_failed", "codex ${std.text.join(args, " ")}: ${output.stderr.trim()}")
     }
 }
 
+/// Some versions of Codex start and never say anything.
+fn awake() needs { std.sys.Process } fails { tack.Refused } { codex(["--version"], 15)? }
+
 /// The members of our manifest that are only for Codex. It runs a hook's command in a shell, and passes an MCP program only
 /// the variables named here.
 fn for_codex(name: str, program: str) -> str needs { Tools } {
-    let command = std.json.encode("'${program.replace("'", "'\\''")}' hook codex")
+    let command = std.json.encode("'${program.replace("'", "'\\''")}' hook codex EVENT")
     let events = settings("codex", "{\"type\":\"command\",\"command\":$command,\"timeout\":60}")
     let server = "{\"command\":${std.json.encode(program)},\"args\":[\"mcp\"],\"env_vars\":[\"HOME\",\"XDG_CONFIG_HOME\",\"TACK_HOME\",\"TACK_WORKSPACE\"]}"
     "\"mcpServers\":{${std.json.encode(name)}:$server}${if events.is_empty() { "" } else { ",\"hooks\":{$events}" }}"
@@ -24,6 +28,9 @@ fn market(folder: str) -> str { "$folder/.agents/plugins/marketplace.json" }
 
 /// Has Codex install what is in the folder, in place of an earlier one.
 fn enlist(folder: str, name: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, tack.Refused } {
+    awake()?
+    // An update can have fewer hooks than were approved before.
+    let _ = approve(folder, name, false) ?? 0
     leave(name) ?? {}
     std.sys.Fs.make_dir_all("$folder/.agents/plugins")?
     std.sys.Fs.write(market(folder), std.bytes.of_str("{\"name\":\"tack-$name\",\"plugins\":[{\"name\":\"$name\",\"source\":{\"source\":\"local\",\"path\":\"./\"},\"policy\":{\"installation\":\"AVAILABLE\",\"authentication\":\"ON_INSTALL\"},\"category\":\"Developer Tools\"}]}\n"))?

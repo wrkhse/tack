@@ -9,11 +9,12 @@ fn missing(harness: str) -> Vec<str> {
     match harness { "opencode" => [], "pi" => ["ask", "tools", "models"], _ => ["tools", "models"] }
 }
 
-/// The settings that have Claude Code or Codex start `run` for each event that this plugin has a function for.
+/// The settings that have Claude Code or Codex start `run` for each event that this plugin has a function for. EVENT in it
+/// becomes the event's name.
 fn settings(harness: str, run: str) -> str needs { Tools } {
     let events: Vec<str> = []
     for (when, name) in EVENTS {
-        let row = "\"$name\":[{\"hooks\":[$run]}]"
+        let row = "\"$name\":[{\"hooks\":[${run.replace("EVENT", name)}]}]"
         if Tools.has().hooks.contains(when) && !events.contains(row) && !(harness == "codex" && name == "PostToolUseFailure") { events.push(row) }
     }
     if events.is_empty() { "" } else { "\"hooks\":{${std.text.join(events, ",")}}" }
@@ -25,13 +26,74 @@ fn common(tool: str, input: std.json.Value) -> str {
     if name == "bash" || tool == "Monitor" && !field(input, "command").is_empty() { "shell" } else { name }
 }
 
-/// Answers in the agent's own way. When this fails, the agent goes on and shows why.
-fn hook(harness: str, asked: str) -> u8 needs { Tools, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, tack.Refused } {
-    let given = std.json.Value.parse(std.sys.Stdio.read_all_bytes(MAX_FRAME)?.to_str()?) ?? fail bad("this is not from an agent")
-    if !asked.is_empty() {
+fn told() -> std.json.Value needs { std.sys.Stdio } fails { tack.Refused } {
+    try { std.json.Value.parse(std.sys.Stdio.read_all_bytes(MAX_FRAME)?.to_str()?)? } catch { _ => fail bad("this is not from an agent, or is too large to read") }
+}
+
+/// The object with another value under this key.
+fn having(v: std.json.Value, key: str, value: std.json.Value) -> std.json.Value {
+    let rows: Vec<str> = ["${std.json.encode(key)}:${value.encode()}"]
+    if v is .Object { keys, values } { for i in 0..keys.len() { if keys[i] != key { rows.push("${std.json.encode(keys[i])}:${values[i].encode()}") } } }
+    std.json.Value.parse("{${std.text.join(rows, ",")}}") ?? .Null
+}
+
+/// A text in place of a result, in the form this agent has for it. `.Null` when there is none.
+fn worded(harness: str, result: std.json.Value, text: std.json.Value) -> std.json.Value {
+    let parts = std.json.Value.parse("[{\"type\":\"text\",\"text\":${text.encode()}}]") ?? .Null
+    if harness == "pi" { return having(result, "content", parts) }
+    if harness == "opencode" { return having(.Null, "content", parts) }
+    if result is .List { .. } { return parts }
+    if result.get_view("stdout") is .Some(_) { return having(having(result, "stdout", text), "stderr", .Str { value: "" }) }
+    let file = result.get("file") ?? .Null
+    if file.get_view("content") is .Some(_) { having(result, "file", having(file, "content", text)) } else { .Null }
+}
+
+/// What the plugin says, with only a change that this agent can make. Any other would be ignored or break the result.
+fn ask(harness: str, when: str, seen: tack.Hook) -> tack.Verdict needs { Tools } fails { tack.Refused } {
+    let said = Tools.hook(when, seen)?
+    if said.change is .Null { return said }
+    let fits = match when {
+        "before" => said.change is .Object { .. },
+        "after" if harness == "codex" => true,
+        "after" => {
+            // Only Codex and Pi can change what a failed tool says.
+            let failed = seen.result is .Str { .. } || harness == "opencode" && seen.result.get_view("error") is .Some(_)
+            if said.change is .Str { .. } { said.change = worded(harness, seen.result, said.change) }
+            let content = said.change.get("content") ?? .Null
+            !failed && match harness {
+                "pi" => content is .List { .. },
+                "opencode" => content is .List { .. } || content is .Str { .. },
+                _ => said.change is .List { .. } && seen.result is .List { .. } || said.change is .Object { .. } && seen.result is .Object { .. },
+            }
+        }
+        _ => true,
+    }
+    if !fits {
+        said.change = .Null
+        said.problem = "${if said.problem.is_empty() { "" } else { "${said.problem}; " }}on_$when: $harness cannot make this change of ${seen.tool}, so it stays as it was"
+    }
+    said
+}
+
+/// Answers in the agent's own way. When this fails, the agent goes on and shows why. But a call that cannot be read is
+/// refused, since no plugin could look at it. `event` is what the agent said when it started this program.
+fn hook(harness: str, event: str) -> u8 needs { Tools, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, tack.Refused } {
+    let given = match try told() {
+        .Ok(v) => v,
+        .Err(r) => {
+            let why = std.json.encode("this call cannot be checked: ${r.message}")
+            match event {
+                "before" => print("{\"refuse\":$why}")?,
+                "PreToolUse" => print("{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":$why}}")?,
+                _ => fail r,
+            }
+            return 0
+        }
+    }
+    if scripted(harness) {
         let seen = std.json.decode<tack.Hook>(given.encode()) ?? fail bad("this is not from $harness")
         seen.tool = common(seen.tool, seen.input)
-        print(std.json.encode(Tools.hook(asked, seen)?))?
+        print(std.json.encode(ask(harness, event, seen)?))?
         return 0
     }
     let name = field(given, "hook_event_name")
@@ -51,7 +113,7 @@ fn hook(harness: str, asked: str) -> u8 needs { Tools, std.sys.Env, std.sys.Stdi
     for (when, event) in EVENTS {
         if event != name || !Tools.has().hooks.contains(when) || when == "message" && seen.text.is_empty() { continue }
         // One that fails does not keep the next from its turn.
-        let said = match try Tools.hook(when, seen) { .Ok(v) => v, .Err(r) => tack.Verdict { problem: r.message.clone() } }
+        let said = match try ask(harness, when, seen) { .Ok(v) => v, .Err(r) => tack.Verdict { problem: r.message.clone() } }
         if !said.problem.is_empty() { problems.push(said.problem.clone()) }
         let refuse = if said.refuse.is_empty() { "" } else { std.json.encode(said.refuse) }
         let tell = if said.tell.is_empty() { "" } else { std.json.encode(said.tell) }

@@ -2,7 +2,7 @@
 
 **Status:** steps 1 to 3 are built, tested on macOS and independently reviewed, 26 Dec 2026. What the reviews found is fixed or
 listed under known limits. The first part of step 4, rules in Chauffeur, is built, tested and reviewed. The second and third, Codex, Pi and
-the other hooks, are built and tested but not reviewed. The rest is a plan. Nothing here has run on Linux.
+the other hooks, are built, tested and reviewed; the fixes since then are tested but not reviewed again. The rest is a plan. Nothing here has run on Linux.
 
 ## The idea
 
@@ -329,7 +329,7 @@ chauffeur install codex       # and --remove to take it away
 | `--remove`                                           | Codex's settings are as they were, including someone else's approved hook    |
 | Codex is not installed                               | Install says so; `--remove` still removes our files                          |
 
-**It took 73 lines.** Tack is now 2,789 lines.
+**It took 73 lines.** Tack is now 2,852 lines.
 
 ## Step 4, third part: Pi, and every hook
 
@@ -354,7 +354,11 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: "Run the 
 - **An agent starts the plugin only for the hooks it has.** `tack build` finds the functions, and refuses a misspelled one.
 - **`install` says which of the plugin's hooks the agent lacks.**
 - **When a hook fails, the agent goes on** and the reason is shown or logged. A plugin that has to refuse then does so itself, as
-  Chauffeur does.
+  Chauffeur does, also when it cannot read its rules. Only a call too large or too deep to read is refused for every plugin with
+  `on_before`, since none could look at it.
+- **`on_after` can give a plain text as the new result,** and each agent gets it in its own form. Where that cannot be done, the
+  person is told and the result stays as it was. That is so for a failed tool in Claude Code and OpenCode, and in Claude Code for its own
+  tools other than the shell and reading a file. There a plugin has to give the tool's own form.
 - **Left out of the Rust version:** choosing which kinds of tool a hook is for, and hooks the agent does not wait for. The plugin starts
   for every tool call, about 5 ms each, and looks at the tool itself.
 
@@ -366,13 +370,26 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: "Run the 
 | One hook fails                                       | The next still gets its turn                                            |
 | The plugin's program is gone                         | The agent goes on. Pi first refused to start; that is fixed             |
 
+**An independent review found six serious and nine minor defects.** The serious ones are fixed, each with a test:
+
+| Found                                                                      | Now                                                       |
+| -------------------------------------------------------------------------- | --------------------------------------------------------- |
+| OpenCode dropped every rule when a plugin could not list its tools         | The rules still hold                                      |
+| Chauffeur let a call through when it could not read the rules, or the call | It refuses                                                |
+| A broken list from `on_tools` switched off all of a plugin's hooks         | The list stays as it was, and the reason is logged        |
+| A changed result was ignored, or lost, in most agents                      | It works, or the person is told that it cannot            |
+| Pi did not start when two plugins had a tool with one name                 | The second tool is left out, and the reason is logged     |
+| `install codex` and `--remove` hung when Codex did                         | Both stop after 15 seconds and say so; ours is taken away |
+
+Of the minor ones, five are fixed or mostly fixed. The rest are among the known limits.
+
 Claude Code, OpenCode 2.6.7 and Pi 1.11 are the versions installed here. Codex was tested in 0.175, which this repository pins: on
 27 Dec 2026 the installed 0.180 hung on this Mac even for `codex --version`.
 
-**OpenCode has changed how a permission is refused** since the Rust version was written, so `Ask` in the Rust version probably no
-longer refuses anything there. We read that from its code and did not run it.
+**OpenCode has changed how a permission is refused** since the Rust version was written, so `Ask` in the Rust version no
+longer refuses anything there. The review sent its answer to OpenCode 2.6.7, which rejected it, and the question stayed open.
 
-**It added about 215 lines.** Tack is now about 3,004 lines.
+**It added 215 lines, and the fixes 76.** Tack is now 3,143 lines.
 
 ## After that
 
@@ -388,12 +405,12 @@ took 79% more, so the last column is the likelier one.
 
 | Step                    | What is added                                                |     Added | Removed | If 60% too low |
 | ----------------------- | ------------------------------------------------------------ | --------: | ------: | -------------: |
-| Now, with step 4        |                                                              |     3,004 |         |          3,004 |
+| Now, with step 4        |                                                              |     3,143 |         |          3,143 |
 | 5. Safe to replace Rust | Traces 170, upgrade and rollback 110, removing old events 20 |       300 |       0 |            480 |
-| **Total after step 5**  |                                                              | **3,304** |         |      **3,484** |
+| **Total after step 5**  |                                                              | **3,443** |         |      **3,623** |
 
 - **Both ends are under the budget of 4,400 lines.**
-- **Step 4 took about 440 lines:** rules 150, Codex 73, Pi and the other hooks 215.
+- **Step 4 took about 515 lines:** rules 150, Codex 73, Pi and the other hooks 215, fixes 76.
 - **Not included:** sending traces to an outside service, any secret store besides token files, and the parts of today's
   Sourcefed and Chauffeur that no step names.
 
@@ -413,6 +430,13 @@ None of these affects step 1's design:
 
 ## Known limits
 
+- `opencode run --standalone` ends the programs a plugin still has running, so an `on_message` or `on_idle` that takes longer than a few
+  milliseconds can be cut off there.
+- `on_message` in Claude Code and Codex hears only the last text of a turn, not what came before a tool call.
+- `on_tools` and `on_models` hold up all of OpenCode while they run, up to 10 seconds each time, and they run several times. They have to
+  be quick. `on_tools` does not see the tools of plugins that load later.
+- A plugin that a person removes in Codex itself leaves its approvals in Codex's settings, also after `--remove`.
+- A tool's full name can be longer than a model provider takes; nothing checks that.
 - When `on_prompt` refuses in OpenCode, the person only sees that sending failed. The reason is in OpenCode's log, since OpenCode gives
   a plugin no way to say it. `codex exec` also says only that it was blocked.
 - `on_models` cannot change or remove a model that a person's own OpenCode settings describe. Those settings win.

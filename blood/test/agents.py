@@ -163,8 +163,8 @@ def follow(agent, tmp):
     rules = home / "config/chauffeur/tools"
     rules.mkdir(parents=True)
 
-    def shell(command):
-        got, seen = play(agent, env, home, work, [step(agent, command)])
+    def shell(command, **more):
+        got, seen = play(agent, dict(env, **more), home, work, [step(agent, command)])
         return (work / command.split()[-1]).exists(), any(r.get("nudged") for r in seen), (got, seen)
 
     program = home / "chauffeur"
@@ -177,8 +177,13 @@ def follow(agent, tmp):
     ran, told, why = shell("touch plain")
     assert ran and not told, why
     (rules / "a.lua").write_text(f'function tool_before(ctx, call) if call.tool == "shell" and call.input.command == "touch refused" then return "{words}" end end')
-    ran, told, why = shell("touch refused")
-    assert not ran and told, why
+    for more in {}, {"TACK_WORKSPACE": "/nowhere"}:
+        ran, told, why = shell("touch refused", **more)
+        assert not ran and told, why
+    rules.chmod(0)
+    ran, told, why = shell("touch plain2")
+    assert not ran, why
+    rules.chmod(0o700)
     (rules / "a.lua").write_text(f'function tool_after(ctx, call) if call.tool == "shell" and call.input.command == "touch nudged" then return "{words}" end end')
     ran, told, why = shell("touch nudged")
     assert ran and told, why
@@ -192,6 +197,13 @@ def follow(agent, tmp):
         got = cli(program, without, "install", agent)
         assert got.returncode == 1 and "codex cannot be started" in got.stderr, got
         assert cli(program, without, "install", agent, "--remove").returncode == 0 and not (d.home / "codex/chauffeur").exists()
+        assert cli(program, env, "install", agent).returncode == 0
+        (home / "stuck").mkdir()
+        (home / "stuck/codex").write_text("#!/bin/sh\nexec sleep 1000\n")
+        (home / "stuck/codex").chmod(0o755)
+        for more in [], ["--remove"]:
+            got = cli(program, dict(env, PATH=f"{home}/stuck:/usr/bin:/bin"), "install", agent, *more)
+            assert "codex does not answer" in got.stdout + got.stderr, got
         assert cli(program, env, "install", agent).returncode == 0
     program.unlink()
     ran, told, why = shell("touch gone")
@@ -217,12 +229,20 @@ def hear(agent, tmp):
     # The answer to the turn that it gave is the last thing written.
     def over(): return len(heard("message")) == 2 and len(heard("idle")) == 2
 
-    commands = ["touch refused", "touch old", "echo loud", "curl -s http://127.0.0.1:9/"]
-    got, seen = play(agent, env, home, work, [step(agent, c) for c in commands], over=over)
+    if agent == "pi":
+        # Someone else's tool with the name of ours.
+        (home / "pi/extensions/theirs.js").write_text('export default (pi) => pi.registerTool({ name: "notecheck_hello", label: "x", description: "theirs", parameters: { type: "object", properties: {} }, execute: async () => ({ content: [], details: {} }) });\n')
+    commands = ["touch refused", "touch old", "echo loud", "echo zeb''rule", "echo bent", "curl -s http://127.0.0.1:9/"]
+    (work / "secret.txt").write_text("sesame")
+    path = str(work / "secret.txt")
+    read = {"claude": [{"name": "Read", "input": {"file_path": path}}], "pi": [{"name": "read", "input": {"path": path}}], "codex": [],
+            "opencode": [{"name": "execute", "input": {"code": f"return tools.read({json.dumps({'path': path})})"}}]}[agent]
+    got, seen = play(agent, env, home, work, read + [step(agent, c) for c in commands], over=over)
     why = (got, log.read_text() if log.exists() else "", seen)
     bodies = json.dumps(seen[-1]["body"])
-    assert sorted(f.name for f in work.iterdir()) == ["new"], why
+    assert sorted(f.name for f in work.iterdir()) == ["new", "secret.txt"], why
     assert "notecheck: not that" in bodies and "notecheck: heard it" in bodies and "hushed" in bodies, why
+    assert "notecheck: covered" in bodies and "zebrule" not in bodies and "sesame" not in bodies and "notecheck: still told" in bodies, why
     shell = [s["input"].get("command", "") for s in heard("before") if s["tool"] == "shell"]
     assert shell == commands and all(s["folder"] == str(work) and s["session"] for s in heard("before")), why
     assert any("loud" in json.dumps(s["result"]) for s in heard("after") if s["tool"] == "shell"), why
@@ -235,6 +255,20 @@ def hear(agent, tmp):
     log.unlink()
     got, seen = play(agent, env, home, work, [], "#blocked go")
     assert not seen and len(heard("prompt")) == 1 and {"codex": "UserPromptSubmit Blocked", "opencode": "500"}.get(agent, "notecheck: blocked") in got.stdout + got.stderr, (got, seen)
+    if agent == "pi":
+        log.unlink()
+        got, seen = play(agent, env, home, work, [{"own": "no such tool"}])
+        assert seen and heard("prompt") and not heard("idle"), ("a request that failed is no reason to go on", got, seen)
+    if agent == "opencode":
+        (log.parent / "notecheck-broken.json").write_text("true")
+        play(agent, env, home, work, [step(agent, "touch refused")])
+        assert not (work / "refused").exists(), "a broken list does not switch the other hooks off"
+    if agent == "codex":
+        source = home / "notecheck/notecheck.blood"
+        source.write_text(source.read_text().replace("pub fn on_ask", "fn once_on_ask"))
+        assert cli(TACK, dict(os.environ), "build", str(home / "notecheck")).returncode == 0
+        for more in [], ["--remove"]: assert (got := cli(str(home / "notecheck/build/notecheck"), env, "install", agent, *more)).returncode == 0, got
+        assert "notecheck" not in (home / "codex/config.toml").read_text(), "an approval outlived its hook"
     print(f"ok {agent}: a plugin heard of everything but {lacks} and changed what it may")
 
 

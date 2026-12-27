@@ -33,6 +33,8 @@ fn name_of(folder: str) -> str fails { tack.Refused } {
     if !tackplugin.plain(name) || name.contains("-") || std.bytes.of_str(name)[0] < 'a' {
         fail tack.refuse("bad_name", "'$name': name a plugin's folder with up to 64 small letters, digits and _, starting with a letter")
     }
+    // Blood keeps files with such a name for tests.
+    if name.ends_with("_test") { fail tack.refuse("bad_name", "$name: a plugin's name cannot end in _test") }
     if name.starts_with("tack") || PACKAGES.to_vec().contains(name) { fail tack.refuse("bad_name", "$name is taken by a part of Tack") }
     name
 }
@@ -100,7 +102,7 @@ fn program(name: str, tools: Vec<Tool>, defined: Vec<Defined>, daemon: bool, shi
     let hears: Vec<str> = []
     for when in HOOKS {
         for d in defined {
-            if d.name != "$name.on_$when" { continue }
+            if d.name != "$name.on_$when" || !d.sig.contains("fn on_") { continue }
             hooks.push(std.json.encode(when))
             hears.push("        \"$when\" => $name.on_$when(seen)${if d.sig.contains(" fails ") { "?" } else { "" }},\n")
         }
@@ -217,7 +219,7 @@ fn blood(work: str, args: [str]) -> str needs { std.sys.Process } fails { std.sy
 }
 
 fn no_tools(folder: str) -> tack.Refused {
-    tack.refuse("no_tools", "$folder has no function marked @derive(tack.ReadTool) or @derive(tack.WriteTool)")
+    tack.refuse("no_tools", "$folder has no function marked @derive(tack.ReadTool) or @derive(tack.WriteTool), and no hook such as on_before")
 }
 
 fn build(given: str) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, tack.Refused } {
@@ -261,14 +263,14 @@ fn build(given: str) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys
     let tools: Vec<Tool> = []
     for d in defined {
         let when = std.text.strip_prefix(d.name, "$name.on_") ?? HOOKS[0]
-        if !HOOKS.to_vec().contains(when) { fail tack.refuse("bad_name", "there is no hook on_$when, only on_${std.text.join(HOOKS.to_vec(), ", on_")}") }
+        if d.sig.starts_with("pub fn ") && !HOOKS.to_vec().contains(when) { fail tack.refuse("bad_name", "there is no hook on_$when, only on_${std.text.join(HOOKS.to_vec(), ", on_")}") }
         for access in ["Read", "Write"] {
             let tool = std.text.strip_prefix(d.sig, "impl tack.${access}Tool for $name.") ?? continue
             if COMMANDS.to_vec().contains(tool) { fail tack.refuse("bad_name", "a tool cannot be called $tool, which every plugin already has as a command") }
             tools.push(Tool { name: tool.clone(), access: access.clone() })
         }
     }
-    if tools.is_empty() { fail no_tools(folder) }
+    if tools.is_empty() && !defined.any({ d => HOOKS.to_vec().any({ when => d.name == "$name.on_$when" }) }) { fail no_tools(folder) }
     put("$work/${name}main/main.blood", program(name, tools, defined, daemon, shipped(folder)?))?
 
     let args: Vec<str> = ["build", "${name}main.main", "--release", "-o", "$work/program"]
@@ -282,6 +284,6 @@ fn build(given: str) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys
 }
 
 test "names a plugin cannot have" {
-    for bad in ["/a/Notes", "/a/my-notes", "/a/2do", "/a/tack", "/a/std", "/"] { assert (try name_of(bad)) is .Err(_) }
+    for bad in ["/a/Notes", "/a/my-notes", "/a/my_test", "/a/2do", "/a/tack", "/a/std", "/"] { assert (try name_of(bad)) is .Err(_) }
     assert name_of("/a/notes_2")? == "notes_2"
 }

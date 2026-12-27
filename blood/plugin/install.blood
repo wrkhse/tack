@@ -70,8 +70,13 @@ fn disconnect(harness: str, name: str) needs { std.sys.Clock, std.sys.Env, std.s
     let at = spot(harness, name)?
     if !installed(at)? { return print("nothing to remove")? }
     if harness == "codex" {
-        let _ = approve(at.folder, name, false) ?? 0
-        if (try leave(name)) is .Err(r) { print(r.message)? }
+        match try awake() {
+            .Ok(_) => {
+                let _ = approve(at.folder, name, false) ?? 0
+                if (try leave(name)) is .Err(r) { print(r.message)? }
+            }
+            .Err(r) => print(r.message)?,
+        }
         std.sys.Fs.remove_tree("${at.folder}/.agents") ?? {}
     }
     std.sys.Fs.remove(at.file)?
@@ -99,12 +104,12 @@ fn install(harness: str, name: str, tools: Vec<tack.Tool>) needs { Tools, std.os
         }
         "codex" => for_codex(name, path),
         _ => {
-            let events = settings(harness, "{\"type\":\"command\",\"command\":$program,\"args\":[\"hook\",\"claude\"],\"timeout\":60}")
+            let events = settings(harness, "{\"type\":\"command\",\"command\":$program,\"args\":[\"hook\",\"claude\",\"EVENT\"],\"timeout\":60}")
             "\"mcpServers\":{${std.json.encode(name)}:{\"command\":$program,\"args\":[\"mcp\"]}}${if events.is_empty() { "" } else { ",$events" }}"
         }
     })?
     for when in missing(harness) { if has.hooks.contains(when) { print("$harness has nothing for on_$when, so it does not run there")? } }
     let rows: Vec<str> = []
     for t in tools { rows.push("${t.name} (${if t.access is .Read { "reads" } else { "writes" }})") }
-    print("$name: ${std.text.join(rows, ", ")}")?
+    if !rows.is_empty() { print("$name: ${std.text.join(rows, ", ")}")? }
 }

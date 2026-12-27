@@ -264,6 +264,12 @@ def claude(d):
     assert hook("PreToolUse", "yes") is None
     assert hook("PreToolUse", "no") == {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": 'not "here"'}}
     assert hook("PostToolUse", "cat src/a.rs")["hookSpecificOutput"]["additionalContext"].startswith("Read project files")
+    # A call or rules that cannot be read are refused.
+    deep = "[" * 130 + "]" * 130
+    for size in '{"tool_name":"Bash","x":' + deep + "}", json.dumps({"tool_input": "x" * (17 << 20)}):
+        for args, key in (["claude", "PreToolUse"], "deny"), (["opencode", "before"], "refuse"):
+            got = run([BIN, "hook", *args], input=size, env=d.env, cwd=d.dir, capture_output=True, text=True, timeout=60)
+            assert got.returncode == 0 and key in got.stdout and "cannot be checked" in got.stdout, got
     assert "oops" in hook("PostToolUseFailure", "bad")["systemMessage"]
     assert hook("PreToolUse", "no", tool_name="Monitor"), "what Monitor runs is a shell command too"
     got = run([BIN, "hook", "claude"], input="nonsense", env=d.env, cwd=d.dir, capture_output=True, text=True)
