@@ -63,8 +63,8 @@ fn talk(mut c: std.sys.IoChild, mut inbox: std.bytes.Bytes, head: Head, body: [u
     let pace = Pace { by: 0, done: 0 }
     try {
         send(mut c, frame(head, body))?
-        // Much of a large message may still be on its way.
-        let wait = if body.len() > 65536 { SPAN } else { PATIENCE }
+        // Much of a large message may still be on its way, more than a slow link carries within our patience.
+        let wait = if body.len() > 32768 { SPAN } else { PATIENCE }
         let end = std.bytes.find_byte(inbox, 0, inbox.len(), 10)
         while end >= inbox.len() {
             pace.keep(inbox.len())?

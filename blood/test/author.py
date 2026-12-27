@@ -2,7 +2,7 @@
 
     python3 test/author.py <folder from build.sh>, with blood on PATH
 """
-import hashlib, os, shutil, sys, tarfile, tempfile
+import gzip, hashlib, os, shutil, sys, tarfile, tempfile
 from pathlib import Path
 from subprocess import PIPE, Popen, run
 
@@ -112,6 +112,7 @@ with tempfile.TemporaryDirectory() as tmp:
         for name, start in ("linux-arm64", b"\x7fELF"), ("linux-x86_64", b"\x7fELF"), ("macos-arm64", b"\xcf\xfa\xed\xfe\x0c"), ("macos-x86_64", b"\xcf\xfa\xed\xfe\x07"):
             at = notes / f"build/notes-{name}.tar.gz"
             assert hashlib.sha256(at.read_bytes()).hexdigest() == sums[at.name]
+            assert b"com.apple" not in gzip.decompress(at.read_bytes())[:4096], "what macOS adds stays here"
             with tarfile.open(at) as archive:
                 (inside,) = archive.getmembers()
                 made = archive.extractfile(inside).read()
@@ -128,7 +129,31 @@ with tempfile.TemporaryDirectory() as tmp:
         refused(tack("release", "notes", cwd=tmp), "does not build")
         (notes / "notes.blood").write_text(first)
         assert (notes / "build/SHA256SUMS").read_bytes() == before
-        print("ok a release has a program for each system")
+        # A repository with an archive of its own, in a folder whose name is code: only our files go out, and nothing runs.
+        odd = tmp / "it's $(touch PWNED)"
+        shutil.copytree(notes, odd / "notes")
+        (odd / "notes/build/notes-evil.tar.gz").write_text("evil")
+        (tmp / "stub").mkdir()
+        (tmp / "stub/gh").write_text('#!/bin/sh\nshift 3\nshasum -a 256 -c SHA256SUMS >&2 && echo "$@"\n')
+        (tmp / "stub/gh").chmod(0o755)
+        got = tack("release", "notes", cwd=odd)
+        assert got.returncode == 0, got
+        went = run(["sh", "-c", got.stdout.split("next, on GitHub: ")[1]], cwd=tmp, env=dict(os.environ, PATH=f"{tmp}/stub:{os.environ['PATH']}"), capture_output=True, text=True)
+        assert sorted(went.stdout.split()) == sorted(["SHA256SUMS", *sums]) and not list(tmp.rglob("PWNED")), (got, went)
+        # One that cannot be put in place leaves nothing of another version beside the rest.
+        blocked = notes / "build/notes-linux-arm64.tar.gz"
+        blocked.unlink(); blocked.mkdir(); (blocked / "x").write_text("")
+        (notes / "notes.blood").write_text(first.replace('"hello ', '"good day '))
+        assert tack("release", "notes", cwd=tmp).returncode == 1
+        left = [p for p in (notes / "build").iterdir() if p.name.endswith(".gz") and p.is_file()]
+        assert not (notes / "build/SHA256SUMS").exists() and all(hashlib.sha256(p.read_bytes()).hexdigest() == sums[p.name] for p in left), left
+        shutil.rmtree(blocked)
+        (notes / "notes.blood").write_text(first)
+        steering = tmp / "\x1b[31m"
+        shutil.copytree(notes, steering / "notes")
+        got = tack("build", "notes", cwd=steering)
+        assert got.returncode == 0 and "\x1b" not in got.stdout, got
+        print("ok a release has a program for each system, and only what we made goes out")
     (notes / "notes.blood").write_text(first + '\npub fn on_idel(seen: tack.Hook) -> tack.Verdict { tack.Verdict {} }\n')
     refused(tack("build", "notes", cwd=tmp), "there is no hook on_idel")
     (notes / "notes.blood").write_text('namespace notes\n\nfn on_monday() -> str { "more" }\n\npub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: on_monday() } }\n')

@@ -197,10 +197,12 @@ def dripping_link(tmp):
         got = run([FILES, "call"], input=json.dumps({"tool": tool, "args": json.dumps(args)}), env=dict(d.env, TACK_WORKSPACE=f"|exec {sys.executable} {script}.py"), cwd=tmp, capture_output=True, text=True, timeout=110)
         return got.stdout, time.time() - began
     with ThreadPoolExecutor() as pool:
+        small = pool.submit(ask, "late", WRITE, {"path": "x", "content": "b" * 40000})
         asked = [pool.submit(ask, *a) for a in (("far", READ, {"path": "x"}), ("deaf", WRITE, {"path": "x", "content": "b" * 1000000}), ("slow", READ, {"path": "x"}), ("late", WRITE, {"path": "x", "content": "b" * 1000000}))]
         far, deaf, slow, late = [a.result() for a in asked]
     for said, took in far, deaf: assert "did not answer" in said and 50 < took < 75, (said, took)
     assert "wrote x" in late[0] and late[1] > 20, late
+    assert "wrote x" in small.result()[0], small.result()
     assert slow[0].count("a") == 900000 and slow[1] > 60, (slow[0][:200], slow[1])
 
 

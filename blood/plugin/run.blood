@@ -27,19 +27,23 @@ pub fn home() -> str needs { std.sys.Env, std.sys.Fs } {
     home
 }
 
-fn close(at: str) needs { std.os.Libc } fails { std.os.Errno } {
+/// Closes a folder to others. One that cannot be closed, as on a disk that is only for reading, will do when it is ours or
+/// the system's and others cannot write there.
+fn closed(at: str) -> bool needs { std.os.Libc } fails { std.os.Errno } {
     let folder = std.os.DirFd.open_dir(at)?
     defer std.os.DirFd.close_quiet(move folder)
-    std.os.fchmod(folder.borrow_dir().raw_fd(), 0o700)?
+    if (try std.os.fchmod(folder.borrow_dir().raw_fd(), 0o700)) is .Ok(_) { return true }
+    let found = folder.borrow_dir().as_fd().fstat()?
+    let owner = std.sys.stat_uid(found)
+    std.sys.stat_mode(found) & 0o022 == 0 && (owner == 0 || std.os.current_euid() == .Some(owner))
 }
 
-/// The same, after making sure that there is one and that it is not open to others. One that cannot be closed, as on a disk
-/// that is only for reading, will do when others cannot write there.
+/// The same, after making sure that there is one and that it is not open to others.
 pub fn own_home() -> str needs { std.os.Libc, std.sys.Env, std.sys.Fs } fails { tack.Refused } {
     let _ = known("TACK_HOME", ".tack")?
     let at = home()
     let mode = (std.sys.Fs.stat(at) ?? fail tack.refuse("no_home", "$at has to be a folder that only you can open")).mode
-    if mode % 64 != 0 && (try close(at)) is .Err(_) && mode & 0o022 != 0 { fail tack.refuse("no_home", "$at has to be a folder that only you can open") }
+    if mode % 64 != 0 && !(closed(at) ?? false) { fail tack.refuse("no_home", "$at has to be a folder that only you can open") }
     at
 }
 

@@ -455,7 +455,9 @@ tack release sourcefed       # on a Mac, with lld from Homebrew
   ends with the `gh` command that would.
 - **It needs a Mac,** since programs for macOS cannot be made anywhere else. The first release fetches 6 MB from Debian's archive, which Linux
   programs are linked with. Each file has a fixed checksum, and a wrong one stops the release.
-- **All archives are of the same version.** They are put in place only once all four are made.
+- **All archives are of the same version.** They are put in place only once all four are made, after the old ones are removed. A release that
+  fails at that point leaves no checksums.
+- **The `gh` command names each file,** since a repository can bring an archive of its own that looks like ours.
 - **Programs run on older processors too.** Blood normally builds for x86-64 with AVX2 and for arm64 from 2018 on, where a Raspberry Pi 4 falls short.
   Releases use `BLOOD_CPU=generic`, as Blood does for its own tools for older computers.
 - **Blood has no release tool that we could use instead.** Its "Release a tool" workflow is only for the tools in its own repository. Its
@@ -486,6 +488,16 @@ The released programs ran in the same versions of the agents as on macOS, with t
 - **Codex's sandbox does not run in Docker as it comes,** with or without Tack. It has to be allowed to create namespaces
   (`--security-opt seccomp=unconfined`). Emulation lacks a system call that it needs.
 - **Nothing in the plugins had to change.** `tack build` said that Blood was not installed when it was, but could not start. It now shows why.
+
+### The review of these changes
+
+**A new reviewer found nothing critical, two serious faults and four minor ones.** All six are fixed:
+
+- **Serious:** the `gh` command that `tack release` printed could publish an archive that a repository brought along, or run a folder's name as code.
+- **Serious:** a Tack home that another user had made could say which projects you trust. `test/owner.py` checks this. It needs root, so
+  run it in a container.
+- **Minor:** a first release that was killed could spoil what later ones are linked with, a failed one could leave archives of two versions,
+  archives held an attribute that macOS adds, and an upload just under 64 KB over a slow link was given up on too early.
 
 **Everything on the list before Blood can replace Rust is done.** Not tried: a real Intel Mac, a real x86_64 Linux computer, and a real model.
 

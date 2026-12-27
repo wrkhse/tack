@@ -25,9 +25,10 @@ const SYSTEMS: [(str, str); 4] = [("macos-arm64", "arm64-macos"), ("macos-x86_64
 /// name the contents, so they stay as they are. The compiler looks for all of it beside musl.
 const LINUX: str = """
 set -eu
-rm -rf linux.new
-mkdir linux.new
-cd linux.new
+top=$$PWD
+new=$$(mktemp -d "$$top/linux.XXXXXX")
+trap 'rm -rf "$$new"' EXIT
+cd "$$new"
 fetch() {
     curl -fsSL --proto =https --retry 3 --max-time 600 -o deb "https://snapshot.debian.org/file/$$1"
     echo "$$2  deb" | shasum -a 256 -c -
@@ -40,8 +41,8 @@ fetch 9581fae9cbf1bb9b8e9c59405f71259c5bb8524f ca6f2d36d96b19b3eb71405b0b80134d8
 for arch in aarch64 x86_64; do
     (cd usr/lib/gcc/$$arch-linux-gnu/14 && cp crtbeginT.o crtend.o libgcc.a libgcc_eh.a ../../../$$arch-linux-musl)
 done
-cd ..
-mv linux.new linux-13
+cd "$$top"
+[ -d linux-13 ] || mv "$$new" linux-13
 """
 
 @derive(std.Json)
@@ -318,7 +319,7 @@ fn build(given: str, release: bool) -> u8 needs { std.os.Libc, std.sys.Env, std.
     if std.os.linux() { args.push("--target=${if std.os.uname_arch() is .Some(.Aarch64) { "arm64" } else { "x86_64" }}-linux-musl") }
     let _ = blood(work, args)?
     tackplugin.put("$work/program", "$out/$name")?
-    let rows: Vec<str> = ["built $out/$name"]
+    let rows: Vec<str> = ["built ${tack.clean(out, false)}/$name"]
     for t in tools { rows.push("  ${t.name} (${if t.access == "Read" { "reads" } else { "writes" }})") }
     tackplugin.print(std.text.join(rows, "\n"))?
     if release { publishable(name, work, out)? }
@@ -338,14 +339,18 @@ fn publishable(name: str, work: str, out: str) needs { std.sys.Fs, std.sys.Proce
         let lld = if system.starts_with("linux") { "; it needs lld: brew install lld" } else { "" }
         let _ = run(work, ["BLOOD_MUSL_SYSROOT=$shared/linux-13", "BLOOD_CPU=generic", "blood", "build", "${name}main.main", "--release", "--target=$target", "-o", "$made/$system/$name"], "the program for $system cannot be made$lld")?
         // Without the author's name, and without the files macOS adds.
-        let _ = run(made, ["COPYFILE_DISABLE=1", "tar", "--uid", "0", "--gid", "0", "--uname", "root", "--gname", "root", "-czf", "$name-$system.tar.gz", "-C", system.clone(), name.clone()], "the archive for $system cannot be made")?
+        let _ = run(made, ["COPYFILE_DISABLE=1", "tar", "--uid", "0", "--gid", "0", "--uname", "root", "--gname", "root", "--no-xattrs", "-czf", "$name-$system.tar.gz", "-C", system.clone(), name.clone()], "the archive for $system cannot be made")?
         sums.push("$name-$system.tar.gz")
     }
     put("$made/SHA256SUMS", run(made, sums, "the checksums cannot be made")?)?
-    // Only once all are made, so that they are never of two versions.
+    // Only once all are made, and with the old ones gone first, so that they are never of two versions.
+    let names: Vec<str> = ["SHA256SUMS"]
+    for (system, _) in SYSTEMS { names.push("$name-$system.tar.gz") }
+    for old in names { if (try std.sys.Fs.lstat("$out/$old")) is .Ok(_) { std.sys.Fs.remove("$out/$old")? } }
     for (system, _) in SYSTEMS { tackplugin.put("$made/$name-$system.tar.gz", "$out/$name-$system.tar.gz")? }
     tackplugin.put("$made/SHA256SUMS", "$out/SHA256SUMS")?
-    tackplugin.print("made $out/$name-*.tar.gz\nnext, on GitHub: gh release create v1 $out/$name-*.tar.gz $out/SHA256SUMS")?
+    // By name, since a repository can bring more files that look like ours.
+    tackplugin.print("made ${names.len()} files in ${tack.clean(out, false)}\nnext, on GitHub: cd ${tack.clean(std.os.shell_quote(out), false)} && gh release create v1 ${std.text.join(names, " ")}")?
 }
 
 test "names a plugin cannot have" {
