@@ -48,7 +48,7 @@ Users never see it. It saves a plugin author from setting up a build:
 | `tack new NAME` | Makes a folder with one Blood file: a working plugin with one tool                                | Step 1 |
 | `tack build`    | Writes everything else the build needs, out of sight, and makes the program. Says what it reaches | Step 1 |
 | `tack dev`      | Rebuilds on save and keeps the plugin connected to an agent                                       | Step 2 |
-| `tack release`  | Makes the programs for macOS and Linux, ready to publish                                          | Step 5 |
+| `tack release`  | Makes the programs for macOS and Linux, ready to publish. Needs a Mac                             | Step 5 |
 
 The author writes only the plugin. `tack build` writes the package files and the program's starting point, and fetches
 the right compiler.
@@ -443,10 +443,31 @@ more: on Linux, an agent that was open during a rollback brought back the versio
 **The third check found nothing serious open, so the security review is passed.** Its five minor findings are fixed as well. Those last
 fixes have tests, but the reviewer has not seen them. It did not check real SSH links, Linux on x86_64, a power cut, or a full disk during an upgrade.
 
-**It took 98 lines, and the fixes 86.** Tack is now 3,327 lines.
+**It took 98 lines, and the fixes 86.** Tack is then 3,327 lines.
 
-**Still open before Blood can replace Rust:** a way to publish downloads for macOS and Linux (`tack release`), and
-the real agents on Linux.
+### Publishing a plugin
+
+```bash
+tack release sourcefed       # on a Mac, with lld from Homebrew
+```
+
+- **It makes four archives and their checksums in `sourcefed/build`,** for macOS and Linux, each on arm64 and x86_64. It publishes nothing itself, and
+  ends with the `gh` command that would.
+- **It needs a Mac,** since programs for macOS cannot be made anywhere else. The first release fetches 6 MB from Debian's archive, which Linux
+  programs are linked with. Each file has a fixed checksum, and a wrong one stops the release.
+- **All archives are of the same version.** They are put in place only once all four are made.
+- **Tack now uses Blood 0.0.25.** With 0.0.22, programs for Intel Macs could not read files. Authors can have an older or a newer Blood; it
+  fetches this version by itself.
+
+| The released files, run on | Result                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------- |
+| Linux arm64                | The five suites that need no compiler pass                                                  |
+| Linux x86_64, emulated     | The same five pass                                                                          |
+| Intel Mac, under Rosetta   | The same five pass. Blood itself does not test Intel Macs, and neither did we on a real one |
+
+**It took 48 lines.** Tack is now 3,375 lines.
+
+**Still open before Blood can replace Rust:** the real agents on Linux.
 
 ## After that
 
@@ -462,7 +483,7 @@ took 79% more, so the last column is the likelier one.
 
 | Step             | What is added | Added | Removed | If 60% too low |
 | ---------------- | ------------- | ----: | ------: | -------------: |
-| Now, with step 5 |               | 3,327 |         |          3,327 |
+| Now, with step 5 |               | 3,375 |         |          3,375 |
 
 - **It is under the budget of 4,400 lines.**
 - **Step 4 took about 515 lines:** rules 150, Codex 73, Pi and the other hooks 215, fixes 76.
@@ -495,8 +516,10 @@ None of these affects step 1's design:
 - When `on_prompt` refuses in OpenCode, the person only sees that sending failed. The reason is in OpenCode's log, since OpenCode gives
   a plugin no way to say it. `codex exec` also says only that it was blocked.
 - `on_models` cannot change or remove a model that a person's own OpenCode settings describe. Those settings win.
-- `tack` builds for the machine it runs on. Building on a Mac for Linux failed at the last stage, for lack of Linux
-  library files. Until that is solved, Linux programs are built on Linux, which works.
+- Released programs are not signed by Apple. One downloaded in a browser is stopped by macOS; one fetched with `curl` or `gh` runs. They
+  need macOS 15 or later.
+- `tack release` is for plugins. `tack` itself still has to be built from this repository, with `build.sh`.
+- `tack build` leaves the archives of an earlier release where they are, so run `tack release` again before publishing.
 - An event is kept once for each id. A source has to give the same thing the same id each time.
 - A line that makes a script fail stays first in the queue, and the error is shown. Dropping it silently would lose an event.
 - One message holds at most 4 MB. Events keep their ids forever.

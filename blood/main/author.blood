@@ -1,8 +1,8 @@
-/// What a plugin's author runs: `tack new` starts a plugin, and `tack build` writes everything around the
-/// author's files and makes the program.
+/// What a plugin's author runs: `tack new` starts a plugin, `tack build` writes everything around the
+/// author's files and makes the program, and `tack release` makes it for every system.
 namespace tackmain
 
-const BLOOD: str = "0.0.22"
+const BLOOD: str = "0.0.25"
 
 /// What every plugin's command line already uses.
 const COMMANDS: [str; 16] = ["answer", "call", "daemon", "deliver", "describe", "help", "hook", "install", "letters", "mcp", "reach", "rollback", "sent", "trust", "upgrade", "work"]
@@ -18,6 +18,32 @@ const PACKAGES: [str; 12] = ["bsqlite", "daemon", "http", "jsonrpc", "keeper", "
 const MARK: str = "# Written by tack build\n*\n"
 
 /// What the compiler says a package defines. A tool's `sig` names its trait.
+/// The systems a release is for, by the names people know and the compiler's.
+const SYSTEMS: [(str, str); 4] = [("macos-arm64", "arm64-macos"), ("macos-x86_64", "x86_64-macos"), ("linux-arm64", "arm64-linux-musl"), ("linux-x86_64", "x86_64-linux-musl")]
+
+/// Fetches what a Linux program is linked with and a Mac lacks: musl and a little of GCC, from Debian 13. These addresses
+/// name the contents, so they stay as they are. The compiler looks for all of it beside musl.
+const LINUX: str = """
+set -eu
+rm -rf linux.new
+mkdir linux.new
+cd linux.new
+fetch() {
+    curl -fsSL --proto =https --retry 3 --max-time 600 -o deb "https://snapshot.debian.org/file/$$1"
+    echo "$$2  deb" | shasum -a 256 -c -
+    tar -xOf deb data.tar.xz | tar -xJf -
+}
+fetch e0c0f9fdda5053d869b1fd8ba27f7f926a79499e 384ea029e3694baac696d3993d93246f9a4b3741c493697e1ceb7256d8820748
+fetch f18c391f35feb8fc584b6ab741b13dbea6d73f1b a3f7d47e452129bb65aae201d6c115abf4d5d3efb136b38b7c6b4fa03ec065e9
+fetch 281cc6541ccd92caca0dfc9c5532620d3adf4af9 64b8ebc7182a69aa9525df6eab5e7eb849b947e350d821549f8a8a3e9b19e5ba
+fetch 9581fae9cbf1bb9b8e9c59405f71259c5bb8524f ca6f2d36d96b19b3eb71405b0b80134d8c89380b02204a2512e5c58ceb090628
+for arch in aarch64 x86_64; do
+    (cd usr/lib/gcc/$$arch-linux-gnu/14 && cp crtbeginT.o crtend.o libgcc.a libgcc_eh.a ../../../$$arch-linux-musl)
+done
+cd ..
+mv linux.new linux-13
+"""
+
 @derive(std.Json)
 struct Defined { name: str, sig: str }
 
@@ -211,15 +237,22 @@ $hidden
 """
 }
 
-/// Runs the compiler, which fetches the version we ask for, and returns what it said. Only what is wrong is shown.
 fn blood(work: str, args: [str]) -> str needs { std.sys.Process } fails { std.sys.IoError, tack.Refused } {
-    let all: Vec<str> = ["BLOOD_TOOLCHAIN_AUTO=1", "blood"]
+    let all: Vec<str> = ["blood"]
     all.append_cloned(args.to_vec())
+    run(work, all, "the plugin does not build")?
+}
+
+/// Runs a program and returns what it said. Only what is wrong is shown. A compiler, older or newer, fetches the version we
+/// ask for. What the workspace asks for is not enough, since a newer compiler refuses one it finds too old.
+fn run(work: str, words: Vec<str>, wrong: str) -> str needs { std.sys.Process } fails { std.sys.IoError, tack.Refused } {
+    let all: Vec<str> = ["BLOOD_TOOLCHAIN_AUTO=1", "BLOOD_TOOLCHAIN=$BLOOD"]
+    all.append_cloned(words)
     let got = std.sys.Process.run_status(std.sys.Command { program: "/usr/bin/env", args: move all, cwd: work.clone(), stdout: .Capture, stderr: .Capture, timeout_ns: 0 })?
     match got.status {
         .Code { code: 0 } => got.stdout,
         .Code { code: 127 } => fail tack.refuse("no_blood", "install the Blood compiler first: https://github.com/anomalyco/blood"),
-        _ => fail tack.refuse("build_failed", "the plugin does not build\n${got.stdout}${got.stderr}"),
+        _ => fail tack.refuse("build_failed", "$wrong\n${got.stdout}${got.stderr}"),
     }
 }
 
@@ -227,7 +260,8 @@ fn no_tools(folder: str) -> tack.Refused {
     tack.refuse("no_tools", "$folder has no function marked @derive(tack.ReadTool) or @derive(tack.WriteTool), and no hook such as on_before")
 }
 
-fn build(given: str) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, tack.Refused } {
+fn build(given: str, release: bool) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, tack.Refused } {
+    if release && std.os.linux() { fail tack.refuse("needs_mac", "programs for macOS can only be made on a Mac, so tack release needs one") }
     let folder = std.sys.Fs.resolve(given)?
     let name = name_of(folder)?
     let out = "$folder/build"
@@ -287,7 +321,31 @@ fn build(given: str) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys
     let rows: Vec<str> = ["built $out/$name"]
     for t in tools { rows.push("  ${t.name} (${if t.access == "Read" { "reads" } else { "writes" }})") }
     tackplugin.print(std.text.join(rows, "\n"))?
+    if release { publishable(name, work, out)? }
     0
+}
+
+/// Makes the program that `build` wrote for every system, each in an archive that keeps it ready to run.
+fn publishable(name: str, work: str, out: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, tack.Refused } {
+    let shared = std.path.parent(work) ?? "."
+    std.sys.Fs.with_lock("$shared/.lock", .Exclusive, { =>
+        if !std.sys.Fs.exists("$shared/linux-13")? { let _ = run(shared, ["sh", "-c", LINUX], "what Linux programs are made with cannot be fetched")? }
+    })?
+    let made = "$work/release"
+    let sums: Vec<str> = ["shasum", "-a", "256"]
+    for (system, target) in SYSTEMS {
+        std.sys.Fs.make_dir_all("$made/$system")?
+        let lld = if system.starts_with("linux") { "; it needs lld: brew install lld" } else { "" }
+        let _ = run(work, ["BLOOD_MUSL_SYSROOT=$shared/linux-13", "blood", "build", "${name}main.main", "--release", "--target=$target", "-o", "$made/$system/$name"], "the program for $system cannot be made$lld")?
+        // Without the author's name, and without the files macOS adds.
+        let _ = run(made, ["COPYFILE_DISABLE=1", "tar", "--uid", "0", "--gid", "0", "--uname", "root", "--gname", "root", "-czf", "$name-$system.tar.gz", "-C", system.clone(), name.clone()], "the archive for $system cannot be made")?
+        sums.push("$name-$system.tar.gz")
+    }
+    put("$made/SHA256SUMS", run(made, sums, "the checksums cannot be made")?)?
+    // Only once all are made, so that they are never of two versions.
+    for (system, _) in SYSTEMS { tackplugin.put("$made/$name-$system.tar.gz", "$out/$name-$system.tar.gz")? }
+    tackplugin.put("$made/SHA256SUMS", "$out/SHA256SUMS")?
+    tackplugin.print("made $out/$name-*.tar.gz\nnext, on GitHub: gh release create v1 $out/$name-*.tar.gz $out/SHA256SUMS")?
 }
 
 test "names a plugin cannot have" {

@@ -2,7 +2,7 @@
 
     python3 test/author.py <folder from build.sh>, with blood on PATH
 """
-import os, shutil, sys, tempfile
+import hashlib, os, shutil, sys, tarfile, tempfile
 from pathlib import Path
 from subprocess import PIPE, Popen, run
 
@@ -97,6 +97,34 @@ with tempfile.TemporaryDirectory() as tmp:
     refused(tack("build", "empty", cwd=tmp), "no function marked")
     refused(tack("build", "notes", cwd=tmp, PATH="/usr/bin:/bin"), "install the Blood")
     first = (notes / "notes.blood").read_text()
+    if sys.platform == "linux": refused(tack("release", "notes", cwd=tmp), "needs one")
+    else:
+        # Two at once, and the first to fetch what Linux programs need.
+        for p in [Popen([TACK, "release", "notes"], cwd=tmp, env=dict(os.environ, **env), stdout=PIPE, stderr=PIPE, text=True) for _ in range(2)]:
+            got, wrong = p.communicate()
+            assert p.returncode == 0 and "gh release create" in got, wrong
+        sums = dict(reversed(line.split()) for line in (notes / "build/SHA256SUMS").read_text().splitlines())
+        assert sorted(sums) == [f"notes-{s}.tar.gz" for s in ("linux-arm64", "linux-x86_64", "macos-arm64", "macos-x86_64")] == sorted(p.name for p in (notes / "build").glob("*.gz"))
+        for name, start in ("linux-arm64", b"\x7fELF"), ("linux-x86_64", b"\x7fELF"), ("macos-arm64", b"\xcf\xfa\xed\xfe\x0c"), ("macos-x86_64", b"\xcf\xfa\xed\xfe\x07"):
+            at = notes / f"build/notes-{name}.tar.gz"
+            assert hashlib.sha256(at.read_bytes()).hexdigest() == sums[at.name]
+            with tarfile.open(at) as archive:
+                (inside,) = archive.getmembers()
+                made = archive.extractfile(inside).read()
+            assert (inside.name, inside.mode & 0o111, inside.uid, inside.uname) == ("notes", 0o111, 0, "root") and made.startswith(start), inside
+            assert str(tmp).encode() not in made and os.environ["HOME"].encode() not in made, name
+            if name.startswith("linux"): assert made[18] == {"linux-arm64": 183, "linux-x86_64": 62}[name]
+            elif name.endswith("arm64") or run(["arch", "-x86_64", "/usr/bin/true"], capture_output=True).returncode == 0:
+                (tmp / "made").write_bytes(made)
+                (tmp / "made").chmod(0o755)
+                assert run([tmp / "made", "hello", "Bo"], env=env, capture_output=True).stdout == b"hello Bo\n", name
+                (tmp / "made").unlink()
+        before = (notes / "build/SHA256SUMS").read_bytes()
+        (notes / "notes.blood").write_text(first + "\nbroken\n")
+        refused(tack("release", "notes", cwd=tmp), "does not build")
+        (notes / "notes.blood").write_text(first)
+        assert (notes / "build/SHA256SUMS").read_bytes() == before
+        print("ok a release has a program for each system")
     (notes / "notes.blood").write_text(first + '\npub fn on_idel(seen: tack.Hook) -> tack.Verdict { tack.Verdict {} }\n')
     refused(tack("build", "notes", cwd=tmp), "there is no hook on_idel")
     (notes / "notes.blood").write_text('namespace notes\n\nfn on_monday() -> str { "more" }\n\npub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: on_monday() } }\n')

@@ -4,13 +4,14 @@ namespace tackmain
 const USAGE: str = """
 usage: tack new FOLDER                          start a plugin, named after its folder
        tack build [FOLDER]                      make its program, in FOLDER/build
+       tack release [FOLDER]                    make it for macOS and Linux, ready to publish; needs a Mac
 """
 
 fn go(argv: Vec<str>) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, tack.Refused } {
     let what = if argv.is_empty() { "" } else { argv[0] }
     if what == "new" && argv.len() == 2 { return new_plugin(argv[1])? }
-    if what == "build" && argv.len() <= 2 { return build(if argv.len() == 2 { argv[1] } else { "." })? }
+    if ["build", "release"].to_vec().contains(what) && argv.len() <= 2 { return build(if argv.len() == 2 { argv[1] } else { "." }, what == "release")? }
     std.sys.Stdio.eprintln(USAGE)
     1
 }

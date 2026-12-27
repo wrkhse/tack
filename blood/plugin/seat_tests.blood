@@ -5,7 +5,7 @@ layer Quiet: Audit {
 }
 
 test "a tool that declared read access cannot write" {
-    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess, Quiet } {
+    provide { std.os.Libc, std.sys.Clock.Live, std.sys.SystemFs, std.sys.SystemProcess, Quiet } {
         let at: Place = .Here { root: std.os.DirFd.open_dir(".")? }
         defer at.close()
         let seat = Seat { plugin: "p", place: ".", tool: "reader", access: .Read, by: .None }
