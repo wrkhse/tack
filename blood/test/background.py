@@ -31,7 +31,7 @@ class Home:
         assert p.returncode == 0, (args, wrong)
         return said.strip()
 
-    def pids(self, what): return [int(p) for p in run(["pgrep", "-f", f"^{re.escape(str(self.dir))}/[a-z0-9]+ {what}"], capture_output=True, text=True).stdout.split()]
+    def pids(self, what): return [int(p) for p in run(["pgrep", "-f", f"^{re.escape(str(self.dir))}/(home/bin/)?[a-z0-9]+ {what}"], capture_output=True, text=True).stdout.split()]
 
     def kill(self, what):
         killed = 0
@@ -218,6 +218,14 @@ def newer(tmp):
         assert now != first and "newer" in run(["ps", "-o", "command=", "-p", str(now)], capture_output=True, text=True).stdout
         h("send", "w", "last:old program, new daemon")
         assert h.pids("daemon") == [now]
+        # The old program comes first, while the work is with the new one.
+        h("watch", "w", program=new)
+        for _ in range(5):
+            while h.kill("daemon") + h.kill("work"): time.sleep(0.05)
+            began = time.time()
+            assert h("watching") == "w (lines)" and time.time() - began < 5, time.time() - began
+            time.sleep(1.5)
+            assert len(h.pids("daemon")) == len(h.pids("work")) == 1
     print("ok a newer daemon takes over; 200 events from old and new programs, and the old go on using it")
 
 
@@ -300,5 +308,5 @@ def scripts(tmp):
         print("ok nothing of the caller's environment reaches the daemon or a watch")
 
 
-for part in sys.argv[2:] or ["races", "newer", "scripts", "lost", "stalls", "kills"]:
+for part in [] if __name__ != "__main__" else sys.argv[2:] or ["races", "newer", "scripts", "lost", "stalls", "kills"]:
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp: globals()[part](tmp)

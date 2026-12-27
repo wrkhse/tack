@@ -16,8 +16,9 @@ pub struct Work {
 
 /// Something that happened, as its work told it. The same `data.mark`, or `data.id` without one, counts once. `state` is `kept`
 /// when it goes to no agent, and otherwise `new`, `waiting` for the agent, `sent` or `dropped`, with what there is to say.
+/// `steps` is how it got there, each a line with the time in ms and what happened.
 @derive(std.Json)
-pub struct Event { pub id: i64, pub work: str, pub folder: str, pub at: i64, pub data: std.json.Value, pub state: str, pub why: str }
+pub struct Event { pub id: i64, pub work: str, pub folder: str, pub at: i64, pub data: std.json.Value, pub state: str, pub why: str, pub steps: str = "" }
 
 /// What a plugin's `deliver` makes of an event: a message that wakes the agent unless it is `quiet`, or nothing.
 @derive(std.Json)

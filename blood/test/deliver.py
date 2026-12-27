@@ -32,6 +32,10 @@ class Home:
         order = {"tool": "watch", "args": json.dumps({"name": name}), "by": {"harness": "opencode", "session": session, "id": "c"}}
         assert "watching" in self("call", input=json.dumps(order))
 
+    def line(self, name, line):
+        """Through standard input, since a command line cannot carry a big one on Linux."""
+        self("call", input=json.dumps({"tool": "send", "args": json.dumps({"name": name, "line": line})}))
+
     def fate(self, want, seconds=15):
         """Waits until the last event ends in these words."""
         end = time.time() + seconds
@@ -41,7 +45,7 @@ class Home:
             assert time.time() < end, f"want {want}, got: {said[-300:]}; {self('watching')}"
             time.sleep(0.05)
 
-    def pids(self, what=""): return [int(p) for p in run(["pgrep", "-f", f"^{re.escape(str(self.dir))}/[a-z]+ {what}"], capture_output=True, text=True).stdout.split()]
+    def pids(self, what=""): return [int(p) for p in run(["pgrep", "-f", f"^{re.escape(str(self.dir))}/(home/bin/)?[a-z]+ {what}"], capture_output=True, text=True).stdout.split()]
 
     def kill(self, what=""):
         pids = self.pids(what)
@@ -88,9 +92,9 @@ def rules(tmp):
         (h.rules / "broken.lua").write_text("function event() while true do end end")
         h("send", "w", "6:person"); h.fate(r"person \[waiting: chauffeur: .*broken.lua: ", 60)
         (h.rules / "broken.lua").unlink()
-        (h.dir / "chauffeur").rename(h.dir / "gone")
+        (h.dir / "home/bin/chauffeur").rename(h.dir / "gone")
         h("send", "w", "7:[bot] unseen"); h.fate(r"\[waiting: chauffeur: no_answer it cannot be started\]$")
-        (h.dir / "gone").rename(h.dir / "chauffeur")
+        (h.dir / "gone").rename(h.dir / "home/bin/chauffeur")
         h("install", "opencode", "--remove", program="chauffeur")
         h("send", "w", "8:[bot] unseen"); h.fate(r"\[waiting\]$")
         print("ok a rule drops an event; a broken, an endless and a missing filter let it through with a warning")
@@ -164,7 +168,7 @@ def stuck(tmp):
         # A filter that never reads or answers. Shorter patience would need a build of its own.
         (h.dir / "deaf").write_text("#!/bin/sh\nsleep 1000\n"); (h.dir / "deaf").chmod(0o755)
         (h.dir / "home/answers").mkdir(exist_ok=True); (h.dir / "home/answers/deaf").write_text(str(h.dir / "deaf"))
-        h("send", "w", f"3:{big}"); h.fate("waiting: deaf: .*it took too long", 75)
+        h.line("w", f"3:{big}"); h.fate("waiting: deaf: .*it took too long", 75)
         h("send", "w", "4:four"); h.fate("waiting: deaf: not asked, since it was too slow", 5)
         print("ok a filter that never reads costs its time once, and the events go on with a warning")
 

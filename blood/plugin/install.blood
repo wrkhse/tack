@@ -49,6 +49,45 @@ pub fn own_path() -> str needs { std.os.Libc } fails { tack.Refused } {
     try { std.os.self_path()? } catch { std.os.Errno { .. } => fail tack.refuse("install_failed", "this program cannot find its own path") }
 }
 
+const HARNESSES: [str; 4] = ["opencode", "claude", "codex", "pi"]
+
+/// Where agents find a plugin's program, whichever version that is. The version before it stays beside it.
+fn kept(name: str) -> str needs { std.sys.Env, std.sys.Fs } { "${home()}/bin/$name" }
+
+/// Copies a program so that nobody ever sees half of it.
+fn put(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let _ = std.sys.Fs.copy_file(std.sys.Fs.resolve(from)?, "$to.new")?
+    std.sys.Fs.rename("$to.new", to)?
+}
+
+/// Puts this program where agents find it. False when it is there already.
+fn settle(name: str) -> bool needs { std.os.Libc, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, tack.Refused } {
+    let (own, at) = (own_path()?, kept(name))
+    std.sys.Fs.make_dir_all("${home()}/bin")?
+    std.sys.Fs.with_lock("${home()}/bin/.lock", .Exclusive, { =>
+        let there = std.sys.Fs.exists(at)?
+        if there && std.sys.Fs.read(own)? == std.sys.Fs.read(at)? { false } else {
+            if there { put(at, "$at.before")? }
+            put(own, at)?
+            true
+        }
+    })?
+}
+
+/// Has the version before this one take its place, and connect itself to the agents again.
+fn rollback(name: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, tack.Refused } {
+    let at = kept(name)
+    if !std.sys.Fs.exists("$at.before")? { fail tack.refuse("no_version", "there is no earlier $name to go back to") }
+    std.sys.Fs.with_lock("${home()}/bin/.lock", .Exclusive, { => std.sys.Fs.exchange(at, "$at.before")? })?
+    let cmd = std.sys.command(at)
+    cmd.args = ["upgrade"]
+    let said = try { std.sys.Process.run(cmd)? } catch {
+        std.sys.IoError { .. } => fail tack.refuse("install_failed", "the earlier $name is back in $at, but cannot be started")
+        std.sys.Nonzero { output } => fail tack.refuse("install_failed", "the earlier $name is back in $at, but: ${output.stderr.trim()}")
+    }
+    print("went back to the $name before this one; rollback again undoes that\n${said.stdout.trim()}")?
+}
+
 fn scripted(harness: str) -> bool { harness == "opencode" || harness == "pi" }
 
 /// Writes our one file: `inside` is a script for OpenCode and Pi, and the members of a JSON object for the others.
@@ -88,13 +127,40 @@ fn disconnect(harness: str, name: str) needs { std.sys.Clock, std.sys.Env, std.s
 
 /// Whether any agent still has this plugin.
 fn connected(name: str) -> bool needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed, tack.Refused } {
-    for harness in ["opencode", "claude", "codex", "pi"] { if installed(spot(harness, name)?)? { return true } }
+    for harness in HARNESSES { if installed(spot(harness, name)?)? { return true } }
     false
 }
 
+/// Connects this program to one agent, and to each that had an earlier version. With no agent named, only to those.
 fn install(harness: str, name: str, tools: Vec<tack.Tool>) needs { Tools, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, tack.Refused } {
-    let path = own_path()?
+    if !harness.is_empty() { let _ = installed(spot(harness, name)?)? }
+    let all = settle(name)? || harness.is_empty()
+    let wrong: Vec<str> = []
+    for h in HARNESSES {
+        if h != harness && !(all && (installed(spot(h, name)?) ?? false)) { continue }
+        try { join(h, name)? } catch {
+            tack.Refused { message, .. } => wrong.push("$h: $message")
+            _ => wrong.push("$h: its files cannot be written")
+        }
+    }
+    let has = Tools.has()
+    if has.answer && connected(name)? { listed(home(), name, true)? }
+    // Its work goes on with this version, and the daemon learns where that is.
+    if has.deliver && std.sys.Fs.exists("${home()}/daemon.db")? {
+        let cmd = std.sys.command(kept(name))
+        cmd.args = ["letters", "none", "0"]
+        let _: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    }
+    if !wrong.is_empty() { fail tack.refuse("install_failed", std.text.join(wrong, "\n")) }
+    let rows: Vec<str> = []
+    for t in tools { rows.push("${t.name} (${if t.access is .Read { "reads" } else { "writes" }})") }
+    if !rows.is_empty() { print("$name: ${std.text.join(rows, ", ")}")? }
+}
+
+fn join(harness: str, name: str) needs { Tools, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, tack.Refused } {
+    let path = kept(name)
     let program = std.json.encode(path)
     let has = Tools.has()
     connect(harness, name, match harness {
@@ -109,7 +175,4 @@ fn install(harness: str, name: str, tools: Vec<tack.Tool>) needs { Tools, std.os
         }
     })?
     for when in missing(harness) { if has.hooks.contains(when) { print("$harness has nothing for on_$when, so it does not run there")? } }
-    let rows: Vec<str> = []
-    for t in tools { rows.push("${t.name} (${if t.access is .Read { "reads" } else { "writes" }})") }
-    if !rows.is_empty() { print("$name: ${std.text.join(rows, ", ")}")? }
 }

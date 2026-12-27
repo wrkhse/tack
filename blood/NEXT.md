@@ -2,7 +2,8 @@
 
 **Status:** steps 1 to 3 are built, tested on macOS and independently reviewed, 26 Dec 2026. What the reviews found is fixed or
 listed under known limits. The first part of step 4, rules in Chauffeur, is built, tested and reviewed. The second and third, Codex, Pi and
-the other hooks, are built, tested and reviewed; the fixes since then are tested but not reviewed again. The rest is a plan. Nothing here has run on Linux.
+the other hooks, are built, tested and reviewed; the fixes since then are tested but not reviewed again. Step 5 is built and
+tested; its security review is still to come. All suites also pass on Linux arm64, except those that need the real agents.
 
 ## The idea
 
@@ -33,10 +34,10 @@ flowchart LR
 
 Users only see the plugin's own commands. Tack supplies the first row; the plugin defines the rest. `trust` counts for every plugin at once.
 
-| Program      | Commands                                                                              |
-| ------------ | ------------------------------------------------------------------------------------- |
-| Every plugin | its tools, plus `install AGENT`, `install AGENT --remove`, `mcp` and `trust`          |
-| `sourcefed`  | `watch`, `watching`, `unwatch`, `send`, `events`, `sources`, `try-source`, `webhooks` |
+| Program      | Commands                                                                                       |
+| ------------ | ---------------------------------------------------------------------------------------------- |
+| Every plugin | its tools, plus `install AGENT [--remove]`, `upgrade`, `rollback`, `mcp` and `trust`           |
+| `sourcefed`  | `watch`, `watching`, `unwatch`, `send`, `events`, `trace`, `sources`, `try-source`, `webhooks` |
 
 ## The `tack` command is for authors
 
@@ -391,6 +392,42 @@ longer refuses anything there. The review sent its answer to OpenCode 2.6.7, whi
 
 **It added 215 lines, and the fixes 76.** Tack is now 3,143 lines.
 
+## Step 5: upgrade, go back, and trace an event
+
+```bash
+./sourcefed upgrade          # run the new download once
+~/.tack/bin/sourcefed rollback
+~/.tack/bin/sourcefed trace builds 17
+```
+
+- **`install` keeps the program in `~/.tack/bin`,** and agents find it there whichever version it is. It does not matter how a person got
+  the download. The version before it stays beside it.
+- **`upgrade` puts a new version there and reconnects every agent that had the old one,** since versions can have different hooks. Running
+  the new version's `install` does the same.
+- **`rollback` swaps the two versions,** and the older one reconnects itself. If the version in place cannot run at all, run
+  `~/.tack/bin/NAME.before rollback`.
+- **Work in progress follows by itself.** The daemon sees within a second that a program was replaced and starts its work again
+  from the saved state. It does the same for itself.
+- **`trace` shows each step of an event with its time:** found, offered to the filters, waiting or dropped and why, and when the agent had
+  it. The steps are saved together with the event's state, so they cost no extra writes.
+- **Events lose their content after 30 days.** Their ids stay, or a source that tells of one again would bring it back.
+- **The last agent's `--remove` leaves the program in `~/.tack/bin`,** because watches may still use it. It says so.
+
+| Check                                               | Result                                                                                        |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| One upgrade and five switches while events arrive   | About 650 events, none lost, none twice, all in order; daemon, watch and both agents followed |
+| A version that cannot run                           | The one before it takes its place, and the watches go on                                      |
+| From the build before this one, with its saved data | Its events are all there. That build's own daemon cannot be used again after this upgrade     |
+| 2,002 events older than 30 days                     | Cleared, and one that its source told of again stayed away                                    |
+
+**The upgrade test found an older mistake.** When an older plugin started the daemon while a newer plugin had work, the two replaced each
+other without end. The daemon that gives way now starts the newer one itself.
+
+**It took 98 lines.** Tack is now 3,241 lines.
+
+**Still open before Blood can replace Rust:** the security review, a way to publish downloads for macOS and Linux (`tack release`), and
+the real agents on Linux.
+
 ## After that
 
 | Step                    | A person can                                                                    | Gate                                                                |
@@ -403,13 +440,11 @@ longer refuses anything there. The review sent its answer to OpenCode 2.6.7, whi
 Each estimate comes from similar code that already exists. Step 1 took 60% more than estimated, step 2 took 10% less and step 3
 took 79% more, so the last column is the likelier one.
 
-| Step                    | What is added                                                |     Added | Removed | If 60% too low |
-| ----------------------- | ------------------------------------------------------------ | --------: | ------: | -------------: |
-| Now, with step 4        |                                                              |     3,143 |         |          3,143 |
-| 5. Safe to replace Rust | Traces 170, upgrade and rollback 110, removing old events 20 |       300 |       0 |            480 |
-| **Total after step 5**  |                                                              | **3,443** |         |      **3,623** |
+| Step             | What is added | Added | Removed | If 60% too low |
+| ---------------- | ------------- | ----: | ------: | -------------: |
+| Now, with step 5 |               | 3,241 |         |          3,241 |
 
-- **Both ends are under the budget of 4,400 lines.**
+- **It is under the budget of 4,400 lines.**
 - **Step 4 took about 515 lines:** rules 150, Codex 73, Pi and the other hooks 215, fixes 76.
 - **Not included:** sending traces to an outside service, any secret store besides token files, and the parts of today's
   Sourcefed and Chauffeur that no step names.
@@ -444,7 +479,7 @@ None of these affects step 1's design:
   library files. Until that is solved, Linux programs are built on Linux, which works.
 - An event is kept once for each id. A source has to give the same thing the same id each time.
 - A line that makes a script fail stays first in the queue, and the error is shown. Dropping it silently would lose an event.
-- One message holds at most 4 MB. Events are kept forever; nothing removes old ones yet.
+- One message holds at most 4 MB. Events keep their ids forever.
 - A script that is a symlink is followed, since people link their own settings. A project has to be trusted either way.
 - Events reach OpenCode only. A watch made in Claude Code or a terminal keeps its events in the list, and says so.
 - What a rule hands to `ctx.judge` goes to the model as it is. Today's Chauffeur removes secrets first; this one does not yet.

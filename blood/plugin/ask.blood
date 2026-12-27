@@ -29,9 +29,9 @@ fn piped(mut cmd: std.sys.Command, input: str, patience: u64) -> str needs { std
 }
 
 /// Lets other plugins ask this one, or no longer.
-fn listed(home: str, name: str, yes: bool) needs { std.os.Libc, std.sys.Fs } fails { std.sys.IoError, tack.Refused } {
+fn listed(home: str, name: str, yes: bool) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all("$home/answers")?
-    if yes { std.sys.Fs.write("$home/answers/$name", std.bytes.of_str(own_path()?))? }
+    if yes { std.sys.Fs.write("$home/answers/$name", std.bytes.of_str(kept(name)))? }
     else if std.sys.Fs.exists("$home/answers/$name")? { std.sys.Fs.remove("$home/answers/$name")? }
 }
 

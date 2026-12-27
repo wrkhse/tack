@@ -3,7 +3,7 @@ namespace daemon
 
 /// Raise this with every change to the daemon: a program that brings a newer one replaces the older. Orders and tables
 /// are only ever added to, because older programs go on using them.
-pub const VERSION: u64 = 4
+pub const VERSION: u64 = 5
 
 @derive(std.Json)
 pub enum Order {
@@ -73,11 +73,11 @@ fn tell(home: str, message: str) -> Reply needs { std.os.Libc, std.sys.Clock, st
     std.json.decode<Reply>(line_from(fd, 10000000000, MOST_BACK)?)?
 }
 
-/// Starts this program again as the daemon, on its own and with nothing of the caller's environment but where the person's folders are.
-fn launch(home: str) needs { std.os.Libc, std.sys.Env, std.sys.Process } fails { std.sys.IoError, tack.Refused } {
+/// Starts a program as the daemon, on its own and with nothing of the caller's environment but where the person's folders are.
+pub fn launch(home: str, program: str) needs { std.os.Libc, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
     let env: Vec<str> = ["TACK_HOME=$home", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"]
     for name in ["HOME", "XDG_CONFIG_HOME"] { if std.sys.Env.var(name) is .Some(folder) { env.push("$name=$folder") } }
-    let cmd = std.sys.Command { program: tackplugin.own_path()?, args: ["daemon"], cwd: home.clone(), env: .Some(move env), stdout: .Null, stderr: .Null, timeout_ns: 0 }
+    let cmd = std.sys.Command { program: program.clone(), args: ["daemon"], cwd: home.clone(), env: .Some(move env), stdout: .Null, stderr: .Null, timeout_ns: 0 }
     let log = std.sys.Stream.File { path: "$home/daemon.log", append: true }
     let child = std.sys.spawn_io(cmd, .{ stdin: .Null, stdout: .Null, stderr: log, own_group: true, reset_sigpipe: true, detached: true })?
     match move std.sys.IoChild.detach(move child) {
@@ -103,7 +103,7 @@ fn ask(name: str, token: str, order: Order) -> Reply
             .Some(reply) => { return reply.clone() },
             .None => {},
         }
-        if tries % 40 == 0 { try { launch(home)? } catch { std.sys.IoError { .. } => fail tack.refuse("no_daemon", "the daemon cannot be started"), _ => ? } }
+        if tries % 40 == 0 { try { launch(home, tackplugin.own_path()?)? } catch { std.sys.IoError { .. } => fail tack.refuse("no_daemon", "the daemon cannot be started"), _ => ? } }
         tries += 1
         std.sys.Clock.sleep(std.time.millis(10))
     }

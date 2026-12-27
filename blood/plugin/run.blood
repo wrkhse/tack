@@ -19,7 +19,7 @@ pub fn folder() -> str needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } 
 }
 
 fn usage(name: str, tools: Vec<tack.Tool>) -> str {
-    let rows: Vec<str> = ["usage: $name TOOL [--argument VALUE ...]", "       $name install opencode|claude|codex|pi [--remove]", "       $name mcp", "       $name trust [--remove]                   let this project's own scripts count", ""]
+    let rows: Vec<str> = ["usage: $name TOOL [--argument VALUE ...]", "       $name install opencode|claude|codex|pi [--remove]", "       $name upgrade                            use this version in every agent that has $name", "       $name rollback                           go back to the version before", "       $name mcp", "       $name trust [--remove]                   let this project's own scripts count", ""]
     for t in tools {
         let row = "  ${t.name.replace("_", "-")}"
         let schema = std.json.Value.parse(t.schema) ?? .Null
@@ -77,7 +77,8 @@ fn start(name: str) -> u8 needs { Tools, std.os.Libc, std.sys.Clock, std.sys.Env
     let argv = std.os.args()
     let what = if argv.is_empty() { "" } else { argv[0].clone() }
     if what == "reach" && argv.len() == 2 { return reach(argv[1])? }
-    if what == "install" && argv.len() == 3 && argv[2] == "--remove" { disconnect(argv[1], name)?; if !connected(name)? { listed(home(), name, false)? }; return 0 }
+    if what == "install" && argv.len() == 3 && argv[2] == "--remove" { disconnect(argv[1], name)?; if !connected(name)? { listed(home(), name, false)?; print("no agent has $name now; its program stays in ${kept(name)}")? }; return 0 }
+    if what == "rollback" && argv.len() == 1 { rollback(name)?; return 0 }
     if what == "answer" && argv.len() == 2 {
         let about = std.json.Value.parse(std.sys.Stdio.read_all_bytes(MAX_FRAME)?.to_str()?) ?? .Null
         let answer = match try Tools.answer(argv[1], about) {
@@ -122,7 +123,8 @@ fn start(name: str) -> u8 needs { Tools, std.os.Libc, std.sys.Clock, std.sys.Env
             print(std.json.encode(answer(name, spec, at, tool, order.args, order.by)))?
             0
         }
-        "install" if argv.len() == 2 => { install(argv[1], name, tools)?; if Tools.has().answer { listed(home(), name, true)? }; 0 },
+        "install" if argv.len() == 2 => { install(argv[1], name, tools)?; 0 },
+        "upgrade" if argv.len() == 1 => { install("", name, tools)?; 0 },
         "" | "install" | "help" | "--help" => { print(usage(name, tools))?; if what.contains("help") { 0 } else { 2 } },
         _ => {
             let tool = find(tools, what.replace("-", "_"))?

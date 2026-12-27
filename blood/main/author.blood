@@ -5,7 +5,7 @@ namespace tackmain
 const BLOOD: str = "0.0.22"
 
 /// What every plugin's command line already uses.
-const COMMANDS: [str; 14] = ["answer", "call", "daemon", "deliver", "describe", "help", "hook", "install", "letters", "mcp", "reach", "sent", "trust", "work"]
+const COMMANDS: [str; 16] = ["answer", "call", "daemon", "deliver", "describe", "help", "hook", "install", "letters", "mcp", "reach", "rollback", "sent", "trust", "upgrade", "work"]
 
 /// What a plugin can hear of an agent, each in a function `on_NAME`.
 const HOOKS: [str; 8] = ["before", "after", "prompt", "message", "idle", "ask", "tools", "models"]

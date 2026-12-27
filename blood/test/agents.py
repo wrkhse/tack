@@ -205,7 +205,7 @@ def follow(agent, tmp):
             got = cli(program, dict(env, PATH=f"{home}/stuck:/usr/bin:/bin"), "install", agent, *more)
             assert "codex does not answer" in got.stdout + got.stderr, got
         assert cli(program, env, "install", agent).returncode == 0
-    program.unlink()
+    (d.home / "bin/chauffeur").unlink()
     ran, told, why = shell("touch gone")
     assert ran and not told, why
     print(f"ok {agent}: a rule refused a command and nudged after another; calls go on when Chauffeur is gone")
