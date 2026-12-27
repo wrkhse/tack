@@ -25,13 +25,8 @@ const TABLES: [str; 7] = [
 ]
 
 /// A program at work. `given` is the last line it received; saving lets go of all up to there. `order` is the id of the
-/// order that got it, and `from` the `stamp` of its program.
+/// order that got it, and `from` the stamp of its program.
 linear struct Run { key: str, token: str, from: str, began: u64, given: i64, order: str, child: std.sys.IoChild }
-
-/// Changes when another version takes a program's place. Empty when there is none.
-fn stamp(program: str) -> str needs { std.sys.Fs } {
-    match try std.sys.Fs.stat(program) { .Ok(s) => "$program ${s.inode} ${s.modified.ns} ${s.len}", .Err(_) => "" }
-}
 
 /// One line of an event's history.
 fn step(now: i64, what: str) -> bsqlite.OwnedVal { text("$now ${what.replace("\n", " ")}\n") }
@@ -226,7 +221,7 @@ fn tend(mut db: bsqlite.Database, mut runs: Vec<Run>) -> bool needs { std.os.Lib
             if number(due, 0, 0) > std.sys.Clock.wall().ns / 1000000 { busy = true; continue }
         }
         busy = true
-        let from = stamp(cell(rows, i, 1))
+        let from = daemon.stamp(cell(rows, i, 1))
         if run_of(runs, key) is .Some(at) && !from.is_empty() && runs[at].from != from { end(mut runs, key) }
         if run_of(runs, key) is .Some(at) {
             let ended = runs[at].child.try_wait() ?? .None
@@ -288,7 +283,7 @@ fn forget(mut db: bsqlite.Database) -> bool needs { std.sys.Clock, std.sys.Fs } 
 /// failed save it ends, since what it holds of the database may be wrong; the next order starts it afresh.
 pub fn serve() -> u8 needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.Unix } {
     let home = tackplugin.home()
-    let program = tackplugin.own_path() ?? ""
+    let program = tackplugin.lasting_path() ?? ""
     // The one that asked may be work of ours, which ends with us, so it cannot be left to start the next daemon.
     try { let next = serve_in(home, program)?; if !next.is_empty() { daemon.launch(home, next)? }; 0 } catch {
         std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("Error: input or output failed $path"); 1 }
@@ -298,7 +293,7 @@ pub fn serve() -> u8 needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs
 }
 
 /// Returns the program that should be the daemon from now on, if any: a newer one, or what has taken this one's place.
-fn serve_in(home: str, program: str) -> str needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.sys.Unix } fails { std.os.Errno, std.sys.IoError, bsqlite.Error } {
+fn serve_in(home: str, program: str) -> str needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.sys.Unix } fails { std.os.Errno, std.sys.IoError, bsqlite.Error } {
     let lock = std.sys.Fs.open("$home/daemon.lock", .ReadWriteCreate)?
     defer std.sys.Fs.close_quiet(move lock)
     try { std.sys.Fs.lock(lock, .ExclusiveNonBlocking)? } catch { std.sys.IoError { .. } => { return "" } }
@@ -317,9 +312,9 @@ fn serve_in(home: str, program: str) -> str needs { std.os.Libc, std.sys.Clock, 
     defer { for run in move runs { let Run { child, .. } = move run; std.sys.IoChild.abort(move child) } }
     let asked = std.sys.Clock.now()
     let clean = asked
-    let first = stamp(program)
+    let first = std.os.args().get_cloned(1) ?? ""
     while tend(mut db, mut runs)? || std.sys.Clock.now() - asked < IDLE {
-        let from = stamp(program)
+        let from = daemon.stamp(program)
         if !from.is_empty() && from != first { return program.clone() }
         if std.sys.Clock.now() >= clean { clean = std.sys.Clock.now() + if forget(mut db)? { 1000000000 } else { 3600000000000 } }
         let ready = std.os.poll_batch_fd(listener.borrow(), std.os.POLLIN)
@@ -327,7 +322,7 @@ fn serve_in(home: str, program: str) -> str needs { std.os.Libc, std.sys.Clock, 
         asked = std.sys.Clock.now()
         let fd = std.sys.Unix.accept(listener)?
         defer std.sys.Net.close_quiet(move fd)
-        let next = attend(home, mut db, mut runs, fd, program, stamp(program) == first)?
+        let next = attend(home, mut db, mut runs, fd, program, daemon.stamp(program) == first)?
         if !next.is_empty() { return next }
     }
     ""

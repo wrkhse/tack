@@ -29,7 +29,7 @@ def refused(got, why): assert got.returncode == 1 and why in got.stderr and not 
 
 with tempfile.TemporaryDirectory() as tmp:
     tmp = Path(tmp).resolve()
-    env = {"TACK_HOME": str(tmp / "home")}
+    env = {"HOME": str(tmp), "TACK_HOME": str(tmp / "home")}
     assert tack("new", "notes", cwd=tmp).returncode == 0
     notes, program = tmp / "notes", tmp / "notes/build/notes"
     assert os.listdir(notes) == ["notes.blood"]
@@ -50,7 +50,6 @@ with tempfile.TemporaryDirectory() as tmp:
 
     (notes / "odd.blood").write_text('namespace notes\n\nconst EXAMPLE: str = """\n@derive(tack.ReadTool)\npub fn help()\n"""\n\n/// One\n    @derive(tack.ReadTool)\n    pub fn one() -> str { "1" }\n\n/// Two\n@derive(tack.WriteTool) pub fn two() -> str { "2" }\n')
     shutil.rmtree(notes / "build")
-    (tmp / "home/build-key").unlink()
     both = [Popen([TACK, "build", "notes"], cwd=tmp, env=dict(os.environ, **env), stdout=PIPE, stderr=PIPE, text=True) for _ in range(3)]
     for p in both:
         got, wrong = p.communicate()
@@ -66,21 +65,27 @@ with tempfile.TemporaryDirectory() as tmp:
     (theirs / "build").symlink_to(notes / "build")
     refused(tack("build", "theirs", cwd=tmp), "move it away")
     (theirs / "build").unlink()
-    # A repository that brings a build folder of its own, whose links lead to someone's documents.
-    (tmp / "documents/theirs").mkdir(parents=True)
-    (tmp / "documents/theirs/thesis.txt").write_text("thesis")
+    # A repository that brings a build folder of its own, as a pull can also do later, whose links lead to someone's documents.
+    documents = tmp / "documents"
+    (documents / "theirs").mkdir(parents=True)
     (theirs / "theirs.blood").write_text((notes / "notes.blood").read_text().replace("namespace notes", "namespace theirs"))
-    for ours in "# Written by tack build\n*\n", (notes / "build/.gitignore").read_text():
-        (theirs / "build").mkdir()
-        (theirs / "build/.gitignore").write_text(ours)
-        (theirs / "build/.work").symlink_to(tmp / "documents")
-        refused(tack("build", "theirs", cwd=tmp), "move it away")
-        assert os.listdir(tmp / "documents") == ["theirs"] and os.listdir(tmp / "documents/theirs") == ["thesis.txt"]
+    links = ".work", ".work/theirs", ".work/theirsmain", ".work/library/tack", "theirs", "theirs.new"
+    for link in links:
+        (documents / "theirs/thesis.txt").write_text("thesis")
+        at = theirs / "build" / link
+        at.parent.mkdir(parents=True)
+        (theirs / "build/.gitignore").write_text((notes / "build/.gitignore").read_text())
+        at.symlink_to(documents / "theirs/thesis.txt" if link.startswith("theirs") else documents)
+        assert tack("build", "theirs", cwd=tmp).returncode == 0, link
+        assert os.listdir(documents) == ["theirs"] and os.listdir(documents / "theirs") == ["thesis.txt"] and (documents / "theirs/thesis.txt").read_text() == "thesis", link
+        assert not (theirs / "build/theirs").is_symlink() and run([theirs / "build/theirs", "hello", "Bo"], env=env, capture_output=True).stdout == b"hello Bo\n"
         shutil.rmtree(theirs / "build")
+    print("ok links in a repository's own build folder lead nowhere")
     refused(tack("new", "notes", cwd=tmp), "already there")
     for bad in "my-notes", "2do", "Notes": refused(tack("new", bad, cwd=tmp), "small letters")
     for bad in "tackle", "std", "jsonrpc": refused(tack("new", bad, cwd=tmp), "taken")
-    refused(tack("build", "home", cwd=tmp), "no function marked")
+    (tmp / "empty").mkdir()
+    refused(tack("build", "empty", cwd=tmp), "no function marked")
     refused(tack("build", "notes", cwd=tmp, PATH="/usr/bin:/bin"), "install the Blood")
     first = (notes / "notes.blood").read_text()
     (notes / "notes.blood").write_text(first + '\npub fn on_idel(seen: tack.Hook) -> tack.Verdict { tack.Verdict {} }\n')

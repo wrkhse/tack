@@ -282,7 +282,8 @@ end
 
 - **To change or switch off a rule that comes with Chauffeur,** put a file with the same name in your own folder. An empty one switches it off.
 - **A project only adds rules.** It cannot replace yours, ours, or the helpers they use. None of its files is opened before yours
-  and ours are done, so it cannot hold them up. Only plain files up to 1 MB are read.
+  and ours are done, so it cannot hold them up. Only plain files up to 1 MB are read, and at
+  most 256 files and 4 MB of a project.
 - **All rules together get about 20 seconds.** After that the call is refused, before the agent would stop waiting and let it go on.
 - **A plugin does this with one function,** `hook`. Tack translates each agent's own format.
 
@@ -428,13 +429,18 @@ other without end. The daemon that gives way now starts the newer one itself.
 
 - A trusted project could hold a link to a device, which stopped all rules or used up the memory.
 - `NAME.before upgrade` overwrote the only version that worked.
-- `tack build` on someone's repository could delete folders outside it. A build folder now carries a mark that only this person's
-  `tack` can make, from `~/.tack/build-key`. Folders from before this, or moved since, have to be removed once.
+- `tack build` on someone's repository could delete folders outside it. All its work is now done in `~/.tack/build`, and only the
+  finished program goes into the repository.
 - A Lua file's name could hold code that ran with full access.
 - On Linux, an agent that was open during an upgrade broke the watches.
 - After going back to an older daemon, an open agent restarted it over and over. It is now told to restart.
 
-**It took 98 lines, and the fixes 38.** Tack is now 3,279 lines.
+**The same reviewer checked these fixes and found four more serious faults and five minor ones,** two of them new with the fixes. These
+are fixed too: links that a later `git pull` brings into a build folder, `NAME.before upgrade` through a linked home, rules that
+did not count when the home folder could not be used, and an old daemon that stayed after an upgrade. A test for these found one
+more: on Linux, an agent that was open during a rollback brought back the version that was left.
+
+**It took 98 lines, and the fixes 81.** Tack is now 3,322 lines.
 
 **Still open before Blood can replace Rust:** a way to publish downloads for macOS and Linux (`tack release`), and
 the real agents on Linux.
@@ -453,7 +459,7 @@ took 79% more, so the last column is the likelier one.
 
 | Step             | What is added | Added | Removed | If 60% too low |
 | ---------------- | ------------- | ----: | ------: | -------------: |
-| Now, with step 5 |               | 3,279 |         |          3,279 |
+| Now, with step 5 |               | 3,322 |         |          3,322 |
 
 - **It is under the budget of 4,400 lines.**
 - **Step 4 took about 515 lines:** rules 150, Codex 73, Pi and the other hooks 215, fixes 76.
@@ -493,6 +499,8 @@ None of these affects step 1's design:
 - One message holds at most 4 MB. Events keep their ids forever.
 - A script that is a symlink is followed, since people link their own settings. A project has to be trusted either way.
 - Trust belongs to a folder's path. Another repository put there later is trusted too, and `trust` says so.
+- `tack build` keeps a work folder for each plugin in `~/.tack/build`, and nothing removes old ones.
+- A workspace on another machine has to send or take at least 256 KB a minute, or finish within one.
 - After going back to an older version, an agent that was open may have to be restarted. Its watches go on meanwhile.
 - Events reach OpenCode only. A watch made in Claude Code or a terminal keeps its events in the list, and says so.
 - What a rule hands to `ctx.judge` goes to the model as it is. Today's Chauffeur removes secrets first; this one does not yet.

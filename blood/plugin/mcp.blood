@@ -92,8 +92,9 @@ fn dispatch(name: str, tools: Vec<tack.Tool>, mut phase: Phase, line: str) -> St
     }
 }
 
+/// A person's terminal gets no more than text. A file or another program gets it as it is.
 pub fn print(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out(text)?
+    std.sys.Stdio.write_out(if std.sys.Stdio.is_tty(1) { tack.clean(text, true) } else { text.clone() })?
     if !text.ends_with("\n") { std.sys.Stdio.write_out("\n")? }
 }
 

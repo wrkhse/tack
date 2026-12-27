@@ -5,18 +5,28 @@ namespace tackplugin
 @derive(std.Json)
 struct Order { tool: str, args: str, by: Option<By> }
 
+/// A home where nothing is and nothing can be saved.
+pub const NOWHERE: str = "/dev/null/tack"
+
+/// A folder of the person's, named by `variable` or else in their home. One that depends on the folder we are in may be a
+/// stranger's.
+fn known(variable: str, inner: str) -> str needs { std.sys.Env } fails { tack.Refused } {
+    let at = std.sys.Env.var(variable) ?? "${std.sys.Env.var("HOME") ?? "."}/$inner"
+    if !at.starts_with("/") { fail tack.refuse("no_home", "set HOME, or $variable, to a full path") }
+    at
+}
+
 /// What programs keep between runs, in a folder made on first use that only its owner can open.
 pub fn home() -> str needs { std.sys.Env, std.sys.Fs } {
-    let home = std.sys.Env.var("TACK_HOME") ?? "${std.sys.Env.var("HOME") ?? "."}/.tack"
+    let home = known("TACK_HOME", ".tack") ?? NOWHERE
     std.sys.Fs.create_dir_mode(home, 0o700) ?? {}
     home
 }
 
-/// The same, after making sure that it is the person's own: not one that depends on the folder we are in, which may be a
-/// stranger's, and not open to others.
+/// The same, after making sure that there is one and that it is not open to others.
 pub fn own_home() -> str needs { std.os.Libc, std.sys.Env, std.sys.Fs } fails { tack.Refused } {
+    let _ = known("TACK_HOME", ".tack")?
     let at = home()
-    if !at.starts_with("/") { fail tack.refuse("no_home", "set HOME, or TACK_HOME, to a full path") }
     try {
         if std.sys.Fs.stat(at)?.mode % 64 != 0 {
             let folder = std.os.DirFd.open_dir(at)?
@@ -81,7 +91,7 @@ fn answer(plugin: str, spec: str, at: Place, tool: tack.Tool, args: str, by: Opt
 
 pub fn main(name: str) -> u8 needs { Tools, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     try { start(name)? } catch {
-        tack.Refused { message, .. } => { std.sys.Stdio.eprintln("Error: $message"); 1 }
+        tack.Refused { message, .. } => { std.sys.Stdio.eprintln("Error: ${tack.clean(message, true)}"); 1 }
         std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("Error: input or output failed $path"); 1 }
         std.Malformed { .. } => { std.sys.Stdio.eprintln("Error: input is not UTF-8"); 1 }
     }

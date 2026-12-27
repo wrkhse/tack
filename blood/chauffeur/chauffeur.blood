@@ -15,34 +15,39 @@ namespace chauffeur
 @derive(tack.ReadTool)
 pub fn rules() -> str needs { tack.Plugin, tack.Scripts } fails { tack.Refused } {
     let rows: Vec<str> = []
-    for inner in ["events", "tools"] { for rule in counting(inner, tack.Plugin.folder())? { rows.push(rule.path.clone()) } }
+    for inner in ["events", "tools"] { for rule in counting(inner, tack.Plugin.folder())? { rows.push(tack.clean(rule.path, false)) } }
     std.text.join(rows, "\n")
 }
 
 /// Say what the event rules would do with an event, without sending it anywhere
 @derive(tack.ReadTool)
-pub fn try_event(summary: str, body: Option<str>) -> str needs { tack.Model, tack.Plugin, tack.Scripts, tack.Shared } fails { tack.Refused } {
+pub fn try_event(summary: str, body: Option<str>) -> str needs { tack.Clock, tack.Model, tack.Plugin, tack.Scripts, tack.Shared } fails { tack.Refused } {
     let data = "{\"id\":\"try\",\"summary\":${std.json.encode(summary)},\"body\":${std.json.encode(body ?? "")}}"
     judged(std.json.Value.parse(data) ?? .Null, tack.Plugin.folder())?.encode()
 }
 
 /// Sourcefed asks this about each event.
-pub fn answer(question: str, about: std.json.Value) -> std.json.Value needs { tack.Model, tack.Scripts, tack.Shared } fails { tack.Refused } {
+pub fn answer(question: str, about: std.json.Value) -> std.json.Value needs { tack.Clock, tack.Model, tack.Scripts, tack.Shared } fails { tack.Refused } {
     if question != "sourcefed.event" { return .Null }
     judged(about.get("data") ?? .Null, (about.get("folder") ?? .Null).as_str() ?? ".")?
 }
 
-/// `drop` with the first reason a rule gives, or else `problem` when a rule failed. A rule that fails drops nothing.
-fn judged(event: std.json.Value, folder: str) -> std.json.Value needs { tack.Model, tack.Scripts, tack.Shared } fails { tack.Refused } {
+/// `drop` with the first reason a rule gives, or else `problem` when a rule failed. A rule that fails drops nothing. A
+/// project's come last, as in `checked`.
+fn judged(event: std.json.Value, folder: str) -> std.json.Value needs { tack.Clock, tack.Model, tack.Scripts, tack.Shared } fails { tack.Refused } {
     let wrong: Vec<str> = []
-    let libs = working("lib", folder)?
-    for rule in working("events", folder)? {
-        match try ask(rule, libs, "event", event) {
-            .Ok(.Str { value }) => { return one("drop", "$value (${rule.path})") },
-            .Ok(.Null) => {},
-            .Ok(.Bool { value: false }) => {},
-            .Ok(_) => wrong.push("${rule.path} returned something other than text"),
-            .Err(r) => wrong.push(r.message),
+    let end = seconds()? + PATIENCE
+    for (reach, project) in [("", false), (folder.clone(), true)] {
+        let libs = working("lib", reach)?
+        for rule in working("events", reach)? {
+            if (rule.level > 1) != project { continue }
+            match try in_time(end, rule, libs, "event", event) {
+                .Ok(.Str { value }) => { return one("drop", "$value (${rule.path})") },
+                .Ok(.Null) => {},
+                .Ok(.Bool { value: false }) => {},
+                .Ok(_) => wrong.push("${rule.path} returned something other than text"),
+                .Err(r) => wrong.push(r.message),
+            }
         }
     }
     if wrong.is_empty() { .Null } else { one("problem", std.text.join(wrong, "; ")) }

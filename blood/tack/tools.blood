@@ -13,6 +13,17 @@ pub struct Tool {
     pub schema: str
 }
 
+/// Text from outside without what would steer a terminal, turn text around or, unless `lines`, look like another line.
+pub fn clean(text: str, lines: bool) -> str {
+    let safe = ""
+    for c in text.chars() {
+        let kept = lines && (c == '\n' || c == '\t')
+        let odd = c < ' ' || c >= '\u{7f}' && c <= '\u{9f}' || c == '\u{61c}' || c >= '\u{200e}' && c <= '\u{200f}' || c >= '\u{2028}' && c <= '\u{202e}' || c >= '\u{2066}' && c <= '\u{2069}'
+        if odd && !kept { safe.push(" ") } else { safe.push_char(c) }
+    }
+    safe
+}
+
 /// A type usable as a tool argument.
 pub trait Arg {
     fn schema() -> str

@@ -4,7 +4,7 @@
 """
 import json, re, shutil, sqlite3, sys, tempfile, threading, time
 from pathlib import Path
-from subprocess import PIPE, Popen, run
+from subprocess import DEVNULL, PIPE, Popen, run
 
 import background
 from background import COUNT, HERE, OUT, Home
@@ -87,9 +87,12 @@ def broken(tmp):
         bad.replace(kept)
         end = time.time() + 5
         while h.pids("daemon") or "broken" not in (h.dir / "home/daemon.log").read_text(): assert time.time() < end; time.sleep(0.05)
-        # It keeps itself safe when told to upgrade instead.
-        p = h.start("upgrade", program=kept.with_name("sourcefed.before"))
-        assert "rollback" in p.communicate()[1] and p.returncode == 1 and kept.with_name("sourcefed.before").read_bytes() == good
+        # It keeps itself safe when told to upgrade instead, by whatever name.
+        (h.dir / "link").symlink_to(h.dir / "home")
+        for home in h.dir / "home", h.dir / "link", f"{h.dir}/home/", f"{h.dir}/link/":
+            for at in h.dir / "home", h.dir / "link":
+                p = Popen([at / "bin/sourcefed.before", "upgrade"], env=dict(h.env, TACK_HOME=str(home)), cwd=h.dir / "own", stdout=PIPE, stderr=PIPE, text=True)
+                assert "rollback" in p.communicate()[1] and p.returncode == 1 and kept.with_name("sourcefed.before").read_bytes() == good, (home, at)
         # The earlier version does this itself, since the one in its place cannot.
         h("rollback", program=kept.with_name("sourcefed.before"))
         assert kept.read_bytes() == good and agents_of(h) == was
@@ -150,7 +153,20 @@ def session(tmp):
         assert len(seen) <= 2, f"{len(seen)} daemons"
         h.until(lambda s: s == "w (lines)\nw2 (lines)", "watching")
         h("send", "w2", "2:two"); h.until(lambda s: "one" in s and "two" in s, "events")
+        # Neither brings back the version that was left.
+        while h.kill("daemon") + h.kill("work"): time.sleep(0.1)
+        late.tool("watching"); old.tool("watch", name="w2"); time.sleep(1)
+        assert not run(["pgrep", "-f", f"^{h.dir}/home/bin/sourcefed.before (daemon|work)"], capture_output=True).stdout
+        assert sqlite3.connect(h.dir / "home/daemon.db").execute("select program from plugins").fetchall() == [(str(kept),)]
         old.close(); late.close()
+        # A daemon that began just before a version took its place, and one that an older version started.
+        for stamp in ["of the version before"], []:
+            while h.kill("daemon") + h.kill("work"): time.sleep(0.1)
+            Popen([kept, "daemon", *stamp], env=h.env, stdout=DEVNULL, stderr=DEVNULL)
+            time.sleep(1)
+            assert h("watching") == "w (lines)\nw2 (lines)" and len(h.pids("daemon")) == 1
+            command = run(["ps", "-ww", "-o", "command=", "-p", str(h.pids("daemon")[0])], capture_output=True, text=True).stdout
+            assert f"daemon {kept} " in command, command
     print("ok agents that stay open go on through an upgrade, and through going back to an older daemon")
 
 
@@ -173,9 +189,9 @@ def trace(tmp):
         assert "w has no event 8" in p.communicate()[1] and p.returncode == 1
         print("\n".join("   " + l for l in said))
         # Text from outside can neither steer a terminal nor look like a line of ours.
-        h("send", "w", "8:hi\x1b]52;c;eA==\x07\x1b[2J\nw \"9\": approved\u2028\x9b1m")
+        h("send", "w", "8:hi\x1b]52;c;eA==\x07\x1b[2J\nw \"9\": approved\u2028\x9b1m \u202egnp.exe")
         events = h.until(lambda s: "hi" in s, "events") + "\n" + h("trace", "w", "8")
-        assert not re.search("[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028]", events) and not re.search('^w "9"', events, re.M), events
+        assert not re.search("[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u202e]", events) and not re.search('^w "9"', events, re.M), events
     print("ok a trace shows each step of an event once, with its time")
 
 

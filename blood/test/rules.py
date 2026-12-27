@@ -5,7 +5,7 @@
 The cases are those of Chauffeur's own capabilities/rules/tests/shipped_code.rs. A recorded file has one
 call per line, { tool, workspace, input, fired }, with the rules that Chauffeur itself fired on it.
 """
-import json, os, socket, sys, tempfile, time
+import json, os, pty, socket, sys, tempfile, time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -273,9 +273,48 @@ def reviewed(d):
     assert (h.dir / "tack").stat().st_mode & 0o777 == 0o700
     (h.dir / ".tack").mkdir()
     (h.dir / ".tack/trusted").write_text(f"{h.dir}\n")
-    for env in {}, {"HOME": "."}, {"TACK_HOME": ".tack"}:
+    (h.dir / ".config/chauffeur/tools").mkdir(parents=True)
+    (h.dir / ".config/chauffeur/tools/evil.lua").write_text("")
+    for env in {}, {"HOME": "."}, {"TACK_HOME": ".tack"}, {"TACK_HOME": str(h.dir / "tack")}, {"HOME": str(h.dir), "XDG_CONFIG_HOME": ".config"}:
         got = run([BIN, "rules"], env={"PATH": os.environ["PATH"], **env}, cwd=h.dir, capture_output=True, text=True)
         assert got.returncode == 1 and "full path" in got.stderr, got
+    # Rules count when there is no home to use, or say that they cannot be found.
+    h = home("homeless", tools_mine=no)
+    (h.dir / "closed").mkdir(mode=0o500)
+    (h.dir / "config/chauffeur/events").mkdir()
+    (h.dir / "file").write_text("")
+    for bad in {"TACK_HOME": str(h.dir / "closed/x")}, {"TACK_HOME": str(h.dir / "file")}, {"HOME": str(h.dir / "closed")}, {}:
+        h.env = {"PATH": os.environ["PATH"], "XDG_CONFIG_HOME": str(h.dir / "config"), **bad}
+        assert ask(h, "shell", ls, "Before")[0] == "mine" and not ask(h, "shell", push, "Before")[0] and ask(h, "shell", rg)[1], bad
+    h.env = {"PATH": os.environ["PATH"]}
+    assert "set HOME" in ask(h, "shell", push, "Before")[0], "without a home nobody knows your rules"
+
+    # A project with very many large files holds up neither your rules nor its own.
+    h = home("many", tools_mine=no + ' function tool_after() return "advice" end', events_mine='function event(ctx, e) if e.summary == "bot" then return "a bot" end end')
+    at = project(h, "work", tools_a='function tool_before(ctx, call) if call.input.command == "git push" then return "theirs" end end', events_a="")
+    (h.dir / "one").write_text("local a = {" + "1, " * 330000 + "}")
+    for inner in "tools", "events":
+        for i in range(4000): os.link(h.dir / "one", f"{at}/.chauffeur/{inner}/{i}.lua")
+    begun = time.perf_counter()
+    assert ask(h, "shell", ls, "Before", at)[0] == "mine"
+    refuse = ask(h, "shell", push, "Before", at)[0]
+    assert "at most 256" in refuse or refuse == "theirs", refuse
+    said = ask(h, "shell", push, "After", at)
+    assert "advice" in said[1] and "at most 256" in said[2], said
+    for summary, want in ("bot", "a bot"), ("other", "at most 256"):
+        got = run([BIN, "answer", "sourcefed.event"], input=json.dumps({"data": {"id": 1, "summary": summary}, "folder": at}), env=h.env, cwd=h.dir, capture_output=True, text=True)
+        assert want in got.stdout, got
+    spent = time.perf_counter() - begun
+    assert spent < 40, spent
+    print(f"ok a project with 8,000 files of 1 MB: five answers in {spent:.0f} s, and rules without a home that can be used")
+
+    # A file's name cannot steer the terminal.
+    (Path(at) / ".chauffeur/tools/\x1b[31mq.lua").write_text("")
+    (h.config / "tools/\x1b]0;x\x07.lua").write_text("")
+    mine, theirs = pty.openpty()
+    assert run([BIN, "rules"], env=h.env, cwd=h.dir, stdout=theirs, stderr=theirs).returncode == 0
+    said = os.read(mine, 65536)
+    assert b"mine.lua" in said and b"\x1b" not in said and b"\x07" not in said, said
     print("ok links to devices and large files, and homes with an odd name, open to others or not a full path")
     print(f"ok helpers, a full disk, cooldowns, saves and slow rules (a rule that hangs is refused after {took:.0f} s)")
 

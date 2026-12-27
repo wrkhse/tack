@@ -36,10 +36,10 @@ fn project(home: str, folder: str) -> Vec<str> needs { std.sys.Fs } fails { std.
 }
 
 /// The folders a plugin's scripts are in, nearest first.
-fn levels(plugin: str, home: str, folder: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+fn levels(plugin: str, home: str, folder: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } {
     let folders: Vec<str> = []
     for f in project(home, folder) ?? [] { folders.push("$f/.$plugin") }
-    folders.push("${std.sys.Env.var("XDG_CONFIG_HOME") ?? "${std.sys.Env.var("HOME") ?? "."}/.config"}/$plugin")
+    folders.push("${known("XDG_CONFIG_HOME", ".config")?}/$plugin")
     folders
 }
 
@@ -53,7 +53,9 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): tack.Scripts 
         let found: Vec<tack.Script> = []
         for (path, text) in shipped.entries() { if path.starts_with("$inner/") { found.push(tack.Script { path: "$plugin's own $path", text: text.clone() }) } }
         try {
-            let folders = levels(plugin, home, folder)
+            let folders = levels(plugin, home, folder)?
+            // Of a project, which must not hold up the agent.
+            let (count, size): (u64, u64) = (0, 0)
             for level in 1..folders.len() + 1 {
                 let f = folders[folders.len() - level]
                 if !std.sys.Fs.exists("$f/$inner")? { continue }
@@ -61,21 +63,26 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): tack.Scripts 
                 for entry in std.sys.Fs.list("$f/$inner")? { if entry.name.ends_with(".lua") && !entry.name.starts_with(".") && !(entry.kind is .Dir) { names.push(entry.name.clone()) } }
                 names.sort()
                 for n in names {
+                    if level > 1 && (count == 256 || size > 4194304) {
+                        found.push(tack.Script { path: "$f/$inner", text: "", problem: "a project can have at most 256 files and 4 MB there", level })
+                        return found
+                    }
                     let text: Option<str> = try script("$f/$inner/$n")
+                    if level > 1 { count += 1; size += (text.clone() ?? "").len() }
                     let problem = if text is .None { "it cannot be read" } else { "" }
                     found.push(tack.Script { path: "$f/$inner/$n", text: text ?? "", problem, level })
                 }
             }
-        } catch { _ => fail tack.refuse("fs_failed", "the folder $inner cannot be read") }
+        } catch { tack.Refused { code, message } => fail tack.Refused { code, message }, _ => fail tack.refuse("fs_failed", "the folder $inner cannot be read") }
         found
     }
     fn nearest(path: str, folder: str) -> tack.Script fails { tack.Refused } {
         let _ = parts_of(path)?
         try {
-            for f in levels(plugin, home, folder) {
+            for f in levels(plugin, home, folder)? {
                 if std.sys.Fs.exists("$f/$path")? { return tack.Script { path: "$f/$path", text: script("$f/$path")? } }
             }
-        } catch { _ => fail tack.refuse("fs_failed", "$path cannot be read") }
+        } catch { tack.Refused { code, message } => fail tack.Refused { code, message }, _ => fail tack.refuse("fs_failed", "$path cannot be read") }
         tack.Script { path: "$plugin's own $path", text: shipped.get(path) ?? fail tack.refuse("no_script", "there is no $path") }
     }
 }

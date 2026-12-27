@@ -6,7 +6,7 @@ usage: tack new FOLDER                          start a plugin, named after its 
        tack build [FOLDER]                      make its program, in FOLDER/build
 """
 
-fn go(argv: Vec<str>) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio }
+fn go(argv: Vec<str>) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, tack.Refused } {
     let what = if argv.is_empty() { "" } else { argv[0] }
     if what == "new" && argv.len() == 2 { return new_plugin(argv[1])? }
@@ -15,9 +15,9 @@ fn go(argv: Vec<str>) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sy
     1
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     try { provide { std.os.Libc } { go(std.os.args())? } } catch {
-        tack.Refused { message, .. } => { std.sys.Stdio.eprintln("Error: $message"); 1 }
+        tack.Refused { message, .. } => { std.sys.Stdio.eprintln("Error: ${tack.clean(message, true)}"); 1 }
         std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("Error: input or output failed $path"); 1 }
         std.Malformed { .. } => { std.sys.Stdio.eprintln("Error: input is not UTF-8"); 1 }
     }

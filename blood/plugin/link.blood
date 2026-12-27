@@ -6,8 +6,9 @@ namespace tackplugin
 pub const MAX_FRAME: u64 = 16777216
 /// How long to wait for more of a message, in nanoseconds.
 pub const PATIENCE: u64 = 10000000000
-/// How long a whole message may take.
-const WHOLE: u64 = 60000000000
+/// In each of these spans a message has to end, or `LEAST` more bytes of it have to come through.
+const SPAN: u64 = 60000000000
+const LEAST: u64 = 262144
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
@@ -33,22 +34,47 @@ fn Link.close(move l: Link) needs { std.sys.Process } {
 @derive(Copy)
 struct Lost {}
 
+struct Pace { by: u64, done: u64 }
+
+fn Pace.keep(mut p: Pace, done: u64) needs { std.sys.Clock } fails { Lost } {
+    let now = std.sys.Clock.now()
+    if now < p.by { return }
+    if p.by > 0 && done < p.done + LEAST { fail Lost {} }
+    p.by = now + SPAN
+    p.done = done
+}
+
+/// Sends all, to a far end that may stop reading.
+fn send(mut c: std.sys.IoChild, all: std.bytes.Bytes) needs { std.sys.Clock } fails { std.sys.IoError, Lost } {
+    let pace = Pace { by: 0, done: 0 }
+    let sent: u64 = 0
+    while sent < all.len() {
+        pace.keep(sent)?
+        sent += try { c.write_some(all.view_range(sent, all.len()))? } catch {
+            std.sys.IoError { kind: .WouldBlock, .. } => { std.sys.Clock.sleep(std.time.millis(5)); 0 }
+            _ => ?
+        }
+    }
+}
+
 /// Sends one frame and reads its answer; the far end's own refusals pass through.
 fn talk(mut c: std.sys.IoChild, mut inbox: std.bytes.Bytes, head: Head, body: [u8]) -> std.bytes.Bytes
     needs { std.sys.Clock } fails { tack.Refused, Lost } {
-    let last = std.sys.Clock.now() + WHOLE
+    let pace = Pace { by: 0, done: 0 }
     try {
-        c.write_all(frame(head, body))?
+        send(mut c, frame(head, body))?
         let end = std.bytes.find_byte(inbox, 0, inbox.len(), 10)
         while end >= inbox.len() {
-            if inbox.len() > MAX_FRAME || std.sys.Clock.now() > last || c.read_stdout_within(mut inbox, PATIENCE)? == 0 { fail Lost {} }
+            pace.keep(inbox.len())?
+            if inbox.len() > MAX_FRAME || c.read_stdout_within(mut inbox, PATIENCE)? == 0 { fail Lost {} }
             end = std.bytes.find_byte(inbox, 0, inbox.len(), 10)
         }
         let answer = std.json.decode<Head>(inbox.to_str_range(0, end)?)?
         inbox.consume(end + 1)
         if answer.len > MAX_FRAME { fail Lost {} }
         while inbox.len() < answer.len {
-            if std.sys.Clock.now() > last || c.read_stdout_within(mut inbox, PATIENCE)? == 0 { fail Lost {} }
+            pace.keep(inbox.len())?
+            if c.read_stdout_within(mut inbox, PATIENCE)? == 0 { fail Lost {} }
         }
         let got = std.bytes.Bytes.new()
         got.push_bytes(inbox.view_range(0, answer.len))

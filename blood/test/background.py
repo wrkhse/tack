@@ -138,8 +138,9 @@ def stalls(tmp):
         with next((h.dir / "home").glob("work-*.lock")).open() as lock:
             try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB); raise SystemExit("a running watch has no lock")
             except BlockingIOError: pass
-            h.kill("daemon"); h.kill("work")
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            # A watch may start the daemon once more before it is killed itself.
+            while h.kill("daemon") + h.kill("work"): time.sleep(0.1)
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             h("send", "w", "1:one")
             time.sleep(2)
             assert (h("events"), len(h.pids("work"))) == ("no events", 1)

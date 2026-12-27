@@ -3,6 +3,7 @@
     python3 test/checks.py <folder from build.sh> [--far '<command with {folder}>']
 """
 import json, os, shlex, sys, tempfile, threading, time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from select import select
 from subprocess import DEVNULL, PIPE, Popen, run
@@ -184,9 +185,19 @@ def dripping_link(tmp):
     """The far end sends one byte now and then, so that it never looks silent."""
     d, far = Home(tmp), Path(tmp) / "far.py"
     far.write_text("import sys, time\nsys.stdin.readline()\nprint('{\"op\":\"\",\"path\":\"\",\"max\":0,\"len\":1000,\"code\":\"\"}', flush=True)\nwhile True: sys.stdout.write('z'); sys.stdout.flush(); time.sleep(4)\n")
-    began = time.time()
-    got = run([FILES, "read-text-file", "x"], env=dict(d.env, TACK_WORKSPACE=f"|exec {sys.executable} far.py"), cwd=tmp, capture_output=True, text=True, timeout=90)
-    assert got.returncode == 1 and "did not answer" in got.stderr and 50 < time.time() - began < 75, (got, time.time() - began)
+    (Path(tmp) / "deaf.py").write_text("import sys, time\nsys.stdin.readline()\nprint('{}', flush=True)\ntime.sleep(200)\n")
+    # 900 KB in about 70 s.
+    (Path(tmp) / "slow.py").write_text("import json, sys, time\no = sys.stdout.buffer\nfor l in sys.stdin:\n    b = b'a' * 900000 if json.loads(l)['op'] == 'read' else b''\n    o.write(json.dumps({'len': len(b)}).encode() + b'\\n'); o.flush()\n    for i in range(0, len(b), 13000): o.write(b[i:i + 13000]); o.flush(); time.sleep(1)\n")
+
+    def ask(script, tool, args):
+        began = time.time()
+        got = run([FILES, "call"], input=json.dumps({"tool": tool, "args": json.dumps(args)}), env=dict(d.env, TACK_WORKSPACE=f"|exec {sys.executable} {script}.py"), cwd=tmp, capture_output=True, text=True, timeout=110)
+        return got.stdout, time.time() - began
+    with ThreadPoolExecutor() as pool:
+        asked = [pool.submit(ask, *a) for a in (("far", READ, {"path": "x"}), ("deaf", WRITE, {"path": "x", "content": "b" * 1000000}), ("slow", READ, {"path": "x"}))]
+        far, deaf, slow = [a.result() for a in asked]
+    for said, took in far, deaf: assert "did not answer" in said and 50 < took < 75, (said, took)
+    assert slow[0].count("a") == 900000 and slow[1] > 60, (slow[0][:200], slow[1])
 
 
 def unwritable_log(tmp):
@@ -307,7 +318,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp: broken_link(tmp)
     print("ok a broken link stays broken for its call")
     with tempfile.TemporaryDirectory() as tmp: dripping_link(tmp)
-    print("ok a far end that never finishes is given up on after a minute")
+    print("ok a far end that never finishes, or never reads, is given up on after a minute; a slow one is not")
     with tempfile.TemporaryDirectory() as tmp: command_line(tmp)
     print("ok command line")
     for far in False, True:

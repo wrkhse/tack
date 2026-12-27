@@ -29,7 +29,7 @@ pub fn sources() -> str needs { tack.Plugin, tack.Scripts } fails { tack.Refused
         let about = std.text.split(s.text, "\n")[0]
         let takes = match try ask(code(kind, tack.Plugin.folder())?, "describe_fields", .Null) { .Ok(v) => v.as_str() ?? "", .Err(e) => e.message.clone() }
         // The nearest one comes last, and counts.
-        rows.insert(kind.clone(), "$kind: ${about.replace("-- ", "")}${if takes.is_empty() { "" } else { "\n  $takes" }}")
+        rows.insert(kind.clone(), "${tack.clean("$kind: ${about.replace("-- ", "")}", false)}${if takes.is_empty() { "" } else { "\n  ${tack.clean(takes, false)}" }}")
     }
     std.text.join(rows.values(), "\n")
 }
@@ -58,7 +58,7 @@ pub fn try_source(source: str, input: str, state: Option<str>, now: Option<str>)
 @derive(tack.ReadTool)
 pub fn watching() -> str needs { tack.Daemon } fails { tack.Refused } {
     let rows: Vec<str> = []
-    for w in tack.Daemon.list()? { rows.push(shown("${w.name} (${w.kind})${if w.problem.is_empty() { "" } else { ": ${w.problem}" }}")) }
+    for w in tack.Daemon.list()? { rows.push(tack.clean("${w.name} (${w.kind})${if w.problem.is_empty() { "" } else { ": ${w.problem}" }}", false)) }
     if rows.is_empty() { "nothing is watched" } else { std.text.join(rows, "\n") }
 }
 
@@ -82,7 +82,7 @@ pub fn events() -> str needs { tack.Daemon } fails { tack.Refused } {
     let rows: Vec<str> = []
     for e in tack.Daemon.events()? {
         let fate = if e.state == "kept" { "" } else if e.why.is_empty() { " [${e.state}]" } else { " [${e.state}: ${e.why}]" }
-        rows.push(shown("${e.work} ${(e.data.get("id") ?? .Null).encode()}: ${said(e.data, "summary")}$fate"))
+        rows.push(tack.clean("${e.work} ${(e.data.get("id") ?? .Null).encode()}: ${said(e.data, "summary")}$fate", false))
     }
     if rows.is_empty() { "no events" } else { std.text.join(rows, "\n") }
 }
@@ -96,23 +96,16 @@ pub fn trace(name: str, id: str) -> str needs { tack.Daemon } fails { tack.Refus
         if e.work == name && (its.encode() == id || (its.as_str() ?? "") == id) { found = .Some(e.clone()) }
     }
     let e = found ?? fail tack.refuse("no_event", "$name has no event $id")
-    let rows: Vec<str> = [shown("$name $id: ${said(e.data, "summary")}")]
+    let rows: Vec<str> = [tack.clean("$name $id: ${said(e.data, "summary")}", false)]
     let steps = if e.steps.is_empty() { "${e.at} found; it goes to no agent" } else { e.steps.trim() }
     let last = e.at
     for s in std.text.split(steps, "\n") {
         let at = std.num.parse_i64(std.text.split(s, " ")[0]) ?? continue
         let when = std.time.format_civil(std.time.utc(std.time.Timestamp { ns: at * 1000000 }), "%Y-%m-%d %H:%M:%S UTC")
-        rows.push("$when${if at > last { ", ${at - last} ms later" } else { "" }}: ${shown(std.text.strip_prefix(s, "$at ") ?? s)}")
+        rows.push("$when${if at > last { ", ${at - last} ms later" } else { "" }}: ${tack.clean(std.text.strip_prefix(s, "$at ") ?? s, false)}")
         last = at
     }
     std.text.join(rows, "\n")
-}
-
-/// One line of text from outside, without what would steer a terminal or look like a line of ours.
-fn shown(text: str) -> str {
-    let safe = ""
-    for c in text.chars() { if c < ' ' || c >= '\u{7f}' && c <= '\u{9f}' || c == '\u{2028}' || c == '\u{2029}' { safe.push(" ") } else { safe.push_char(c) } }
-    safe
 }
 
 fn said(data: std.json.Value, name: str) -> str {
