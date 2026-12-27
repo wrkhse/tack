@@ -266,8 +266,9 @@ fn build(given: str, release: bool) -> u8 needs { std.os.Libc, std.sys.Env, std.
     let folder = std.sys.Fs.resolve(given)?
     let name = name_of(folder)?
     let out = "$folder/build"
-    // The command we end with has to name these very files, and gh takes what follows a # for a label.
-    if release && (tack.clean(out, false) != out || out.contains("#")) { fail tack.refuse("bad_folder", "${tack.clean(folder, false)}: a release cannot be made in a folder with # or invisible characters in its path") }
+    // The command we end with has to name these very files, and gh takes what follows a # for a label and looks for
+    // other files that match a wildcard, quoted or not.
+    if release && (tack.clean(out, false) != out || ["#", "*", "?", "[", "\\"].to_vec().any({ c => out.contains(c) })) { fail tack.refuse("bad_folder", "${tack.clean(folder, false)}: a release cannot be made in a folder with # * ? [ \\ or invisible characters in its path") }
     let work = "${tackplugin.own_home()?}/build/$name-${std.enc.hex_str_in(std.hash.blake3(std.bytes.of_str(folder)), .Lower)}"
     let root = try { std.os.DirFd.open_dir(folder)? } catch { std.os.Errno { .. } => fail tack.refuse("no_plugin", folder) }
     defer std.os.DirFd.close_quiet(move root)

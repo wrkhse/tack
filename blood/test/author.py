@@ -154,8 +154,9 @@ with tempfile.TemporaryDirectory() as tmp:
         shutil.copytree(notes, steering / "notes")
         got = tack("build", "notes", cwd=steering)
         assert got.returncode == 0 and "\x1b" not in got.stdout, got
-        shutil.copytree(notes, tmp / "a#b/notes")
-        for at in steering, tmp / "a#b": refused(got := tack("release", "notes", cwd=at), "a release cannot be made")
+        odd_names = [tmp / n for n in ("a#b", "a*b", "a?b", "plugins[v2]", "a\\b")]
+        for at in odd_names: shutil.copytree(notes, at / "notes")
+        for at in steering, *odd_names: refused(got := tack("release", "notes", cwd=at), "a release cannot be made")
         assert "\x1b" not in got.stderr, got
         print("ok a release has a program for each system, and only what we made goes out")
     (notes / "notes.blood").write_text(first + '\npub fn on_idel(seen: tack.Hook) -> tack.Verdict { tack.Verdict {} }\n')
