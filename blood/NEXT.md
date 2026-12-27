@@ -456,6 +456,10 @@ tack release sourcefed       # on a Mac, with lld from Homebrew
 - **It needs a Mac,** since programs for macOS cannot be made anywhere else. The first release fetches 6 MB from Debian's archive, which Linux
   programs are linked with. Each file has a fixed checksum, and a wrong one stops the release.
 - **All archives are of the same version.** They are put in place only once all four are made.
+- **Programs run on older processors too.** Blood normally builds for x86-64 with AVX2 and for arm64 from 2018 on, where a Raspberry Pi 4 falls short.
+  Releases use `BLOOD_CPU=generic`, as Blood does for its own tools for older computers.
+- **Blood has no release tool that we could use instead.** Its "Release a tool" workflow is only for the tools in its own repository. Its
+  `setup-blood` action, which installs the compiler in GitHub Actions, is of use once releases run there.
 - **Tack now uses Blood 0.0.25.** With 0.0.22, programs for Intel Macs could not read files. Authors can have an older or a newer Blood; it
   fetches this version by itself.
 
@@ -463,6 +467,8 @@ tack release sourcefed       # on a Mac, with lld from Homebrew
 | -------------------------- | ------------------------------------------------------------------------------------------- |
 | Linux arm64                | The five suites that need no compiler pass                                                  |
 | Linux x86_64, emulated     | The same five pass                                                                          |
+| Older processors, emulated | Files, Sourcefed and Chauffeur start and answer on a Raspberry Pi 4's and a 2008 Intel's    |
+| macOS arm64                | The same five pass                                                                          |
 | Intel Mac, under Rosetta   | The same five pass. Blood itself does not test Intel Macs, and neither did we on a real one |
 
 **It took 48 lines.** Tack is now 3,375 lines.

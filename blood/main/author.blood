@@ -336,7 +336,7 @@ fn publishable(name: str, work: str, out: str) needs { std.sys.Fs, std.sys.Proce
     for (system, target) in SYSTEMS {
         std.sys.Fs.make_dir_all("$made/$system")?
         let lld = if system.starts_with("linux") { "; it needs lld: brew install lld" } else { "" }
-        let _ = run(work, ["BLOOD_MUSL_SYSROOT=$shared/linux-13", "blood", "build", "${name}main.main", "--release", "--target=$target", "-o", "$made/$system/$name"], "the program for $system cannot be made$lld")?
+        let _ = run(work, ["BLOOD_MUSL_SYSROOT=$shared/linux-13", "BLOOD_CPU=generic", "blood", "build", "${name}main.main", "--release", "--target=$target", "-o", "$made/$system/$name"], "the program for $system cannot be made$lld")?
         // Without the author's name, and without the files macOS adds.
         let _ = run(made, ["COPYFILE_DISABLE=1", "tar", "--uid", "0", "--gid", "0", "--uname", "root", "--gname", "root", "-czf", "$name-$system.tar.gz", "-C", system.clone(), name.clone()], "the archive for $system cannot be made")?
         sums.push("$name-$system.tar.gz")
