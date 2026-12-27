@@ -46,7 +46,9 @@ fn installed(at: Spot) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std
 }
 
 pub fn own_path() -> str needs { std.os.Libc } fails { tack.Refused } {
-    try { std.os.self_path()? } catch { std.os.Errno { .. } => fail tack.refuse("install_failed", "this program cannot find its own path") }
+    let path = try { std.os.self_path()? } catch { std.os.Errno { .. } => fail tack.refuse("install_failed", "this program cannot find its own path") }
+    // What Linux adds once another version has taken this one's place.
+    std.text.strip_suffix(path, " (deleted)") ?? path
 }
 
 const HARNESSES: [str; 4] = ["opencode", "claude", "codex", "pi"]
@@ -63,6 +65,7 @@ fn put(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
 /// Puts this program where agents find it. False when it is there already.
 fn settle(name: str) -> bool needs { std.os.Libc, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, tack.Refused } {
     let (own, at) = (own_path()?, kept(name))
+    if own.ends_with(".before") && own == "$at.before" { fail tack.refuse("invalid_args", "this is the $name before the one in use; to go back to it, run: $own rollback") }
     std.sys.Fs.make_dir_all("${home()}/bin")?
     std.sys.Fs.with_lock("${home()}/bin/.lock", .Exclusive, { =>
         let there = std.sys.Fs.exists(at)?
@@ -170,7 +173,7 @@ fn join(harness: str, name: str) needs { Tools, std.os.Libc, std.sys.Clock, std.
         }
         "codex" => for_codex(name, path),
         _ => {
-            let events = settings(harness, "{\"type\":\"command\",\"command\":$program,\"args\":[\"hook\",\"claude\",\"EVENT\"],\"timeout\":60}")
+            let events = settings(harness, "{\"type\":\"command\",\"command\":$program,\"args\":[\"hook\",\"claude\",\"", "\"],\"timeout\":60}")
             "\"mcpServers\":{${std.json.encode(name)}:{\"command\":$program,\"args\":[\"mcp\"]}}${if events.is_empty() { "" } else { ",$events" }}"
         }
     })?

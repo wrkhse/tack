@@ -86,28 +86,31 @@ pub fn on_before(seen: tack.Hook) -> tack.Verdict needs { tack.Clock, tack.Model
 pub fn on_after(seen: tack.Hook) -> tack.Verdict needs { tack.Clock, tack.Model, tack.Scripts, tack.Shared } fails { tack.Refused } { checked(seen, false)? }
 
 /// Before a call, the first rule that says something refuses it, and so does one that fails. After it, all of them are told.
-/// A project's rules come last, so that they cannot use up the time of the others.
+/// None of a project's files is opened before the other rules are done, so that it cannot hold them up.
 fn checked(seen: tack.Hook, before: bool) -> tack.Verdict needs { tack.Clock, tack.Model, tack.Scripts, tack.Shared } fails { tack.Refused } {
     let begun = seconds()?
     let call = "{\"tool\":${std.json.encode(seen.tool)},\"workspace\":${std.json.encode(seen.folder)},\"text\":${std.json.encode(seen.input.encode())},\"input\":${seen.input.encode()}}"
     let given = std.json.Value.parse(call) ?? fail tack.refuse("invalid_args", "the call is too large or too deep")
-    let libs = working("lib", seen.folder)?
     let told: Vec<str> = []
     let wrong: Vec<str> = []
-    for rule in working("tools", seen.folder)? {
-        let (said, problem) = match try in_time(begun + PATIENCE, rule, libs, if before { BEFORE } else { AFTER }, given) { .Ok(v) => (v.clone(), ""), .Err(r) => (std.json.Value.Null, r.message.clone()) }
-        let text = match said.get("said") ?? .Null {
-            .Str { value } => value.clone(),
-            .Null => "",
-            .Bool { value: false } => "",
-            _ => { problem = "${rule.path}: it returned something other than text"; "" }
-        }
-        if !problem.is_empty() {
-            if before { return tack.Verdict { refuse: "a rule failed: $problem" } }
-            wrong.push(problem)
-        } else if !text.is_empty() {
-            if before { return tack.Verdict { refuse: text } }
-            if seen.session.is_empty() || due("${seen.session} ${seen.helper} ${rule.path} $text", begun, (said.get("cooldown") ?? .Null).as_i64() ?? 0) { told.push(text) }
+    for (folder, project) in [("", false), (seen.folder.clone(), true)] {
+        let libs = working("lib", folder)?
+        for rule in working("tools", folder)? {
+            if (rule.level > 1) != project { continue }
+            let (said, problem) = match try in_time(begun + PATIENCE, rule, libs, if before { BEFORE } else { AFTER }, given) { .Ok(v) => (v.clone(), ""), .Err(r) => (std.json.Value.Null, r.message.clone()) }
+            let text = match said.get("said") ?? .Null {
+                .Str { value } => value.clone(),
+                .Null => "",
+                .Bool { value: false } => "",
+                _ => { problem = "${rule.path}: it returned something other than text"; "" }
+            }
+            if !problem.is_empty() {
+                if before { return tack.Verdict { refuse: "a rule failed: $problem" } }
+                wrong.push(problem)
+            } else if !text.is_empty() {
+                if before { return tack.Verdict { refuse: text } }
+                if seen.session.is_empty() || due("${seen.session} ${seen.helper} ${rule.path} $text", begun, (said.get("cooldown") ?? .Null).as_i64() ?? 0) { told.push(text) }
+            }
         }
     }
     tack.Verdict { tell: std.text.join(told, "\n\n"), problem: std.text.join(wrong, "; ") }

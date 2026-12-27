@@ -20,7 +20,7 @@ fn Place.close(move p: Place) needs { std.os.Libc, std.sys.Process } {
 }
 
 /// One call at a time in a workspace, or two that read, change and write a file would lose one change.
-fn Place.lock(p: view Place, on: bool) needs { std.os.Libc, std.sys.Process } fails { tack.Refused } {
+fn Place.lock(p: view Place, on: bool) needs { std.os.Libc, std.sys.Clock, std.sys.Process } fails { tack.Refused } {
     match p {
         .Here { root } => lock_folder(root, on)?,
         .There { link } => match (std.sync.Shared.with_mutex(link) { l => try l.lock(on) }) { .Ok(_) => {}, .Err(r) => fail r },
@@ -65,7 +65,7 @@ pub layer Journal(move file: str): Audit needs { std.sys.Clock, std.sys.Fs } {
 }
 
 /// One call's workspace, narrowed to what its tool declared.
-pub layer At(at: view Place, seat: view Seat): tack.Workspace needs { std.os.Libc, std.sys.Fs, std.sys.Process, Audit } {
+pub layer At(at: view Place, seat: view Seat): tack.Workspace needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Process, Audit } {
     fn read(path: str, max: u64) -> std.bytes.Bytes fails { tack.Refused } {
         let got = try {
             match at {

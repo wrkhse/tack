@@ -12,6 +12,21 @@ pub fn home() -> str needs { std.sys.Env, std.sys.Fs } {
     home
 }
 
+/// The same, after making sure that it is the person's own: not one that depends on the folder we are in, which may be a
+/// stranger's, and not open to others.
+pub fn own_home() -> str needs { std.os.Libc, std.sys.Env, std.sys.Fs } fails { tack.Refused } {
+    let at = home()
+    if !at.starts_with("/") { fail tack.refuse("no_home", "set HOME, or TACK_HOME, to a full path") }
+    try {
+        if std.sys.Fs.stat(at)?.mode % 64 != 0 {
+            let folder = std.os.DirFd.open_dir(at)?
+            defer std.os.DirFd.close_quiet(move folder)
+            std.os.fchmod(folder.borrow_dir().raw_fd(), 0o700)?
+        }
+    } catch { _ => fail tack.refuse("no_home", "$at has to be a folder that only you can open") }
+    at
+}
+
 /// The folder the person or agent is working in, as a name that stays the same.
 pub fn folder() -> str needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } {
     let spec = std.sys.Env.var("TACK_WORKSPACE") ?? "."
@@ -54,7 +69,7 @@ pub service Tools {
     fn hook(when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused }
 }
 
-fn answer(plugin: str, spec: str, at: Place, tool: tack.Tool, args: str, by: Option<By>) -> Answer needs { Tools, std.os.Libc, std.sys.Process } {
+fn answer(plugin: str, spec: str, at: Place, tool: tack.Tool, args: str, by: Option<By>) -> Answer needs { Tools, std.os.Libc, std.sys.Clock, std.sys.Process } {
     try {
         let given = arguments(tool, args)?
         at.lock(true)?

@@ -193,7 +193,8 @@ const stop = await plugin.setup({
   },
 });
 setTimeout(() => failing.clear(), 6000);
-setTimeout(async () => { await stop(); console.log(JSON.stringify(got)); }, 14000);
+// A session that fails is tried again after 10 seconds, so the last retry can come 16 seconds in.
+setTimeout(async () => { await stop(); console.log(JSON.stringify(got)); }, 20000);
 """
 
 

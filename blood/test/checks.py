@@ -180,6 +180,15 @@ def broken_link(tmp):
     assert got.returncode == 1 and "did not answer" in got.stderr and (Path(tmp) / "dials").read_text() == "x", got
 
 
+def dripping_link(tmp):
+    """The far end sends one byte now and then, so that it never looks silent."""
+    d, far = Home(tmp), Path(tmp) / "far.py"
+    far.write_text("import sys, time\nsys.stdin.readline()\nprint('{\"op\":\"\",\"path\":\"\",\"max\":0,\"len\":1000,\"code\":\"\"}', flush=True)\nwhile True: sys.stdout.write('z'); sys.stdout.flush(); time.sleep(4)\n")
+    began = time.time()
+    got = run([FILES, "read-text-file", "x"], env=dict(d.env, TACK_WORKSPACE=f"|exec {sys.executable} far.py"), cwd=tmp, capture_output=True, text=True, timeout=90)
+    assert got.returncode == 1 and "did not answer" in got.stderr and 50 < time.time() - began < 75, (got, time.time() - began)
+
+
 def unwritable_log(tmp):
     d = Home(tmp)
     (d.home / "audit.jsonl").mkdir(parents=True)
@@ -297,6 +306,8 @@ if __name__ == "__main__":
     print("ok no log, no answer")
     with tempfile.TemporaryDirectory() as tmp: broken_link(tmp)
     print("ok a broken link stays broken for its call")
+    with tempfile.TemporaryDirectory() as tmp: dripping_link(tmp)
+    print("ok a far end that never finishes is given up on after a minute")
     with tempfile.TemporaryDirectory() as tmp: command_line(tmp)
     print("ok command line")
     for far in False, True:

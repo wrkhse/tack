@@ -9,12 +9,12 @@ fn missing(harness: str) -> Vec<str> {
     match harness { "opencode" => [], "pi" => ["ask", "tools", "models"], _ => ["tools", "models"] }
 }
 
-/// The settings that have Claude Code or Codex start `run` for each event that this plugin has a function for. EVENT in it
-/// becomes the event's name.
-fn settings(harness: str, run: str) -> str needs { Tools } {
+/// The settings that have Claude Code or Codex start this program for each event that it has a function for. The event's name
+/// goes between `run` and `rest`.
+fn settings(harness: str, run: str, rest: str) -> str needs { Tools } {
     let events: Vec<str> = []
     for (when, name) in EVENTS {
-        let row = "\"$name\":[{\"hooks\":[${run.replace("EVENT", name)}]}]"
+        let row = "\"$name\":[{\"hooks\":[$run$name$rest]}]"
         if Tools.has().hooks.contains(when) && !events.contains(row) && !(harness == "codex" && name == "PostToolUseFailure") { events.push(row) }
     }
     if events.is_empty() { "" } else { "\"hooks\":{${std.text.join(events, ",")}}" }

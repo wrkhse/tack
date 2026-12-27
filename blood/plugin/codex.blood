@@ -18,8 +18,8 @@ fn awake() needs { std.sys.Process } fails { tack.Refused } { codex(["--version"
 /// The members of our manifest that are only for Codex. It runs a hook's command in a shell, and passes an MCP program only
 /// the variables named here.
 fn for_codex(name: str, program: str) -> str needs { Tools } {
-    let command = std.json.encode("'${program.replace("'", "'\\''")}' hook codex EVENT")
-    let events = settings("codex", "{\"type\":\"command\",\"command\":$command,\"timeout\":60}")
+    let command = std.json.encode("'${program.replace("'", "'\\''")}' hook codex ")
+    let events = settings("codex", "{\"type\":\"command\",\"command\":${command[0..command.len() - 1]}", "\",\"timeout\":60}")
     let server = "{\"command\":${std.json.encode(program)},\"args\":[\"mcp\"],\"env_vars\":[\"HOME\",\"XDG_CONFIG_HOME\",\"TACK_HOME\",\"TACK_WORKSPACE\"]}"
     "\"mcpServers\":{${std.json.encode(name)}:$server}${if events.is_empty() { "" } else { ",\"hooks\":{$events}" }}"
 }

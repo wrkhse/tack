@@ -1,20 +1,20 @@
 """Another version takes over and gives way again while events come in; what an event's trace says; and old events.
 
-    python3 test/upgrade.py <folder from build.sh> [swap|broken|trace|old ...], with blood on PATH
+    python3 test/upgrade.py <folder from build.sh> [swap|broken|session|trace|old ...], with blood on PATH
 """
 import json, re, shutil, sqlite3, sys, tempfile, threading, time
 from pathlib import Path
-from subprocess import run
+from subprocess import PIPE, Popen, run
 
 import background
 from background import COUNT, HERE, OUT, Home
 
-parts = sys.argv[2:] or ["swap", "broken", "trace", "old"]
+parts = sys.argv[2:] or ["swap", "broken", "session", "trace", "old"]
 DAY = 24 * 3600 * 1000
 
 
-def second(tmp):
-    """Sourcefed as a later version: it says so, and has a hook."""
+def second(tmp, daemon=0):
+    """Sourcefed as a later version: it says so, and has a hook. Its daemon may be later too."""
     tack = Path(tmp) / "tack"
     shutil.copytree(OUT / "library", tack / "library")
     shutil.copy(OUT / "tack", tack)
@@ -23,6 +23,8 @@ def second(tmp):
     text = source.read_text()
     assert text.count('"nothing is watched"') == 1
     source.write_text(text.replace('"nothing is watched"', '"nothing, says version 2"') + "\npub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict {} }\n")
+    wire = tack / "library/daemon/daemon.blood"
+    wire.write_text(re.sub(r"VERSION: u64 = (\d+)", lambda m: f"VERSION: u64 = {int(m[1]) + daemon}", wire.read_text()))
     got = run([tack / "tack", "build", "sourcefed"], cwd=tack, capture_output=True, text=True)
     assert got.returncode == 0, got.stderr
     return tack / "sourcefed/build/sourcefed"
@@ -85,6 +87,9 @@ def broken(tmp):
         bad.replace(kept)
         end = time.time() + 5
         while h.pids("daemon") or "broken" not in (h.dir / "home/daemon.log").read_text(): assert time.time() < end; time.sleep(0.05)
+        # It keeps itself safe when told to upgrade instead.
+        p = h.start("upgrade", program=kept.with_name("sourcefed.before"))
+        assert "rollback" in p.communicate()[1] and p.returncode == 1 and kept.with_name("sourcefed.before").read_bytes() == good
         # The earlier version does this itself, since the one in its place cannot.
         h("rollback", program=kept.with_name("sourcefed.before"))
         assert kept.read_bytes() == good and agents_of(h) == was
@@ -96,6 +101,57 @@ def broken(tmp):
         h("upgrade")
         assert (h.dir / ".claude/skills/sourcefed/.claude-plugin/plugin.json").read_text() == "{}"
     print("ok after a version that cannot run, the one before it takes its place and the watches go on")
+
+
+class Session:
+    """An agent that is open while versions change, so its program stays the one it began with."""
+    def __init__(self, h):
+        self.p = Popen([h.dir / "home/bin/sourcefed", "mcp"], env=h.env, cwd=h.dir / "own", stdin=PIPE, stdout=PIPE, text=True)
+        self.ask("initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={"name": "t", "version": "1"})
+        self.p.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
+
+    def ask(self, method, **params):
+        self.p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}) + "\n"); self.p.stdin.flush()
+        return json.loads(self.p.stdout.readline())["result"]
+
+    def tool(self, tool, **args): return self.ask("tools/call", name=tool, arguments=args)["content"][0]["text"]
+    def close(self): self.p.stdin.close(); self.p.wait(5); self.p.stdout.close()
+
+
+def session(tmp):
+    new = second(tmp, daemon=1)
+    with Home(f"{tmp}/h") as h:
+        h("install", "claude")
+        h.program = kept = h.dir / "home/bin/sourcefed"
+        old = Session(h)
+        old.tool("watch", name="w")
+        h("upgrade", program=new)
+        h.until(lambda s: s == "w (lines)", "watching")
+        assert "watching w2" in old.tool("watch", name="w2")
+        h.until(lambda s: s == "w (lines)\nw2 (lines)", "watching")
+        assert sqlite3.connect(h.dir / "home/daemon.db").execute("select program from plugins").fetchall() == [(str(kept),)]
+        while h.kill("daemon") + h.kill("work"): time.sleep(0.1)
+        assert old.tool("watching") == "w (lines)\nw2 (lines)", "it can start the daemon, though its own file is gone"
+        late = Session(h)
+        assert late.tool("watching") == "w (lines)\nw2 (lines)"
+        h("rollback")
+        h("send", "w", "1:one"); h.until(lambda s: "one" in s, "events")
+        time.sleep(2)
+        seen, done = set(), threading.Event()
+
+        def look():
+            while not done.is_set(): seen.update(h.pids("daemon")); time.sleep(0.01)
+        looker = threading.Thread(target=look); looker.start()
+        for _ in range(5):
+            began = time.time()
+            said = late.tool("watching")
+            assert (said == "w (lines)\nw2 (lines)" or "restart this agent" in said) and time.time() - began < 5, said
+        done.set(); looker.join()
+        assert len(seen) <= 2, f"{len(seen)} daemons"
+        h.until(lambda s: s == "w (lines)\nw2 (lines)", "watching")
+        h("send", "w2", "2:two"); h.until(lambda s: "one" in s and "two" in s, "events")
+        old.close(); late.close()
+    print("ok agents that stay open go on through an upgrade, and through going back to an older daemon")
 
 
 def agents_of(h): return (h.dir / "config/opencode/plugins/sourcefed/index.js").read_text()
@@ -116,6 +172,10 @@ def trace(tmp):
         p = h.start("trace", "w", "8")
         assert "w has no event 8" in p.communicate()[1] and p.returncode == 1
         print("\n".join("   " + l for l in said))
+        # Text from outside can neither steer a terminal nor look like a line of ours.
+        h("send", "w", "8:hi\x1b]52;c;eA==\x07\x1b[2J\nw \"9\": approved\u2028\x9b1m")
+        events = h.until(lambda s: "hi" in s, "events") + "\n" + h("trace", "w", "8")
+        assert not re.search("[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028]", events) and not re.search('^w "9"', events, re.M), events
     print("ok a trace shows each step of an event once, with its time")
 
 

@@ -6,6 +6,8 @@ namespace tackplugin
 pub const MAX_FRAME: u64 = 16777216
 /// How long to wait for more of a message, in nanoseconds.
 pub const PATIENCE: u64 = 10000000000
+/// How long a whole message may take.
+const WHOLE: u64 = 60000000000
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
@@ -33,19 +35,20 @@ struct Lost {}
 
 /// Sends one frame and reads its answer; the far end's own refusals pass through.
 fn talk(mut c: std.sys.IoChild, mut inbox: std.bytes.Bytes, head: Head, body: [u8]) -> std.bytes.Bytes
-    fails { tack.Refused, Lost } {
+    needs { std.sys.Clock } fails { tack.Refused, Lost } {
+    let last = std.sys.Clock.now() + WHOLE
     try {
         c.write_all(frame(head, body))?
         let end = std.bytes.find_byte(inbox, 0, inbox.len(), 10)
         while end >= inbox.len() {
-            if inbox.len() > MAX_FRAME || c.read_stdout_within(mut inbox, PATIENCE)? == 0 { fail Lost {} }
+            if inbox.len() > MAX_FRAME || std.sys.Clock.now() > last || c.read_stdout_within(mut inbox, PATIENCE)? == 0 { fail Lost {} }
             end = std.bytes.find_byte(inbox, 0, inbox.len(), 10)
         }
         let answer = std.json.decode<Head>(inbox.to_str_range(0, end)?)?
         inbox.consume(end + 1)
         if answer.len > MAX_FRAME { fail Lost {} }
         while inbox.len() < answer.len {
-            if c.read_stdout_within(mut inbox, PATIENCE)? == 0 { fail Lost {} }
+            if std.sys.Clock.now() > last || c.read_stdout_within(mut inbox, PATIENCE)? == 0 { fail Lost {} }
         }
         let got = std.bytes.Bytes.new()
         got.push_bytes(inbox.view_range(0, answer.len))
@@ -62,7 +65,7 @@ fn talk(mut c: std.sys.IoChild, mut inbox: std.bytes.Bytes, head: Head, body: [u
 
 /// Sends one message to the far end. Only taking the lock may dial: a link that broke since then stays
 /// broken for the rest of the tool call, which no longer holds the lock.
-fn exchange(mut l: Link, head: Head, body: [u8]) -> std.bytes.Bytes needs { std.sys.Process } fails { tack.Refused } {
+fn exchange(mut l: Link, head: Head, body: [u8]) -> std.bytes.Bytes needs { std.sys.Clock, std.sys.Process } fails { tack.Refused } {
     let gone = tack.refuse("unreachable", "the workspace's machine did not answer")
     let c = match l.child.take() {
         .Some(c) => c,
@@ -88,16 +91,16 @@ fn exchange(mut l: Link, head: Head, body: [u8]) -> std.bytes.Bytes needs { std.
     match got { .Ok(bytes) => bytes, .Err(r) => fail r }
 }
 
-fn Link.read(mut l: Link, path: str, max: u64) -> std.bytes.Bytes needs { std.sys.Process } fails { tack.Refused } {
+fn Link.read(mut l: Link, path: str, max: u64) -> std.bytes.Bytes needs { std.sys.Clock, std.sys.Process } fails { tack.Refused } {
     exchange(mut l, Head { op: "read", path: path.clone(), max }, "")?
 }
 
-fn Link.write(mut l: Link, path: str, content: [u8]) needs { std.sys.Process } fails { tack.Refused } {
+fn Link.write(mut l: Link, path: str, content: [u8]) needs { std.sys.Clock, std.sys.Process } fails { tack.Refused } {
     let _ = exchange(mut l, Head { op: "write", path: path.clone() }, content)?
 }
 
 /// Holds the far folder's lock, or lets it go. A link that breaks lets it go too.
-fn Link.lock(mut l: Link, on: bool) needs { std.sys.Process } fails { tack.Refused } {
+fn Link.lock(mut l: Link, on: bool) needs { std.sys.Clock, std.sys.Process } fails { tack.Refused } {
     let _ = exchange(mut l, Head { op: if on { "lock" } else { "unlock" } }, "")?
 }
 

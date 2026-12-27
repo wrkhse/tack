@@ -21,7 +21,7 @@ LAYER = "\npub service Peeks { fn peek() -> bool }\nlayer Peek: Peeks needs { st
 WORK = "\npub fn work() needs { tack.Job, std.sys.Fs } fails { tack.Refused } {\n    tack.Job.sleep(1.0)?\n" + PEEK + "}\n"
 
 
-def tack(*args, cwd, **env): return run([TACK, *args], cwd=cwd, env=dict(os.environ, **env), capture_output=True, text=True)
+def tack(*args, cwd, **env): return run([TACK, *args], cwd=cwd, env=dict(os.environ, TACK_HOME=str(tmp / "home"), **env), capture_output=True, text=True)
 
 
 def refused(got, why): assert got.returncode == 1 and why in got.stderr and not got.stdout, got
@@ -50,7 +50,8 @@ with tempfile.TemporaryDirectory() as tmp:
 
     (notes / "odd.blood").write_text('namespace notes\n\nconst EXAMPLE: str = """\n@derive(tack.ReadTool)\npub fn help()\n"""\n\n/// One\n    @derive(tack.ReadTool)\n    pub fn one() -> str { "1" }\n\n/// Two\n@derive(tack.WriteTool) pub fn two() -> str { "2" }\n')
     shutil.rmtree(notes / "build")
-    both = [Popen([TACK, "build", "notes"], cwd=tmp, stdout=PIPE, stderr=PIPE, text=True) for _ in range(3)]
+    (tmp / "home/build-key").unlink()
+    both = [Popen([TACK, "build", "notes"], cwd=tmp, env=dict(os.environ, **env), stdout=PIPE, stderr=PIPE, text=True) for _ in range(3)]
     for p in both:
         got, wrong = p.communicate()
         assert p.returncode == 0 and all(t in got for t in ("hello (reads)", "one (reads)", "two (writes)")), wrong
@@ -64,6 +65,18 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.rmtree(theirs / "build")
     (theirs / "build").symlink_to(notes / "build")
     refused(tack("build", "theirs", cwd=tmp), "move it away")
+    (theirs / "build").unlink()
+    # A repository that brings a build folder of its own, whose links lead to someone's documents.
+    (tmp / "documents/theirs").mkdir(parents=True)
+    (tmp / "documents/theirs/thesis.txt").write_text("thesis")
+    (theirs / "theirs.blood").write_text((notes / "notes.blood").read_text().replace("namespace notes", "namespace theirs"))
+    for ours in "# Written by tack build\n*\n", (notes / "build/.gitignore").read_text():
+        (theirs / "build").mkdir()
+        (theirs / "build/.gitignore").write_text(ours)
+        (theirs / "build/.work").symlink_to(tmp / "documents")
+        refused(tack("build", "theirs", cwd=tmp), "move it away")
+        assert os.listdir(tmp / "documents") == ["theirs"] and os.listdir(tmp / "documents/theirs") == ["thesis.txt"]
+        shutil.rmtree(theirs / "build")
     refused(tack("new", "notes", cwd=tmp), "already there")
     for bad in "my-notes", "2do", "Notes": refused(tack("new", bad, cwd=tmp), "small letters")
     for bad in "tackle", "std", "jsonrpc": refused(tack("new", bad, cwd=tmp), "taken")
@@ -86,7 +99,10 @@ with tempfile.TemporaryDirectory() as tmp:
     for name in "own.lua", "private.txt":
         (notes / "data").mkdir(exist_ok=True)
         (notes / "data" / name).write_text(f"-- text of {name}\n")
-    assert tack("build", "notes", cwd=tmp).returncode == 0
+    odd = notes / "data/${std.sys.Fs.read_text(notes.nowhere()) ?? 1}$path \" \\.lua"
+    odd.write_text("-- odd")
+    got = tack("build", "notes", cwd=tmp)
+    assert got.returncode == 0 and said("find", f"data/{odd.name}") == "-- odd\n", got
     (tmp / "config/notes").mkdir(parents=True)
     (tmp / "config/secret").write_text("secret")
     env["XDG_CONFIG_HOME"] = str(tmp / "config")

@@ -2,8 +2,8 @@
 
 **Status:** steps 1 to 3 are built, tested on macOS and independently reviewed, 26 Dec 2026. What the reviews found is fixed or
 listed under known limits. The first part of step 4, rules in Chauffeur, is built, tested and reviewed. The second and third, Codex, Pi and
-the other hooks, are built, tested and reviewed; the fixes since then are tested but not reviewed again. Step 5 is built and
-tested; its security review is still to come. All suites also pass on Linux arm64, except those that need the real agents.
+the other hooks, are built, tested and reviewed; the fixes since then are tested but not reviewed again. Step 5 is built,
+tested and reviewed for security; the fixes since then are tested. All suites also pass on Linux arm64, except those that need the real agents.
 
 ## The idea
 
@@ -66,7 +66,8 @@ names and puts in only those parts. There is no list to write; the `Parts` list 
 
 **A plugin's code gets nothing but Tack's services.** The generated program calls it from two functions that hold those
 services and no others, so code that reaches for the disk or the network does not compile. An earlier form of this had a
-hole: access hidden in a layer or in background work got through. Both are now tests in `test/author.py`.
+hole: access hidden in a layer or in background work got through. So did code in the name of a Lua file. All are now tests in
+`test/author.py`.
 
 **A plugin has no daemon or the shared one.** There is no private daemon (Steven, 26 Dec 2026). The shared one already keeps
 each plugin's work separate.
@@ -280,8 +281,8 @@ end
 ```
 
 - **To change or switch off a rule that comes with Chauffeur,** put a file with the same name in your own folder. An empty one switches it off.
-- **A project only adds rules.** It cannot replace yours, ours, or the helpers they use. Its rules run last, so a slow one cannot use
-  up the time of yours.
+- **A project only adds rules.** It cannot replace yours, ours, or the helpers they use. None of its files is opened before yours
+  and ours are done, so it cannot hold them up. Only plain files up to 1 MB are read.
 - **All rules together get about 20 seconds.** After that the call is refused, before the agent would stop waiting and let it go on.
 - **A plugin does this with one function,** `hook`. Tack translates each agent's own format.
 
@@ -405,7 +406,7 @@ longer refuses anything there. The review sent its answer to OpenCode 2.6.7, whi
 - **`upgrade` puts a new version there and reconnects every agent that had the old one,** since versions can have different hooks. Running
   the new version's `install` does the same.
 - **`rollback` swaps the two versions,** and the older one reconnects itself. If the version in place cannot run at all, run
-  `~/.tack/bin/NAME.before rollback`.
+  `~/.tack/bin/NAME.before rollback`. Its `upgrade` and `install` refuse, since they would overwrite the version that works.
 - **Work in progress follows by itself.** The daemon sees within a second that a program was replaced and starts its work again
   from the saved state. It does the same for itself.
 - **`trace` shows each step of an event with its time:** found, offered to the filters, waiting or dropped and why, and when the agent had
@@ -423,9 +424,19 @@ longer refuses anything there. The review sent its answer to OpenCode 2.6.7, whi
 **The upgrade test found an older mistake.** When an older plugin started the daemon while a newer plugin had work, the two replaced each
 other without end. The daemon that gives way now starts the newer one itself.
 
-**It took 98 lines.** Tack is now 3,241 lines.
+**The security review of all of Tack found nothing critical, six serious faults and seven minor ones.** All thirteen are fixed. The serious ones:
 
-**Still open before Blood can replace Rust:** the security review, a way to publish downloads for macOS and Linux (`tack release`), and
+- A trusted project could hold a link to a device, which stopped all rules or used up the memory.
+- `NAME.before upgrade` overwrote the only version that worked.
+- `tack build` on someone's repository could delete folders outside it. A build folder now carries a mark that only this person's
+  `tack` can make, from `~/.tack/build-key`. Folders from before this, or moved since, have to be removed once.
+- A Lua file's name could hold code that ran with full access.
+- On Linux, an agent that was open during an upgrade broke the watches.
+- After going back to an older daemon, an open agent restarted it over and over. It is now told to restart.
+
+**It took 98 lines, and the fixes 38.** Tack is now 3,279 lines.
+
+**Still open before Blood can replace Rust:** a way to publish downloads for macOS and Linux (`tack release`), and
 the real agents on Linux.
 
 ## After that
@@ -442,7 +453,7 @@ took 79% more, so the last column is the likelier one.
 
 | Step             | What is added | Added | Removed | If 60% too low |
 | ---------------- | ------------- | ----: | ------: | -------------: |
-| Now, with step 5 |               | 3,241 |         |          3,241 |
+| Now, with step 5 |               | 3,279 |         |          3,279 |
 
 - **It is under the budget of 4,400 lines.**
 - **Step 4 took about 515 lines:** rules 150, Codex 73, Pi and the other hooks 215, fixes 76.
@@ -481,6 +492,8 @@ None of these affects step 1's design:
 - A line that makes a script fail stays first in the queue, and the error is shown. Dropping it silently would lose an event.
 - One message holds at most 4 MB. Events keep their ids forever.
 - A script that is a symlink is followed, since people link their own settings. A project has to be trusted either way.
+- Trust belongs to a folder's path. Another repository put there later is trusted too, and `trust` says so.
+- After going back to an older version, an agent that was open may have to be restarted. Its watches go on meanwhile.
 - Events reach OpenCode only. A watch made in Claude Code or a terminal keeps its events in the list, and says so.
 - What a rule hands to `ctx.judge` goes to the model as it is. Today's Chauffeur removes secrets first; this one does not yet.
 - Events for a session that was deleted stay `waiting` for a week, since the session may belong to another copy of OpenCode.

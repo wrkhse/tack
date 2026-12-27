@@ -45,7 +45,8 @@ fn ask(source: Code, function: str, given: std.json.Value) -> std.json.Value fai
 }
 
 /// Run a source once and show what it finds, without watching it. state is what an earlier run gave, and now a time to pretend it is
-@derive(tack.ReadTool)
+// It can send anything that the source can.
+@derive(tack.WriteTool)
 pub fn try_source(source: str, input: str, state: Option<str>, now: Option<str>) -> str needs { tack.Clock, tack.Outside, tack.Plugin, tack.Scripts, tack.Shared } fails { tack.Refused } {
     let found = code(source, tack.Plugin.folder())?
     let trial = tack.Work { name: "try", kind: source.clone(), folder: "", input: std.json.Value.parse(input) ?? fail tack.refuse("invalid_args", "input is not JSON"), state: std.json.Value.parse(state ?? "{}") ?? .Null }
@@ -57,7 +58,7 @@ pub fn try_source(source: str, input: str, state: Option<str>, now: Option<str>)
 @derive(tack.ReadTool)
 pub fn watching() -> str needs { tack.Daemon } fails { tack.Refused } {
     let rows: Vec<str> = []
-    for w in tack.Daemon.list()? { rows.push("${w.name} (${w.kind})${if w.problem.is_empty() { "" } else { ": ${w.problem}" }}") }
+    for w in tack.Daemon.list()? { rows.push(shown("${w.name} (${w.kind})${if w.problem.is_empty() { "" } else { ": ${w.problem}" }}")) }
     if rows.is_empty() { "nothing is watched" } else { std.text.join(rows, "\n") }
 }
 
@@ -81,7 +82,7 @@ pub fn events() -> str needs { tack.Daemon } fails { tack.Refused } {
     let rows: Vec<str> = []
     for e in tack.Daemon.events()? {
         let fate = if e.state == "kept" { "" } else if e.why.is_empty() { " [${e.state}]" } else { " [${e.state}: ${e.why}]" }
-        rows.push("${e.work} ${(e.data.get("id") ?? .Null).encode()}: ${said(e.data, "summary")}$fate")
+        rows.push(shown("${e.work} ${(e.data.get("id") ?? .Null).encode()}: ${said(e.data, "summary")}$fate"))
     }
     if rows.is_empty() { "no events" } else { std.text.join(rows, "\n") }
 }
@@ -95,16 +96,23 @@ pub fn trace(name: str, id: str) -> str needs { tack.Daemon } fails { tack.Refus
         if e.work == name && (its.encode() == id || (its.as_str() ?? "") == id) { found = .Some(e.clone()) }
     }
     let e = found ?? fail tack.refuse("no_event", "$name has no event $id")
-    let rows: Vec<str> = ["$name $id: ${said(e.data, "summary")}"]
+    let rows: Vec<str> = [shown("$name $id: ${said(e.data, "summary")}")]
     let steps = if e.steps.is_empty() { "${e.at} found; it goes to no agent" } else { e.steps.trim() }
     let last = e.at
     for s in std.text.split(steps, "\n") {
-        let at = std.num.parse_i64(std.text.split(s, " ")[0]) ?? { rows.push("  $s"); continue }
+        let at = std.num.parse_i64(std.text.split(s, " ")[0]) ?? continue
         let when = std.time.format_civil(std.time.utc(std.time.Timestamp { ns: at * 1000000 }), "%Y-%m-%d %H:%M:%S UTC")
-        rows.push("$when${if at > last { ", ${at - last} ms later" } else { "" }}: ${std.text.strip_prefix(s, "$at ") ?? s}")
+        rows.push("$when${if at > last { ", ${at - last} ms later" } else { "" }}: ${shown(std.text.strip_prefix(s, "$at ") ?? s)}")
         last = at
     }
     std.text.join(rows, "\n")
+}
+
+/// One line of text from outside, without what would steer a terminal or look like a line of ours.
+fn shown(text: str) -> str {
+    let safe = ""
+    for c in text.chars() { if c < ' ' || c >= '\u{7f}' && c <= '\u{9f}' || c == '\u{2028}' || c == '\u{2029}' { safe.push(" ") } else { safe.push_char(c) } }
+    safe
 }
 
 fn said(data: std.json.Value, name: str) -> str {

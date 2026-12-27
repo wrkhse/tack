@@ -251,6 +251,32 @@ def reviewed(d):
     begun = time.perf_counter()
     refuse, took = ask(h, "shell", push, "Before", at)[0], time.perf_counter() - begun
     assert "longer than 20" in refuse and 15 < took < 45, (refuse, took)
+    # A project you trust can hold links to anything, which git keeps.
+    h = home("links", tools_mine=no)
+    (h.dir / "big").write_text("-- " + "x" * (1 << 20))
+    for kind in "tools", "lib":
+        for target in "/dev/zero", "/dev/tty", str(h.dir / "big"):
+            at = project(h, f"{kind}{target.replace('/', '-')}", tools_good="")
+            (Path(at) / ".chauffeur" / kind).mkdir(exist_ok=True)
+            (Path(at) / ".chauffeur" / kind / "a.lua").symlink_to(target)
+            begun = time.perf_counter()
+            assert ask(h, "shell", ls, "Before", at)[0] == "mine", (kind, target)
+            assert "a.lua" in ask(h, "shell", push, "Before", at)[0] and time.perf_counter() - begun < 5, (kind, target)
+
+    # A home whose name holds what a hook's name used to be put in for, one that is not a full path, and one open to others.
+    h = home("EVENTS")
+    for agent, file in ("claude", ".claude/skills/chauffeur/.claude-plugin/plugin.json"), ("opencode", "config/opencode/plugins/chauffeur/index.js"):
+        assert run([BIN, "install", agent], env=h.env, cwd=h.dir, capture_output=True).returncode == 0
+        assert str(h.dir / "tack/bin/chauffeur") in (h.dir / file).read_text()
+    (h.dir / "tack").chmod(0o755)
+    ask(h, "shell", ls)
+    assert (h.dir / "tack").stat().st_mode & 0o777 == 0o700
+    (h.dir / ".tack").mkdir()
+    (h.dir / ".tack/trusted").write_text(f"{h.dir}\n")
+    for env in {}, {"HOME": "."}, {"TACK_HOME": ".tack"}:
+        got = run([BIN, "rules"], env={"PATH": os.environ["PATH"], **env}, cwd=h.dir, capture_output=True, text=True)
+        assert got.returncode == 1 and "full path" in got.stderr, got
+    print("ok links to devices and large files, and homes with an odd name, open to others or not a full path")
     print(f"ok helpers, a full disk, cooldowns, saves and slow rules (a rule that hangs is refused after {took:.0f} s)")
 
 

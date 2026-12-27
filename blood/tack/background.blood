@@ -78,7 +78,8 @@ pub service Scripts {
     /// The one nearest to `folder`: in the plugin's folder there or in a parent, up to the repository's root when that is
     /// trusted, then the person's own, then the plugin's.
     fn nearest(path: str, folder: str) -> Script from {} fails { Refused }
-    /// Every Lua file in `inner` at all of these levels, from level 0 up, and by name within one.
+    /// Every Lua file in `inner` at all of these levels, from level 0 up, and by name within one. With
+    /// no folder, a project's are left alone.
     fn all(inner: str, folder: str) -> Vec<Script> fails { Refused }
 }
 

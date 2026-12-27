@@ -33,6 +33,9 @@ fn stamp(program: str) -> str needs { std.sys.Fs } {
     match try std.sys.Fs.stat(program) { .Ok(s) => "$program ${s.inode} ${s.modified.ns} ${s.len}", .Err(_) => "" }
 }
 
+/// One line of an event's history.
+fn step(now: i64, what: str) -> bsqlite.OwnedVal { text("$now ${what.replace("\n", " ")}\n") }
+
 fn text(s: str) -> bsqlite.OwnedVal { bsqlite.OwnedVal.text(s) }
 
 fn cell(rows: bsqlite.RowSet, row: u64, column: u64) -> str { match rows.cell(row, column) { .Some(v) => v.as_str() ?? "", .None => "" } }
@@ -149,7 +152,7 @@ fn obey(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Messa
         }
         .Sent { event, why } => {
             let state = if why.is_empty() { "sent" } else { "dropped" }
-            let _ = db.exec_params("UPDATE deliveries SET state = ?, why = why || ?, steps = steps || ? WHERE event = ? AND state = 'waiting' AND plugin = ?", [text(state), text(why), text("$now ${if why.is_empty() { "the agent has it" } else { "dropped: $why" }}\n"), .Int(event), text(m.plugin)])?
+            let _ = db.exec_params("UPDATE deliveries SET state = ?, why = why || ?, steps = steps || ? WHERE event = ? AND state = 'waiting' AND plugin = ?", [text(state), text(why), step(now, if why.is_empty() { "the agent has it" } else { "dropped: $why" }), .Int(event), text(m.plugin)])?
             return .Done
         }
         _ => {}
@@ -178,7 +181,7 @@ fn obey(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Messa
             db.transaction_immediate { mut d => {
                 for e in events {
                     let added = d.exec_params("INSERT OR IGNORE INTO events(key, at, mark, data) VALUES(?, ?, ?, ?)", [text(key), .Int(now), text((e.get("mark") ?? e.get("id") ?? .Null).encode()), text(e.encode())])?
-                    if added > 0 && !session.is_empty() { let _ = d.exec_params("INSERT INTO deliveries(event, plugin, session, steps) VALUES(last_insert_rowid(), ?, ?, ?)", [text(m.plugin), text(session), text("$now found, for $session\n")])? }
+                    if added > 0 && !session.is_empty() { let _ = d.exec_params("INSERT INTO deliveries(event, plugin, session, steps) VALUES(last_insert_rowid(), ?, ?, ?)", [text(m.plugin), text(session), step(now, "found, for $session")])? }
                 }
                 let _ = d.exec_params("UPDATE works SET state = ?, problem = '' WHERE key = ?", [text(state.encode()), text(key)])?
                 let _ = d.exec_params("DELETE FROM lines WHERE key = ? AND id <= ?", [text(key), .Int(given)])?
@@ -190,7 +193,7 @@ fn obey(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Messa
             if !due.is_empty() {
                 // Counted before it is tried, so that a program which dies of an event does not take it up again at once.
                 let wait = std.num.min(5000 << std.num.min(number(due, 0, 1), 6), 300000)
-                let _ = db.exec_params("UPDATE deliveries SET steps = steps || CASE tries WHEN 0 THEN ? ELSE '' END, tries = tries + 1, due = ? WHERE event = ?", [text("$now offered to the filters\n"), .Int(now + wait), .Int(number(due, 0, 0))])?
+                let _ = db.exec_params("UPDATE deliveries SET steps = steps || CASE tries WHEN 0 THEN ? ELSE '' END, tries = tries + 1, due = ? WHERE event = ?", [step(now, "offered to the filters"), .Int(now + wait), .Int(number(due, 0, 0))])?
                 return .Events { events: [event(db.query_params("$EVENT $EVENTS LIMIT 1", [.Int(number(due, 0, 0)), text(first), text(last)])?, 0)], next: .None }
             }
         }
@@ -199,12 +202,12 @@ fn obey(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Messa
                 .Send { text, quiet, why } => ("waiting", text.clone(), quiet, why.clone()),
                 .Drop { why } => ("dropped", "", false, why.clone()),
             }
-            let _ = db.exec_params("UPDATE deliveries SET state = ?, text = ?, quiet = ?, why = ?, steps = steps || ? WHERE event = ? AND state = 'new' AND plugin = ?", [text(state), text(said), .Int(if quiet { 1 } else { 0 }), text(why), text("$now $state${if why.is_empty() { "" } else { ": $why" }}\n"), .Int(event), text(m.plugin)])?
+            let _ = db.exec_params("UPDATE deliveries SET state = ?, text = ?, quiet = ?, why = ?, steps = steps || ? WHERE event = ? AND state = 'new' AND plugin = ?", [text(state), text(said), .Int(if quiet { 1 } else { 0 }), text(why), step(now, "$state${if why.is_empty() { "" } else { ": $why" }}"), .Int(event), text(m.plugin)])?
             // Agents watch this folder. One that is not running looks when it starts.
             std.sys.Fs.make_dir_all("$home/letters") ?? {}
             std.sys.Fs.write("$home/letters/${m.plugin}", std.bytes.of_str("$event\n")) ?? {}
         }
-        .Later { event, why } => { let _ = db.exec_params("UPDATE deliveries SET steps = steps || CASE WHEN why = ?1 THEN '' ELSE ?2 END, why = ?1 WHERE event = ?3 AND state = 'new' AND plugin = ?4", [text(why), text("$now not delivered yet: $why\n"), .Int(event), text(m.plugin)])? }
+        .Later { event, why } => { let _ = db.exec_params("UPDATE deliveries SET steps = steps || CASE WHEN why = ?1 THEN '' ELSE ?2 END, why = ?1 WHERE event = ?3 AND state = 'new' AND plugin = ?4", [text(why), step(now, "not delivered yet: $why"), .Int(event), text(m.plugin)])? }
         _ => {}
     }
     .Done
@@ -245,12 +248,16 @@ fn tend(mut db: bsqlite.Database, mut runs: Vec<Run>) -> bool needs { std.os.Lib
     busy
 }
 
-/// Answers one connection. Says which newer program should have this daemon's place, if any.
-fn attend(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, fd: std.os.Fd) -> str
+/// Answers one connection. Says which newer program should have this daemon's place, if any. `current` is whether `program`
+/// is still this daemon's: then one that says to be newer was there before a rollback, and starting it would start us again.
+fn attend(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, fd: std.os.Fd, program: str, current: bool) -> str
     needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } fails { bsqlite.Error } {
     let m = try { std.json.decode<daemon.Message>(daemon.line_from(fd, PATIENCE, daemon.MOST)?)? } catch { _ => { return "" } }
-    if m.version > daemon.VERSION { return m.program.clone() }
-    let reply = try { obey(home, mut db, mut runs, m)? } catch {
+    if m.version > daemon.VERSION && !(current && m.program == program) { return m.program.clone() }
+    let reply = try {
+        if m.version > daemon.VERSION { fail tack.refuse("replaced", "an earlier ${m.plugin} is in use again; restart this agent") }
+        obey(home, mut db, mut runs, m)?
+    } catch {
         tack.Refused { code, message } => .Refused(tack.Refused { code, message })
         e => {
             daemon.line_to(fd, std.json.encode(daemon.Reply.Refused(tack.refuse("save_failed", bsqlite.error_text(e)))), PATIENCE) ?? {}
@@ -320,7 +327,7 @@ fn serve_in(home: str, program: str) -> str needs { std.os.Libc, std.sys.Clock, 
         asked = std.sys.Clock.now()
         let fd = std.sys.Unix.accept(listener)?
         defer std.sys.Net.close_quiet(move fd)
-        let next = attend(home, mut db, mut runs, fd)?
+        let next = attend(home, mut db, mut runs, fd, program, stamp(program) == first)?
         if !next.is_empty() { return next }
     }
     ""

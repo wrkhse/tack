@@ -13,8 +13,16 @@ const HOOKS: [str; 8] = ["before", "after", "prompt", "message", "idle", "ask", 
 /// Packages that end up in a plugin's program beside its own.
 const PACKAGES: [str; 12] = ["bsqlite", "daemon", "http", "jsonrpc", "keeper", "lua", "lua_scripts", "regex", "schedule", "std", "time", "tls"]
 
-/// In every folder we write in, so that we never touch someone else's.
-const MARK: str = "# Written by tack build\n*\n"
+/// In every folder we write in, so that we never touch someone else's. It holds a key that only this person's programs know,
+/// so that a repository cannot bring a folder that looks like ours, with links or compiled code in it.
+fn mark(out: str) -> str needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Random } fails { std.sys.IoError, std.Malformed, tack.Refused } {
+    let file = "${tackplugin.own_home()?}/build-key"
+    let fresh = std.enc.hex_str_in(std.sys.Random.bytes(32) ?? fail tack.refuse("no_random", "the system gives no random numbers"), .Lower)
+    std.sys.Fs.with_lock("$file.lock", .Exclusive, { => if !std.sys.Fs.exists(file)? { std.sys.Fs.write_atomic(file, std.bytes.of_str(fresh))? } })?
+    let key = std.sys.Fs.read_text(file)?
+    if key.len() != 64 { fail tack.refuse("no_key", "$file is damaged; remove it") }
+    "# Written by tack build ${std.enc.hex_str_in(std.hash.blake3(std.bytes.of_str("$key $out")), .Lower)}\n*\n"
+}
 
 /// What the compiler says a package defines. A tool's `sig` names its trait.
 @derive(std.Json)
@@ -80,7 +88,7 @@ fn shipped(folder: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std
         for name in names {
             let path = "${inner.name}/$name"
             let text = std.json.encode(std.sys.Fs.read_text("$folder/$path")?).replace("$$", "$$$$")
-            rows.push("    shipped.insert(${std.json.encode(path)}, $text)\n")
+            rows.push("    shipped.insert(${std.json.encode(path).replace("$$", "$$$$")}, $text)\n")
         }
     }
     rows
@@ -182,7 +190,7 @@ layer Me(session: str): tack.Plugin needs { std.sys.Env, std.sys.Fs } {
     fn session() -> str { session.clone() }
 }
 
-layer Plugin: tackplugin.Tools needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, tackplugin.Audit, $given } {
+layer Plugin: tackplugin.Tools needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, tackplugin.Audit, $given } {
     fn names() -> Vec<str> { [${std.text.join(names, ", ")}] }
     fn run(tool: str, asked: tack.Asked, at: tackplugin.Place, seat: tackplugin.Seat) -> str fails { tack.Refused } {
         provide { tackplugin.At(at, seat), Me(seat.session()) } { dispatch(tool, asked)? }
@@ -196,7 +204,7 @@ layer Plugin: tackplugin.Tools needs { std.os.Libc, std.sys.Env, std.sys.Fs, std
 pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.Unix } {
     let argv = std.os.args()
     let what = argv.get_cloned(0) ?? ""
-    let home = tackplugin.home()
+    let home = match (provide { std.os.Libc } { try tackplugin.own_home() }) { .Ok(at) => at.clone(), .Err(r) => { std.sys.Stdio.eprintln("Error: ${"$"}${"{"}r.message}"); return 1 } }
     let shipped: Map<str, str> = Map.new()
 $shipped    provide { std.os.Libc, Me(""), tackplugin.Judging(home), tackplugin.Notes("$name", home), tackplugin.Reach("$name", home), tackplugin.Wall, tackplugin.Journal("$$home/audit.jsonl"), tackplugin.Nearest("$name", home, shipped)$layers } { provide { Plugin } {
 $hidden
@@ -222,7 +230,7 @@ fn no_tools(folder: str) -> tack.Refused {
     tack.refuse("no_tools", "$folder has no function marked @derive(tack.ReadTool) or @derive(tack.WriteTool), and no hook such as on_before")
 }
 
-fn build(given: str) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, tack.Refused } {
+fn build(given: str) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, tack.Refused } {
     let folder = std.sys.Fs.resolve(given)?
     let name = name_of(folder)?
     let out = "$folder/build"
@@ -231,11 +239,13 @@ fn build(given: str) -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys
     defer std.os.DirFd.close_quiet(move root)
     // Two builds of one folder take turns.
     tackplugin.lock_folder(root, true)?
-    if std.sys.Fs.exists(out)? && (std.sys.Fs.resolve(out)? != out || (std.sys.Fs.read_text("$out/.gitignore") ?? "") != MARK) {
-        fail tack.refuse("not_ours", "$out was not made by tack build; move it away first")
+    let mark = mark(out)?
+    if std.sys.Fs.exists(out)? && (std.sys.Fs.resolve(out)? != out || (std.sys.Fs.read_text("$out/.gitignore") ?? "") != mark) {
+        fail tack.refuse("not_ours", "$out was not made here by tack build; remove it or move it away first")
     }
+    std.sys.Fs.make_dir_all(out)?
+    put("$out/.gitignore", mark)?
     std.sys.Fs.make_dir_all("$work/${name}main")?
-    put("$out/.gitignore", MARK)?
 
     let library = "${std.path.parent(std.sys.Fs.resolve(tackplugin.own_path()?)?) ?? "."}/library"
     let text = copy(folder, "$work/$name")?
