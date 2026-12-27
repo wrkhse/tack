@@ -203,7 +203,7 @@ def newer(tmp):
     text = wire.read_text()
     version = int(re.search(r"VERSION: u64 = (\d+)", text)[1])
     wire.write_text(text.replace(f"VERSION: u64 = {version}", f"VERSION: u64 = {version + 1}"))
-    got = run([tack / "tack", "build", "sourcefed"], cwd=tack, capture_output=True, text=True)
+    got = run([tack / "tack", "build", "sourcefed"], cwd=tack, env=dict(os.environ, TACK_HOME=str(tack / "home")), capture_output=True, text=True)
     assert got.returncode == 0, got.stderr
     with Home(f"{tmp}/h") as h:
         new = h.dir / "newer"

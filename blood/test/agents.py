@@ -215,7 +215,7 @@ def hear(agent, tmp):
     """A plugin that hears of everything, and answers each in the way it can."""
     home, work, d, env = settle(tmp, Home)
     shutil.copytree(Path(__file__).parent / "notecheck", home / "notecheck", ignore=shutil.ignore_patterns("build"))
-    assert (got := cli(TACK, dict(os.environ), "build", str(home / "notecheck"))).returncode == 0, got
+    assert (got := cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(home / "notecheck"))).returncode == 0, got
     got = cli(str(home / "notecheck/build/notecheck"), env, "install", agent)
     lacks = {"claude": ["tools", "models"], "codex": ["tools", "models"], "opencode": [], "pi": ["ask", "tools", "models"]}[agent]
     assert got.returncode == 0 and re.findall(r"nothing for on_(\w+)", got.stdout) == lacks, got
@@ -266,7 +266,7 @@ def hear(agent, tmp):
     if agent == "codex":
         source = home / "notecheck/notecheck.blood"
         source.write_text(source.read_text().replace("pub fn on_ask", "fn once_on_ask"))
-        assert cli(TACK, dict(os.environ), "build", str(home / "notecheck")).returncode == 0
+        assert cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(home / "notecheck")).returncode == 0
         for more in [], ["--remove"]: assert (got := cli(str(home / "notecheck/build/notecheck"), env, "install", agent, *more)).returncode == 0, got
         assert "notecheck" not in (home / "codex/config.toml").read_text(), "an approval outlived its hook"
     print(f"ok {agent}: a plugin heard of everything but {lacks} and changed what it may")

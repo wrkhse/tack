@@ -2,7 +2,7 @@
 
     python3 test/upgrade.py <folder from build.sh> [swap|broken|session|trace|old ...], with blood on PATH
 """
-import json, re, shutil, sqlite3, sys, tempfile, threading, time
+import json, os, re, shutil, sqlite3, sys, tempfile, threading, time
 from pathlib import Path
 from subprocess import DEVNULL, PIPE, Popen, run
 
@@ -25,7 +25,7 @@ def second(tmp, daemon=0):
     source.write_text(text.replace('"nothing is watched"', '"nothing, says version 2"') + "\npub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict {} }\n")
     wire = tack / "library/daemon/daemon.blood"
     wire.write_text(re.sub(r"VERSION: u64 = (\d+)", lambda m: f"VERSION: u64 = {int(m[1]) + daemon}", wire.read_text()))
-    got = run([tack / "tack", "build", "sourcefed"], cwd=tack, capture_output=True, text=True)
+    got = run([tack / "tack", "build", "sourcefed"], cwd=tack, env=dict(os.environ, TACK_HOME=str(tack / "home")), capture_output=True, text=True)
     assert got.returncode == 0, got.stderr
     return tack / "sourcefed/build/sourcefed"
 
