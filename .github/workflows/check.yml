@@ -43,12 +43,12 @@ jobs:
       - run: sh build.sh "$OUT"
       # The parts with real agents run by hand; CONTRIBUTING.md says how.
       - run: |
-          for suite in checks author rules sources watch background upgrade; do
-            python3 "test/$suite.py" "$OUT"
+          for suite in lib/tests/{checks,background,upgrade} cli/tests/author plugins/chauffeur/tests/rules plugins/sourcefed/tests/{sources,watch}; do
+            python3 "$suite.py" "$OUT"
           done
-          python3 test/deliver.py "$OUT" rules model stuck adapter kills
+          python3 lib/tests/deliver.py "$OUT" rules model stuck adapter kills
       - if: runner.os == 'Linux'
-        run: sudo python3 test/owner.py "$OUT"
+        run: sudo python3 lib/tests/owner.py "$OUT"
 
   hook:
     strategy:

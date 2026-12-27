@@ -39,6 +39,31 @@ grep -q 'FAILED at tidy format' "$work/tidyparse.out"
 git restore --staged --worktree tidy-parse.ts
 rm -f tidy-parse.ts
 
+printf 'namespace a\nfn one()->u8{1}\n' > input.blood
+git add input.blood
+git commit -qm 'fmt: badly formatted Blood'
+git show HEAD:input.blood | grep -q '^fn one() -> u8 {'
+
+printf 'fn {\n' > parse.blood
+git add parse.blood
+if git commit -qm 'fmt: Blood parse error' > "$work/bloodparse.out" 2>&1; then
+  echo 'Blood parse error commit unexpectedly succeeded' >&2
+  exit 1
+fi
+grep -q 'FAILED at bloodier format' "$work/bloodparse.out"
+git restore --staged --worktree parse.blood
+rm -f parse.blood
+
+printf 'corrupt archive\n' | tee "$TIDY_CACHE_ROOT"/bloodier-*.vsix > /dev/null
+printf 'namespace b\n' > input.blood
+git add input.blood
+if git commit -qm 'chore: corrupted Blood formatter' > "$work/bloodsha.out" 2>&1; then
+  echo 'corrupted Blood formatter commit unexpectedly succeeded' >&2
+  exit 1
+fi
+grep -q 'FAILED at bloodier checksum' "$work/bloodsha.out"
+git restore --staged --worktree input.blood
+
 printf 'const value={a:1};\n' > multi-a.ts
 printf 'const = ;\n' > multi-b.ts
 git add multi-a.ts multi-b.ts

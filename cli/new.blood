@@ -1,0 +1,63 @@
+/// `tack new` starts a plugin.
+namespace tack_cli
+
+/// Packages that end up in a plugin's program beside its own.
+const PACKAGES: [str; 13] = [
+    "bsqlite",
+    "daemon",
+    "daemon_server",
+    "http",
+    "jsonrpc",
+    "lua",
+    "lua_scripts",
+    "regex",
+    "runtime",
+    "schedule",
+    "std",
+    "time",
+    "tls",
+]
+
+/// A plugin is named after its folder, and Blood uses that name in code.
+fn name_of(folder: str) -> str fails { tack.Refused } {
+    let name = std.path.file_name(folder) ?? ""
+    if !runtime.plain(name) || name.contains("-") || std.bytes.of_str(name)[0] < 'a' {
+        fail tack.refuse(
+            "bad_name",
+            "'$name': name a plugin's folder with up to 64 small letters, digits and _, starting with a letter",
+        )
+    }
+    // Blood keeps files with such a name for tests.
+    if name.ends_with("_test") {
+        fail tack.refuse("bad_name", "$name: a plugin's name cannot end in _test")
+    }
+    if name.starts_with("tack") || PACKAGES.to_vec().contains(name) {
+        fail tack.refuse("bad_name", "$name is taken by a part of Tack")
+    }
+    name
+}
+
+fn new_plugin(
+    folder: str,
+) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, tack.Refused } {
+    let name = name_of(folder)?
+    if std.sys.Fs.exists(folder)? { fail tack.refuse("exists", "$folder is already there") }
+    std.sys.Fs.make_dir_all(folder)?
+    put("$folder/$name.blood", """
+/// Say here what $name is for.
+namespace $name
+
+/// Say hello to someone
+@derive(tack.ReadTool)
+pub fn hello(name: str) -> str { "hello $$name" }
+""")?
+    runtime.print("wrote $folder/$name.blood\nnext: tack build $folder")?
+    0
+}
+
+test "names a plugin cannot have" {
+    for bad in ["/a/Notes", "/a/my-notes", "/a/my_test", "/a/2do", "/a/tack", "/a/std", "/"] {
+        assert (try name_of(bad)) is .Err(_)
+    }
+    assert name_of("/a/notes_2")? == "notes_2"
+}

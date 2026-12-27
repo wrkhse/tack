@@ -173,4 +173,33 @@ if ((${#text_files[@]} > 0)); then
   done
 fi
 
+blood_files=()
+if ((${#text_files[@]} > 0)); then
+  for file in "${text_files[@]}"; do
+    [[ "$file" != *.blood ]] || blood_files+=("./$file")
+  done
+fi
+
+if ((${#blood_files[@]} > 0)); then
+  command -v node >/dev/null 2>&1 || fail 'bloodier: it needs Node.js'
+  bloodier_url="$(pin BLOODIER_URL)"
+  bloodier_sha="$(pin BLOODIER_SHA256)"
+  bloodier="${TIDY_CACHE_ROOT:-$HOME/.cache/wrkhse}/bloodier-$bloodier_sha.vsix"
+  unpacked="$(mktemp -d)"
+  trap 'rm -rf "$unpacked"' EXIT
+  if [[ ! -f "$bloodier" ]]; then
+    printf 'pre-commit: bloodier: downloading %s\n' "$bloodier_url"
+    curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 180 --max-filesize 20000000 "$bloodier_url" -o "$unpacked/new.vsix" || fail 'bloodier download'
+    [[ "$(hash_file "$unpacked/new.vsix")" == "$bloodier_sha" ]] || fail 'bloodier checksum'
+    mv "$unpacked/new.vsix" "$bloodier"
+  fi
+  if [[ "$(hash_file "$bloodier")" != "$bloodier_sha" ]]; then
+    rm -f "$bloodier"
+    fail 'bloodier checksum'
+  fi
+  unzip -q "$bloodier" 'extension/dist/*' -d "$unpacked" || fail 'bloodier extract'
+  node "$unpacked/extension/dist/cli.mjs" --write "${blood_files[@]}" || fail 'bloodier format'
+  git add -- "${blood_files[@]}"
+fi
+
 printf 'pre-commit: all checks passed\n'

@@ -1,0 +1,19 @@
+namespace files
+
+/// The first or the last lines, or all of the text as it is.
+fn select_lines(text: str, head: Option<u64>, tail: Option<u64>) -> str {
+    if head is .None && tail is .None { return text.clone() }
+    let lines = std.text.lines(text)
+    let end = std.num.min(head ?? lines.len(), lines.len())
+    let from = end - std.num.min(tail ?? end, end)
+    std.text.join(lines[from..end].to_vec(), "\n")
+}
+
+test "head and tail" {
+    assert select_lines("one\ntwo\n", .Some(1), .None) == "one"
+    assert select_lines("one\ntwo\n", .None, .Some(1)) == "two"
+    assert select_lines("one\r\nβ\r\n", .None, .Some(1)) == "β"
+    assert select_lines("a\r\n\r\nb\n", .Some(2), .None) == "a\n"
+    assert select_lines("x\n", .None, .Some(0)) == ""
+    assert select_lines("a\nb", .None, .Some(99)) == "a\nb"
+}

@@ -1,0 +1,48 @@
+/// The `tack` program.
+namespace tack_cli
+
+/// Makes plugins for coding agents
+@derive(cli.Command)
+enum Tack {
+    /// Start a plugin, named after its folder
+    New {
+        @cli.Command(positional: true)
+        folder: str,
+    },
+    /// Make its program, in FOLDER/build
+    Build {
+        @cli.Command(positional: true)
+        folder: str = ".",
+    },
+    /// Make it for macOS and Linux, ready to publish; needs a Mac
+    Release {
+        @cli.Command(positional: true)
+        folder: str = ".",
+    },
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    // Never 2, which has Claude Code block a call: the hook of the old Tack may still be installed.
+    let code = cli.run<Tack>({ asked =>
+        try {
+            provide { std.os.Libc } {
+                match asked {
+                    .New { folder } => new_plugin(folder)?,
+                    .Build { folder } => build(folder, false)?,
+                    .Release { folder } => build(folder, true)?,
+                }
+            }
+        } catch {
+            tack.Refused { message, .. } => {
+                std.sys.Stdio.eprintln("Error: ${tack.clean(message, true)}")
+                1
+            }
+            std.sys.IoError { path, .. } => {
+                std.sys.Stdio.eprintln("Error: input or output failed ${tack.clean(path, true)}")
+                1
+            }
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("Error: input is not UTF-8"); 1 }
+        }
+    })
+    if code == 0 { 0 } else { 1 }
+}

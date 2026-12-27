@@ -1,0 +1,57 @@
+/// A checklist kept in the project's own TODO.md, which people can edit too.
+namespace todos
+
+const FILE: str = "TODO.md"
+const MAX: u64 = 1048576
+
+fn load() -> str needs { tack.Workspace } fails { tack.Refused } {
+    try {
+        tack.Workspace.read(FILE, MAX)?.to_str()?
+    } catch {
+        tack.Refused { code: "fs_missing", .. } => ""
+        std.Malformed { .. } => fail tack.refuse("fs_failed", FILE)
+        _ => ?
+    }
+}
+
+fn is_todo(line: str) -> bool { line.starts_with("- [ ] ") || line.starts_with("- [x] ") }
+
+/// List the project's todos, numbered from 1
+@derive(tack.ReadTool)
+pub fn list_todos() -> str needs { tack.Workspace } fails { tack.Refused } {
+    let rows: Vec<str> = []
+    for line in std.text.split(load()?, "\n") {
+        if is_todo(line) { rows.push("${rows.len() + 1}. $line") }
+    }
+    if rows.is_empty() { "no todos" } else { std.text.join(rows, "\n") }
+}
+
+/// Add a todo to the project
+@derive(tack.WriteTool)
+pub fn add_todo(text: str) -> str needs { tack.Workspace } fails { tack.Refused } {
+    if text.trim().is_empty() || text.contains("\n") {
+        fail tack.refuse("invalid_args", "a todo is one line of text")
+    }
+    let old = load()?
+    let gap = if old.is_empty() || old.ends_with("\n") { "" } else { "\n" }
+    tack.Workspace.write(FILE, "$old$gap- [ ] $text\n")?
+    "added $text"
+}
+
+/// Mark one todo as done, by its number in list_todos
+@derive(tack.WriteTool)
+pub fn finish_todo(number: u64) -> str needs { tack.Workspace } fails { tack.Refused } {
+    let seen: u64 = 0
+    let lines: Vec<str> = []
+    for line in std.text.split(load()?, "\n") {
+        if is_todo(line) { seen += 1 }
+        lines.push(if is_todo(line) && seen == number {
+            line.replace("- [ ] ", "- [x] ")
+        } else {
+            line.clone()
+        })
+    }
+    if number == 0 || number > seen { fail tack.refuse("invalid_args", "there is no todo $number") }
+    tack.Workspace.write(FILE, std.text.join(lines, "\n"))?
+    "finished $number"
+}

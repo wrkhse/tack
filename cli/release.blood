@@ -1,0 +1,114 @@
+/// `tack release` makes a plugin's program for every system.
+namespace tack_cli
+
+/// The systems a release is for, by the names people know and the compiler's.
+const SYSTEMS: [(str, str); 4] = [
+    ("macos-arm64", "arm64-macos"),
+    ("macos-x86_64", "x86_64-macos"),
+    ("linux-arm64", "arm64-linux-musl"),
+    ("linux-x86_64", "x86_64-linux-musl"),
+]
+
+/// Fetches what a Linux program is linked with and a Mac lacks: musl and a little of GCC, from Debian 13. These addresses
+/// name the contents, so they stay as they are. The compiler looks for all of it beside musl.
+const LINUX: str = """
+set -eu
+top=$$PWD
+new=$$(mktemp -d "$$top/linux.XXXXXX")
+trap 'rm -rf "$$new"' EXIT
+cd "$$new"
+fetch() {
+    curl -fsSL --proto =https --retry 3 --max-time 600 -o deb "https://snapshot.debian.org/file/$$1"
+    echo "$$2  deb" | shasum -a 256 -c -
+    tar -xOf deb data.tar.xz | tar -xJf -
+}
+fetch e0c0f9fdda5053d869b1fd8ba27f7f926a79499e 384ea029e3694baac696d3993d93246f9a4b3741c493697e1ceb7256d8820748
+fetch f18c391f35feb8fc584b6ab741b13dbea6d73f1b a3f7d47e452129bb65aae201d6c115abf4d5d3efb136b38b7c6b4fa03ec065e9
+fetch 281cc6541ccd92caca0dfc9c5532620d3adf4af9 64b8ebc7182a69aa9525df6eab5e7eb849b947e350d821549f8a8a3e9b19e5ba
+fetch 9581fae9cbf1bb9b8e9c59405f71259c5bb8524f ca6f2d36d96b19b3eb71405b0b80134d8c89380b02204a2512e5c58ceb090628
+for arch in aarch64 x86_64; do
+    (cd usr/lib/gcc/$$arch-linux-gnu/14 && cp crtbeginT.o crtend.o libgcc.a libgcc_eh.a ../../../$$arch-linux-musl)
+done
+cd "$$top"
+[ -d linux-13 ] || mv "$$new" linux-13
+"""
+
+/// Makes the program that `build` wrote for every system, each in an archive that keeps it ready to run.
+fn publishable(
+    name: str,
+    work: str,
+    out: str,
+) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, tack.Refused } {
+    let shared = std.path.parent(work) ?? "."
+    std.sys.Fs.with_lock("$shared/.lock", .Exclusive, { =>
+        if !std.sys.Fs.exists("$shared/linux-13")? {
+            let _ = run(
+                shared,
+                ["sh", "-c", LINUX],
+                "what Linux programs are made with cannot be fetched",
+            )?
+        }
+    })?
+    let made = "$work/release"
+    let sums: Vec<str> = ["shasum", "-a", "256"]
+    for (system, target) in SYSTEMS {
+        std.sys.Fs.make_dir_all("$made/$system")?
+        let lld = if system.starts_with("linux") { "; it needs lld: brew install lld" } else { "" }
+        let _ = run(
+            work,
+            [
+                "BLOOD_MUSL_SYSROOT=$shared/linux-13",
+                "BLOOD_CPU=generic",
+                "blood",
+                "build",
+                "${name}main.main",
+                "--release",
+                "--target=$target",
+                "-o",
+                "$made/$system/$name",
+            ],
+            "the program for $system cannot be made$lld",
+        )?
+        // Without the author's name, and without the files macOS adds.
+        let _ = run(
+            made,
+            [
+                "COPYFILE_DISABLE=1",
+                "tar",
+                "--uid",
+                "0",
+                "--gid",
+                "0",
+                "--uname",
+                "root",
+                "--gname",
+                "root",
+                "--no-xattrs",
+                "-czf",
+                "$name-$system.tar.gz",
+                "-C",
+                system.clone(),
+                name.clone(),
+            ],
+            "the archive for $system cannot be made",
+        )?
+        sums.push("$name-$system.tar.gz")
+    }
+    put("$made/SHA256SUMS", run(made, sums, "the checksums cannot be made")?)?
+    // Only once all are made, and with the old ones gone first, so that they are never of two versions.
+    let names: Vec<str> = ["SHA256SUMS"]
+    for (system, _) in SYSTEMS { names.push("$name-$system.tar.gz") }
+    let paths = names.map({ file => std.os.shell_quote("$out/$file") })
+    for old in names {
+        if (try std.sys.Fs.lstat("$out/$old")) is .Ok(_) { std.sys.Fs.remove("$out/$old")? }
+    }
+    for (system, _) in SYSTEMS {
+        runtime.put("$made/$name-$system.tar.gz", "$out/$name-$system.tar.gz")?
+    }
+    runtime.put("$made/SHA256SUMS", "$out/SHA256SUMS")?
+    // By name, since a repository can bring more files that look like ours. Nobody is sent to that folder, where its files
+    // could pass for a git repository with programs of its own to run.
+    runtime.print(
+        "made ${names.len()} files in $out\nnext, on GitHub: gh release create v1 ${std.text.join(paths, " ")}",
+    )?
+}

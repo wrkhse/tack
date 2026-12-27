@@ -8,25 +8,26 @@ Install [Blood](https://github.com/anomalyco/blood) and turn on the commit hook,
 git config core.hooksPath .githooks
 ```
 
-It formats Markdown, JSON, YAML and JavaScript with [tidy](https://github.com/lukeed/tidy). Blood has no formatter yet.
+It formats Markdown, JSON, YAML and JavaScript with [tidy](https://github.com/lukeed/tidy). Blood files are formatted with [Bloodier](https://github.com/onurceri/bloodier), a community project, which needs Node.js.
 
 ## Where things are
 
-| Folder                                     | What it holds                                                    |
-| ------------------------------------------ | ---------------------------------------------------------------- |
-| `tack`                                     | What a plugin's author uses                                      |
-| `plugin`                                   | The program around a plugin: commands, MCP, hooks and installing |
-| `daemon`, `keeper`                         | Background work, and the shared daemon                           |
-| `lua_scripts`                              | Running Lua                                                      |
-| `main`                                     | The `tack` command                                               |
-| `sourcefed`, `chauffeur`, `files`, `todos` | Plugins                                                          |
-| `test`                                     | The suites                                                       |
+| Folder        | What it holds                                                                    |
+| ------------- | -------------------------------------------------------------------------------- |
+| `cli`         | The `tack` command                                                               |
+| `lib/sdk`     | What a plugin's author uses                                                      |
+| `lib/runtime` | The program around a plugin: commands, workspaces, and `adapters` for each agent |
+| `lib/daemon`  | Background work, and the shared daemon                                           |
+| `lib/lua`     | Running Lua                                                                      |
+| `plugins`     | Sourcefed, Chauffeur, Files and Todos                                            |
+
+Each has its suites in `tests`.
 
 ## Test
 
 ```bash
 ./build.sh out
-python3 test/checks.py out
+python3 lib/tests/checks.py out
 ```
 
 | Suite        | What it covers                                                           |
@@ -45,4 +46,4 @@ python3 test/checks.py out
 The suites use scratch folders and stand-ins for models and sites, so they need no accounts. CI runs all of them except those with real agents,
 so run `agents` and `deliver` yourself when you change something an agent sees. In Docker, Codex needs `--security-opt seccomp=unconfined`.
 
-Moving to a newer Blood means changing its version in `workspace.blood`, `main/author.blood` and `.github/workflows/check.yml`.
+Moving to a newer Blood means changing its version in `workspace.blood`, `cli/build.blood` and `.github/workflows/check.yml`.
