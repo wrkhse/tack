@@ -1,0 +1,21 @@
+namespace tack
+
+/// Join words
+@derive(WriteTool)
+fn join_words(first: str, more: Option<str>, times: u64) -> str fails { Refused } { "$first${more ?? ""}$times" }
+
+fn joined(args: str) -> str fails { Refused } {
+    WriteTool_for_join_words(.Run(std.json.Value.parse(args) ?? .Null))?
+}
+
+test "a function describes and runs itself" {
+    assert WriteTool_for_join_words(.Describe)? == r#"{"name":"join_words","description":"Join words","access":"Write","schema":{"type":"object","additionalProperties":false,"properties":{"first":{"type":"string"},"more":{"type":"string"},"times":{"type":"integer","minimum":0}},"required":["first","times"]}}"#
+    assert joined(r#"{"first":"a","times":2}"#)? == "a2"
+    assert joined(r#"{"first":"a","more":"b","times":2}"#)? == "ab2"
+}
+
+test "a missing or wrong argument is refused" {
+    for bad in ["{}", r#"{"first":"a"}"#, r#"{"first":1,"times":2}"#, r#"{"first":"a","times":-1}"#, r#"{"first":"a","more":3,"times":2}"#] {
+        assert (try joined(bad)) is .Err(_)
+    }
+}

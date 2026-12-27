@@ -1,0 +1,139 @@
+/// A tool is one function: its name, comment and parameters are what an agent sees.
+namespace tack
+
+@derive(std.Json, Copy)
+pub enum Access { Read, Write }
+
+@derive(std.Json)
+pub struct Tool {
+    pub name: str
+    pub description: str
+    pub access: Access
+    @std.Json(raw)
+    pub schema: str
+}
+
+/// Text from outside without what would steer a terminal, turn text around or, unless `lines`, look like another line.
+pub fn clean(text: str, lines: bool) -> str {
+    let safe = ""
+    for c in text.chars() {
+        let kept = lines && (c == '\n' || c == '\t')
+        let odd = c < ' ' || c >= '\u{7f}' && c <= '\u{9f}' || c == '\u{61c}' || c >= '\u{200e}' && c <= '\u{200f}' || c >= '\u{2028}' && c <= '\u{202e}' || c >= '\u{2066}' && c <= '\u{2069}'
+        if odd && !kept { safe.push(" ") } else { safe.push_char(c) }
+    }
+    safe
+}
+
+/// A type usable as a tool argument.
+pub trait Arg {
+    fn schema() -> str
+    fn optional() -> bool
+}
+
+impl Arg for str {
+    fn schema() -> str { r#"{"type":"string"}"# }
+    fn optional() -> bool { false }
+}
+
+impl Arg for bool {
+    fn schema() -> str { r#"{"type":"boolean"}"# }
+    fn optional() -> bool { false }
+}
+
+impl Arg for u64 {
+    fn schema() -> str { r#"{"type":"integer","minimum":0}"# }
+    fn optional() -> bool { false }
+}
+
+impl<T: Arg> Arg for Option<T> {
+    fn schema() -> str { T.schema() }
+    fn optional() -> bool { true }
+}
+
+impl<T: Arg> Arg for Vec<T> {
+    fn schema() -> str { "{\"type\":\"array\",\"items\":${T.schema()}}" }
+    fn optional() -> bool { false }
+}
+
+pub struct Field { name: str, schema: str, required: bool }
+
+pub fn field<T: Arg>(name: str) -> Field {
+    Field { name: name.clone(), schema: T.schema(), required: !T.optional() }
+}
+
+pub fn tool(name: str, description: str, access: Access, fields: Vec<Field>) -> Tool {
+    let props: Vec<str> = []
+    let required: Vec<str> = []
+    for f in fields {
+        props.push("${std.json.encode(f.name)}:${f.schema}")
+        if f.required { required.push(f.name.clone()) }
+    }
+    let body = std.text.join(props, ",")
+    Tool {
+        name: name.clone(), description: description.clone(), access,
+        schema: "{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{$body},\"required\":${std.json.encode(required)}}"
+    }
+}
+
+/// What a tool is asked: to describe itself, or to run with these arguments.
+pub enum Asked { Describe, Run(std.json.Value) }
+
+/// Makes a function a tool that only reads.
+@deriver(derive_read, uses: [Asked, Access, field, tool, described, is_describe, arg])
+pub trait ReadTool {}
+
+/// Makes a function a tool that changes something.
+@deriver(derive_write, uses: [Asked, Access, field, tool, described, is_describe, arg])
+pub trait WriteTool {}
+
+pub fn is_describe(a: Asked) -> bool { a is .Describe }
+
+/// Says it can fail so that every tool can, and all are called alike.
+pub fn described(t: Tool) -> str fails { Refused } { std.json.encode(t) }
+
+/// One argument, by name.
+pub fn arg<T: std.Json>(a: Asked, name: str) -> T fails { Refused } {
+    let given: std.json.Value = match a { .Run(v) => v.get(name) ?? .Null, .Describe => .Null }
+    std.json.decode<T>(std.json.encode(given)) ?? fail refuse("invalid_args", "$name is missing or not the right kind")
+}
+
+@budget(max_steps: 2000000)
+pub fn derive_read(s: std.meta.Schema) -> std.meta.DerivePlan { planned(s, "Read") }
+
+@budget(max_steps: 2000000)
+pub fn derive_write(s: std.meta.Schema) -> std.meta.DerivePlan { planned(s, "Write") }
+
+fn planned(s: std.meta.Schema, access: str) -> std.meta.DerivePlan {
+    try { wrap(s, access)? } catch { std.meta.Refused { field, reason } => .Refuse { field, reason } }
+}
+
+fn wrap(s: std.meta.Schema, access: str) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let info = std.meta.def_info(s, s.target)
+    let std.meta.DefShape.Fn { sig, doc } = info.shape else { fail std.meta.Refused { field: "", reason: "only a function is a tool" } }
+    if doc.is_empty() { fail std.meta.Refused { field: "", reason: "a tool needs a doc comment; agents read it" } }
+    let b = std.meta.builder(s)
+    let asked_t = std.meta.named_ty(mut b, std.meta.declared_use(s, "tack.Asked")?)
+    let str_t = std.meta.push_ty(mut b, std.meta.TyNode.Str)
+    let asked = std.meta.param(mut b, 0)
+    let field = std.meta.declared_use(s, "tack.field")?
+    let arg = std.meta.declared_use(s, "tack.arg")?
+    let fields: Vec<std.meta.ListItem> = []
+    let args: Vec<std.meta.CallArg> = []
+    for p in sig.params {
+        let name = p.name
+        let ty = p.ty
+        fields.push(.Value { expr: quote { $field::<$(ty)>($name) } })
+        args.push(std.meta.read_arg(quote { $arg::<$(ty)>($asked, $name)? }))
+    }
+    let rows = std.meta.push_expr(mut b, .List { items: move fields, clause: .None })
+    let name = info.name
+    let level = std.meta.enum_unit(mut b, std.meta.declared_use(s, "tack.Access")?, access)
+    let tool = std.meta.declared_use(s, "tack.tool")?
+    let described = std.meta.declared_use(s, "tack.described")?
+    let is_describe = std.meta.declared_use(s, "tack.is_describe")?
+    let target = s.target
+    let called = if sig.fails.is_empty() { quote { $target(..$args) } } else { quote { $target(..$args)? } }
+    let body = quote { if $is_describe($asked) { $described($tool($name, $doc, $level, $rows))? } else { $called } }
+    let params: Vec<std.meta.ParamSig> = [std.meta.ParamSig { name: "asked", ty: asked_t, convention: .Read, attrs: [], refined: .None }]
+    std.meta.define(b, params, str_t, body)
+}

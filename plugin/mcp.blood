@@ -1,0 +1,122 @@
+/// What an agent says over MCP, and what we say back.
+namespace tackplugin
+
+/// What came of one call.
+@derive(std.Json)
+pub enum Answer { Text(str), Refused(tack.Refused) }
+
+@derive(Copy)
+enum Phase { New, Pending, Ready }
+
+/// What one line of MCP asks of us: a reply we already have, or a tool to run.
+enum Step { Reply(str), Run { id: jsonrpc.Id, tool: tack.Tool, args: str, by: Option<By> } }
+
+fn error(code: i32, message: str) -> jsonrpc.Outcome {
+    .Error(jsonrpc.RpcError { code, message: message.clone() })
+}
+
+fn listing(tools: Vec<tack.Tool>) -> str {
+    let rows: Vec<str> = []
+    for t in tools {
+        let read = t.access is .Read
+        rows.push("{\"name\":${std.json.encode(t.name)},\"description\":${std.json.encode(t.description)},\"annotations\":{\"readOnlyHint\":$read},\"inputSchema\":${t.schema}}")
+    }
+    "{\"tools\":[${std.text.join(rows, ",")}]}"
+}
+
+fn respond(id: jsonrpc.Id, answer: jsonrpc.Outcome) -> str {
+    jsonrpc.encode_response(jsonrpc.Response { id: id.clone(), outcome: answer.clone() })
+        ?? r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"encoding failed"}}"#
+}
+
+/// Codex sends its ids for the session and the call along. Claude Code sends only the second, and names the session in our
+/// environment.
+fn caller(params: str) -> Option<By> needs { std.sys.Env } fails { std.json.Bad } {
+    let .Some(meta) = std.json.Cursor.new(params).opt_field("_meta")? else { return .None }
+    if meta.opt_field("x-codex-turn-metadata")? is .Some(_) {
+        let .Some(session) = meta.opt_str("sessionId")? else { return .None }
+        let .Some(id) = meta.opt_str("callId")? else { return .None }
+        return .Some(By { harness: "codex", session, id })
+    }
+    let .Some(id) = meta.opt_str("claudecode/toolUseId")? else { return .None }
+    let .Some(session) = std.sys.Env.var("CLAUDE_CODE_SESSION_ID") else { return .None }
+    .Some(By { harness: "claude", session, id })
+}
+
+/// The arguments stay text until the tool's own names are checked, so none can be given twice.
+@derive(std.Json)
+struct Params { name: str, @std.Json(raw) arguments: str = "{}" }
+
+fn call(tools: Vec<tack.Tool>, id: jsonrpc.Id, params: str) -> Step needs { std.sys.Env } fails { std.json.Bad } {
+    let given = std.json.decode<Params>(params)?
+    for t in tools {
+        if given.name == t.name { return .Run { id: id.clone(), tool: t.clone(), args: given.arguments.clone(), by: caller(params)? } }
+    }
+    .Reply(respond(id, error(-32602, "unknown tool")))
+}
+
+fn handle(name: str, tools: Vec<tack.Tool>, mut phase: Phase, req: jsonrpc.Request) -> Step needs { std.sys.Env } {
+    let id = req.id
+    if req.method == "ping" { return .Reply(respond(id, .Result("{}"))) }
+    if req.method == "initialize" && phase is .New {
+        let .Some(params) = req.params else { return .Reply(respond(id, error(-32602, "missing params"))) }
+        let version = try { std.json.Cursor.new(params).field("protocolVersion")?.as_str()? }
+            catch { std.json.Bad { .. } => { return .Reply(respond(id, error(-32602, "missing protocol version"))) } }
+        if version.is_empty() { return .Reply(respond(id, error(-32602, "empty version"))) }
+        phase = .Pending
+        return .Reply(respond(id, .Result("{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":${std.json.encode(name)},\"version\":\"0.2.0\"}}")))
+    }
+    if !(phase is .Ready) { return .Reply(respond(id, error(-32002, "not initialized"))) }
+    if req.method == "tools/list" { return .Reply(respond(id, .Result(listing(tools)))) }
+    if req.method == "tools/call" {
+        let .Some(p) = req.params else { return .Reply(respond(id, error(-32602, "missing params"))) }
+        return call(tools, id, p) ?? .Reply(respond(id, error(-32602, "invalid params")))
+    }
+    .Reply(respond(id, error(-32601, "method not found")))
+}
+
+fn dispatch(name: str, tools: Vec<tack.Tool>, mut phase: Phase, line: str) -> Step needs { std.sys.Env } {
+    let message = try { jsonrpc.parse_message(line)? } catch {
+        e => {
+            let code: i32 = if e.code == -32700 { -32700 } else { -32600 }
+            return .Reply(respond(.Null, error(code, "invalid JSON-RPC message")))
+        }
+    }
+    match message {
+        .Request(req) => handle(name, tools, mut phase, req),
+        .Notification(n) => {
+            if phase is .Pending && n.method == "notifications/initialized" { phase = .Ready }
+            .Reply("")
+        }
+        .Response(_) => .Reply(""),
+    }
+}
+
+/// A person's terminal gets no more than text. A file or another program gets it as it is.
+pub fn print(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(if std.sys.Stdio.is_tty(1) { tack.clean(text, true) } else { text.clone() })?
+    if !text.ends_with("\n") { std.sys.Stdio.write_out("\n")? }
+}
+
+fn outcome(answer: Answer) -> jsonrpc.Outcome {
+    match answer {
+        .Text(body) => .Result("{\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(body)}}]}"),
+        .Refused(r) => .Result("{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(r.message)}}],\"_meta\":{\"error\":{\"code\":${std.json.encode(r.code)}}}}"),
+    }
+}
+
+/// The next line of input, or the exit code when there is none.
+fn next_line(mut inbox: std.bytes.Bytes) -> Result<str, u8> needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let from: u64 = 0
+    loop {
+        let end = std.bytes.find_byte(inbox, from, inbox.len(), 10)
+        if end < inbox.len() {
+            let line = inbox.to_str_range(0, end)?
+            inbox.consume(end + 1)
+            return .Ok(line)
+        }
+        from = inbox.len()
+        if from >= MAX_FRAME { return .Err(2) }
+        if std.sys.Stdio.read_in_max(mut inbox, MAX_FRAME - from)? == 0 { return .Err(if inbox.is_empty() { 0 } else { 2 }) }
+    }
+}

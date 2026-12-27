@@ -1,0 +1,38 @@
+# Known limits
+
+- `opencode run --standalone` ends the programs a plugin still has running, so an `on_message` or `on_idle` that takes longer than a few
+  milliseconds can be cut off there.
+- `on_message` in Claude Code and Codex hears only the last text of a turn, not what came before a tool call.
+- `on_tools` and `on_models` hold up all of OpenCode while they run, up to 10 seconds each time, and they run several times. They have to
+  be quick. `on_tools` does not see the tools of plugins that load later.
+- A plugin that a person removes in Codex itself leaves its approvals in Codex's settings, also after `--remove`.
+- A tool's full name can be longer than a model provider takes; nothing checks that.
+- When `on_prompt` refuses in OpenCode, the person only sees that sending failed. The reason is in OpenCode's log, since OpenCode gives
+  a plugin no way to say it. `codex exec` also says only that it was blocked.
+- `on_models` cannot change or remove a model that a person's own OpenCode settings describe. Those settings win.
+- Released programs are not signed by Apple. One downloaded in a browser is stopped by macOS; one fetched with `curl` or `gh` runs. They
+  need macOS 15 or later.
+- `tack release` is for plugins. `tack` itself still has to be built from this repository, with `build.sh`.
+- `tack build` leaves the archives of an earlier release where they are, so run `tack release` again before publishing.
+- An event is kept once for each id. A source has to give the same thing the same id each time.
+- A line that makes a script fail stays first in the queue, and the error is shown. Dropping it silently would lose an event.
+- One message holds at most 4 MB. Events keep their ids forever.
+- A script that is a symlink is followed, since people link their own settings. A project has to be trusted either way.
+- Trust belongs to a folder's path. Another repository put there later is trusted too, and `trust` says so.
+- `tack build` keeps a work folder for each plugin in `~/.tack/build`, and nothing removes old ones.
+- A workspace on another machine has to send or take at least 256 KB a minute, or finish within one. After a large
+  upload it has a minute to start its answer.
+- After going back to an older version, an agent that was open may have to be restarted. Its watches go on meanwhile.
+- Events reach OpenCode only. A watch made in Claude Code or a terminal keeps its events in the list, and says so.
+- What a rule hands to `ctx.judge` goes to the model as it is, secrets included.
+- Events for a session that was deleted stay `waiting` for a week, since the session may belong to another copy of OpenCode.
+- `sourcefed watching` shows what is wrong with a watch, but not when it polls next or whether it has polled yet.
+- A new rule with a mistake in it refuses every tool call until a person fixes it, since it never had a working version.
+- What a Lua file prints is not shown anywhere.
+- When a rule fails after a call, Claude Code shows it. OpenCode only writes it to its log, since a notice needs a second kind of plugin.
+- A rule that only computes can take about 10 seconds before it is stopped.
+- The last working version of a trusted project's rules is saved for each folder an agent works in, and stays after that folder is gone.
+- Someone who can reach the webhook port can still slow it by opening connections again and again. Polling goes on meanwhile.
+- A watch's name belongs to the session that made it. Another session has to use another name, or `unwatch` it first.
+- A large backlog moves at about 33 events a second, mostly the cost of saving each step safely.
+- After a failed save, `bsqlite` must be closed and reopened, and the save may have happened. Ids make trying again safe.

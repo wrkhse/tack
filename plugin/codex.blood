@@ -1,0 +1,77 @@
+/// Codex takes plugins from marketplaces, so each of ours is a small one with only itself in it. Codex keeps its own copy and
+/// its own settings, which we only change by asking it to.
+namespace tackplugin
+
+fn codex(args: Vec<str>, seconds: u64 = 60) needs { std.sys.Process } fails { tack.Refused } {
+    let cmd = std.sys.command("codex")
+    cmd.args = args.clone()
+    cmd.timeout_ns = seconds * 1000000000
+    try { let _ = std.sys.Process.run(cmd)? } catch {
+        std.sys.IoError { kind, .. } => fail tack.refuse("install_failed", if kind is .TimedOut { "codex does not answer" } else { "codex cannot be started; is it installed?" })
+        std.sys.Nonzero { output } => fail tack.refuse("install_failed", "codex ${std.text.join(args, " ")}: ${output.stderr.trim()}")
+    }
+}
+
+/// Some versions of Codex start and never say anything.
+fn awake() needs { std.sys.Process } fails { tack.Refused } { codex(["--version"], 15)? }
+
+/// The members of our manifest that are only for Codex. It runs a hook's command in a shell, and passes an MCP program only
+/// the variables named here.
+fn for_codex(name: str, program: str) -> str needs { Tools } {
+    let command = std.json.encode("'${program.replace("'", "'\\''")}' hook codex ")
+    let events = settings("codex", "{\"type\":\"command\",\"command\":${command[0..command.len() - 1]}", "\",\"timeout\":60}")
+    let server = "{\"command\":${std.json.encode(program)},\"args\":[\"mcp\"],\"env_vars\":[\"HOME\",\"XDG_CONFIG_HOME\",\"TACK_HOME\",\"TACK_WORKSPACE\"]}"
+    "\"mcpServers\":{${std.json.encode(name)}:$server}${if events.is_empty() { "" } else { ",\"hooks\":{$events}" }}"
+}
+
+fn market(folder: str) -> str { "$folder/.agents/plugins/marketplace.json" }
+
+/// Has Codex install what is in the folder, in place of an earlier one.
+fn enlist(folder: str, name: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, tack.Refused } {
+    awake()?
+    // An update can have fewer hooks than were approved before.
+    let _ = approve(folder, name, false) ?? 0
+    leave(name) ?? {}
+    std.sys.Fs.make_dir_all("$folder/.agents/plugins")?
+    std.sys.Fs.write(market(folder), std.bytes.of_str("{\"name\":\"tack-$name\",\"plugins\":[{\"name\":\"$name\",\"source\":{\"source\":\"local\",\"path\":\"./\"},\"policy\":{\"installation\":\"AVAILABLE\",\"authentication\":\"ON_INSTALL\"},\"category\":\"Developer Tools\"}]}\n"))?
+    codex(["plugin", "marketplace", "add", folder.clone()])?
+    codex(["plugin", "add", "$name@tack-$name"])?
+    match try approve(folder, name, true) {
+        .Ok(0) => {},
+        .Ok(count) => print("approved its $count hooks in Codex; /hooks there shows them")?,
+        .Err(r) => print("Codex did not let us approve its hooks (${r.message}); open /hooks there to do it")?,
+    }
+}
+
+fn leave(name: str) needs { std.sys.Process } fails { tack.Refused } {
+    let gone = try codex(["plugin", "remove", "$name@tack-$name"])
+    codex(["plugin", "marketplace", "remove", "tack-$name"])?
+    gone?
+}
+
+@derive(std.Json)
+struct Found { key: str, currentHash: str, pluginId: Option<str> }
+
+@derive(std.Json)
+struct Listing { hooks: Vec<Found> }
+
+@derive(std.Json)
+struct Listed { data: Vec<Listing> }
+
+/// Codex runs a hook only once it is approved as it is now. Installing is that approval; this gives it for our own hooks, or
+/// takes it back, and returns how many there are.
+fn approve(folder: str, name: str, yes: bool) -> u64 needs { std.sys.Clock, std.sys.Process } fails { tack.Refused } {
+    let server: Vec<str> = ["codex", "app-server"]
+    let listed = converse(server, "hooks/list", "{\"cwds\":[${std.json.encode(folder)}]}")?
+    let edits: Vec<str> = []
+    for at in (std.json.decode<Listed>(listed.encode()) ?? fail tack.refuse("no_hooks", "its list of hooks cannot be read")).data {
+        for hook in at.hooks {
+            if hook.pluginId != .Some("$name@tack-$name") { continue }
+            let key = "hooks.state.${std.json.encode(hook.key)}"
+            edits.push(if yes { "{\"keyPath\":${std.json.encode("$key.trusted_hash")},\"value\":${std.json.encode(hook.currentHash)},\"mergeStrategy\":\"upsert\"}" }
+                else { "{\"keyPath\":${std.json.encode(key)},\"value\":null,\"mergeStrategy\":\"replace\"}" })
+        }
+    }
+    if !edits.is_empty() { let _ = converse(server, "config/batchWrite", "{\"edits\":[${std.text.join(edits, ",")}]}")? }
+    edits.len()
+}

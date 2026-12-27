@@ -1,0 +1,6 @@
+Package {
+    name: "keeper"
+    version: "0.2.0"
+    deps: [Dep { name: "tack" }, Dep { name: "tackplugin", allow_ffi: true, caps: [.Clock, .Fs] }, Dep { name: "daemon", allow_ffi: true, caps: [.Clock, .Fs] }, Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }]
+    ffi: Ffi {}
+}

@@ -1,0 +1,93 @@
+{
+  "github": {
+    "secret": "test-webhook-secret",
+    "cases": [
+      {
+        "name": "bad-signature",
+        "headers": {
+          "x-github-event": "pull_request_review",
+          "x-github-delivery": "delivery-1",
+          "x-hub-signature-256": "sha256=0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "body": "{\"action\":\"submitted\",\"review\":{\"id\":503,\"state\":\"commented\",\"body\":\"Unsigned.\",\"user\":{\"login\":\"mallory\"}},\"pull_request\":{\"number\":7,\"title\":\"Add schedules\"},\"repository\":{\"full_name\":\"example-org/example-repo\"},\"sender\":{\"login\":\"mallory\"}}",
+        "status": 401
+      },
+      {
+        "name": "review",
+        "headers": {
+          "x-github-event": "pull_request_review",
+          "x-github-delivery": "delivery-2",
+          "x-hub-signature-256": "sha256=92ea9ea5659d7d59058324959009cfbc07d17b934213969ec32c98d6ba58b7bc"
+        },
+        "body": "{\"action\":\"submitted\",\"review\":{\"id\":502,\"state\":\"commented\",\"body\":\"One more nit.\",\"user\":{\"login\":\"alice\"}},\"pull_request\":{\"number\":7,\"title\":\"Add schedules\"},\"repository\":{\"full_name\":\"example-org/example-repo\",\"updated_at\":\"2026-11-18T12:07:00Z\"},\"sender\":{\"login\":\"alice\"}}",
+        "status": 200,
+        "wakes": ["seven"]
+      },
+      {
+        "name": "ping",
+        "headers": {
+          "x-github-event": "ping",
+          "x-github-delivery": "delivery-3",
+          "x-hub-signature-256": "sha256=e9f46345f1b3b0fcaa3f17c1f5673a041f084ffb28d51406bfe6f464a52083a5"
+        },
+        "body": "{\"zen\":\"Design for failure.\",\"hook_id\":1}",
+        "status": 202
+      },
+      {
+        "name": "merged",
+        "headers": {
+          "x-github-event": "pull_request",
+          "x-github-delivery": "delivery-4",
+          "x-hub-signature-256": "sha256=92f1a692cc922c648ebfd42771a14b38a342ebf9d5ff105ac897e6d857313b08"
+        },
+        "body": "{\"action\":\"closed\",\"pull_request\":{\"number\":7,\"merged\":true,\"title\":\"Add schedules\"},\"repository\":{\"full_name\":\"example-org/example-repo\"}}",
+        "status": 200,
+        "wakes": ["seven"]
+      }
+    ]
+  },
+  "slack": {
+    "secret": "test-signing-secret",
+    "cases": [
+      {
+        "name": "url-verification",
+        "headers": {
+          "x-slack-request-timestamp": "1795003500",
+          "x-slack-signature": "v0=e4ca3ad6a11a2f7238e2e3107aeede4184fa52214b8c2990eaab745c7eabc751"
+        },
+        "body": "{\"type\":\"url_verification\",\"challenge\":\"abc123\",\"token\":\"x\"}",
+        "status": 200,
+        "said": "abc123"
+      },
+      {
+        "name": "thread-message",
+        "headers": {
+          "x-slack-request-timestamp": "1795003560",
+          "x-slack-signature": "v0=f0fbf5fb78ec000c4b547818c69f73a943f2f6b713a71d90f433a7f0c1fc31fb"
+        },
+        "body": "{\"type\":\"event_callback\",\"event_id\":\"Ev01\",\"event\":{\"type\":\"message\",\"channel\":\"C123\",\"thread_ts\":\"1700000000.000100\",\"ts\":\"1700000300.000400\",\"event_ts\":\"1700000300.000400\",\"user\":\"U2\",\"text\":\"from webhook\"}}",
+        "status": 200,
+        "wakes": ["thread"]
+      },
+      {
+        "name": "stale",
+        "headers": {
+          "x-slack-request-timestamp": "1795003020",
+          "x-slack-signature": "v0=deefee63775c4487643293afcccab5942fcf0bd35cc73059f6cc7b62e6234cb1"
+        },
+        "body": "{\"type\":\"event_callback\",\"event_id\":\"Ev03\",\"event\":{\"type\":\"message\",\"channel\":\"C123\",\"thread_ts\":\"1700000000.000100\",\"ts\":\"1700000350.000450\",\"event_ts\":\"1700000350.000450\",\"user\":\"U1\",\"text\":\"too late\"}}",
+        "status": 401
+      },
+      {
+        "name": "dm-without-time",
+        "headers": {
+          "x-slack-request-timestamp": "1795003680",
+          "x-slack-signature": "v0=5488d3b61bf7693395bf77d9286f0941fb2d004ee0f4c0f2d17661c7e8da0727"
+        },
+        "body": "{\"type\":\"event_callback\",\"event_id\":\"Ev02\",\"event\":{\"type\":\"message\",\"channel\":\"D999\",\"user\":\"U2\",\"text\":\"no timestamps\"}}",
+        "status": 200,
+        "wakes": ["dm"]
+      }
+    ]
+  }
+}

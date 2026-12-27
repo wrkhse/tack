@@ -1,0 +1,328 @@
+{
+  "recordedFrom": "sourcefed 0a1a5e7",
+  "cases": [
+    {
+      "name": "priming",
+      "now": "2026-11-18T12:00:00.000Z",
+      "cursor": null,
+      "source": {
+        "type": "github-issues",
+        "repo": "example-org/example-repo",
+        "labels": ["agent"]
+      },
+      "replies": [
+        {
+          "status": 200,
+          "headers": {
+            "etag": "W/\"a\""
+          },
+          "body": [
+            {
+              "number": 48,
+              "title": "Issue 48",
+              "html_url": "https://github.com/example-org/example-repo/issues/48",
+              "state": "open",
+              "labels": [
+                {
+                  "name": "agent"
+                }
+              ]
+            },
+            {
+              "number": 49,
+              "title": "Issue 49",
+              "html_url": "https://github.com/example-org/example-repo/issues/49",
+              "state": "open",
+              "labels": [
+                {
+                  "name": "agent"
+                }
+              ]
+            },
+            {
+              "number": 50,
+              "title": "Issue 50",
+              "html_url": "https://github.com/example-org/example-repo/pull/50",
+              "state": "open",
+              "labels": [
+                {
+                  "name": "agent"
+                }
+              ],
+              "pull_request": {
+                "html_url": "https://github.com/example-org/example-repo/pull/50"
+              }
+            }
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://api.github.com/repos/example-org/example-repo/issues?state=open&labels=agent&per_page=100",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "accept": "application/vnd.github+json"
+          }
+        }
+      ],
+      "events": [],
+      "cursorAfter": {
+        "primed": true,
+        "keys": ["example-org/example-repo#48", "example-org/example-repo#49"],
+        "overLimit": false,
+        "etag": "W/\"a\""
+      },
+      "terminal": false
+    },
+    {
+      "name": "not-modified",
+      "now": "2026-11-18T12:01:00.000Z",
+      "cursor": {
+        "primed": true,
+        "keys": ["example-org/example-repo#48", "example-org/example-repo#49"],
+        "overLimit": false,
+        "etag": "W/\"a\""
+      },
+      "source": {
+        "type": "github-issues",
+        "repo": "example-org/example-repo",
+        "labels": ["agent"]
+      },
+      "replies": [
+        {
+          "status": 304,
+          "headers": {
+            "etag": "W/\"a\""
+          }
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://api.github.com/repos/example-org/example-repo/issues?state=open&labels=agent&per_page=100",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "accept": "application/vnd.github+json",
+            "if-none-match": "W/\"a\""
+          }
+        }
+      ],
+      "events": [],
+      "cursorAfter": {
+        "primed": true,
+        "keys": ["example-org/example-repo#48", "example-org/example-repo#49"],
+        "overLimit": false,
+        "etag": "W/\"a\""
+      },
+      "terminal": false
+    },
+    {
+      "name": "change",
+      "now": "2026-11-18T12:02:00.000Z",
+      "cursor": {
+        "primed": true,
+        "keys": ["example-org/example-repo#48", "example-org/example-repo#49"],
+        "overLimit": false,
+        "etag": "W/\"a\""
+      },
+      "source": {
+        "type": "github-issues",
+        "repo": "example-org/example-repo",
+        "labels": ["agent"]
+      },
+      "replies": [
+        {
+          "status": 200,
+          "headers": {
+            "etag": "W/\"b\""
+          },
+          "body": [
+            {
+              "number": 49,
+              "title": "Issue 49",
+              "html_url": "https://github.com/example-org/example-repo/issues/49",
+              "state": "open",
+              "labels": [
+                {
+                  "name": "agent"
+                }
+              ]
+            },
+            {
+              "number": 51,
+              "title": "Issue 51",
+              "html_url": "https://github.com/example-org/example-repo/issues/51",
+              "state": "open",
+              "labels": [
+                {
+                  "name": "agent"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://api.github.com/repos/example-org/example-repo/issues?state=open&labels=agent&per_page=100",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "accept": "application/vnd.github+json",
+            "if-none-match": "W/\"a\""
+          }
+        }
+      ],
+      "events": [
+        {
+          "kind": "item.unmatched",
+          "id": "item.unmatched:example-org/example-repo#48:2026-11-18T12:02:00.000Z",
+          "at": "2026-11-18T12:02:00.000Z",
+          "summary": "GitHub issue example-org/example-repo#48 no longer matches label agent",
+          "body": "https://github.com/example-org/example-repo/issues/48",
+          "actionable": false,
+          "subject": {
+            "type": "github-issue",
+            "key": "example-org/example-repo#48",
+            "repo": "example-org/example-repo",
+            "number": 48,
+            "url": "https://github.com/example-org/example-repo/issues/48"
+          }
+        },
+        {
+          "kind": "item.matched",
+          "id": "item.matched:example-org/example-repo#51:2026-11-18T12:02:00.000Z",
+          "at": "2026-11-18T12:02:00.000Z",
+          "summary": "GitHub issue example-org/example-repo#51 matches label agent: Issue 51",
+          "body": "https://github.com/example-org/example-repo/issues/51",
+          "actionable": true,
+          "subject": {
+            "type": "github-issue",
+            "key": "example-org/example-repo#51",
+            "repo": "example-org/example-repo",
+            "number": 51,
+            "url": "https://github.com/example-org/example-repo/issues/51",
+            "title": "Issue 51"
+          }
+        }
+      ],
+      "cursorAfter": {
+        "primed": true,
+        "keys": ["example-org/example-repo#49", "example-org/example-repo#51"],
+        "overLimit": false,
+        "etag": "W/\"b\""
+      },
+      "terminal": false
+    },
+    {
+      "name": "search",
+      "now": "2026-11-18T12:03:00.000Z",
+      "cursor": null,
+      "source": {
+        "type": "github-issues",
+        "repo": "example-org/example-repo",
+        "labels": ["agent"],
+        "query": "milestone:v2",
+        "includeExisting": true
+      },
+      "replies": [
+        {
+          "body": {
+            "total_count": 1,
+            "incomplete_results": false,
+            "items": [
+              {
+                "number": 52,
+                "title": "Issue 52",
+                "html_url": "https://github.com/example-org/example-repo/issues/52",
+                "state": "open",
+                "labels": [
+                  {
+                    "name": "agent"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://api.github.com/search/issues?q=repo%3Aexample-org%2Fexample-repo+is%3Aissue+is%3Aopen+label%3A%22agent%22+milestone%3Av2&per_page=100&sort=created&order=asc",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "accept": "application/vnd.github+json"
+          }
+        }
+      ],
+      "events": [
+        {
+          "kind": "item.matched",
+          "id": "item.matched:example-org/example-repo#52:2026-11-18T12:03:00.000Z",
+          "at": "2026-11-18T12:03:00.000Z",
+          "summary": "GitHub issue example-org/example-repo#52 matches label agent, \"milestone:v2\": Issue 52",
+          "body": "https://github.com/example-org/example-repo/issues/52",
+          "actionable": true,
+          "subject": {
+            "type": "github-issue",
+            "key": "example-org/example-repo#52",
+            "repo": "example-org/example-repo",
+            "number": 52,
+            "url": "https://github.com/example-org/example-repo/issues/52",
+            "title": "Issue 52"
+          }
+        }
+      ],
+      "cursorAfter": {
+        "primed": true,
+        "keys": ["example-org/example-repo#52"],
+        "overLimit": false
+      },
+      "terminal": false
+    },
+    {
+      "name": "rate-limited",
+      "now": "2026-11-18T12:04:00.000Z",
+      "cursor": null,
+      "source": {
+        "type": "github-issues",
+        "repo": "example-org/example-repo",
+        "labels": ["agent"]
+      },
+      "replies": [
+        {
+          "status": 429,
+          "headers": {
+            "retry-after": "60"
+          },
+          "body": {
+            "message": "API rate limit exceeded"
+          }
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://api.github.com/repos/example-org/example-repo/issues?state=open&labels=agent&per_page=100",
+          "headers": {
+            "authorization": "«redacted»",
+            "user-agent": "sourcefed",
+            "x-github-api-version": "2022-11-28",
+            "accept": "application/vnd.github+json"
+          }
+        }
+      ],
+      "deferred": true
+    }
+  ]
+}
