@@ -134,12 +134,13 @@ with tempfile.TemporaryDirectory() as tmp:
         shutil.copytree(notes, odd / "notes")
         (odd / "notes/build/notes-evil.tar.gz").write_text("evil")
         (tmp / "stub").mkdir()
-        (tmp / "stub/gh").write_text('#!/bin/sh\nshift 3\nshasum -a 256 -c SHA256SUMS >&2 && echo "$@"\n')
+        (tmp / "stub/gh").write_text('#!/bin/sh\npwd\nshift 3\nprintf "%s\\\\n" "$@"\n')
         (tmp / "stub/gh").chmod(0o755)
         got = tack("release", "notes", cwd=odd)
         assert got.returncode == 0, got
         went = run(["sh", "-c", got.stdout.split("next, on GitHub: ")[1]], cwd=tmp, env=dict(os.environ, PATH=f"{tmp}/stub:{os.environ['PATH']}"), capture_output=True, text=True)
-        assert sorted(went.stdout.split()) == sorted(["SHA256SUMS", *sums]) and not list(tmp.rglob("PWNED")), (got, went)
+        assert went.stdout.splitlines()[0] == str(tmp), "nobody is sent to a folder that the repository fills"
+        assert sorted(went.stdout.splitlines()[1:]) == sorted(f"{odd}/notes/build/{n}" for n in ["SHA256SUMS", *sums]) and not list(tmp.rglob("PWNED")), (got, went)
         # One that cannot be put in place leaves nothing of another version beside the rest.
         blocked = notes / "build/notes-linux-arm64.tar.gz"
         blocked.unlink(); blocked.mkdir(); (blocked / "x").write_text("")
@@ -153,6 +154,9 @@ with tempfile.TemporaryDirectory() as tmp:
         shutil.copytree(notes, steering / "notes")
         got = tack("build", "notes", cwd=steering)
         assert got.returncode == 0 and "\x1b" not in got.stdout, got
+        shutil.copytree(notes, tmp / "a#b/notes")
+        for at in steering, tmp / "a#b": refused(got := tack("release", "notes", cwd=at), "a release cannot be made")
+        assert "\x1b" not in got.stderr, got
         print("ok a release has a program for each system, and only what we made goes out")
     (notes / "notes.blood").write_text(first + '\npub fn on_idel(seen: tack.Hook) -> tack.Verdict { tack.Verdict {} }\n')
     refused(tack("build", "notes", cwd=tmp), "there is no hook on_idel")

@@ -266,6 +266,8 @@ fn build(given: str, release: bool) -> u8 needs { std.os.Libc, std.sys.Env, std.
     let folder = std.sys.Fs.resolve(given)?
     let name = name_of(folder)?
     let out = "$folder/build"
+    // The command we end with has to name these very files, and gh takes what follows a # for a label.
+    if release && (tack.clean(out, false) != out || out.contains("#")) { fail tack.refuse("bad_folder", "${tack.clean(folder, false)}: a release cannot be made in a folder with # or invisible characters in its path") }
     let work = "${tackplugin.own_home()?}/build/$name-${std.enc.hex_str_in(std.hash.blake3(std.bytes.of_str(folder)), .Lower)}"
     let root = try { std.os.DirFd.open_dir(folder)? } catch { std.os.Errno { .. } => fail tack.refuse("no_plugin", folder) }
     defer std.os.DirFd.close_quiet(move root)
@@ -346,11 +348,13 @@ fn publishable(name: str, work: str, out: str) needs { std.sys.Fs, std.sys.Proce
     // Only once all are made, and with the old ones gone first, so that they are never of two versions.
     let names: Vec<str> = ["SHA256SUMS"]
     for (system, _) in SYSTEMS { names.push("$name-$system.tar.gz") }
+    let paths = names.map({ file => std.os.shell_quote("$out/$file") })
     for old in names { if (try std.sys.Fs.lstat("$out/$old")) is .Ok(_) { std.sys.Fs.remove("$out/$old")? } }
     for (system, _) in SYSTEMS { tackplugin.put("$made/$name-$system.tar.gz", "$out/$name-$system.tar.gz")? }
     tackplugin.put("$made/SHA256SUMS", "$out/SHA256SUMS")?
-    // By name, since a repository can bring more files that look like ours.
-    tackplugin.print("made ${names.len()} files in ${tack.clean(out, false)}\nnext, on GitHub: cd ${tack.clean(std.os.shell_quote(out), false)} && gh release create v1 ${std.text.join(names, " ")}")?
+    // By name, since a repository can bring more files that look like ours. Nobody is sent to that folder, where its files
+    // could pass for a git repository with programs of its own to run.
+    tackplugin.print("made ${names.len()} files in $out\nnext, on GitHub: gh release create v1 ${std.text.join(paths, " ")}")?
 }
 
 test "names a plugin cannot have" {

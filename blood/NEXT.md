@@ -457,7 +457,9 @@ tack release sourcefed       # on a Mac, with lld from Homebrew
   programs are linked with. Each file has a fixed checksum, and a wrong one stops the release.
 - **All archives are of the same version.** They are put in place only once all four are made, after the old ones are removed. A release that
   fails at that point leaves no checksums.
-- **The `gh` command names each file,** since a repository can bring an archive of its own that looks like ours.
+- **The `gh` command names each file by its full path,** since a repository can bring an archive of its own that looks like ours. Do not run
+  git inside `build`: a repository can put files there that make it look like one of its own, with programs to run.
+- **The folder's path cannot have `#` or invisible characters in it,** or the command could name other files.
 - **Programs run on older processors too.** Blood normally builds for x86-64 with AVX2 and for arm64 from 2018 on, where a Raspberry Pi 4 falls short.
   Releases use `BLOOD_CPU=generic`, as Blood does for its own tools for older computers.
 - **Blood has no release tool that we could use instead.** Its "Release a tool" workflow is only for the tools in its own repository. Its
@@ -498,6 +500,9 @@ The released programs ran in the same versions of the agents as on macOS, with t
   run it in a container.
 - **Minor:** a first release that was killed could spoil what later ones are linked with, a failed one could leave archives of two versions,
   archives held an attribute that macOS adds, and an upload just under 64 KB over a slow link was given up on too early.
+
+**The reviewer checked the fixes and found one more serious fault, which they had brought in:** the printed command led into `build`, where a
+repository's own files could make git run its code. The command now gives full paths instead.
 
 **Everything on the list before Blood can replace Rust is done.** Not tried: a real Intel Mac, a real x86_64 Linux computer, and a real model.
 

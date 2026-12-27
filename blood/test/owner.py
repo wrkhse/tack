@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory() as tmp:
     run(["git", "init", "-q", work], check=True)
     mine.mkdir(); os.chown(mine, ME, ME)
     asked = json.dumps({"cwd": str(work), "session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "1", "tool_input": {"command": "ls"}})
-    for owner, mode, want in (OTHER, 0o755, False), (OTHER, 0o711, False), (0, 0o777, False), (0, 0o755, True), (ME, 0o755, True):
+    for owner, mode, want in (OTHER, 0o755, False), (OTHER, 0o711, False), (OTHER, 0o705, False), (0, 0o777, False), (0, 0o755, True), (ME, 0o755, True):
         home = tmp / f"{owner}-{mode:o}"
         home.mkdir()
         (home / "trusted").write_text(f"{work}\n")
