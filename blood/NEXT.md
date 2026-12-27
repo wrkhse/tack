@@ -3,7 +3,7 @@
 **Status:** steps 1 to 3 are built, tested on macOS and independently reviewed, 26 Dec 2026. What the reviews found is fixed or
 listed under known limits. The first part of step 4, rules in Chauffeur, is built, tested and reviewed. The second and third, Codex, Pi and
 the other hooks, are built, tested and reviewed; the fixes since then are tested but not reviewed again. Step 5 is built,
-tested and reviewed for security; the fixes since then are tested. All suites also pass on Linux arm64, except those that need the real agents.
+tested and reviewed for security; the fixes since then are tested. All suites also pass on Linux arm64, the real agents included.
 
 ## The idea
 
@@ -473,7 +473,21 @@ tack release sourcefed       # on a Mac, with lld from Homebrew
 
 **It took 48 lines.** Tack is now 3,375 lines.
 
-**Still open before Blood can replace Rust:** the real agents on Linux.
+### The real agents on Linux
+
+The released programs ran in the same versions of the agents as on macOS, with the scripted model.
+
+| Agent                        | Linux arm64 | Linux x86_64, emulated                                                       |
+| ---------------------------- | ----------- | ---------------------------------------------------------------------------- |
+| Claude Code, OpenCode and Pi | All pass    | All pass                                                                     |
+| Codex                        | All pass    | Passes without Codex's sandbox, except `on_ask`, which nothing sets off then |
+| An event wakes OpenCode      | Passes      | Passes                                                                       |
+
+- **Codex's sandbox does not run in Docker as it comes,** with or without Tack. It has to be allowed to create namespaces
+  (`--security-opt seccomp=unconfined`). Emulation lacks a system call that it needs.
+- **Nothing in the plugins had to change.** `tack build` said that Blood was not installed when it was, but could not start. It now shows why.
+
+**Everything on the list before Blood can replace Rust is done.** Not tried: a real Intel Mac, a real x86_64 Linux computer, and a real model.
 
 ## After that
 

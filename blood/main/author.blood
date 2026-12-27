@@ -251,7 +251,7 @@ fn run(work: str, words: Vec<str>, wrong: str) -> str needs { std.sys.Process } 
     let got = std.sys.Process.run_status(std.sys.Command { program: "/usr/bin/env", args: move all, cwd: work.clone(), stdout: .Capture, stderr: .Capture, timeout_ns: 0 })?
     match got.status {
         .Code { code: 0 } => got.stdout,
-        .Code { code: 127 } => fail tack.refuse("no_blood", "install the Blood compiler first: https://github.com/anomalyco/blood"),
+        .Code { code: 127 } => fail tack.refuse("no_blood", "the Blood compiler cannot be started; to install it, see https://github.com/anomalyco/blood\n${got.stderr}"),
         _ => fail tack.refuse("build_failed", "$wrong\n${got.stdout}${got.stderr}"),
     }
 }

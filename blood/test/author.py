@@ -95,7 +95,11 @@ with tempfile.TemporaryDirectory() as tmp:
     for bad in "tackle", "std", "jsonrpc": refused(tack("new", bad, cwd=tmp), "taken")
     (tmp / "empty").mkdir()
     refused(tack("build", "empty", cwd=tmp), "no function marked")
-    refused(tack("build", "notes", cwd=tmp, PATH="/usr/bin:/bin"), "install the Blood")
+    refused(tack("build", "notes", cwd=tmp, PATH="/usr/bin:/bin"), "to install it")
+    (tmp / "old").mkdir()
+    (tmp / "old/blood").write_text("#!/bin/sh\necho too old a processor >&2\nexit 127\n")
+    (tmp / "old/blood").chmod(0o755)
+    refused(tack("build", "notes", cwd=tmp, PATH=f"{tmp}/old:/usr/bin:/bin"), "too old a processor")
     first = (notes / "notes.blood").read_text()
     if sys.platform == "linux": refused(tack("release", "notes", cwd=tmp), "needs one")
     else:
