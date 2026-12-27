@@ -242,6 +242,7 @@ function reply(path, body) {
     results,
     tools,
     nudged,
+    body,
     step: step ?? "done",
   });
   return SPEAKERS[path](step, body);

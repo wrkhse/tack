@@ -19,7 +19,7 @@ pub fn folder() -> str needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } 
 }
 
 fn usage(name: str, tools: Vec<tack.Tool>) -> str {
-    let rows: Vec<str> = ["usage: $name TOOL [--argument VALUE ...]", "       $name install opencode|claude|codex [--remove]", "       $name mcp", "       $name trust [--remove]                   let this project's own scripts count", ""]
+    let rows: Vec<str> = ["usage: $name TOOL [--argument VALUE ...]", "       $name install opencode|claude|codex|pi [--remove]", "       $name mcp", "       $name trust [--remove]                   let this project's own scripts count", ""]
     for t in tools {
         let row = "  ${t.name.replace("_", "-")}"
         let schema = std.json.Value.parse(t.schema) ?? .Null
@@ -40,8 +40,7 @@ fn find(tools: Vec<tack.Tool>, name: str) -> view tack.Tool fails { tack.Refused
     fail tack.refuse("no_tool", name)
 }
 
-@derive(Copy)
-pub struct Has { pub deliver: bool, pub answer: bool, pub hook: bool }
+pub struct Has { pub deliver: bool, pub answer: bool, pub hooks: Vec<str> }
 
 /// The plugin's own part of the program.
 pub service Tools {
@@ -52,7 +51,7 @@ pub service Tools {
     fn has() -> Has
     fn deliver(event: tack.Event) -> tack.Outcome fails { tack.Refused }
     fn answer(question: str, about: std.json.Value) -> std.json.Value fails { tack.Refused }
-    fn hook(seen: tack.Hook) -> tack.Verdict fails { tack.Refused }
+    fn hook(when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused }
 }
 
 fn answer(plugin: str, spec: str, at: Place, tool: tack.Tool, args: str, by: Option<By>) -> Answer needs { Tools, std.os.Libc, std.sys.Process } {
@@ -88,7 +87,7 @@ fn start(name: str) -> u8 needs { Tools, std.os.Libc, std.sys.Clock, std.sys.Env
         print(std.json.encode(answer))?
         return 0
     }
-    if what == "hook" && argv.len() == 2 { return hook(argv[1])? }
+    if what == "hook" && argv.len() > 1 { return hook(argv[1], argv.get_cloned(2) ?? "")? }
     if what == "trust" && argv.len() == 1 { return trust(home(), ".", true)? }
     if what == "trust" && argv.len() == 2 && argv[1] == "--remove" { return trust(home(), ".", false)? }
     if argv.len() == 2 && argv[1] == "--help" { what = "help" }

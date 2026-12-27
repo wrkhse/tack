@@ -1,32 +1,80 @@
-/// An agent starts `PLUGIN hook AGENT` around each of its tool calls.
+/// An agent starts `PLUGIN hook AGENT` when something happens in it. OpenCode and Pi run our own code, which adds what it is.
+/// Claude Code says so in a format of its own, which Codex took over.
 namespace tackplugin
+
+const EVENTS: [(str, str); 7] = [("before", "PreToolUse"), ("after", "PostToolUse"), ("after", "PostToolUseFailure"), ("prompt", "UserPromptSubmit"), ("message", "Stop"), ("idle", "Stop"), ("ask", "PermissionRequest")]
+
+/// The hooks an agent does not have.
+fn missing(harness: str) -> Vec<str> {
+    match harness { "opencode" => [], "pi" => ["ask", "tools", "models"], _ => ["tools", "models"] }
+}
+
+/// The settings that have Claude Code or Codex start `run` for each event that this plugin has a function for.
+fn settings(harness: str, run: str) -> str needs { Tools } {
+    let events: Vec<str> = []
+    for (when, name) in EVENTS {
+        let row = "\"$name\":[{\"hooks\":[$run]}]"
+        if Tools.has().hooks.contains(when) && !events.contains(row) && !(harness == "codex" && name == "PostToolUseFailure") { events.push(row) }
+    }
+    if events.is_empty() { "" } else { "\"hooks\":{${std.text.join(events, ",")}}" }
+}
 
 /// Plugins know each tool by one name, whichever agent calls it.
 fn common(tool: str, input: std.json.Value) -> str {
-    if tool == "Bash" || tool == "Monitor" && !field(input, "command").is_empty() { "shell" } else { std.text.lower(tool) }
+    let name = std.text.lower(tool)
+    if name == "bash" || tool == "Monitor" && !field(input, "command").is_empty() { "shell" } else { name }
 }
 
-/// Answers in the agent's own way. When this fails, the call goes on and the agent shows why.
-fn hook(harness: str) -> u8 needs { Tools, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, tack.Refused } {
-    let given = std.json.Value.parse(std.sys.Stdio.read_all_bytes(MAX_FRAME)?.to_str()?) ?? fail bad("this is not a tool call")
-    let name = field(given, "hook_event_name")
-    let seen = match harness {
-        "opencode" => std.json.decode<tack.Hook>(given.encode()) ?? fail bad("this is not a tool call from OpenCode"),
-        // Codex took over Claude Code's format.
-        "claude" | "codex" if !name.is_empty() => tack.Hook {
-            when: if name == "PreToolUse" { .Before } else { .After }, tool: field(given, "tool_name"), session: field(given, "session_id"), helper: field(given, "agent_id"),
-            folder: if harness == "claude" { std.sys.Env.var("CLAUDE_PROJECT_DIR") ?? field(given, "cwd") } else { field(given, "cwd") }, input: given.get("tool_input") ?? .Null
-        },
-        _ => fail bad("this is not a tool call from $harness"),
+/// Answers in the agent's own way. When this fails, the agent goes on and shows why.
+fn hook(harness: str, asked: str) -> u8 needs { Tools, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, tack.Refused } {
+    let given = std.json.Value.parse(std.sys.Stdio.read_all_bytes(MAX_FRAME)?.to_str()?) ?? fail bad("this is not from an agent")
+    if !asked.is_empty() {
+        let seen = std.json.decode<tack.Hook>(given.encode()) ?? fail bad("this is not from $harness")
+        seen.tool = common(seen.tool, seen.input)
+        print(std.json.encode(Tools.hook(asked, seen)?))?
+        return 0
     }
-    seen.tool = common(seen.tool, seen.input)
-    let said = Tools.hook(seen)?
-    if harness == "opencode" { print(std.json.encode(said))?; return 0 }
+    let name = field(given, "hook_event_name")
+    if name.is_empty() { fail bad("this is not from $harness") }
+    let input = given.get("tool_input") ?? .Null
+    let cwd = field(given, "cwd")
+    let seen = tack.Hook {
+        tool: common(field(given, "tool_name"), input), session: field(given, "session_id"), helper: field(given, "agent_id"), input,
+        folder: if harness == "claude" { std.sys.Env.var("CLAUDE_PROJECT_DIR") ?? cwd } else { cwd },
+        result: given.get("tool_response") ?? given.get("error") ?? .Null,
+        text: "${field(given, "prompt")}${field(given, "last_assistant_message")}",
+        nudged: (given.get("stop_hook_active") ?? .Null).as_bool() == .Some(true),
+    }
+    let problems: Vec<str> = []
     let parts: Vec<str> = []
-    if !said.problem.is_empty() { parts.push("\"systemMessage\":${std.json.encode(said.problem)}") }
-    let own = "\"hookSpecificOutput\":{\"hookEventName\":${std.json.encode(name)}"
-    if !said.refuse.is_empty() { parts.push("$own,\"permissionDecision\":\"deny\",\"permissionDecisionReason\":${std.json.encode(said.refuse)}}") }
-    else if !said.tell.is_empty() { parts.push("$own,\"additionalContext\":${std.json.encode(said.tell)}}") }
+    let own: Vec<str> = []
+    for (when, event) in EVENTS {
+        if event != name || !Tools.has().hooks.contains(when) || when == "message" && seen.text.is_empty() { continue }
+        // One that fails does not keep the next from its turn.
+        let said = match try Tools.hook(when, seen) { .Ok(v) => v, .Err(r) => tack.Verdict { problem: r.message.clone() } }
+        if !said.problem.is_empty() { problems.push(said.problem.clone()) }
+        let refuse = if said.refuse.is_empty() { "" } else { std.json.encode(said.refuse) }
+        let tell = if said.tell.is_empty() { "" } else { std.json.encode(said.tell) }
+        let change = if said.change is .Null { "" } else { said.change.encode() }
+        let codex = harness == "codex"
+        match when {
+            "before" if !refuse.is_empty() => own.push("\"permissionDecision\":\"deny\",\"permissionDecisionReason\":$refuse"),
+            // Codex takes a change only together with a yes.
+            "before" if !change.is_empty() => own.push("${if codex { "\"permissionDecision\":\"allow\"," } else { "" }}\"updatedInput\":$change"),
+            "after" => {
+                if !tell.is_empty() { own.push("\"additionalContext\":$tell") }
+                if !change.is_empty() && codex { parts.push("\"decision\":\"block\",\"reason\":${std.json.encode(said.change.as_str() ?? change)}") }
+                else if !change.is_empty() { own.push("\"updatedToolOutput\":$change") }
+            }
+            "prompt" if !refuse.is_empty() => parts.push("\"decision\":\"block\",\"reason\":$refuse"),
+            // Claude Code shows a block as an error, and Codex has nothing else.
+            "idle" if !tell.is_empty() && !seen.nudged => if codex { parts.push("\"decision\":\"block\",\"reason\":$tell") } else { own.push("\"additionalContext\":$tell") },
+            "ask" if !refuse.is_empty() => own.push("\"decision\":{\"behavior\":\"deny\",\"message\":$refuse}"),
+            _ => {},
+        }
+    }
+    if !own.is_empty() { parts.push("\"hookSpecificOutput\":{\"hookEventName\":${std.json.encode(name)},${std.text.join(own, ",")}}") }
+    if !problems.is_empty() { parts.push("\"systemMessage\":${std.json.encode(std.text.join(problems, "; "))}") }
     if !parts.is_empty() { print("{${std.text.join(parts, ",")}}")? }
     0
 }

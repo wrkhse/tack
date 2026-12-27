@@ -1,7 +1,8 @@
 # What to build next
 
 **Status:** steps 1 to 3 are built, tested on macOS and independently reviewed, 26 Dec 2026. What the reviews found is fixed or
-listed under known limits. The first part of step 4, rules in Chauffeur, is built, tested and reviewed. The second, Codex, is built and tested but not reviewed. The rest is a plan. Nothing here has run on Linux.
+listed under known limits. The first part of step 4, rules in Chauffeur, is built, tested and reviewed. The second and third, Codex, Pi and
+the other hooks, are built and tested but not reviewed. The rest is a plan. Nothing here has run on Linux.
 
 ## The idea
 
@@ -330,6 +331,49 @@ chauffeur install codex       # and --remove to take it away
 
 **It took 73 lines.** Tack is now 2,789 lines.
 
+## Step 4, third part: Pi, and every hook
+
+**A person can now** use any plugin in Pi, with `install pi`. **An author can** hear of everything an agent does, not only its
+tool calls. Each hook is one function:
+
+```blood
+pub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: "Run the tests before you stop." } }
+```
+
+| Function     | When                               | What it can do                                           | Missing in             |
+| ------------ | ---------------------------------- | -------------------------------------------------------- | ---------------------- |
+| `on_before`  | A tool is about to run             | Refuse it, or change its input                           |                        |
+| `on_after`   | A tool has run                     | Tell the agent something, or change the result           |                        |
+| `on_prompt`  | A person sent something            | Keep it from the agent                                   |                        |
+| `on_message` | The agent wrote something          | Only listen                                              |                        |
+| `on_idle`    | The agent is done                  | Give it another turn, once for each thing a person sends |                        |
+| `on_ask`     | The agent wants permission         | Say no in the person's place                             | Pi                     |
+| `on_tools`   | The agent makes its list of tools  | Change the list                                          | Claude Code, Codex, Pi |
+| `on_models`  | The agent makes its list of models | Change the list                                          | Claude Code, Codex, Pi |
+
+- **An agent starts the plugin only for the hooks it has.** `tack build` finds the functions, and refuses a misspelled one.
+- **`install` says which of the plugin's hooks the agent lacks.**
+- **When a hook fails, the agent goes on** and the reason is shown or logged. A plugin that has to refuse then does so itself, as
+  Chauffeur does.
+- **Left out of the Rust version:** choosing which kinds of tool a hook is for, and hooks the agent does not wait for. The plugin starts
+  for every tool call, about 5 ms each, and looks at the tool itself.
+
+| Check, in all four real agents with a scripted model | Result                                                                  |
+| ---------------------------------------------------- | ----------------------------------------------------------------------- |
+| A plugin's own tool, and Chauffeur's rules           | Work in Pi as in the others                                             |
+| A plugin with all eight hooks                        | Each agent raises every hook the table gives it, and each answer counts |
+| A plugin that always has more to say                 | The agent gets one more turn, not an endless number                     |
+| One hook fails                                       | The next still gets its turn                                            |
+| The plugin's program is gone                         | The agent goes on. Pi first refused to start; that is fixed             |
+
+Claude Code, OpenCode 2.6.7 and Pi 1.11 are the versions installed here. Codex was tested in 0.175, which this repository pins: on
+27 Dec 2026 the installed 0.180 hung on this Mac even for `codex --version`.
+
+**OpenCode has changed how a permission is refused** since the Rust version was written, so `Ask` in the Rust version probably no
+longer refuses anything there. We read that from its code and did not run it.
+
+**It added about 215 lines.** Tack is now about 3,004 lines.
+
 ## After that
 
 | Step                    | A person can                                                                    | Gate                                                                |
@@ -342,15 +386,14 @@ chauffeur install codex       # and --remove to take it away
 Each estimate comes from similar code that already exists. Step 1 took 60% more than estimated, step 2 took 10% less and step 3
 took 79% more, so the last column is the likelier one.
 
-| Step                    | What is added                                                                             |     Added | Removed | If 60% too low |
-| ----------------------- | ----------------------------------------------------------------------------------------- | --------: | ------: | -------------: |
-| Now                     |                                                                                           |     2,789 |         |          2,789 |
-| 4. Every agent          | Eight hooks and their answers 150, Claude Code 80, OpenCode 100, rest of Codex 60, Pi 130 |       520 |       0 |            830 |
-| 5. Safe to replace Rust | Traces 170, upgrade and rollback 110, removing old events 20                              |       300 |       0 |            480 |
-| **Total after step 5**  |                                                                                           | **3,609** |         |      **4,099** |
+| Step                    | What is added                                                |     Added | Removed | If 60% too low |
+| ----------------------- | ------------------------------------------------------------ | --------: | ------: | -------------: |
+| Now, with step 4        |                                                              |     3,004 |         |          3,004 |
+| 5. Safe to replace Rust | Traces 170, upgrade and rollback 110, removing old events 20 |       300 |       0 |            480 |
+| **Total after step 5**  |                                                              | **3,304** |         |      **3,484** |
 
-- **Both ends are now under the budget of 4,400 lines.**
-- **Step 4 is the largest and least certain.** Its estimate still includes the two hooks that are now built. Nothing has been tried in Pi yet.
+- **Both ends are under the budget of 4,400 lines.**
+- **Step 4 took about 440 lines:** rules 150, Codex 73, Pi and the other hooks 215.
 - **Not included:** sending traces to an outside service, any secret store besides token files, and the parts of today's
   Sourcefed and Chauffeur that no step names.
 
@@ -370,6 +413,9 @@ None of these affects step 1's design:
 
 ## Known limits
 
+- When `on_prompt` refuses in OpenCode, the person only sees that sending failed. The reason is in OpenCode's log, since OpenCode gives
+  a plugin no way to say it. `codex exec` also says only that it was blocked.
+- `on_models` cannot change or remove a model that a person's own OpenCode settings describe. Those settings win.
 - `tack` builds for the machine it runs on. Building on a Mac for Linux failed at the last stage, for lack of Linux
   library files. Until that is solved, Linux programs are built on Linux, which works.
 - An event is kept once for each id. A source has to give the same thing the same id each time.

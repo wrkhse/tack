@@ -1,0 +1,299 @@
+/// Our side in the agents that run JavaScript. It starts this program for each call and each hook, with JSON on its standard
+/// input.
+namespace tackplugin
+
+const COMMON: str = r#"
+import { execFile, execFileSync } from "node:child_process";
+import { mkdirSync, watch } from "node:fs";
+
+const LIMITS = { timeout: 75_000, maxBuffer: 32 * 1024 * 1024 };
+
+async function start(args, input, options) {
+  const said = await new Promise((resolve, reject) => {
+    const child = execFile(PROGRAM, args, { ...LIMITS, ...options }, (error, stdout, stderr) =>
+      error ? reject(new Error(stderr.trim() || PLUGIN + ": " + error.message)) : resolve(stdout),
+    );
+    child.stdin.on("error", () => {});
+    child.stdin.end(input);
+  });
+  return JSON.parse(said);
+}
+
+async function call(tool, input, by, options) {
+  const order = { tool, args: JSON.stringify(input ?? {}), by };
+  const { Text, Refused } = await start(["call"], JSON.stringify(order), options);
+  if (Refused) throw Object.assign(new Error(Refused[0].message), { code: Refused[0].code });
+  return Text[0];
+}
+
+const log = (text) => console.error(`[${PLUGIN}] ${text}`);
+
+/** What the plugin says to this. One that cannot be asked does not hold up the agent. */
+async function ask(when, seen, warn = log) {
+  const said = await start(["hook", AGENT, when], JSON.stringify(seen), { timeout: 60_000 }).catch((error) => ({ problem: error.message }));
+  if (said.problem) warn(said.problem);
+  return said;
+}
+"#
+
+const OPENCODE: str = r#"
+const WEEK = 7 * 24 * 3600 * 1000;
+
+/**
+ * Puts waiting events into this project's sessions, and returns in how many ms to look again. The one open in the
+ * session's own folder goes first; the others step in `later`. The same id again adds nothing, so two of them, or trying
+ * again, do no harm.
+ */
+async function bring(ctx, cwd, later) {
+  let next = Infinity;
+  const held = new Set();
+  const hold = (session, ms) => {
+    held.add(session);
+    next = Math.min(next, ms);
+  };
+  const sent = (id, ...why) => start(["sent", String(id), ...why], "", { cwd });
+  let page;
+  for (let after = 0; ; after = page.at(-1).id) {
+    page = await start(["letters", "opencode", String(after)], "", { cwd });
+    if (!page.length) return next;
+    for (const { id, at, session, work, text, quiet } of page) {
+      if (held.has(session)) continue;
+      const sessionID = session.slice("opencode:".length);
+      try {
+        const info = await ctx.session.get({ sessionID }).catch((error) => {
+          if (error?._tag !== "SessionNotFoundError") throw error;
+        });
+        if (!info && Date.now() - at > WEEK) await sent(id, "its session is gone");
+        if (info?.projectID !== ctx.location.project.id) continue;
+        if (info.location.directory !== cwd && !later) {
+          hold(session, 2_000);
+          continue;
+        }
+        const message = { id: `msg_${PLUGIN}_${at}_${id}`, sessionID, text, description: work, metadata: { [PLUGIN]: { id, work } } };
+        await ctx.session.synthetic({ ...message, resume: !quiet });
+        await sent(id);
+      } catch (error) {
+        console.error(`[${PLUGIN}] ${error.message}`);
+        hold(session, 10_000);
+      }
+    }
+  }
+}
+
+/** The daemon writes to the folder LETTERS whenever a message is waiting. */
+function receive(ctx, cwd) {
+  let queue = Promise.resolve();
+  let timer;
+  let due = Infinity;
+  let stopped = false;
+  // Never puts off a look that is already due sooner.
+  const again = (ms) => {
+    if (stopped || Date.now() + ms >= due) return;
+    clearTimeout(timer);
+    due = Date.now() + ms;
+    timer = setTimeout(() => {
+      due = Infinity;
+      check(true);
+    }, ms);
+  };
+  const check = (later) => {
+    queue = queue.then(() => (stopped ? Infinity : bring(ctx, cwd, later))).then(again, (error) => {
+      console.error(`[${PLUGIN}] ${error.message}`);
+      again(10_000);
+    });
+  };
+  mkdirSync(LETTERS, { recursive: true });
+  const watcher = watch(LETTERS, (_, file) => (!file || file === PLUGIN) && check(false));
+  check(false);
+  return () => {
+    stopped = true;
+    watcher.close();
+    clearTimeout(timer);
+  };
+}
+
+/** Hears of what OpenCode only tells everyone, whichever project it is in. */
+async function listen(ctx, cwd, signal, nudged) {
+  const types = ["session.text.ended", "session.execution.succeeded", "permission.asked"];
+  for await (const { type, data } of ctx.event.subscribe({ types, signal })) {
+    if (!types.includes(type)) continue;
+    const { sessionID } = data;
+    const info = await ctx.session.get({ sessionID }).catch(() => {});
+    if (info?.location.directory !== cwd) continue;
+    const seen = { folder: cwd, session: sessionID };
+    const act = async () => {
+      if (type === "session.text.ended" && HOOKS.includes("message") && data.text) await ask("message", { ...seen, text: data.text });
+      // A subagent's own agent waits for its answer.
+      if (type === "session.execution.succeeded" && HOOKS.includes("idle") && !info.parentID) {
+        const again = nudged.has(sessionID);
+        const { tell } = await ask("idle", { ...seen, nudged: again });
+        if (!tell || again) return;
+        nudged.add(sessionID);
+        await ctx.session.synthetic({ sessionID, text: tell, description: PLUGIN });
+      }
+      if (type === "permission.asked" && HOOKS.includes("ask")) {
+        const input = { resources: data.resources, metadata: data.metadata };
+        const { refuse } = await ask("ask", { ...seen, tool: data.action, input });
+        if (refuse) await ctx.permission.reply({ sessionID, requestID: data.id, decision: "reject", message: refuse });
+      }
+    };
+    act().catch((error) => log(error.message));
+  }
+}
+
+/** Lets the plugin change a list while OpenCode waits: what it leaves out is removed. */
+function rewrite(when, cwd, items, remove, update) {
+  let list;
+  try {
+    const input = JSON.stringify({ folder: cwd, input: items });
+    const said = JSON.parse(execFileSync(PROGRAM, ["hook", AGENT, when], { ...LIMITS, input, timeout: 10_000, stdio: ["pipe", "pipe", "ignore"] }));
+    if (said.problem) log(said.problem);
+    list = said.change;
+  } catch (error) {
+    log(error.message);
+  }
+  if (!Array.isArray(list)) return;
+  const key = ({ provider, id }) => JSON.stringify([provider, id]);
+  const wanted = new Map(list.map((item) => [key(item), item]));
+  for (const item of items) {
+    const want = wanted.get(key(item));
+    if (!want) remove(item);
+    else if (JSON.stringify(want) !== JSON.stringify(item)) update(item, want);
+  }
+}
+
+export default {
+  id: PLUGIN,
+  async setup(ctx) {
+    const cwd = ctx.location.directory;
+    const tools = await start(["describe"], "", { cwd });
+    await ctx.tool.transform((editor) => {
+      editor.namespace({ name: PLUGIN, description: PLUGIN });
+      for (const { name, description, schema } of tools) {
+        editor.add({
+          name,
+          description,
+          input: schema,
+          options: { namespace: PLUGIN },
+          execute: async (input, { sessionID, id, signal }) => ({
+            content: await call(name, input, { harness: AGENT, session: sessionID, id }, { cwd, signal }),
+          }),
+        });
+      }
+    });
+    if (HOOKS.includes("tools"))
+      await ctx.tool.transform((editor) => {
+        const items = editor.list().map(({ id, options }) => ({ id, options: options ?? {} }));
+        const update = ({ id }, { options }) => editor.update(id, (tool) => void (tool.options = options));
+        rewrite("tools", cwd, items, ({ id }) => editor.remove(id), update);
+      });
+    if (HOOKS.includes("models"))
+      await ctx.model.transform((editor) => {
+        const items = editor.list().map(({ providerID: provider, id, limit }) => {
+          return { provider, id, limit, source: editor.provider.get(provider)?.models.get(id)?.limit };
+        });
+        const update = ({ provider, id }, { limit }) => editor.update(provider, id, (model) => void (model.limit = limit));
+        rewrite("models", cwd, items, ({ provider, id }) => editor.remove(provider, id), update);
+      });
+    const seen = ({ tool, input, sessionID }) => ({ tool, folder: cwd, session: sessionID, input: input ?? {} });
+    if (HOOKS.includes("before"))
+      await ctx.tool.hook("execute.before", async (event) => {
+        const { refuse, change } = await ask("before", seen(event));
+        if (refuse) throw new Error(refuse);
+        if (change) event.input = change;
+      });
+    if (HOOKS.includes("after"))
+      await ctx.tool.hook("execute.after", async (event) => {
+        const done = event.status === "completed";
+        const { tell, change } = await ask("after", { ...seen(event), result: done ? event.result : { error: event.error } });
+        if (change && done) event.result = change;
+        const message = { sessionID: event.sessionID, text: tell, description: PLUGIN, delivery: "steer" };
+        if (tell) await ctx.session.synthetic(message).catch((error) => log(error.message));
+      });
+    // The sessions that had another turn since a person last said something.
+    const nudged = new Set();
+    if (HOOKS.includes("prompt") || HOOKS.includes("idle"))
+      await ctx.session.hook("prompt", async ({ sessionID, prompt }) => {
+        nudged.delete(sessionID);
+        if (!HOOKS.includes("prompt")) return;
+        const { refuse } = await ask("prompt", { folder: cwd, session: sessionID, text: prompt.text });
+        if (!refuse) return;
+        // The person only sees that it failed.
+        log(refuse);
+        throw new Error(refuse);
+      });
+    const over = new AbortController();
+    if (["message", "idle", "ask"].some((when) => HOOKS.includes(when)))
+      listen(ctx, cwd, over.signal, nudged).catch((error) => over.signal.aborted || log(error.message));
+    const stop = LETTERS ? receive(ctx, cwd) : () => {};
+    return () => {
+      over.abort();
+      stop();
+    };
+  },
+};
+"#
+
+const PI: str = r#"
+export default async function (pi) {
+  const sessionOf = (ctx) => ctx.sessionManager.getSessionId();
+  const say = (ctx, text) => (ctx.hasUI ? ctx.ui.notify(`${PLUGIN}: ${text}`, "error") : log(text));
+  const said = (text) => ({ type: "text", text });
+  // Pi does not start when this fails.
+  const tools = await start(["describe"], "", {}).catch((error) => (log(error.message), []));
+  for (const { name, description, schema } of tools) {
+    pi.registerTool({
+      name: `${PLUGIN}_${name}`,
+      label: `${PLUGIN} ${name}`,
+      description,
+      parameters: schema,
+      execute: async (id, input, signal, _, ctx) => {
+        const text = await call(name, input, { harness: AGENT, session: sessionOf(ctx), id }, { cwd: ctx.cwd, signal });
+        return { content: [said(text)], details: {} };
+      },
+    });
+  }
+  // `about` returns nothing when the plugin need not hear of it.
+  const hear = (when, name, about, act) => {
+    if (!HOOKS.includes(when)) return;
+    pi.on(name, async (event, ctx) => {
+      const seen = about(event);
+      if (seen) return act(await ask(when, { folder: ctx.cwd, session: sessionOf(ctx), ...seen }, (text) => say(ctx, text)), event, ctx);
+    });
+  };
+  const used = ({ toolName, input }) => ({ tool: toolName, input });
+  hear("before", "tool_call", used, ({ refuse, change }, { input }) => {
+    if (refuse) return { block: true, reason: refuse };
+    if (!change) return;
+    // Pi reads the input from this same object.
+    for (const key of Object.keys(input)) delete input[key];
+    Object.assign(input, change);
+  });
+  const ran = (event) => ({ ...used(event), result: { content: event.content, isError: event.isError } });
+  hear("after", "tool_result", ran, ({ tell, change }, event) => {
+    const { content, isError } = change ?? event;
+    if (tell) return { content: [...content, said(tell)], isError };
+    if (change) return { content, isError };
+  });
+  hear("prompt", "input", ({ source, text }) => source !== "extension" && { text }, ({ refuse }, _, ctx) => {
+    if (!refuse) return;
+    say(ctx, refuse);
+    return { action: "handled" };
+  });
+  const written = ({ message }) => {
+    const text = message.role === "assistant" && message.content.map((part) => (part.type === "text" ? part.text : "")).join("");
+    return text && { text };
+  };
+  hear("message", "message_end", written, () => {});
+  let nudged = false;
+  if (HOOKS.includes("idle"))
+    pi.on("input", ({ source }) => {
+      if (source !== "extension") nudged = false;
+    });
+  hear("idle", "agent_before_settle", () => ({ nudged }), ({ tell }, { entries }) => {
+    if (!tell || nudged) return;
+    nudged = true;
+    return { entries: [...entries, { type: "custom_message", customType: PLUGIN, content: tell, display: true }], continue: true };
+  });
+}
+"#

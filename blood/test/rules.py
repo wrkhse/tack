@@ -78,8 +78,8 @@ class Home:
 
 def ask(d, tool, text, when="After", workspace=WORK, session="", **more):
     """What is refused, told and wrong."""
-    seen = {"when": when, "tool": tool, "folder": workspace, "session": session, "input": json.loads(text), **more}
-    got = run([BIN, "hook", "opencode"], input=json.dumps(seen), env=d.env, cwd=d.dir, capture_output=True, text=True, timeout=60)
+    seen = {"tool": tool, "folder": workspace, "session": session, "input": json.loads(text), **more}
+    got = run([BIN, "hook", "opencode", when.lower()], input=json.dumps(seen), env=d.env, cwd=d.dir, capture_output=True, text=True, timeout=60)
     assert got.returncode == 0, got
     said = json.loads(got.stdout)
     return said["refuse"], said["tell"], said["problem"]
@@ -267,7 +267,7 @@ def claude(d):
     assert "oops" in hook("PostToolUseFailure", "bad")["systemMessage"]
     assert hook("PreToolUse", "no", tool_name="Monitor"), "what Monitor runs is a shell command too"
     got = run([BIN, "hook", "claude"], input="nonsense", env=d.env, cwd=d.dir, capture_output=True, text=True)
-    assert got.returncode == 1 and "not a tool call" in got.stderr, got
+    assert got.returncode == 1 and "not from an agent" in got.stderr, got
     old = run([Path(BIN).with_name("tack"), "hook", "claude", "root"], input="{}", env=d.env, cwd=d.dir, capture_output=True, text=True)
     assert old.returncode == 1, "2 would block every call where the old rules are still installed"
     took = []

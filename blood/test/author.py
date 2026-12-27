@@ -69,6 +69,13 @@ with tempfile.TemporaryDirectory() as tmp:
     for bad in "tackle", "std", "jsonrpc": refused(tack("new", bad, cwd=tmp), "taken")
     refused(tack("build", "home", cwd=tmp), "no function marked")
     refused(tack("build", "notes", cwd=tmp, PATH="/usr/bin:/bin"), "install the Blood")
+    first = (notes / "notes.blood").read_text()
+    (notes / "notes.blood").write_text(first + '\npub fn on_idel(seen: tack.Hook) -> tack.Verdict { tack.Verdict {} }\n')
+    refused(tack("build", "notes", cwd=tmp), "there is no hook on_idel")
+    (notes / "notes.blood").write_text(first + '\npub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: "more" } }\n')
+    assert tack("build", "notes", cwd=tmp).returncode == 0
+    idle = run([program, "hook", "pi", "idle"], input='{"folder":"/"}', cwd=tmp, env=env, capture_output=True, text=True)
+    assert '"tell":"more"' in idle.stdout, idle
     (notes / "notes.blood").write_text("namespace notes\n\n@derive(tack.ReadTool)\npub fn bare() -> str { \"\" }\n")
     refused(tack("build", "notes", cwd=tmp), "needs a doc comment")
     print("ok refusals say what to do")

@@ -5,144 +5,6 @@ namespace tackplugin
 /// In every file we write, so that we never replace or remove someone else's.
 const MARK: str = "Written by tack install"
 
-/// OpenCode's side: starts this program for each call, with the call as JSON on its standard input.
-const TOOLS: str = r#"
-import { execFile } from "node:child_process";
-import { mkdirSync, watch } from "node:fs";
-
-const WEEK = 7 * 24 * 3600 * 1000;
-const LIMITS = { timeout: 75_000, maxBuffer: 32 * 1024 * 1024 };
-
-async function start(args, input, options) {
-  const said = await new Promise((resolve, reject) => {
-    const child = execFile(PROGRAM, args, { ...LIMITS, ...options }, (error, stdout, stderr) =>
-      error ? reject(new Error(stderr.trim() || PLUGIN + ": " + error.message)) : resolve(stdout),
-    );
-    child.stdin.on("error", () => {});
-    child.stdin.end(input);
-  });
-  return JSON.parse(said);
-}
-
-/**
- * Puts waiting events into this project's sessions, and returns in how many ms to look again. The one open in the
- * session's own folder goes first; the others step in `later`. The same id again adds nothing, so two of them, or trying
- * again, do no harm.
- */
-async function bring(ctx, cwd, later) {
-  let next = Infinity;
-  const held = new Set();
-  const hold = (session, ms) => {
-    held.add(session);
-    next = Math.min(next, ms);
-  };
-  const sent = (id, ...why) => start(["sent", String(id), ...why], "", { cwd });
-  let page;
-  for (let after = 0; ; after = page.at(-1).id) {
-    page = await start(["letters", "opencode", String(after)], "", { cwd });
-    if (!page.length) return next;
-    for (const { id, at, session, work, text, quiet } of page) {
-      if (held.has(session)) continue;
-      const sessionID = session.slice("opencode:".length);
-      try {
-        const info = await ctx.session.get({ sessionID }).catch((error) => {
-          if (error?._tag !== "SessionNotFoundError") throw error;
-        });
-        if (!info && Date.now() - at > WEEK) await sent(id, "its session is gone");
-        if (info?.projectID !== ctx.location.project.id) continue;
-        if (info.location.directory !== cwd && !later) {
-          hold(session, 2_000);
-          continue;
-        }
-        const message = { id: `msg_${PLUGIN}_${at}_${id}`, sessionID, text, description: work, metadata: { [PLUGIN]: { id, work } } };
-        await ctx.session.synthetic({ ...message, resume: !quiet });
-        await sent(id);
-      } catch (error) {
-        console.error(`[${PLUGIN}] ${error.message}`);
-        hold(session, 10_000);
-      }
-    }
-  }
-}
-
-/** The daemon writes to the folder LETTERS whenever a message is waiting. */
-function receive(ctx, cwd) {
-  let queue = Promise.resolve();
-  let timer;
-  let due = Infinity;
-  let stopped = false;
-  // Never puts off a look that is already due sooner.
-  const again = (ms) => {
-    if (stopped || Date.now() + ms >= due) return;
-    clearTimeout(timer);
-    due = Date.now() + ms;
-    timer = setTimeout(() => {
-      due = Infinity;
-      check(true);
-    }, ms);
-  };
-  const check = (later) => {
-    queue = queue.then(() => (stopped ? Infinity : bring(ctx, cwd, later))).then(again, (error) => {
-      console.error(`[${PLUGIN}] ${error.message}`);
-      again(10_000);
-    });
-  };
-  mkdirSync(LETTERS, { recursive: true });
-  const watcher = watch(LETTERS, (_, file) => (!file || file === PLUGIN) && check(false));
-  check(false);
-  return () => {
-    stopped = true;
-    watcher.close();
-    clearTimeout(timer);
-  };
-}
-
-export default {
-  id: PLUGIN,
-  async setup(ctx) {
-    const cwd = ctx.location.directory;
-    const tools = await start(["describe"], "", { cwd });
-    await ctx.tool.transform((editor) => {
-      editor.namespace({ name: PLUGIN, description: PLUGIN });
-      for (const { name, description, schema } of tools) {
-        editor.add({
-          name,
-          description,
-          input: schema,
-          options: { namespace: PLUGIN },
-          execute: async (input, { sessionID, id, signal }) => {
-            const by = { harness: "opencode", session: sessionID, id };
-            const order = { tool: name, args: JSON.stringify(input ?? {}), by };
-            const { Text, Refused } = await start(["call"], JSON.stringify(order), { cwd, signal });
-            if (Refused) throw Object.assign(new Error(Refused[0].message), { code: Refused[0].code });
-            return { content: Text[0] };
-          },
-        });
-      }
-    });
-    if (HOOKS) {
-      const ask = async (when, { tool, input, sessionID }) => {
-        const seen = { when, tool, folder: cwd, session: sessionID, input: input ?? {} };
-        // One that cannot be asked does not hold up the agent.
-        const said = await start(["hook", "opencode"], JSON.stringify(seen), { timeout: 60_000 }).catch((error) => ({ problem: error.message }));
-        if (said.problem) console.error(`[${PLUGIN}] ${said.problem}`);
-        return said;
-      };
-      await ctx.tool.hook("execute.before", async (event) => {
-        const { refuse } = await ask("Before", event);
-        if (refuse) throw new Error(refuse);
-      });
-      await ctx.tool.hook("execute.after", async (event) => {
-        const { tell } = await ask("After", event);
-        const message = { sessionID: event.sessionID, text: tell, description: PLUGIN, delivery: "steer" };
-        if (tell) await ctx.session.synthetic(message).catch((error) => console.error(`[${PLUGIN}] ${error.message}`));
-      });
-    }
-    if (LETTERS) return receive(ctx, cwd);
-  },
-};
-"#
-
 /// A name that is safe as a file name and inside another program's settings.
 pub fn plain(name: str) -> bool {
     for b in std.bytes.of_str(name) { if !(b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '-' || b == '_') { return false } }
@@ -168,7 +30,11 @@ fn spot(harness: str, name: str) -> Spot needs { std.sys.Env, std.sys.Fs } fails
             let folder = "${home()}/codex/$name"
             Spot { folder: folder.clone(), inner: "$folder/.codex-plugin", file: "$folder/.codex-plugin/plugin.json" }
         }
-        _ => fail tack.refuse("no_harness", "$harness: use opencode, claude or codex"),
+        "pi" => {
+            let folder = "${std.sys.Env.var("PI_CODING_AGENT_DIR") ?? "$user/.pi/agent"}/extensions/$name"
+            Spot { folder: folder.clone(), inner: folder.clone(), file: "$folder/index.js" }
+        }
+        _ => fail tack.refuse("no_harness", "$harness: use opencode, claude, codex or pi"),
     }
 }
 
@@ -183,15 +49,17 @@ pub fn own_path() -> str needs { std.os.Libc } fails { tack.Refused } {
     try { std.os.self_path()? } catch { std.os.Errno { .. } => fail tack.refuse("install_failed", "this program cannot find its own path") }
 }
 
-/// Writes our one file: `script` for OpenCode, or `settings`, the members of a JSON object, for the others.
-fn connect(harness: str, name: str, script: str, settings: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+fn scripted(harness: str) -> bool { harness == "opencode" || harness == "pi" }
+
+/// Writes our one file: `inside` is a script for OpenCode and Pi, and the members of a JSON object for the others.
+fn connect(harness: str, name: str, inside: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, tack.Refused } {
     let at = spot(harness, name)?
     let _ = installed(at)?
     let id = std.json.encode(name)
     std.sys.Fs.make_dir_all(at.inner)?
-    std.sys.Fs.write(at.file, std.bytes.of_str(if harness == "opencode" { "// $MARK opencode. Run it again to update.\nconst PLUGIN = $id;\n$script" }
-        else { "{\"name\":$id,\"version\":\"0.0.0\",\"description\":\"$MARK $harness\",$settings}\n" }))?
+    std.sys.Fs.write(at.file, std.bytes.of_str(if scripted(harness) { "// $MARK $harness. Run it again to update.\nconst PLUGIN = $id;\n$inside" }
+        else { "{\"name\":$id,\"version\":\"0.0.0\",\"description\":\"$MARK $harness\",$inside}\n" }))?
     print("wrote ${at.file}")?
     if harness == "codex" { enlist(at.folder, name)? }
 }
@@ -215,7 +83,7 @@ fn disconnect(harness: str, name: str) needs { std.sys.Clock, std.sys.Env, std.s
 
 /// Whether any agent still has this plugin.
 fn connected(name: str) -> bool needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed, tack.Refused } {
-    for harness in ["opencode", "claude", "codex"] { if installed(spot(harness, name)?)? { return true } }
+    for harness in ["opencode", "claude", "codex", "pi"] { if installed(spot(harness, name)?)? { return true } }
     false
 }
 
@@ -223,10 +91,19 @@ fn install(harness: str, name: str, tools: Vec<tack.Tool>) needs { Tools, std.os
     fails { std.sys.IoError, std.Malformed, tack.Refused } {
     let path = own_path()?
     let program = std.json.encode(path)
-    let letters = std.json.encode(if Tools.has().deliver { "${home()}/letters" } else { "" })
-    let run = "[{\"hooks\":[{\"type\":\"command\",\"command\":$program,\"args\":[\"hook\",\"claude\"],\"timeout\":60}]}]"
-    let hooks = if Tools.has().hook { ",\"hooks\":{\"PreToolUse\":$run,\"PostToolUse\":$run,\"PostToolUseFailure\":$run}" } else { "" }
-    connect(harness, name, "const PROGRAM = $program;\nconst LETTERS = $letters;\nconst HOOKS = ${Tools.has().hook};\n$TOOLS", if harness == "codex" { for_codex(name, path, Tools.has().hook) } else { "\"mcpServers\":{${std.json.encode(name)}:{\"command\":$program,\"args\":[\"mcp\"]}}$hooks" })?
+    let has = Tools.has()
+    connect(harness, name, match harness {
+        "opencode" | "pi" => {
+            let letters = std.json.encode(if has.deliver { "${home()}/letters" } else { "" })
+            "const PROGRAM = $program;\nconst AGENT = ${std.json.encode(harness)};\nconst LETTERS = $letters;\nconst HOOKS = ${std.json.encode(has.hooks)};\n$COMMON${if harness == "pi" { PI } else { OPENCODE }}"
+        }
+        "codex" => for_codex(name, path),
+        _ => {
+            let events = settings(harness, "{\"type\":\"command\",\"command\":$program,\"args\":[\"hook\",\"claude\"],\"timeout\":60}")
+            "\"mcpServers\":{${std.json.encode(name)}:{\"command\":$program,\"args\":[\"mcp\"]}}${if events.is_empty() { "" } else { ",$events" }}"
+        }
+    })?
+    for when in missing(harness) { if has.hooks.contains(when) { print("$harness has nothing for on_$when, so it does not run there")? } }
     let rows: Vec<str> = []
     for t in tools { rows.push("${t.name} (${if t.access is .Read { "reads" } else { "writes" }})") }
     print("$name: ${std.text.join(rows, ", ")}")?

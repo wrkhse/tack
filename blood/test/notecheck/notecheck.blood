@@ -1,0 +1,72 @@
+/// Hears of everything an agent does, for test/agents.py.
+namespace notecheck
+
+/// Say hi
+@derive(tack.ReadTool)
+pub fn hello() -> str { "hi" }
+
+fn add(row: str) -> std.json.Value needs { tack.Shared } fails { tack.Refused } {
+    tack.Shared.set("log", .Str { value: "${tack.Shared.get("log").as_str() ?? ""}$row\n" })?
+    .Null
+}
+
+fn note(when: str, seen: tack.Hook) needs { tack.Shared } fails { tack.Refused } {
+    let row = "{\"when\":\"$when\",\"seen\":${std.json.encode(seen)}}"
+    let _ = tack.Shared.turn("log", { => try add(row) })?
+}
+
+fn runs(seen: tack.Hook, command: str) -> bool { seen.tool == "shell" && seen.input.encode().contains(command) }
+
+/// The same JSON with one word in place of another.
+fn swapped(v: std.json.Value, from: str, to: str) -> std.json.Value { std.json.Value.parse(v.encode().replace(from, to)) ?? .Null }
+
+pub fn on_before(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("before", seen)?
+    if runs(seen, "touch refused") { return tack.Verdict { refuse: "notecheck: not that" } }
+    if runs(seen, "touch old") { return tack.Verdict { change: swapped(seen.input, "old", "new") } }
+    tack.Verdict {}
+}
+
+pub fn on_after(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("after", seen)?
+    if runs(seen, "echo loud") { return tack.Verdict { tell: "notecheck: heard it", change: swapped(seen.result, "loud", "hushed") } }
+    tack.Verdict {}
+}
+
+pub fn on_prompt(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("prompt", seen)?
+    tack.Verdict { refuse: if seen.text.contains("#blocked") { "notecheck: blocked" } else { "" } }
+}
+
+pub fn on_message(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("message", seen)?
+    fail tack.refuse("broken", "this does not keep on_idle from its turn")
+}
+
+/// It always has more to say, and is heard once.
+pub fn on_idle(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("idle", seen)?
+    tack.Verdict { tell: "note-check: look once more" }
+}
+
+pub fn on_ask(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("ask", seen)?
+    tack.Verdict { refuse: "notecheck: nobody may" }
+}
+
+/// Without the first item that has `word` in it, and with one word in place of another in the others.
+fn without(list: std.json.Value, word: str, from: str, to: str) -> std.json.Value {
+    let kept: Vec<str> = []
+    if list is .List { items } { for i in 0..items.len() { if !items[i].encode().contains(word) { kept.push(swapped(items[i], from, to).encode()) } } }
+    std.json.Value.parse("[${std.text.join(kept, ",")}]") ?? .Null
+}
+
+pub fn on_tools(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("tools", seen)?
+    tack.Verdict { change: without(seen.input, "\"webfetch\"", "-", "-") }
+}
+
+pub fn on_models(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("models", seen)?
+    tack.Verdict { change: without(seen.input, "\"unwanted\"", "32768", "23456") }
+}
