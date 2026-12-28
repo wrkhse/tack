@@ -12,13 +12,14 @@
 namespace tack
 
 /// `tool` is in small letters, and `shell` in every agent. A plugin's tool ends in its own name, after what the agent adds. `input` and `result` are as the agent has them. `helper` names the
-/// subagent that makes the call, when it shares its parent's session. `nudged` is true when `on_idle` gave this turn.
+/// subagent that makes the call, when it shares its parent's session. `call` is the agent's own ID for the tool call. `nudged` is true when `on_idle` gave this turn.
 @derive(std.Json)
 pub struct Hook {
     pub tool: str = "",
     pub folder: str,
     pub session: str = "",
     pub helper: str = "",
+    pub call: str = "",
     pub input: std.json.Value = .Null,
     pub result: std.json.Value = .Null,
     pub text: str = "",

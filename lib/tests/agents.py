@@ -262,6 +262,10 @@ def hear(agent, tmp):
     got, seen = play(agent, env, home, work, failing, over=over)
     count = lambda when: len([s for s in heard(when) if "falter" in s["tool"]])
     assert "as always" in json.dumps(seen[-1]["body"]) and (count("before"), count("after")) == (1, 0 if agent == "codex" else 1), ("only Codex says nothing of our tool when it failed", count("before"), count("after"), got)
+    traces = [json.loads(l) for f in (d.home / "traces").glob("*.jsonl") for l in f.read_text().splitlines()]
+    own, = {l["trace"] for l in traces if l["call"] == "falter"}
+    around = [l["call"].split()[0] for l in traces if l["trace"] == own and l["step"] == "start"]
+    assert [c for c in around if c != "ask"] == ["before", "falter"] + ["after"] * (agent != "codex"), ("a call and its hooks are one trace", around)
     log.unlink()
     got, seen = play(agent, env, home, work, [], "#blocked go")
     assert not seen and len(heard("prompt")) == 1 and {"codex": "UserPromptSubmit Blocked", "opencode": "500"}.get(agent, "notecheck: blocked") in got.stdout + got.stderr, (got, seen)

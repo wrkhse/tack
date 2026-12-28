@@ -146,6 +146,7 @@ fn hook(harness: str, event: str) -> u8
         tool: common(field(given, "tool_name"), input),
         session: field(given, "session_id"),
         helper: field(given, "agent_id"),
+        call: field(given, "tool_use_id"),
         input,
         folder: if harness == "claude" {
             std.sys.Env.var("CLAUDE_PROJECT_DIR") ?? cwd

@@ -150,13 +150,13 @@ It is done when:
 - a token never appears in what `logs` shows or in what is sent, and what is sent holds nothing from a call but the reason for a refusal
 - a hook takes at most 2 ms longer than without traces, and no longer when a place to send to is down
 
-## To find out first
+## Where each agent gives a call's ID
 
-- Whether OpenCode gives our code the call ID in every hook that is about a tool.
+Seen in Claude Code, OpenCode 2.6.7, Codex 0.180.0 and Pi 1.11.0. The same call has the same ID in both places.
 
-Codex and Pi do, seen in Codex 0.180.0 and Pi 1.11.0. Our hooks do not read it yet:
-
-| Agent | In a hook     | In the tool's own call |
-| ----- | ------------- | ---------------------- |
-| Codex | `tool_use_id` | `_meta.callId`         |
-| Pi    | `toolCallId`  | `toolCallId`           |
+| Agent       | In a hook     | In the tool's own call       |
+| ----------- | ------------- | ---------------------------- |
+| Claude Code | `tool_use_id` | `_meta.claudecode/toolUseId` |
+| OpenCode    | `id`          | `id`                         |
+| Codex       | `tool_use_id` | `_meta.callId`               |
+| Pi          | `toolCallId`  | `toolCallId`                 |

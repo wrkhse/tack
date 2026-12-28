@@ -190,7 +190,7 @@ pub fn begin(input: str) -> u64 needs { Trace, std.sys.Clock } {
 }
 
 pub fn heard(plugin: str, agent: str, when: str, seen: tack.Hook) -> Call needs { std.sys.Random } {
-    let by = By { harness: agent.clone(), session: seen.session.clone(), id: "" }
+    let by = By { harness: agent.clone(), session: seen.session.clone(), id: seen.call.clone() }
     call_of(plugin, "$when ${seen.tool}".trim().clone(), seen.folder, .Some(by))
 }
 

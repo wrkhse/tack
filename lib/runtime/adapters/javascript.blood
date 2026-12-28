@@ -196,7 +196,7 @@ export default {
         const update = ({ provider, id }, { limit }) => editor.update(provider, id, (model) => void (model.limit = limit));
         rewrite("models", cwd, items, ({ provider, id }) => editor.remove(provider, id), update);
       });
-    const seen = ({ tool, input, sessionID }) => ({ tool, folder: cwd, session: sessionID, input: input ?? {} });
+    const seen = ({ tool, input, sessionID, id }) => ({ tool, folder: cwd, session: sessionID, call: id, input: input ?? {} });
     if (HOOKS.includes("before"))
       await ctx.tool.hook("execute.before", async (event) => {
         const { refuse, change } = await ask("before", seen(event));
@@ -270,7 +270,7 @@ export default async function (pi) {
       if (seen) return act(await ask(when, { folder: ctx.cwd, session: sessionOf(ctx), ...seen }, (text) => say(ctx, text)), event, ctx);
     });
   };
-  const used = ({ toolName, input }) => ({ tool: toolName, input });
+  const used = ({ toolName, toolCallId, input }) => ({ tool: toolName, call: toolCallId, input });
   hear("before", "tool_call", used, ({ refuse, change }, { input }) => {
     if (refuse) return { block: true, reason: refuse };
     if (!change) return;
