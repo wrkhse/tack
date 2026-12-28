@@ -170,34 +170,58 @@ pub layer Tracing(home: str, call: Call): Trace needs { std.sys.Clock, std.sys.F
         input: str,
         output: str,
     ) fails { tack.Refused } {
-        let now = std.sys.Clock.wall().ns
-        try {
-            let fd = today(home, now)?
-            defer std.sys.Fs.close_quiet(move fd)
-            let full = std.sys.Fs.size(fd)? > ROOM
-            let line = std.json.encode(Line {
-                at: now / 1000000,
-                trace: call.trace.clone(),
-                plugin: call.plugin.clone(),
-                call: call.name.clone(),
-                folder: call.folder.clone(),
-                agent: call.agent.clone(),
-                session: call.session.clone(),
-                step: step.clone(),
-                about: cut(about, KEPT),
-                code: code.clone(),
-                ms: (std.sys.Clock.now() - began) / 1000000,
-                bytes,
-                input: if full { "" } else { cut(input, KEPT) },
-                output: if full { "" } else { cut(output, KEPT) },
-            })
-            std.sys.Fs.write_all(fd, "$line\n")?
-        } catch {
-            std.sys.IoError { .. } => fail tack.refuse(
-                "trace_failed",
-                "$home/traces cannot be written",
-            )
-        }
+        append(home, call, line_of(step, about, code, began, bytes, input, output))?
+    }
+}
+
+/// A step that belongs to no call yet.
+fn line_of(
+    step: str,
+    about: str,
+    code: str,
+    began: u64,
+    bytes: u64,
+    input: str,
+    output: str,
+) -> Line needs { std.sys.Clock } {
+    Line {
+        at: std.sys.Clock.wall().ns / 1000000,
+        trace: "",
+        plugin: "",
+        call: "",
+        step: step.clone(),
+        about: cut(about, KEPT),
+        code: code.clone(),
+        ms: (std.sys.Clock.now() - began) / 1000000,
+        bytes,
+        input: cut(input, KEPT),
+        output: cut(output, KEPT),
+    }
+}
+
+fn append(
+    home: str,
+    call: Call,
+    l: Line,
+) needs { std.sys.Clock, std.sys.Fs } fails { tack.Refused } {
+    try {
+        let fd = today(home, std.sys.Clock.wall().ns)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let full = std.sys.Fs.size(fd)? > ROOM
+        let line = std.json.encode(Line {
+            trace: call.trace.clone(),
+            plugin: call.plugin.clone(),
+            call: call.name.clone(),
+            folder: call.folder.clone(),
+            agent: call.agent.clone(),
+            session: call.session.clone(),
+            input: if full { "" } else { l.input.clone() },
+            output: if full { "" } else { l.output.clone() },
+            ..l.clone()
+        })
+        std.sys.Fs.write_all(fd, "$line\n")?
+    } catch {
+        std.sys.IoError { .. } => fail tack.refuse("trace_failed", "$home/traces cannot be written")
     }
 }
 

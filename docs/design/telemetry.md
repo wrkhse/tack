@@ -57,7 +57,8 @@ same one without asking.
 - **A poll that finds nothing new leaves nothing,** or quiet watches would fill the file. One that fails is a trace of its own, once for as long
   as it goes on failing in the same way without reaching anything outside.
 - A plugin that asks another passes its trace on in `TRACEPARENT`, the standard way.
-- What has no call ID, such as a prompt, is a trace of its own. The session is on every line.
+- What has no call ID, such as a prompt, is a trace of its own. The session is on every line that an agent's session is behind.
+- What a poll asks another plugin is a trace of its own too, since nobody knows yet whether the poll will find an event.
 
 ## The file
 

@@ -133,7 +133,7 @@ fn works(
     found
 }
 
-const EVENT: str = "SELECT e.id, e.key, e.at, e.data, w.work, coalesce(d.state, 'kept'), coalesce(d.why, '')"
+const EVENT: str = "SELECT e.id, e.key, e.at, e.data, w.work, coalesce(d.state, 'kept'), coalesce(d.why, ''), coalesce(d.session, '')"
 const EVENTS: str = "FROM events e CROSS JOIN works w ON w.key = e.key LEFT JOIN deliveries d ON d.event = e.id WHERE e.id >= ? AND e.key BETWEEN ? AND ? AND e.data != '' ORDER BY e.id"
 const LETTER: str = "SELECT d.event, e.at, d.session, e.key, d.text, d.quiet"
 const LETTERS: str = "FROM deliveries d CROSS JOIN events e ON e.id = d.event WHERE d.event > ? AND d.state = 'waiting' AND d.plugin = ? AND d.session BETWEEN ? AND ? ORDER BY d.event"
@@ -150,7 +150,8 @@ fn event(rows: bsqlite.RowSet, i: u64) -> tack.Event {
         at: number(rows, i, 2),
         data: json(cell(rows, i, 3)),
         state: cell(rows, i, 5),
-        why: cell(rows, i, 6)
+        why: cell(rows, i, 6),
+        session: cell(rows, i, 7)
     }
 }
 
@@ -357,18 +358,6 @@ fn obey(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Messa
             })?
             for i in new {
                 trace(home, key, session, now, events[i], "start", "", "")
-                if session.is_empty() {
-                    trace(
-                        home,
-                        key,
-                        session,
-                        now,
-                        events[i],
-                        "end",
-                        "",
-                        "kept; it goes to no agent",
-                    )
-                }
             }
             return .Line(std.json.encode(new))
         }

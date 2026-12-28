@@ -24,7 +24,9 @@ pub struct Event {
     pub at: i64,
     pub data: std.json.Value,
     pub state: str,
-    pub why: str
+    pub why: str,
+    /// The agent session it goes to, or empty.
+    pub session: str = ""
 }
 
 /// What a plugin's `deliver` makes of an event: a message that wakes the agent unless it is `quiet`, or nothing.

@@ -4,21 +4,11 @@ namespace runtime
 /// How many steps are held. The oldest go first.
 const HELD: u64 = 100
 
-struct Step {
-    step: str,
-    about: str,
-    code: str,
-    began: u64,
-    ended: u64,
-    bytes: u64,
-    input: str,
-    output: str,
-}
-
-pub struct Held { steps: Vec<Step>, problem: str }
+/// `saved` is whether a save came after the lines, so that only a problem still needs them.
+pub struct Held { lines: Vec<Line>, saved: bool, problem: str, session: str }
 
 pub fn held() -> std.sync.Shared<std.sync.Mutex<Held>> {
-    std.sync.Shared.new_mutex<Held>(Held { steps: [], problem: "" })
+    std.sync.Shared.new_mutex<Held>(Held { lines: [], saved: false, problem: "", session: "" })
 }
 
 pub layer Holding(all: view std.sync.Shared<std.sync.Mutex<Held>>): Trace needs { std.sys.Clock } {
@@ -33,30 +23,12 @@ pub layer Holding(all: view std.sync.Shared<std.sync.Mutex<Held>>): Trace needs 
         input: str,
         output: str,
     ) fails { tack.Refused } {
-        let new = Step {
-            step: step.clone(),
-            about: about.clone(),
-            code: code.clone(),
-            began,
-            ended: std.sys.Clock.now(),
-            bytes,
-            input: cut(input, KEPT),
-            output: cut(output, KEPT),
-        }
+        let new = line_of(step, about, code, began, bytes, input, output)
         std.sync.Shared.with_mutex(all) { h =>
-            if h.steps.len() >= HELD { let _ = try h.steps.remove(0) }
-            h.steps.push(new)
+            if h.saved { h.lines = []; h.saved = false }
+            if h.lines.len() >= HELD { let _ = try h.lines.remove(0) }
+            h.lines.push(new)
         }
-    }
-}
-
-/// Writes the steps into the trace at hand, with what went in and came out only when `whole`.
-fn write_held(steps: Vec<Step>, whole: bool) needs { Trace, std.sys.Clock } {
-    for s in steps {
-        // The time it took, though it is written only now.
-        let began = std.sys.Clock.now() - (s.ended - s.began)
-        let (input, output) = if whole { (s.input.clone(), s.output.clone()) } else { ("", "") }
-        Trace.add(s.step, s.about, s.code, began, s.bytes, input, output) ?? {}
     }
 }
 
@@ -67,7 +39,11 @@ pub layer TracedJob(
     name: str,
     all: view std.sync.Shared<std.sync.Mutex<Held>>,
 ): tack.Job needs { std.sys.Clock, std.sys.Fs, std.sys.Random, tack.Job } {
-    fn work() -> tack.Work fails { tack.Refused } { tack.Job.work()? }
+    fn work() -> tack.Work fails { tack.Refused } {
+        let work = tack.Job.work()?
+        std.sync.Shared.with_mutex(all) { h => h.session = work.session.clone() }
+        work
+    }
     fn receive() -> Option<str> fails { tack.Refused } { tack.Job.receive()? }
     fn sleep(seconds: f64) fails { tack.Refused } { tack.Job.sleep(seconds)? }
     fn save(
@@ -75,32 +51,46 @@ pub layer TracedJob(
         state: std.json.Value,
     ) -> Vec<std.json.Value> fails { tack.Refused } {
         let new = tack.Job.save(events, state)?
-        let steps = std.sync.Shared.with_mutex(all) { h =>
-            let steps = h.steps.clone()
-            h.steps = []
+        let (lines, session) = std.sync.Shared.with_mutex(all) { h =>
+            h.saved = true
             h.problem = ""
-            steps
+            let was = (h.lines.clone(), h.session.clone())
+            if !new.is_empty() { h.lines = [] }
+            was
         }
         for i in 0..new.len() {
-            provide { Tracing(home, of_event(plugin, name, "", new[i])) } {
-                write_held(steps, i == 0)
+            let call = of_event(plugin, name, session, new[i])
+            for l in lines {
+                // Once is enough for what can be large.
+                let line = if i == 0 {
+                    l.clone()
+                } else {
+                    Line { input: "", output: "", ..l.clone() }
+                }
+                append(home, call, line) ?? {}
+            }
+            // One for an agent ends when the agent has it.
+            if session.is_empty() {
+                let said = "kept; it goes to no agent"
+                append(home, call, line_of("end", "", "", std.sys.Clock.now(), 0, "", said)) ?? {}
             }
         }
         new
     }
     fn problem(text: str) fails { tack.Refused } {
         tack.Job.problem(text)?
-        let (steps, before) = std.sync.Shared.with_mutex(all) { h =>
-            let was = (h.steps.clone(), h.problem.clone())
+        let (lines, before) = std.sync.Shared.with_mutex(all) { h =>
+            let was = (h.lines.clone(), h.problem.clone())
             h.problem = text.clone()
-            if !text.is_empty() { h.steps = [] }
+            if !text.is_empty() || h.saved { h.lines = [] }
             was
         }
         // It is told again every second while it lasts.
-        if text.is_empty() || steps.is_empty() && text == before { return }
-        provide { Tracing(home, call_of(plugin, "work $name", "", .None)) } {
+        if text.is_empty() || lines.is_empty() && text == before { return }
+        let call = call_of(plugin, "work $name", "", .None)
+        provide { Tracing(home, call) } {
             let began = begin("")
-            write_held(steps, true)
+            for l in lines { append(home, call, l) ?? {} }
             Trace.add("end", "", "problem", began, text.len(), "", text) ?? {}
         }
     }

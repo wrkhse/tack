@@ -141,9 +141,10 @@ def model(tmp):
 
 
 class Site(BaseHTTPRequestHandler):
-    say, asked = "old", 0
+    say, asked, wait = "old", 0, 0
     def do_GET(self):
         Site.asked += 1
+        time.sleep(self.wait)
         self.send_response(200); self.end_headers(); self.wfile.write(self.say.encode())
     def log_message(self, *_): pass
 
@@ -194,6 +195,8 @@ def traces(tmp):
         row, = [l for l in h("logs").splitlines() if "event w 17" in l]
         assert " ok " in row and row.endswith("page 17"), row
 
+        assert {(l["agent"], l["session"]) for l in of} == {("opencode", "ses_one")}, of
+
         Judge.say, Site.say = "0.9", "18"
         h.fate(r"\[dropped: ")
         assert "dropped" in next(l for l in h("logs", "--problems").splitlines() if "event w 18" in l)
@@ -201,8 +204,24 @@ def traces(tmp):
         end = time.time() + 20
         while not (bad := [l for l in steps() if l["call"] == "work w"]): assert time.time() < end; time.sleep(0.2)
         time.sleep(3)
-        again = [l["step"] for l in steps() if l["trace"] == bad[0]["trace"]]
-        assert again == ["start", "http", "end"] and "the page is bad" in bad[-1]["output"], (again, bad)
+        bad = [l for l in steps() if l["call"] == "work w"]
+        assert [l["step"] for l in bad] == ["start", "http", "end"] and "the page is bad" in bad[-1]["output"], bad
+
+        # Two events from one slow and large answer, which nobody waits for.
+        (source / "two.lua").write_text((source / "page.lua").read_text().replace("summary = \"page \" .. got.text })", "summary = \"one\" }) ctx.emit({ id = \"b\", summary = \"two\" })").replace("id = got.text", 'id = "a"'))
+        Site.say, Site.wait = "z" * 70_000, 0.3
+        h("watch", "--name", "k", "--source", "two")
+        h.fate("two .kept.$")
+        time.sleep(0.5)
+        for ident, whole in ("a", True), ("b", False):
+            got = [l for l in steps() if l["call"] == f"event k {ident}"]
+            assert [l["step"] for l in got] == ["start", "http", "end"] and got[1]["at"] <= got[0]["at"] and 300 <= got[1]["ms"] < 5000, got
+            assert got[1]["output"].endswith(" bytes)") == whole and (not whole or int(got[1]["output"].split("(")[-1].split()[0]) == got[1]["bytes"]), got[1]["output"][-60:]
+        # A source that only waits, and says why.
+        (source / "limited.lua").write_text((source / "page.lua").read_text().split("  if got")[0] + '  return { wait = 60, why = "rate limited" }\nend')
+        h("watch", "--name", "r", "--source", "limited")
+        while not (got := [l for l in steps() if l["call"] == "work r"]): time.sleep(0.2)
+        assert [l["step"] for l in got] == ["start", "http", "end"] and got[-1]["output"] == "rate limited", got
     for s in site, judge: s.shutdown()
     print("ok an event is one trace, from the request that found it to the agent, with what another plugin and its model said; quiet polls leave nothing")
 

@@ -124,7 +124,7 @@ layer Plugin(home: str): runtime.Tools needs { std.os.Libc, std.sys.Clock, std.s
     }
     fn has() -> runtime.Has { runtime.Has { deliver: $deliver, answer: $answer, hooks: [${std.text.join(hooks, ", ")}] } }
     fn deliver(event: tack.Event) -> tack.Outcome fails { tack.Refused } {
-        provide { runtime.Tracing(home, runtime.of_event("$name", event.work, "", event.data)) } { provide { runtime.TracedOutside(home), runtime.TracedModel } { deliver(event)? } }
+        provide { runtime.Tracing(home, runtime.of_event("$name", event.work, event.session, event.data)) } { provide { runtime.TracedOutside(home), runtime.TracedModel } { deliver(event)? } }
     }
     fn answer(question: str, about: std.json.Value) -> std.json.Value fails { tack.Refused } {
         provide { runtime.Tracing(home, runtime.asked("$name", question)) } { provide { runtime.TracedOutside(home), runtime.TracedModel } {
