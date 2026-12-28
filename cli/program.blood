@@ -107,7 +107,7 @@ layer Me(session: str): tack.Plugin needs { std.sys.Env, std.sys.Fs } {
     fn session() -> str { session.clone() }
 }
 
-layer Plugin(home: str): runtime.Tools needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, $given } {
+layer Plugin(home: str): runtime.Tools needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, $given } {
     fn names() -> Vec<str> { [${std.text.join(names, ", ")}] }
     fn run(tool: str, asked: tack.Asked, at: runtime.Place, seat: runtime.Seat) -> str fails { tack.Refused } {
         provide { runtime.Tracing(home, seat.call) } { provide { runtime.At(at, seat), Me(seat.session()), runtime.TracedOutside, runtime.TracedModel } { dispatch(tool, asked)? } }
@@ -118,7 +118,7 @@ layer Plugin(home: str): runtime.Tools needs { std.os.Libc, std.sys.Clock, std.s
     fn hook(agent: str, when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
         provide { runtime.Tracing(home, runtime.heard("$name", agent, when, seen)) } { provide { runtime.TracedOutside, runtime.TracedModel } {
             let began = runtime.begin(std.json.encode(seen))
-            runtime.answered(began, try hook(when, seen))?
+            runtime.answered(began, try { runtime.fitting(agent, when, seen, hook(when, seen)?) })?
         } }
     }
 }

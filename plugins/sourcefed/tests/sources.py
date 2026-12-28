@@ -75,6 +75,7 @@ def replay(home, kind, case):
     box = home / "box"
     shutil.rmtree(box, ignore_errors=True)
     box.mkdir()
+    shutil.rmtree(home / "tack/traces", ignore_errors=True)
     (box / "replies").write_text(json.dumps(case.get("replies") or []))
     (box / "mcp").write_text(json.dumps(case.get("mcpReplies") or []))
     source = dict(case["source"])
@@ -88,6 +89,8 @@ def replay(home, kind, case):
         if plain(ours) != plain(theirs): wrong.append(f"{what}\n    ours   {json.dumps(plain(ours), ensure_ascii=False)}\n    theirs {json.dumps(plain(theirs), ensure_ascii=False)}")
     same("requests", [request(r) for r in lines(box / "asked")], [request(r) for r in case.get("requests") or []])
     same("tool calls", lines(box / "called"), case.get("mcpCalls") or [])
+    steps = [l["step"] for f in (home / "tack/traces").glob("*.jsonl") for l in lines(f)]
+    same("recorded steps", [steps.count("http"), steps.count("mcp")], [len(lines(box / "asked")), len(lines(box / "called"))])
     if case.get("error"):
         if case["error"] not in str(json.loads(got.stdout).get("Refused")): wrong.append(f"error\n    ours   {got.stdout}{got.stderr}\n    theirs {case['error']}")
         return wrong

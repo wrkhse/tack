@@ -3,8 +3,8 @@ namespace runtime
 
 const DAY: i64 = 86400000000000
 const DAYS: i64 = 7
-/// What the files may take together. Today's gets no more inputs and results once it is this large by itself.
-const ROOM: u64 = 1000000000
+/// What the older files may take together, and today's before it goes on without inputs and results.
+const ROOM: u64 = 500000000
 /// How much of an input or a result is kept.
 const KEPT: u64 = 65536
 
@@ -38,19 +38,18 @@ pub struct Call {
 }
 
 /// Programs that are started for the same call of an agent make the same trace of it. Without a call's ID it is one of its own.
-fn call_of(plugin: str, name: str, folder: str, by: Option<By>) -> Call needs { std.sys.Clock } {
+fn call_of(plugin: str, name: str, folder: str, by: Option<By>) -> Call needs { std.sys.Random } {
     let (agent, session, id) = match by {
         .Some(b) => (b.harness.clone(), b.session.clone(), b.id.clone()),
         .None => ("", "", ""),
     }
-    let own = if id.is_empty() {
-        "$plugin ${std.sys.Clock.wall().ns} ${std.sys.Clock.now()}"
+    let trace = if id.is_empty() {
+        std.enc.hex_str_in(std.sys.Random.bytes(16) ?? [], .Lower)
     } else {
-        "$id"
+        std.enc.hex_32(std.crypto.sha256(std.bytes.of_str("$agent\n$session\n$id")))[0..32].clone()
     }
-    let hash = std.enc.hex_32(std.crypto.sha256(std.bytes.of_str("$agent\n$session\n$own")))
     Call {
-        trace: "${hash[0..32]}",
+        trace,
         plugin: plugin.clone(),
         name: name.clone(),
         folder: folder.clone(),
@@ -61,6 +60,8 @@ fn call_of(plugin: str, name: str, folder: str, by: Option<By>) -> Call needs { 
 
 /// Where steps are written. `began` is when the step did, by the clock that only goes forward.
 pub service Trace {
+    /// Fails when no step could be written now.
+    fn ready() fails { tack.Refused }
     fn add(
         step: str,
         about: str,
@@ -72,10 +73,13 @@ pub service Trace {
     ) fails { tack.Refused }
 }
 
+/// Stands where a text was cut.
+const CUT: str = "… ("
+
 fn cut(text: str) -> str {
     if text.len() <= KEPT { return text.clone() }
     let start = std.text.from_utf8_lossy(std.bytes.of_str(text)[0..KEPT])
-    "$start… (${text.len()} bytes)"
+    "$start$CUT${text.len()} bytes)"
 }
 
 /// The files, oldest first.
@@ -104,8 +108,26 @@ fn day_of(ns: i64) -> str {
     "${std.time.format_civil(std.time.utc(std.time.Timestamp { ns }), "%Y-%m-%d")}.jsonl"
 }
 
+/// Today's file, made when it is not there yet.
+fn today(home: str, now: i64) -> std.os.Fd needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = "$home/traces/${day_of(now)}"
+    if !std.sys.Fs.exists(file)? {
+        std.sys.Fs.make_dir_all("$home/traces")?
+        sweep(home, now)
+    }
+    std.sys.Fs.open(file, .Append)?
+}
+
 /// Appends each step at once, so that what a killed program did is there.
 pub layer Tracing(home: str, call: Call): Trace needs { std.sys.Clock, std.sys.Fs } {
+    fn ready() fails { tack.Refused } {
+        std.sys.Fs.close_quiet(
+            today(home, std.sys.Clock.wall().ns) ?? fail tack.refuse(
+                "trace_failed",
+                "$home/traces cannot be written",
+            ),
+        )
+    }
     fn add(
         step: str,
         about: str,
@@ -116,13 +138,8 @@ pub layer Tracing(home: str, call: Call): Trace needs { std.sys.Clock, std.sys.F
         output: str,
     ) fails { tack.Refused } {
         let now = std.sys.Clock.wall().ns
-        let file = "$home/traces/${day_of(now)}"
         try {
-            if !std.sys.Fs.exists(file)? {
-                std.sys.Fs.make_dir_all("$home/traces")?
-                sweep(home, now)
-            }
-            let fd = std.sys.Fs.open(file, .Append)?
+            let fd = today(home, now)?
             defer std.sys.Fs.close_quiet(move fd)
             let full = std.sys.Fs.size(fd)? > ROOM
             let line = std.json.encode(Line {
@@ -143,7 +160,10 @@ pub layer Tracing(home: str, call: Call): Trace needs { std.sys.Clock, std.sys.F
             })
             std.sys.Fs.write_all(fd, "$line\n")?
         } catch {
-            std.sys.IoError { .. } => fail tack.refuse("trace_failed", "$file cannot be written")
+            std.sys.IoError { .. } => fail tack.refuse(
+                "trace_failed",
+                "$home/traces cannot be written",
+            )
         }
     }
 }
@@ -169,7 +189,7 @@ pub fn begin(input: str) -> u64 needs { Trace, std.sys.Clock } {
     began
 }
 
-pub fn heard(plugin: str, agent: str, when: str, seen: tack.Hook) -> Call needs { std.sys.Clock } {
+pub fn heard(plugin: str, agent: str, when: str, seen: tack.Hook) -> Call needs { std.sys.Random } {
     let by = By { harness: agent.clone(), session: seen.session.clone(), id: "" }
     call_of(plugin, "$when ${seen.tool}".trim().clone(), seen.folder, .Some(by))
 }
@@ -201,7 +221,9 @@ pub layer TracedOutside: tack.Outside needs { Trace, std.sys.Clock, tack.Outside
     fn http(url: str, options: std.json.Value) -> std.json.Value fails { tack.Refused } {
         let began = std.sys.Clock.now()
         let got = try tack.Outside.http(url, options)
-        note("http", url, began, options.encode(), encoded(got))
+        note("http", url, began, options.encode(), got.clone().map(|move v: std.json.Value| -> str {
+            v.encode()
+        }))
         match got { .Ok(v) => v, .Err(r) => fail r }
     }
     fn mcp(program: str, tool: str, args: std.json.Value) -> str fails { tack.Refused } {
@@ -216,18 +238,11 @@ pub layer TracedOutside: tack.Outside needs { Trace, std.sys.Clock, tack.Outside
     }
 }
 
-fn encoded(got: Result<std.json.Value, tack.Refused>) -> Result<str, tack.Refused> {
-    match got { .Ok(v) => .Ok(v.encode()), .Err(r) => .Err(r.clone()) }
-}
-
 pub layer TracedModel: tack.Model needs { Trace, std.sys.Clock, tack.Model } {
     fn judge(question: str, text: str) -> f64 fails { tack.Refused } {
         let began = std.sys.Clock.now()
         let got = try tack.Model.judge(question, text)
-        note("judge", question, began, text, match got {
-            .Ok(p) => .Ok("$p"),
-            .Err(r) => .Err(r.clone())
-        })
+        note("judge", question, began, text, got.clone().map(|move p: f64| -> str { "$p" }))
         match got { .Ok(p) => p, .Err(r) => fail r }
     }
 }

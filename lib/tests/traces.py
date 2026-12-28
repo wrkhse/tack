@@ -5,6 +5,7 @@
 import datetime, json, os, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Timer
 from subprocess import DEVNULL, PIPE, Popen, run
 
 OUT = Path(sys.argv[1]).resolve()
@@ -55,9 +56,42 @@ def shows(h):
     one = h("files", "logs", ident, "--full")
     assert "before shell in claude, session ses" in one and '"command":"git push [axiom]"' in one and SECRET not in one, one
     assert [json.loads(l)["code"] for l in h("tack", "logs", "--json", "--problems").splitlines()] == ["fs_denied"] * 2
-    assert "nothing was recorded" in h("tack", "logs", ident, "--json", "--problems")
+    assert h("tack", "logs", ident, "--json", "--problems") == ""
     assert "nothing was recorded" in h("tack", "logs", "ffffffffffff")
+    assert "nothing" not in h("tack", "logs", "ffffffffffff", "--json"), "only JSON"
+    (h.work / "note").write_text("seven..")
+    run([OUT / "files", "read-text-file", "--path", "note"], env=dict(h.env, TACK_WORKSPACE=f"|sleep 0.3; exec {OUT}/files reach ."), cwd=h.work, check=True, capture_output=True)
+    read, end = h.lines()[-2:]
+    assert (read["step"], read["bytes"], end["step"], end["bytes"], end["output"]) == ("read", 7, "end", 7, "seven..") and 300 <= end["ms"] < 5000, (read, end)
+    (h.work / "large").write_text("z" * 90000)
+    h("files", "read-text-file", "--path", "large")
+    assert h.lines()[-1]["bytes"] == 90000 and h.lines()[-1]["output"].endswith("… (90000 bytes)")
     print("ok logs: all or one, its problems, and never a token")
+
+
+def hides(h):
+    """However a token was written, and wherever it was cut."""
+    odd = 'ab"cd/ef-12345678'
+    (h.at / "tokens/odd").write_text(odd)
+    call = lambda args: run([OUT / "files", "call"], input=json.dumps({"tool": "read_text_file", "args": args}), env=h.env, cwd=h.work, capture_output=True, text=True, timeout=60)
+    call('{"path": "x\\u0061b\\"cd\\/ef-12345678"}')
+    call(json.dumps({"path": "p" * 60 + SECRET}))
+    call(json.dumps({"path": "q" * (65536 - len('{"path": "') - 9) + SECRET}))
+    for args in ["logs"], ["logs", "--json"], ["logs", "--problems"], *(["logs", l["trace"], "--full"] for l in h.lines()[-9:]):
+        got = h("tack", *args)
+        assert not any(part in got for part in (SECRET[:6], "cd/ef", "cd\\/ef", "12345678")), (args, got[-3000:])
+    (h.at / "tokens/odd").chmod(0)
+    h("tack", "logs", code=1)
+    (h.at / "tokens/odd").chmod(0o600)
+    run([OUT / "files", "call"], input=json.dumps({"tool": "read_text_file", "args": '{"path": "x"}', "by": {"harness": "\x1b[2J", "session": "s", "id": "i"}}), env=h.env, cwd=h.work, capture_output=True, text=True)
+    assert "\x1b" not in h("tack", "logs")
+    print("ok a token is hidden however it was written, and also a part of one")
+
+
+def failed(h):
+    """What went wrong before or after the plugin's own part is there too."""
+    run([OUT / "files", "read-text-file", "--path", "x"], env=dict(h.env, TACK_WORKSPACE="/nowhere"), cwd=h.work, capture_output=True)
+    assert "no_workspace" in h("tack", "logs", "--problems").splitlines()[-1]
 
 
 def stopped(h):
@@ -67,17 +101,19 @@ def stopped(h):
     p.stdin.write(json.dumps({"tool": "read_text_file", "args": '{"path": "never-ends"}'}).encode()); p.stdin.close()
     time.sleep(1); p.kill(); p.wait()
     assert any("no end" in l and "never-ends" in l for l in h("tack", "logs", "--problems").splitlines()), h("tack", "logs")
+    assert any(json.loads(l)["code"] == "no_end" for l in h("tack", "logs", "--problems", "--json").splitlines())
     print("ok a call that was stopped halfway shows as no end")
 
 
 def follows(h):
     p = Popen([OUT / "tack", "logs", "--follow"], stdout=PIPE, env=h.env, cwd=h.work, text=True)
+    late = Timer(10, p.kill)
+    late.start()
     try:
         time.sleep(1)
         h.hook("echo while-following")
-        until = time.time() + 5
-        while "while-following" not in p.stdout.readline(): assert time.time() < until
-    finally: p.kill()
+        while "while-following" not in (line := p.stdout.readline()): assert line, "it said nothing in time"
+    finally: late.cancel(); p.kill()
     print("ok logs --follow shows a call as it comes")
 
 
@@ -89,6 +125,14 @@ def ages(h):
     today.unlink()
     h.hook("echo first of the day")
     assert h.files() == [day(1), today], h.files()
+    line = dict(h.lines()[0], plugin="todos", at=1)
+    day(3).write_text(json.dumps(line, separators=(",", ":")) + "\n"); day(2).write_text("")
+    assert "todos" in h("todos", "logs"), "a plugin's last call can be days ago"
+    with open(today, "ab") as f: f.truncate(500_000_001); f.write(b"\n")
+    h.hook("echo no room")
+    with open(today, "rb") as f: f.seek(500_000_002); last = [json.loads(l) for l in f]
+    assert [(l["step"], l["input"], l["output"]) for l in last] == [("start", "", ""), ("end", "", "")], last
+    today.unlink()
     print("ok old days go, and the oldest first when all are too large")
 
 
@@ -98,7 +142,7 @@ def unwritable(h):
     try:
         h.hook("echo x")
         got = h("files", "write-file", "--path", "never", "--content", "x", code=1)
-        assert not got, got
+        assert not got and not (h.work / "never").exists(), got
     finally: (h.at / "traces").chmod(0o700)
     print("ok without a place to write, hooks go on and files stay closed")
 
@@ -106,4 +150,4 @@ def unwritable(h):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         h = Home(tmp)
-        for part in together, shows, stopped, follows, ages, unwritable: part(h)
+        for part in together, shows, hides, failed, stopped, follows, ages, unwritable: part(h)

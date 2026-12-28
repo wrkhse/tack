@@ -181,6 +181,13 @@ def behaviour(d):
     assert ask(d, "shell", shell, "Before", str(work))[0] == "helped", "a project replaces neither your rule nor its helper"
     assert "Conventional" in ask(d, "shell", json.dumps({"command": "git commit -m wip"}), workspace=str(work))[1], "nor a shipped one"
     assert chauffeur("trust", "--remove").returncode == 0 and ask(d, "shell", shell, workspace=str(work)) == nothing
+    mine.write_text('function tool_before(ctx, call) pcall(ctx.judge, "is it?", "text") return "no" end')
+    assert ask(d, "shell", shell, "Before")[0] == "no"
+    file, = (d.dir / "tack/traces").glob("*.jsonl")
+    start, judge, end = map(json.loads, file.read_text().splitlines()[-3:])
+    assert (judge["step"], judge["about"], judge["input"]) == ("judge", "is it?", "text") and judge["code"] and judge["output"], judge
+    assert (start["step"], end["step"], end["code"]) == ("start", "end", "refused") and json.loads(end["output"])["refuse"] == "no", end
+    assert "refused" in chauffeur("logs", "--problems").stdout
     mine.unlink()
     print(f"ok cooldown, edits, broken and hostile rules (slowest {slowest:.1f} s), project trust")
 

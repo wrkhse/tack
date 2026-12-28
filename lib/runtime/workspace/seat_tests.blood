@@ -1,6 +1,7 @@
 namespace runtime
 
 layer Quiet: Trace {
+    fn ready() fails { tack.Refused } {}
     fn add(
         step: str,
         about: str,

@@ -3,6 +3,7 @@
     python3 lib/tests/checks.py <folder from build.sh> [--far '<command with {folder}>']
 """
 import json, os, shlex, sys, tempfile, threading, time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from select import select
@@ -22,6 +23,9 @@ def request(method, params=None, ident="λ"):
     return json.dumps(message, ensure_ascii=False).encode() + b"\n"
 
 
+def lines(home): return [json.loads(l) for file in sorted((home / "traces").glob("*.jsonl")) for l in file.read_text().splitlines()]
+
+
 class Home:
     """Where programs keep their log, and the environment that names it."""
     def __init__(self, folder):
@@ -30,8 +34,7 @@ class Home:
         self.env = {"TACK_HOME": str(self.home), "PATH": os.environ["PATH"]}
 
     def log(self):
-        lines = [json.loads(l) for file in sorted((self.home / "traces").glob("*.jsonl")) for l in file.read_text().splitlines()]
-        return [l for l in lines if l["step"] in ("read", "write")]
+        return [l for l in lines(self.home) if l["step"] in ("read", "write")]
 
 
 class Client:
@@ -271,6 +274,8 @@ def two_plugins(tmp):
             got = [(l["call"], l["step"], l["about"]) for l in d.log() if l["folder"] == str(room) and l["plugin"] == plugin]
             assert got == want * 20, (room, plugin, len(got))
     assert len(d.log()) == 160
+    steps = Counter((l["plugin"], l["step"]) for l in lines(d.home))
+    assert all(steps[plugin, step] == n for plugin, n in (("files", 80), ("todos", 40)) for step in ("start", "end")), steps
     for c in clients: c.close()
     print("ok two programs, two workspaces: 160 reaches, all logged")
 

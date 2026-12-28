@@ -79,12 +79,7 @@ fn worded(harness: str, result: std.json.Value, text: std.json.Value) -> std.jso
 }
 
 /// What the plugin says, with only a change that this agent can make. Any other would be ignored or break the result.
-fn ask(
-    harness: str,
-    when: str,
-    seen: tack.Hook,
-) -> tack.Verdict needs { Tools } fails { tack.Refused } {
-    let said = Tools.hook(harness, when, seen)?
+pub fn fitting(harness: str, when: str, seen: tack.Hook, move said: tack.Verdict) -> tack.Verdict {
     if said.change is .Null { return said }
     let fits = match when {
         "before" => said.change is .Object { .. },
@@ -140,7 +135,7 @@ fn hook(harness: str, event: str) -> u8
             "this is not from $harness",
         )
         seen.tool = common(seen.tool, seen.input)
-        print(std.json.encode(ask(harness, event, seen)?))?
+        print(std.json.encode(Tools.hook(harness, event, seen)?))?
         return 0
     }
     let name = field(given, "hook_event_name")
@@ -171,7 +166,7 @@ fn hook(harness: str, event: str) -> u8
             continue
         }
         // One that fails does not keep the next from its turn.
-        let said = match try ask(harness, when, seen) {
+        let said = match try Tools.hook(harness, when, seen) {
             .Ok(v) => v,
             .Err(r) => tack.Verdict { problem: r.message.clone() }
         }

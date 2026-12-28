@@ -53,7 +53,7 @@ pub fn Seat.session(s: Seat) -> str {
 }
 
 /// One call's workspace, narrowed to what its tool declared. Every reach is written down, refused or not, before the plugin
-/// sees the result. When it cannot be written down the call fails, though a write has already landed.
+/// sees the result. When it cannot be written down the call fails, and nothing is written to the workspace.
 pub layer At(at: view Place, seat: view Seat): tack.Workspace needs {
     std.os.Libc,
     std.sys.Clock,
@@ -85,6 +85,7 @@ pub layer At(at: view Place, seat: view Seat): tack.Workspace needs {
             if !(seat.access is .Write) {
                 fail tack.refuse("read_only", "${seat.call.name} declared read access")
             }
+            Trace.ready()?
             match at {
                 .Here { root } => write_local(root.borrow_dir(), path, content)?,
                 .There { link } => match (std.sync.Shared.with_mutex(link) { l =>

@@ -6,7 +6,7 @@ hears of everything, a tool call through each, and `--remove`.
 A scripted model on this machine stands in for the real one, and every home is a scratch folder, so
 no account is used. Needs node, and the agents themselves on PATH.
 """
-import base64, json, os, re, shutil, signal, sys, tempfile, time
+import base64, hashlib, json, os, re, shutil, signal, sys, tempfile, time
 import urllib.parse, urllib.request
 from pathlib import Path
 from select import select
@@ -129,12 +129,13 @@ def check(agent, tmp):
     got, seen = play(agent, env, home, work, SCRIPT[agent])
     assert (work / "from-agent.md").exists() and (work / "from-agent.md").read_text() == "hi", (got, seen)
     reach, = d.log()
-    by = reach.pop("by")
-    assert (reach["plugin"], reach["workspace"], reach["tool"], reach["path"]) == ("files", str(work), "write_file", "from-agent.md"), reach
-    assert by and by["harness"] == agent and by["session"] and by["id"], by
+    assert (reach["plugin"], reach["folder"], reach["call"], reach["about"]) == ("files", str(work), "write_file", "from-agent.md"), reach
+    by = {k: reach[k] for k in ("agent", "session")}
+    assert by["agent"] == agent and by["session"], reach
     if agent == "claude":
-        assert by["id"].startswith("toolu_"), by
-        assert list((home / "claude/projects").rglob(f"{by['session']}.jsonl")), f"no such session: {by}"
+        said, = (home / "claude/projects").rglob(f"{by['session']}.jsonl")
+        made = [hashlib.sha256(f"claude\n{by['session']}\n{call}".encode()).hexdigest()[:32] for call in re.findall(r'"(toolu_\w+)"', said.read_text())]
+        assert reach["trace"] in made, "each program can work out the trace from the agent's own IDs"
 
     (file.parent / "mine").write_text("kept")
     assert files("install", agent, "--remove").returncode == 0
@@ -246,6 +247,9 @@ def hear(agent, tmp):
     shell = [s["input"].get("command", "") for s in heard("before") if s["tool"] == "shell"]
     assert shell == commands and all(s["folder"] == str(work) and s["session"] for s in heard("before")), why
     assert any("loud" in json.dumps(s["result"]) for s in heard("after") if s["tool"] == "shell"), why
+    if agent == "claude":
+        ends = [json.loads(l) for f in (d.home / "traces").glob("*.jsonl") for l in f.read_text().splitlines() if '"step":"end"' in l]
+        assert any(l["code"] == "problem" and "cannot make this change" in l["output"] for l in ends), "a trace has what came of it, not what was asked"
     if agent != "pi": assert [s["tool"] for s in heard("ask")] == ["shell"] and "notecheck: nobody may" in bodies, why
     assert [s["text"] for s in heard("prompt")] == ["go"] and [s["text"] for s in heard("message")] == ["done"] * 2, why
     assert [s["nudged"] for s in heard("idle")] == [False, True] and bodies.count("note-check: look once more") == 1, why
