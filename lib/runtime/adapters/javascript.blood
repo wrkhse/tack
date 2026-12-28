@@ -59,7 +59,7 @@ function receive(bring) {
   };
   const check = (later) => {
     queue = queue.then(() => (stopped ? Infinity : bring(later))).then(again, (error) => {
-      console.error(`[${PLUGIN}] ${error.message}`);
+      log(error.message);
       again(10_000);
     });
   };
@@ -111,7 +111,7 @@ async function bring(ctx, cwd, later) {
         await ctx.session.synthetic({ ...message, resume: !quiet });
         await sent(id);
       } catch (error) {
-        console.error(`[${PLUGIN}] ${error.message}`);
+        log(error.message);
         hold(session, 10_000);
       }
     }

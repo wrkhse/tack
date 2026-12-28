@@ -67,7 +67,7 @@ for agent in agents:
         for f in "codex", "pi": (h.dir / f).mkdir()
         h.env |= {"CODEX_HOME": str(h.dir / "codex"), "PI_CODING_AGENT_DIR": str(h.dir / "pi")}
         h("install", agent)
-        (h.dir / "script.json").write_text(json.dumps([{"search": "sourcefed watch"}, WATCH] if agent == "codex" else [{"name": "sourcefed_watch", "input": WATCH["input"]}]))
+        (h.dir / "script.json").write_text(json.dumps([{"search": "sourcefed watch"}, WATCH] if agent == "codex" else [{"name": "sourcefed_watch", "input": WATCH["input"]}, {"name": "bash", "input": {"command": "sleep 5"}}]))
         log = h.dir / "requests.jsonl"
         model = Popen(["node", MODEL, h.dir / "script.json", log], stdout=PIPE)
         first, again = globals()[agent](h, first_line(model, r"(\d+)\n"))
@@ -80,7 +80,9 @@ for agent in agents:
                 w.wait(2)
                 w.type("go")
                 w.until(lambda: "builds" in h("watching"), 30, "it does not watch")
-                w.wait(3)
+                if agent == "pi": h("send", "builds", "0:While you were busy")
+                w.wait(8)
+                assert agent != "pi" or log.read_text().splitlines()[-1].count("While you were busy") == 1, "it came never or twice to a busy agent"
                 began = time.time()
                 h("send", "builds", "1:The deploy broke")
                 w.until(heard("builds: The deploy broke"), 60, "an idle agent did not wake")
@@ -88,8 +90,16 @@ for agent in agents:
                 w.until(lambda: h("events").endswith("[sent]"), 20, "it does not count as sent")
                 w.wait(3)
                 assert log.read_text().splitlines()[-1].count("The deploy broke") == 1, "it came twice"
+                assert agent != "codex" or "[sourcefed: the person did not write this]" in log.read_text().splitlines()[-1]
                 session = next(l for l in map(json.loads, h("logs", "--json").splitlines()) if l["call"] == "event builds 1")["session"]
-            before = len(log.read_text().splitlines())
+                before = len(log.read_text().splitlines())
+                if agent == "pi":
+                    source = h.dir / "config/sourcefed/sources"; source.mkdir(parents=True)
+                    (source / "hush.lua").write_text('function source(ctx, state) ctx.emit({ id = 1, summary = "Hush", quiet = true }) return { wait = 60 } end')
+                    h("call", input=json.dumps({"tool": "watch", "args": '{"name": "calm", "source": "hush"}', "by": {"harness": "pi", "session": session, "id": "c"}}))
+                    w.until(lambda: h("events").endswith("[sent]") and "Hush" in h("events"), 20, "a quiet event does not come")
+                    w.wait(2)
+                    assert len(log.read_text().splitlines()) == before, "a quiet event woke the agent"
             h("send", "builds", "2:While you were away")
             h.fate(r"away \[(waiting|sent)\]$", 30)
             time.sleep(2)

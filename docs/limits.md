@@ -30,6 +30,8 @@
 - An open Codex looks for new messages every 10 seconds or so. There an event counts as `sent` once it is in Codex's own queue, also when
   the session is closed. If the program is killed right then, it can come twice.
 - Codex is started for this with the `PATH` and `CODEX_HOME` from when the plugin was installed. After moving Codex, install again.
+- While Codex hangs, each event for it holds up the plugin's other events for 10 seconds. It is tried again ever more rarely.
+- One Pi session that is open in two windows can get an event in both.
 - `pi -p` and `codex exec` end after one turn, so an event waits until that session is opened again.
 - What a rule hands to `ctx.judge` goes to the model as it is, secrets included.
 - Events for a session that was deleted stay `waiting` for a week, since the session may belong to another copy of OpenCode. In Pi they

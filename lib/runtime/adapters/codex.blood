@@ -50,18 +50,19 @@ pub fn queue(
     // A shell looks for it on the person's own path. On Linux one argument holds at most 128 KB.
     cmd.args = [
         "-c",
-        "exec codex queue --thread \"$$0\" --message \"$$1\"",
+        "exec codex queue --thread=\"$$0\" --message=\"$$1\"",
         session.clone(),
         "[$plugin: the person did not write this]\n${cut(text.replace("\0", ""), 100000)}",
     ]
     cmd.env = .Some(env)
-    cmd.timeout_ns = 60000000000
+    // It takes a tenth of a second. The events of every other agent wait meanwhile.
+    cmd.timeout_ns = 10000000000
     try {
         let _ = std.sys.Process.run(cmd)?
     } catch {
         std.sys.IoError { .. } => fail tack.refuse("no_codex", "codex does not answer")
         std.sys.Nonzero { output } => {
-            let said = output.stderr.trim().clone()
+            let said = output.stderr.trim()
             let gone = said.contains("no rollout found") || said.contains("No active session found")
             fail tack.refuse(if gone { "no_session" } else { "no_codex" }, "codex: $said")
         }

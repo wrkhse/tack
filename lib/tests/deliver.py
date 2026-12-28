@@ -64,6 +64,8 @@ def rules(tmp):
     with Home(tmp) as h:
         assert "only kept" in h("watch", "plain")
         h("send", "plain", "1:kept"); h.fate(r"kept \[kept\]$")
+        order = {"tool": "watch", "args": '{"name": "c"}', "by": {"harness": "claude", "session": "s", "id": "c"}}
+        assert "only kept" in h("call", input=json.dumps(order))
         h.watch("w")
         began = time.time()
         h("send", "w", "1:hello"); h.fate(r"\[waiting\]$")
@@ -208,15 +210,16 @@ def traces(tmp):
         assert [l["step"] for l in bad] == ["start", "http", "end"] and "the page is bad" in bad[-1]["output"], bad
 
         # Two events from one slow and large answer, which nobody waits for.
-        (source / "two.lua").write_text((source / "page.lua").read_text().replace("summary = \"page \" .. got.text })", "summary = \"one\" }) ctx.emit({ id = \"b\", summary = \"two\" })").replace("id = got.text", 'id = "a"'))
+        (source / "two.lua").write_text((source / "page.lua").read_text().replace("summary = \"page \" .. got.text })", "summary = \"one\" }) ctx.emit({ id = \"b\", summary = \"two\" })").replace("id = got.text", 'id = "a"')
+                                          .replace("  local", '  if not state.seen then ctx.http("URL", {}) state.seen = true return { wait = 0.1 } end\n  ctx.http("URL", {})\n  local'.replace("URL", f"http://127.0.0.1:{site.server_port}/first"), 1))
         Site.say, Site.wait = "z" * 70_000, 0.3
         h("watch", "--name", "k", "--source", "two")
         h.fate("two .kept.$")
         time.sleep(0.5)
         for ident, whole in ("a", True), ("b", False):
             got = [l for l in steps() if l["call"] == f"event k {ident}"]
-            assert [l["step"] for l in got] == ["start", "http", "end"] and got[1]["at"] <= got[0]["at"] and 300 <= got[1]["ms"] < 5000, got
-            assert got[1]["output"].endswith(" bytes)") == whole and (not whole or int(got[1]["output"].split("(")[-1].split()[0]) == got[1]["bytes"]), got[1]["output"][-60:]
+            assert [l["step"] for l in got] == ["start", "http", "http", "end"] and got[1]["at"] <= got[0]["at"] and 300 <= got[1]["ms"] < 5000, got
+            assert bool(got[1]["input"]) == whole and got[1]["output"].endswith(" bytes)") == whole and (not whole or int(got[1]["output"].split("(")[-1].split()[0]) == got[1]["bytes"]), got[1]["output"][-60:]
         # A source that only waits, and says why.
         (source / "limited.lua").write_text((source / "page.lua").read_text().split("  if got")[0] + '  return { wait = 60, why = "rate limited" }\nend')
         h("watch", "--name", "r", "--source", "limited")
