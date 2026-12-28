@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ -z "${CI:-}" ]]; then
-  echo '::error::hook selftest must run in CI' >&2
-  exit 1
-fi
 
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 work="$(mktemp -d)"

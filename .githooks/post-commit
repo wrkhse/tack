@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Says which commit to review; .chauffeur/rules/review-commits.js waits for this line.
+if git diff-tree --root --no-commit-id --name-only -r HEAD | grep -qv '\.md$'; then
+  printf 'review-due: %s\n' "$(git rev-parse HEAD)"
+fi

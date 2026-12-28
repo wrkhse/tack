@@ -1,8 +1,5 @@
-// A commit that landed gets reviewed. Code decides; the judge is not asked.
-// `git commit -q` prints nothing itself, so the hook's last line counts too.
-const COMMIT = /\bgit\b[^\n;&|]*\bcommit\b/;
-const LANDED =
-  /^\s*\[[^\]\n]+ [0-9a-f]{7,40}\] |pre-commit: all checks passed/m;
+// .githooks/post-commit prints this once a commit exists, unless it only has Markdown.
+const DUE = /review-due: [0-9a-f]{40}/;
 
 export default {
   schema_version: 2,
@@ -13,10 +10,9 @@ export default {
   steps: [],
   then: {
     delivery: "steer",
-    text: "Chauffeur: That commit needs its reviews. Read `.chauffeur/reviews.md` in the worktree you committed in, and launch the reviewers it names with the subagent tool, all at once, each with the commit's full hash. A commit that only answers findings goes back once, and only to the reviewers whose findings it answers. Skip this for a commit without code, tests or build files, or one that is already in review. Go on with work that does not touch the same files meanwhile.",
+    text: "Chauffeur: A commit is due for review; the output names it after `review-due:`. Follow `.chauffeur/reviews.md` in the worktree you committed in: launch its reviewers with the subagent tool, and the skeptic once they are done. A commit that only answers findings goes back once, and only to the reviewers whose findings it answers. Skip a commit that is already in review. Meanwhile, go on with work that does not touch the same files.",
   },
-  cooldown_seconds: 1,
   admit(facts) {
-    return COMMIT.test(facts.input) && LANDED.test(facts.result);
+    return DUE.test(facts.result);
   },
 };
