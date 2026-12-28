@@ -107,15 +107,24 @@ left for a minute.
 - It remembers how far each place has got. When one is down, it tries again later and the others go on.
 - What was not sent before its day is deleted is lost. `logs` says when a place is behind, and why.
 
-## Why not Blood's own `log` package
+## What Blood gives us
 
-It is good for one program that keeps running. Tack is many short ones:
+Blood has an `otel` package, and it does the OpenTelemetry part. We write none of that format ourselves.
 
-- Its file sink asks for a single writer, or a lock around it, when several programs share a file.
-- Its exporter sends what its own program recorded and holds that program up while it finishes. That would be each hook.
+| Part                                            | From                                                                                    |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Trace and span IDs, and `TRACEPARENT`           | Blood's `std.log` and `otel`                                                            |
+| What a span is                                  | `otel.SpanData`. It takes any ID and time, so one program can send what others recorded |
+| Turning spans into OTLP, and reading the answer | `otel`                                                                                  |
+| An author's own lines                           | `std.Log`                                                                               |
+| The shared file, and who sends when             | Tack                                                                                    |
+| The request itself                              | `curl`, as for every other site                                                         |
 
-We do use `std.Log`, the standard interface that package is built on, so a plugin's code is ordinary Blood. OTLP also takes JSON, so
-sending needs only `curl`, which Tack uses already.
+**Why `curl`, when `otel` can send too:** no Tack program holds a token today, since only `curl` reads it. Blood's own sender would need
+the token and the network in our program, and Blood says that its TLS has not been audited. Once it has, this is one function to replace.
+
+**Why the file, when `otel` can queue spans:** its queue is in memory, in one program. A hook's program ends within milliseconds, and would
+have to wait for the network first. Blood's `log` package has a file, but it asks for a single writer or a lock around it.
 
 ## Building it
 
@@ -124,7 +133,8 @@ Each step is a commit that works by itself, and is reviewed.
 1. **The file and `logs`.** Calls, hooks and every service. Replaces `audit.jsonl`.
 2. **One trace across programs.** Call IDs from all four agents, events, and plugins that ask each other. Replaces `sourcefed trace`.
 3. **Authors' own lines,** from `std.Log` and Lua's `print`.
-4. **Sending,** with both transports.
+4. **Sending,** with both transports, on `otel`. After v0.0.25, Blood moves its network code out of `otel` into `otel.http`. We should
+   be on that version by then, so that no plugin's program takes in network code it does not use.
 
 It is done when:
 
