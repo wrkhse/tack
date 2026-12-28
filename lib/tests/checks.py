@@ -175,9 +175,9 @@ def disconnect(s, far):
 def broken_link(tmp):
     """The far end takes the lock and dies. Nothing may be dialled again while the call cleans up."""
     d, far = Home(tmp), Path(tmp) / "far.py"
-    far.write_text("import sys\nopen('dials', 'a').write('x')\nsys.stdin.readline()\nprint('{}', flush=True)\nsys.stdin.readline()\n")
+    far.write_text("import sys\nprint('noise', file=sys.stderr)\nopen('dials', 'a').write('x')\nsys.stdin.readline()\nprint('{}', flush=True)\nsys.stdin.readline()\n")
     got = run([TODOS, "add-todo", "--text", "x"], env=dict(d.env, TACK_WORKSPACE=f"|exec {sys.executable} far.py"), cwd=tmp, capture_output=True, text=True)
-    assert got.returncode == 1 and "did not answer" in got.stderr and (Path(tmp) / "dials").read_text() == "x", got
+    assert got.returncode == 1 and "did not answer" in got.stderr and "noise" not in got.stderr and (Path(tmp) / "dials").read_text() == "x", got
 
 
 def dripping_link(tmp):

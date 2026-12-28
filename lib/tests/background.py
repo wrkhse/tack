@@ -311,15 +311,16 @@ def scripts(tmp):
 
 def many(tmp):
     with Home(tmp) as h:
-        for n in range(100): h("watch", f"w{n}", "schedule", '{"cron": "0 0 1 1 *", "job": "x"}')
+        for n in range(200): h("watch", f"w{n}", "schedule", '{"cron": "0 0 1 1 *", "job": "x"}')
         def used():
             pid, = h.pids("daemon")
             said = run(["ps", "-o", "time=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
             return sum(float(part) * 60**i for i, part in enumerate(reversed(said.split(":"))))
         time.sleep(8)
+        assert len(h.pids("work")) == 200
         before = used(); time.sleep(10); took = used() - before
-        assert took < 1, took
-    print(f"ok 100 watches with nothing to do: the daemon works {took:.1f} s of 10")
+        assert took < 2, took
+    print(f"ok 200 watches with nothing to do: the daemon works {took:.1f} s of 10")
 
 
 for part in [] if __name__ != "__main__" else sys.argv[2:] or ["races", "newer", "scripts", "lost", "stalls", "many", "kills"]:

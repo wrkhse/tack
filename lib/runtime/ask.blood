@@ -4,15 +4,6 @@ namespace runtime
 /// How long another plugin may think, in nanoseconds: long enough for a few questions to a model.
 const THINKING: u64 = 60000000000
 
-/// Starts a program to talk with. What it complains of is not heard.
-fn pipe(
-    cmd: std.sys.Command,
-) -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
-    let options = std.sys.SpawnOptions.piped()
-    options.stderr = .Null
-    std.sys.spawn_io(cmd, options)?
-}
-
 /// Gives a program its input and returns all it says, or what is wrong for people to read.
 fn piped(
     mut cmd: std.sys.Command,
@@ -22,7 +13,7 @@ fn piped(
     try {
         let end = std.sys.Clock.now() + patience
         cmd.timeout_ns = patience
-        let c = pipe(cmd)?
+        let c = std.sys.spawn_io(cmd, .{ stderr: .Null, ..std.sys.SpawnOptions.piped() })?
         defer std.sys.IoChild.abort(move c)
         // One that takes no input may still answer.
         c.write_all(std.bytes.of_str(input)) ?? {}

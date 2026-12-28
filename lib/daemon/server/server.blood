@@ -438,8 +438,8 @@ fn tend(mut db: bsqlite.Database, mut runs: Vec<Run>) -> bool
 
 /// Answers one connection. Says which newer program should have this daemon's place, if any. `current` is whether `program`
 /// is still this daemon's: then one that says to be newer was there before a rollback, and starting it would start us again.
-/// `due` is when to tend all work again: at once after an order that may bring some. After each of the many others it would cost
-/// far more with every watch.
+/// `due` is when to tend all work again: at once after an order that brings some. After each of the many others it would cost far
+/// more with every watch.
 fn attend(
     home: str,
     mut db: bsqlite.Database,
@@ -458,7 +458,12 @@ fn attend(
         _ => { return "" }
     }
     if m.version > daemon.VERSION && !(current && m.program == program) { return m.program.clone() }
-    if m.token.is_empty() || m.order is .Save { .. } { due = 0 }
+    let more = match m.order {
+        .Start { .. } => true,
+        .Save { events, .. } => !events.is_empty(),
+        _ => false,
+    }
+    if more { due = 0 }
     let reply = try {
         if m.version > daemon.VERSION {
             fail tack.refuse(
@@ -575,7 +580,9 @@ fn serve_in(
             clean = std.sys.Clock.now() + if forget(mut db)? { 1000000000 } else { 3600000000000 }
         }
         let ready = std.os.poll_batch_fd(listener.borrow(), std.os.POLLIN)
-        if std.os.Libc.poll(mut ready, std.ffi.CNfds.from_u64(1), 1000)? == 0 { continue }
+        let now = std.sys.Clock.now()
+        let wait = if due > now { ((due - now) / 1000000 + 1).to_i32() } else { 0 }
+        if std.os.Libc.poll(mut ready, std.ffi.CNfds.from_u64(1), wait)? == 0 { continue }
         asked = std.sys.Clock.now()
         let fd = std.sys.Unix.accept(listener)?
         defer std.sys.Net.close_quiet(move fd)
