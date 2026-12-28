@@ -214,7 +214,8 @@ def traces(tmp):
                                           .replace("  local", '  if not state.seen then ctx.http("URL", {}) state.seen = true return { wait = 0.1 } end\n  ctx.http("URL", {})\n  local'.replace("URL", f"http://127.0.0.1:{site.server_port}/first"), 1))
         Site.say, Site.wait = "z" * 70_000, 0.3
         h("watch", "--name", "k", "--source", "two")
-        h.fate("two .kept.$")
+        end = time.time() + 15
+        while "two [kept]" not in h("events"): assert time.time() < end, h("watching"); time.sleep(0.05)
         time.sleep(0.5)
         for ident, whole in ("a", True), ("b", False):
             got = [l for l in steps() if l["call"] == f"event k {ident}"]
