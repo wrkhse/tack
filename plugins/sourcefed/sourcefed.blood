@@ -156,38 +156,6 @@ pub fn events() -> str needs { tack.Daemon } fails { tack.Refused } {
     if rows.is_empty() { "no events" } else { std.text.join(rows, "\n") }
 }
 
-/// Show how one event got where it is, and when. id is the one that `events` shows
-@derive(tack.ReadTool)
-pub fn trace(name: str, id: str) -> str needs { tack.Daemon } fails { tack.Refused } {
-    let found: Option<tack.Event> = .None
-    for e in tack.Daemon.events()? {
-        let its = e.data.get("id") ?? .Null
-        if e.work == name && (its.encode() == id || (its.as_str() ?? "") == id) {
-            found = .Some(e.clone())
-        }
-    }
-    let e = found ?? fail tack.refuse("no_event", "$name has no event $id")
-    let rows: Vec<str> = [tack.clean("$name $id: ${said(e.data, "summary")}", false)]
-    let steps = if e.steps.is_empty() {
-        "${e.at} found; it goes to no agent"
-    } else {
-        e.steps.trim()
-    }
-    let last = e.at
-    for s in std.text.split(steps, "\n") {
-        let at = std.num.parse_i64(std.text.split(s, " ")[0]) ?? continue
-        let when = std.time.format_civil(
-            std.time.utc(std.time.Timestamp { ns: at * 1000000 }),
-            "%Y-%m-%d %H:%M:%S UTC",
-        )
-        rows.push(
-            "$when${if at > last { ", ${at - last} ms later" } else { "" }}: ${tack.clean(std.text.strip_prefix(s, "$at ") ?? s, false)}",
-        )
-        last = at
-    }
-    std.text.join(rows, "\n")
-}
-
 fn said(data: std.json.Value, name: str) -> str {
     let value = data.get(name) ?? .Null
     value.as_str() ?? value.encode()
@@ -195,14 +163,14 @@ fn said(data: std.json.Value, name: str) -> str {
 
 /// Each event goes to the session that watches, unless a plugin such as Chauffeur drops it. When one cannot be asked, the
 /// event goes with a warning.
-pub fn deliver(event: tack.Event) -> tack.Outcome needs { tack.Daemon } fails { tack.Refused } {
+pub fn deliver(event: tack.Event) -> tack.Outcome needs { tack.Outside } fails { tack.Refused } {
     let text = "${event.work}: ${said(event.data, "summary")}"
     if (event.data.get("body") ?? .Null) is .Str { value } { text.push("\n\n$value") }
     let wrong: Vec<str> = []
-    for a in tack.Daemon.ask(
+    for a in tack.Outside.ask(
         "sourcefed.event",
         std.json.Value.parse(std.json.encode(event)) ?? .Null,
-    )? {
+    ) {
         if (a.value.get("drop") ?? .Null) is .Str { value } {
             return .Drop { why: "${a.by}: $value" }
         }

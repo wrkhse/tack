@@ -36,8 +36,56 @@ linear struct Run {
     child: std.sys.IoChild
 }
 
-/// One line of an event's history.
-fn step(now: i64, what: str) -> bsqlite.OwnedVal { text("$now ${what.replace("\n", " ")}\n") }
+/// Adds to the trace of an event that came at `at`.
+fn trace(
+    home: str,
+    key: str,
+    session: str,
+    at: i64,
+    data: std.json.Value,
+    step: str,
+    code: str,
+    said: str,
+) needs { std.sys.Clock, std.sys.Fs } {
+    let parts = std.text.split_once(key, "/") ?? { return }
+    let (now, old) = (std.sys.Clock.now(), std.sys.Clock.wall().ns - at * 1000000)
+    let began = if old > 0 && old.to_u64() < now { now - old.to_u64() } else { now }
+    provide {
+        runtime.Tracing(home, runtime.of_event(parts.before, parts.after, session, data))
+    } {
+        let (about, input, output) = match step {
+            "start" => ("", data.encode(), ""),
+            "end" => ("", "", said.clone()),
+            _ => (said.clone(), "", ""),
+        }
+        runtime.Trace.add(step, about, code, began, 0, input, output) ?? {}
+    }
+}
+
+/// The same for one that is already saved.
+fn retrace(
+    home: str,
+    mut db: bsqlite.Database,
+    event: i64,
+    step: str,
+    code: str,
+    said: str,
+) needs { std.sys.Clock, std.sys.Fs } fails { bsqlite.Error } {
+    let e = db.query_params(
+        "SELECT e.key, d.session, e.at, e.data FROM events e JOIN deliveries d ON d.event = e.id WHERE e.id = ?",
+        [.Int(event)],
+    )?
+    trace(
+        home,
+        cell(e, 0, 0),
+        cell(e, 0, 1),
+        number(e, 0, 2),
+        json(cell(e, 0, 3)),
+        step,
+        code,
+        said,
+    )
+}
 
 fn text(s: str) -> bsqlite.OwnedVal { bsqlite.OwnedVal.text(s) }
 
@@ -85,7 +133,7 @@ fn works(
     found
 }
 
-const EVENT: str = "SELECT e.id, e.key, e.at, e.data, w.work, coalesce(d.state, 'kept'), coalesce(d.why, ''), coalesce(d.steps, '')"
+const EVENT: str = "SELECT e.id, e.key, e.at, e.data, w.work, coalesce(d.state, 'kept'), coalesce(d.why, '')"
 const EVENTS: str = "FROM events e CROSS JOIN works w ON w.key = e.key LEFT JOIN deliveries d ON d.event = e.id WHERE e.id >= ? AND e.key BETWEEN ? AND ? AND e.data != '' ORDER BY e.id"
 const LETTER: str = "SELECT d.event, e.at, d.session, e.key, d.text, d.quiet"
 const LETTERS: str = "FROM deliveries d CROSS JOIN events e ON e.id = d.event WHERE d.event > ? AND d.state = 'waiting' AND d.plugin = ? AND d.session BETWEEN ? AND ? ORDER BY d.event"
@@ -102,8 +150,7 @@ fn event(rows: bsqlite.RowSet, i: u64) -> tack.Event {
         at: number(rows, i, 2),
         data: json(cell(rows, i, 3)),
         state: cell(rows, i, 5),
-        why: cell(rows, i, 6),
-        steps: cell(rows, i, 7)
+        why: cell(rows, i, 6)
     }
 }
 
@@ -233,16 +280,17 @@ fn obey(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Messa
         }
         .Sent { event, why } => {
             let state = if why.is_empty() { "sent" } else { "dropped" }
-            let _ = db.exec_params(
-                "UPDATE deliveries SET state = ?, why = why || ?, steps = steps || ? WHERE event = ? AND state = 'waiting' AND plugin = ?",
-                [
-                    text(state),
-                    text(why),
-                    step(now, if why.is_empty() { "the agent has it" } else { "dropped: $why" }),
-                    .Int(event),
-                    text(m.plugin),
-                ],
-            )?
+            if db.exec_params(
+                "UPDATE deliveries SET state = ?, why = why || ? WHERE event = ? AND state = 'waiting' AND plugin = ?",
+                [text(state), text(why), .Int(event), text(m.plugin)],
+            )? > 0 {
+                let code = if why.is_empty() { "" } else { state }
+                retrace(home, mut db, event, "end", code, if why.is_empty() {
+                    "the agent has it"
+                } else {
+                    why
+                })?
+            }
             return .Done
         }
         _ => {}
@@ -275,9 +323,11 @@ fn obey(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Messa
             }
             let given = runs[i].given
             let session = works(mut db, key, key)?[0].session.clone()
+            let new: Vec<u64> = []
             db.transaction_immediate({ mut d =>
                 {
-                    for e in events {
+                    for i in 0..events.len() {
+                        let e = events[i]
                         let added = d.exec_params(
                             "INSERT OR IGNORE INTO events(key, at, mark, data) VALUES(?, ?, ?, ?)",
                             [
@@ -287,10 +337,11 @@ fn obey(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Messa
                                 text(e.encode()),
                             ],
                         )?
+                        if added > 0 { new.push(i) }
                         if added > 0 && !session.is_empty() {
                             let _ = d.exec_params(
-                                "INSERT INTO deliveries(event, plugin, session, steps) VALUES(last_insert_rowid(), ?, ?, ?)",
-                                [text(m.plugin), text(session), step(now, "found, for $session")],
+                                "INSERT INTO deliveries(event, plugin, session) VALUES(last_insert_rowid(), ?, ?)",
+                                [text(m.plugin), text(session)],
                             )?
                         }
                     }
@@ -304,6 +355,22 @@ fn obey(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Messa
                     ])?
                 }
             })?
+            for i in new {
+                trace(home, key, session, now, events[i], "start", "", "")
+                if session.is_empty() {
+                    trace(
+                        home,
+                        key,
+                        session,
+                        now,
+                        events[i],
+                        "end",
+                        "",
+                        "kept; it goes to no agent",
+                    )
+                }
+            }
+            return .Line(std.json.encode(new))
         }
         .Problem { text: said } => {
             let _ = db.exec_params("UPDATE works SET problem = ? WHERE key = ? AND problem != ?", [
@@ -321,12 +388,8 @@ fn obey(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Messa
                 // Counted before it is tried, so that a program which dies of an event does not take it up again at once.
                 let wait = std.num.min(5000 << std.num.min(number(due, 0, 1), 6), 300000)
                 let _ = db.exec_params(
-                    "UPDATE deliveries SET steps = steps || CASE tries WHEN 0 THEN ? ELSE '' END, tries = tries + 1, due = ? WHERE event = ?",
-                    [
-                        step(now, "offered to the filters"),
-                        .Int(now + wait),
-                        .Int(number(due, 0, 0)),
-                    ],
+                    "UPDATE deliveries SET tries = tries + 1, due = ? WHERE event = ?",
+                    [.Int(now + wait), .Int(number(due, 0, 0))],
                 )?
                 return .Events {
                     events: [
@@ -348,27 +411,40 @@ fn obey(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Messa
                 .Send { text, quiet, why } => ("waiting", text.clone(), quiet, why.clone()),
                 .Drop { why } => ("dropped", "", false, why.clone()),
             }
-            let _ = db.exec_params(
-                "UPDATE deliveries SET state = ?, text = ?, quiet = ?, why = ?, steps = steps || ? WHERE event = ? AND state = 'new' AND plugin = ?",
+            let settled = db.exec_params(
+                "UPDATE deliveries SET state = ?, text = ?, quiet = ?, why = ? WHERE event = ? AND state = 'new' AND plugin = ?",
                 [
                     text(state),
                     text(said),
                     .Int(if quiet { 1 } else { 0 }),
                     text(why),
-                    step(now, "$state${if why.is_empty() { "" } else { ": $why" }}"),
                     .Int(event),
                     text(m.plugin),
                 ],
             )?
+            if settled > 0 && state == "dropped" {
+                retrace(home, mut db, event, "end", state, why)?
+            } else if settled > 0 {
+                retrace(
+                    home,
+                    mut db,
+                    event,
+                    state,
+                    if why.is_empty() { "" } else { "problem" },
+                    why,
+                )?
+            }
             // Agents watch this folder. One that is not running looks when it starts.
             std.sys.Fs.make_dir_all("$home/letters") ?? {}
             std.sys.Fs.write("$home/letters/${m.plugin}", std.bytes.of_str("$event\n")) ?? {}
         }
         .Later { event, why } => {
-            let _ = db.exec_params(
-                "UPDATE deliveries SET steps = steps || CASE WHEN why = ?1 THEN '' ELSE ?2 END, why = ?1 WHERE event = ?3 AND state = 'new' AND plugin = ?4",
-                [text(why), step(now, "not delivered yet: $why"), .Int(event), text(m.plugin)],
-            )?
+            if db.exec_params(
+                "UPDATE deliveries SET why = ?1 WHERE event = ?2 AND state = 'new' AND plugin = ?3 AND why != ?1",
+                [text(why), .Int(event), text(m.plugin)],
+            )? > 0 {
+                retrace(home, mut db, event, "deliver", "problem", why)?
+            }
         }
         _ => {}
     }
@@ -505,7 +581,7 @@ fn forget(
                 let id = number(old, i, 0)
                 let _ = d.exec_params("UPDATE events SET data = '' WHERE id = ?", [.Int(id)])?
                 let _ = d.exec_params(
-                    "UPDATE deliveries SET text = '', steps = '', state = CASE state WHEN 'sent' THEN state ELSE 'dropped' END WHERE event = ?",
+                    "UPDATE deliveries SET text = '', state = CASE state WHEN 'sent' THEN state ELSE 'dropped' END WHERE event = ?",
                     [.Int(id)],
                 )?
             }
@@ -553,11 +629,6 @@ fn serve_in(
     // Without this, macOS may still hold a save in the disk's own memory when the power goes.
     let _ = db.exec("PRAGMA fullfsync=ON")?
     for t in TABLES { let _ = db.exec(t)? }
-    if db.query(
-        "SELECT 1 FROM sqlite_master WHERE name = 'deliveries' AND instr(sql, 'steps')",
-    )?.is_empty() {
-        let _ = db.exec("ALTER TABLE deliveries ADD COLUMN steps TEXT DEFAULT ''")?
-    }
     if std.sys.Fs.exists(daemon.socket_of(home))? { std.sys.Fs.remove(daemon.socket_of(home))? }
     let listener = std.sys.Unix.listen_with_mode(daemon.socket_of(home), 128, 0o600)?
     defer std.sys.Net.close_quiet(move listener)

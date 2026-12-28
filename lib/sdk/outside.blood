@@ -8,6 +8,8 @@ pub service Outside {
     fn http(url: str, options: std.json.Value) -> std.json.Value fails { Refused }
     /// Calls a tool of an MCP server that is started for it, and returns its text.
     fn mcp(program: str, tool: str, args: std.json.Value) -> str fails { Refused }
+    /// Asks every installed plugin that has an `answer` function.
+    fn ask(question: str, about: std.json.Value) -> Vec<Answer>
     /// What the person wrote under `settings`.
     fn settings() -> std.json.Value fails { Refused }
     /// Whether `signature` is the HMAC-SHA256 of `text`, in hexadecimal, made with the secret in `~/.tack/tokens/NAME`.

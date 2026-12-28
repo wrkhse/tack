@@ -98,7 +98,7 @@ fn gist(input: str) -> str {
     let asked = all.get("input") ?? .Null
     if !(asked is .Object { .. }) { asked = all.clone() }
     let best = field(all, "text")
-    for key in ["command", "filePath", "file_path", "path", "url", "name"] {
+    for key in ["command", "filePath", "file_path", "path", "url", "name", "summary"] {
         if best.is_empty() { best = field(asked, key) }
     }
     if best.is_empty() { best = asked.as_str() ?? asked.encode() }

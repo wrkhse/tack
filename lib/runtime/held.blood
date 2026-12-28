@@ -1,0 +1,107 @@
+/// Background work looks again and again, mostly for nothing. Its steps are written once they led to an event or a problem.
+namespace runtime
+
+/// How many steps are held. The oldest go first.
+const HELD: u64 = 100
+
+struct Step {
+    step: str,
+    about: str,
+    code: str,
+    began: u64,
+    ended: u64,
+    bytes: u64,
+    input: str,
+    output: str,
+}
+
+pub struct Held { steps: Vec<Step>, problem: str }
+
+pub fn held() -> std.sync.Shared<std.sync.Mutex<Held>> {
+    std.sync.Shared.new_mutex<Held>(Held { steps: [], problem: "" })
+}
+
+pub layer Holding(all: view std.sync.Shared<std.sync.Mutex<Held>>): Trace needs { std.sys.Clock } {
+    fn ready() fails { tack.Refused } {}
+    fn id() -> str { "" }
+    fn add(
+        step: str,
+        about: str,
+        code: str,
+        began: u64,
+        bytes: u64,
+        input: str,
+        output: str,
+    ) fails { tack.Refused } {
+        let new = Step {
+            step: step.clone(),
+            about: about.clone(),
+            code: code.clone(),
+            began,
+            ended: std.sys.Clock.now(),
+            bytes,
+            input: cut(input, KEPT),
+            output: cut(output, KEPT),
+        }
+        std.sync.Shared.with_mutex(all) { h =>
+            if h.steps.len() >= HELD { let _ = try h.steps.remove(0) }
+            h.steps.push(new)
+        }
+    }
+}
+
+/// Writes the steps into the trace at hand, with what went in and came out only when `whole`.
+fn write_held(steps: Vec<Step>, whole: bool) needs { Trace, std.sys.Clock } {
+    for s in steps {
+        // The time it took, though it is written only now.
+        let began = std.sys.Clock.now() - (s.ended - s.began)
+        let (input, output) = if whole { (s.input.clone(), s.output.clone()) } else { ("", "") }
+        Trace.add(s.step, s.about, s.code, began, s.bytes, input, output) ?? {}
+    }
+}
+
+/// The work of a plugin, which writes down what led to each new event and to each problem.
+pub layer TracedJob(
+    home: str,
+    plugin: str,
+    name: str,
+    all: view std.sync.Shared<std.sync.Mutex<Held>>,
+): tack.Job needs { std.sys.Clock, std.sys.Fs, std.sys.Random, tack.Job } {
+    fn work() -> tack.Work fails { tack.Refused } { tack.Job.work()? }
+    fn receive() -> Option<str> fails { tack.Refused } { tack.Job.receive()? }
+    fn sleep(seconds: f64) fails { tack.Refused } { tack.Job.sleep(seconds)? }
+    fn save(
+        events: Vec<std.json.Value>,
+        state: std.json.Value,
+    ) -> Vec<std.json.Value> fails { tack.Refused } {
+        let new = tack.Job.save(events, state)?
+        let steps = std.sync.Shared.with_mutex(all) { h =>
+            let steps = h.steps.clone()
+            h.steps = []
+            h.problem = ""
+            steps
+        }
+        for i in 0..new.len() {
+            provide { Tracing(home, of_event(plugin, name, "", new[i])) } {
+                write_held(steps, i == 0)
+            }
+        }
+        new
+    }
+    fn problem(text: str) fails { tack.Refused } {
+        tack.Job.problem(text)?
+        let (steps, before) = std.sync.Shared.with_mutex(all) { h =>
+            let was = (h.steps.clone(), h.problem.clone())
+            h.problem = text.clone()
+            if !text.is_empty() { h.steps = [] }
+            was
+        }
+        // It is told again every second while it lasts.
+        if text.is_empty() || steps.is_empty() && text == before { return }
+        provide { Tracing(home, call_of(plugin, "work $name", "", .None)) } {
+            let began = begin("")
+            write_held(steps, true)
+            Trace.add("end", "", "problem", began, text.len(), "", text) ?? {}
+        }
+    }
+}

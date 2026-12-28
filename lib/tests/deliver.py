@@ -1,6 +1,6 @@
 """What becomes of events: Chauffeur's rules, a model that answers or fails, kills, and the real OpenCode, also when it is off.
 
-    python3 lib/tests/deliver.py <folder from build.sh> [rules|model|stuck|adapter|kills|agent ...]
+    python3 lib/tests/deliver.py <folder from build.sh> [rules|model|traces|stuck|adapter|kills|agent ...]
 
 The models are stand-ins on this machine, and every home is a scratch folder. `agent` needs node and opencode on PATH.
 """
@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from subprocess import DEVNULL, PIPE, STDOUT, Popen, run
 
-parts = sys.argv[2:] or ["rules", "model", "stuck", "adapter", "kills", "agent"]
+parts = sys.argv[2:] or ["rules", "model", "traces", "stuck", "adapter", "kills", "agent"]
 OUT = Path(sys.argv[1]).resolve()
 MODEL = Path(__file__).resolve().parent / "fixtures/model.mjs"
 
@@ -138,6 +138,73 @@ def model(tmp):
         assert "secret" not in h("events")
     server.shutdown()
     print("ok a model drops or lets through, in both dialects; without a key, an answer or in time, the event goes with a warning")
+
+
+class Site(BaseHTTPRequestHandler):
+    say, asked = "old", 0
+    def do_GET(self):
+        Site.asked += 1
+        self.send_response(200); self.end_headers(); self.wfile.write(self.say.encode())
+    def log_message(self, *_): pass
+
+
+SOURCE = """function source(ctx, state)
+  local got = ctx.http("URL/page", {})
+  if got.text == "bad" then error("the page is bad") end
+  if got.text ~= "old" then ctx.emit({ id = got.text, summary = "page " .. got.text }) end
+  return { wait = 1 }
+end"""
+
+
+def traces(tmp):
+    """One event is one trace, from the request that found it, through another plugin, to the agent."""
+    site, judge = ThreadingHTTPServer(("127.0.0.1", 0), Site), ThreadingHTTPServer(("127.0.0.1", 0), Judge)
+    for s in site, judge: threading.Thread(target=s.serve_forever, daemon=True).start()
+    Judge.say = "0.1"
+    with Home(tmp) as h:
+        def steps(): return [json.loads(l) for l in h("logs", "--json", program="tack").splitlines()]
+        def asked_again():
+            now = Site.asked
+            while Site.asked < now + 2: time.sleep(0.1)
+        shutil.copy(OUT / "tack", h.dir / "tack")
+        source = h.dir / "config/sourcefed/sources"; source.mkdir(parents=True)
+        (source / "page.lua").write_text(SOURCE.replace("URL", f"http://127.0.0.1:{site.server_port}"))
+        (h.dir / "home/access").mkdir(); (h.dir / "home/access/sourcefed.json").write_text(json.dumps({"sites": {f"127.0.0.1:{site.server_port}": {}}, "programs": {}}))
+        (h.dir / "home/tokens/model").write_text("secret\n")
+        (h.dir / "home/model.json").write_text(json.dumps({"url": f"http://127.0.0.1:{judge.server_port}"}))
+        (h.rules / "routine.lua").write_text('function event(ctx, e) if ctx.judge("Routine?", e.summary) > 0.8 then return "routine" end end')
+        h("install", "opencode", program="chauffeur")
+        order = {"tool": "watch", "args": json.dumps({"name": "w", "source": "page"}), "by": {"harness": "opencode", "session": "ses_one", "id": "c"}}
+        h("call", input=json.dumps(order))
+        asked_again()
+        assert {l["call"] for l in steps()} == {"watch"}, "a poll that finds nothing leaves nothing"
+        Site.say = "17"
+        h.fate(r"\[waiting\]$")
+        letter, = json.loads(h("letters", "opencode"))
+        for _ in "twice": h("sent", str(letter["id"]))
+        asked_again()
+        of = [l for l in steps() if l["call"] == "event w 17"]
+        ident, = {l["trace"] for l in of}
+        whole = [json.loads(l) for l in h("logs", ident, "--json").splitlines()]
+        got = [(l["plugin"], l["step"], l["code"]) for l in whole]
+        assert sorted(got) == sorted([("sourcefed", "start", ""), ("sourcefed", "http", ""), ("chauffeur", "start", ""), ("chauffeur", "judge", ""), ("chauffeur", "end", ""),
+                                      ("sourcefed", "ask", ""), ("sourcefed", "waiting", ""), ("sourcefed", "end", "")]), got
+        assert got[0][1] == "start" and got[-1][1] == "end" and got.index(("chauffeur", "judge", "")) < got.index(("sourcefed", "waiting", "")), got
+        assert (whole[0]["agent"], whole[0]["session"]) == ("opencode", "ses_one") and '"text":"17"' in next(l for l in whole if l["step"] == "http")["output"], whole
+        row, = [l for l in h("logs").splitlines() if "event w 17" in l]
+        assert " ok " in row and row.endswith("page 17"), row
+
+        Judge.say, Site.say = "0.9", "18"
+        h.fate(r"\[dropped: ")
+        assert "dropped" in next(l for l in h("logs", "--problems").splitlines() if "event w 18" in l)
+        Site.say = "bad"
+        end = time.time() + 20
+        while not (bad := [l for l in steps() if l["call"] == "work w"]): assert time.time() < end; time.sleep(0.2)
+        time.sleep(3)
+        again = [l["step"] for l in steps() if l["trace"] == bad[0]["trace"]]
+        assert again == ["start", "http", "end"] and "the page is bad" in bad[-1]["output"], (again, bad)
+    for s in site, judge: s.shutdown()
+    print("ok an event is one trace, from the request that found it to the agent, with what another plugin and its model said; quiet polls leave nothing")
 
 
 def stuck(tmp):

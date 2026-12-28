@@ -59,7 +59,7 @@ fn wait(
             if tack.Job.receive()? is .Some(_) {
                 // Lines that come together count as one.
                 while tack.Job.receive()? is .Some(_) {}
-                tack.Job.save([], state)?
+                let _ = tack.Job.save([], state)?
                 return
             }
             // Looking for a line took this long.
@@ -132,7 +132,7 @@ pub fn work()
             } else {
                 run(work, source)?
             }
-            tack.Job.save(events_in(got), got.get("state") ?? .Null)?
+            let _ = tack.Job.save(events_in(got), got.get("state") ?? .Null)?
             got
         }
         if tack.Job.work()?.state != work.state { pause = 5.0 }
@@ -229,7 +229,7 @@ layer ForSources(work: tack.Work): tack.Functions needs {
     fn call(name: str, args: Vec<std.json.Value>) -> std.json.Value fails { tack.Refused } {
         let first = args.get_cloned(0) ?? .Null
         match name {
-            "save" => tack.Job.save(events_in(first), first.get("state") ?? .Null)?,
+            "save" => { let _ = tack.Job.save(events_in(first), first.get("state") ?? .Null)? },
             "sleep" => wait(
                 work,
                 first.as_f64() ?? 60.0,

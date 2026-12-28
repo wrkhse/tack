@@ -51,12 +51,20 @@ fn listed(
 
 /// Asks every plugin that is listed. One that fails is an answer too, so that the asker can say so. One that was too slow is
 /// left alone for a few minutes, or it would hold up everything that is asked about.
-pub fn ask_all(
+fn ask_all(
     home: str,
+    trace: str,
     question: str,
     about: std.json.Value,
-) -> Vec<tack.Answer> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+) -> Vec<tack.Answer> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
     let all: Vec<tack.Answer> = []
+    let env: Vec<str> = []
+    for v in std.sys.Env.vars_bytes() {
+        let name = std.text.from_utf8_lossy(v.key)
+        if name != "TRACEPARENT" { env.push("$name=${std.text.from_utf8_lossy(v.value)}") }
+    }
+    // One trace, and as the step that asks the first half of its ID.
+    if !trace.is_empty() { env.push("TRACEPARENT=00-$trace-${trace[0..16]}-01") }
     for entry in std.sys.Fs.list("$home/answers") ?? [] {
         let slow = "$home/slow-${entry.name}"
         let now = std.sys.Clock.wall().ns / 1000000000
@@ -70,6 +78,7 @@ pub fn ask_all(
         }
         let cmd = std.sys.command(std.sys.Fs.read_text("$home/answers/${entry.name}") ?? continue)
         cmd.args = ["answer", question.clone()]
+        cmd.env = .Some(env.clone())
         all.push(match try piped(mut cmd, about.encode(), THINKING) {
             .Ok(said) => std.json.decode<tack.Answer>(
                 said,

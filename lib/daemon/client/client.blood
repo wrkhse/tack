@@ -3,7 +3,7 @@ namespace daemon
 
 /// Raise this with every change to the daemon: a program that brings a newer one replaces the older. Orders and tables
 /// are only ever added to, because older programs go on using them.
-pub const VERSION: u64 = 6
+pub const VERSION: u64 = 7
 
 @derive(std.Json)
 pub enum Order {
@@ -288,9 +288,6 @@ pub layer Shared: tack.Daemon needs { Host, tack.Plugin } {
         }
         all
     }
-    fn ask(question: str, about: std.json.Value) -> Vec<tack.Answer> fails { tack.Refused } {
-        runtime.ask_all(runtime.home(), question, about)
-    }
 }
 
 /// Has the plugin deliver its events, one at a time, until none is due. One that fails is tried again later.
@@ -328,8 +325,16 @@ pub layer Worker(name: str, token: str): tack.Job needs { Host, tack.Plugin } {
         std.sys.Clock.sleep(std.time.millis(200))
         .None
     }
-    fn save(events: Vec<std.json.Value>, state: std.json.Value) fails { tack.Refused } {
-        let _ = ask(name, token, .Save { events: events.clone(), state: state.clone() })?
+    fn save(
+        events: Vec<std.json.Value>,
+        state: std.json.Value,
+    ) -> Vec<std.json.Value> fails { tack.Refused } {
+        let said = ask(name, token, .Save { events: events.clone(), state: state.clone() })?
+        let new: Vec<std.json.Value> = []
+        if said is .Line(places) {
+            for i in std.json.decode<Vec<u64>>(places) ?? [] { new.push(events[i].clone()) }
+        }
+        new
     }
     fn sleep(seconds: f64) fails { tack.Refused } {
         std.sys.Clock.sleep(std.time.millis((seconds * 1000.0).to_i64()))

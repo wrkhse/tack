@@ -9,7 +9,7 @@ sourcefed sources             # what can be watched, and which fields each takes
 sourcefed watch --name pr --source github --input '{"repo":"wrkhse/tack","prNumber":7}'
 sourcefed watching            # what is watched, and what is wrong with it
 sourcefed events              # what happened, and what became of each event
-sourcefed trace pr 17         # each step of one event, with its time
+sourcefed logs                # each event; logs ID shows all that happened to one
 sourcefed unwatch pr
 ```
 

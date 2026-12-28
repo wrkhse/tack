@@ -225,6 +225,7 @@ fn mcp_text(
 
 pub layer Reach(plugin: str, home: str): tack.Outside needs {
     std.sys.Clock,
+    std.sys.Env,
     std.sys.Fs,
     std.sys.Process,
 } {
@@ -237,6 +238,9 @@ pub layer Reach(plugin: str, home: str): tack.Outside needs {
         )
         if argv.is_empty() { fail no("$program has no command") }
         mcp_text(argv, tool, args)?
+    }
+    fn ask(question: str, about: std.json.Value) -> Vec<tack.Answer> {
+        ask_all(home, "", question, about)
     }
     fn settings() -> std.json.Value fails { tack.Refused } { access(plugin, home)?.settings }
     fn signed(name: str, text: str, signature: str) -> bool {

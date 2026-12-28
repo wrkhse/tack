@@ -40,7 +40,7 @@ fn program(name: str, tools: Vec<Tool>, defined: Vec<Defined>, daemon: bool, shi
             return match try {
                 match what {
                     "deliver" => { daemon.alone("")?; daemon.deliver(argv.get_cloned(1) ?? "")?; "" },
-                    "work" => { daemon.alone(argv.get_cloned(1) ?? "")?; ${if !work { "" } else if webhook { "provide { Served } { background()? }; " } else { "background()?; " }}"" },
+                    "work" => { daemon.alone(argv.get_cloned(1) ?? "")?; ${if work { "traced(home, argv.get_cloned(1) ?? \"\")?; " } else { "" }}"" },
                     _ => daemon.post(argv)?,
                 }
             } {
@@ -76,7 +76,17 @@ layer Served: tack.Web needs { std.sys.Clock, std.sys.Net, std.sys.Poll, tack.Jo
 }
 """ } else { "" }
     let background = if daemon && defined.any({ d => d.name == "$name.work" }) {
-        "fn background() needs { tack.Job, $given$web } fails { tack.Refused } { $name.work()? }\n"
+        """
+fn background() needs { tack.Job, $given$web } fails { tack.Refused } { $name.work()? }
+
+fn traced(home: str, work: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, tack.Job, $given } fails { tack.Refused } {
+    let held = runtime.held()
+    defer std.sync.Shared.release_mutex_with(move held) { move _ => {} }
+    provide { runtime.Holding(held) } { provide { runtime.TracedOutside(home), runtime.TracedModel, runtime.TracedJob(home, "$name", work, held) } {
+        ${if webhook { "provide { Served } { background()? }" } else { "background()?" }}
+    } }
+}
+"""
     } else {
         ""
     }
@@ -110,13 +120,20 @@ layer Me(session: str): tack.Plugin needs { std.sys.Env, std.sys.Fs } {
 layer Plugin(home: str): runtime.Tools needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, $given } {
     fn names() -> Vec<str> { [${std.text.join(names, ", ")}] }
     fn run(tool: str, asked: tack.Asked, at: runtime.Place, seat: runtime.Seat) -> str fails { tack.Refused } {
-        provide { runtime.Tracing(home, seat.call) } { provide { runtime.At(at, seat), Me(seat.session()), runtime.TracedOutside, runtime.TracedModel } { dispatch(tool, asked)? } }
+        provide { runtime.Tracing(home, seat.call) } { provide { runtime.At(at, seat), Me(seat.session()), runtime.TracedOutside(home), runtime.TracedModel } { dispatch(tool, asked)? } }
     }
     fn has() -> runtime.Has { runtime.Has { deliver: $deliver, answer: $answer, hooks: [${std.text.join(hooks, ", ")}] } }
-    fn deliver(event: tack.Event) -> tack.Outcome fails { tack.Refused } { deliver(event)? }
-    fn answer(question: str, about: std.json.Value) -> std.json.Value fails { tack.Refused } { answer(question, about)? }
+    fn deliver(event: tack.Event) -> tack.Outcome fails { tack.Refused } {
+        provide { runtime.Tracing(home, runtime.of_event("$name", event.work, "", event.data)) } { provide { runtime.TracedOutside(home), runtime.TracedModel } { deliver(event)? } }
+    }
+    fn answer(question: str, about: std.json.Value) -> std.json.Value fails { tack.Refused } {
+        provide { runtime.Tracing(home, runtime.asked("$name", question)) } { provide { runtime.TracedOutside(home), runtime.TracedModel } {
+            let began = runtime.begin(about.encode())
+            runtime.noted("end", "", began, "", try { answer(question, about)? }, { v => v.encode() })?
+        } }
+    }
     fn hook(agent: str, when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
-        provide { runtime.Tracing(home, runtime.heard("$name", agent, when, seen)) } { provide { runtime.TracedOutside, runtime.TracedModel } {
+        provide { runtime.Tracing(home, runtime.heard("$name", agent, when, seen)) } { provide { runtime.TracedOutside(home), runtime.TracedModel } {
             let began = runtime.begin(std.json.encode(seen))
             runtime.answered(began, try { runtime.fitting(agent, when, seen, hook(when, seen)?) })?
         } }

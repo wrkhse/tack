@@ -16,7 +16,6 @@ pub struct Work {
 
 /// Something that happened, as its work told it. The same `data.mark`, or `data.id` without one, counts once. `state` is `kept`
 /// when it goes to no agent, and otherwise `new`, `waiting` for the agent, `sent` or `dropped`, with what there is to say.
-/// `steps` is how it got there, each a line with the time in ms and what happened.
 @derive(std.Json)
 pub struct Event {
     pub id: i64,
@@ -25,8 +24,7 @@ pub struct Event {
     pub at: i64,
     pub data: std.json.Value,
     pub state: str,
-    pub why: str,
-    pub steps: str = ""
+    pub why: str
 }
 
 /// What a plugin's `deliver` makes of an event: a message that wakes the agent unless it is `quiet`, or nothing.
@@ -55,8 +53,6 @@ pub service Daemon {
     /// Hands the work a line to receive. An empty one only wakes it, so one that is still waiting is enough.
     fn send(name: str, line: str) fails { Refused }
     fn events() -> Vec<Event> fails { Refused }
-    /// Asks every installed plugin that has an `answer` function.
-    fn ask(question: str, about: std.json.Value) -> Vec<Answer> fails { Refused }
 }
 
 /// The model that answers yes or no. Which one is the person's choice.
@@ -72,7 +68,11 @@ pub service Job {
     /// The next line, or none when none comes within a fifth of a second.
     fn receive() -> Option<str> fails { Refused }
     /// Saves the events and the state, and lets go of the lines received: all of it together, or none.
-    fn save(events: Vec<std.json.Value>, state: std.json.Value) fails { Refused }
+    /// Returns the events that are new.
+    fn save(
+        events: Vec<std.json.Value>,
+        state: std.json.Value,
+    ) -> Vec<std.json.Value> fails { Refused }
     fn sleep(seconds: f64) fails { Refused }
     /// Shows people what is wrong, until the next save.
     fn problem(text: str) fails { Refused }

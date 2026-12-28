@@ -43,13 +43,8 @@ fn call_of(plugin: str, name: str, folder: str, by: Option<By>) -> Call needs { 
         .Some(b) => (b.harness.clone(), b.session.clone(), b.id.clone()),
         .None => ("", "", ""),
     }
-    let trace = if id.is_empty() {
-        std.enc.hex_str_in(std.sys.Random.bytes(16) ?? [], .Lower)
-    } else {
-        std.enc.hex_32(std.crypto.sha256(std.bytes.of_str("$agent\n$session\n$id")))[0..32].clone()
-    }
     Call {
-        trace,
+        trace: if id.is_empty() { fresh() } else { made_of("$agent\n$session\n$id") },
         plugin: plugin.clone(),
         name: name.clone(),
         folder: folder.clone(),
@@ -58,10 +53,47 @@ fn call_of(plugin: str, name: str, folder: str, by: Option<By>) -> Call needs { 
     }
 }
 
+fn fresh() -> str needs { std.sys.Random } {
+    std.enc.hex_str_in(std.sys.Random.bytes(16) ?? [], .Lower)
+}
+
+fn made_of(ids: str) -> str {
+    std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(ids)))[0..32].clone()
+}
+
+/// An event is one trace from the poll that found it to the agent. `session` is as in `tack.Work`.
+pub fn of_event(plugin: str, work: str, session: str, data: std.json.Value) -> Call {
+    let id = data.get("id") ?? .Null
+    let mark = (data.get("mark") ?? id).encode()
+    let (agent, own) = match try std.text.split_once(session, ":") {
+        .Ok(parts) => (parts.before.clone(), parts.after.clone()),
+        .Err(_) => ("", ""),
+    }
+    Call {
+        trace: made_of("$plugin/$work\n$mark"),
+        plugin: plugin.clone(),
+        name: "event $work ${cut(id.as_str() ?? id.encode(), 60)}",
+        folder: "",
+        agent,
+        session: own,
+    }
+}
+
+/// A question from another plugin belongs to the trace that plugin was in.
+pub fn asked(plugin: str, question: str) -> Call needs { std.sys.Env, std.sys.Random } {
+    let call = call_of(plugin, "answer $question", "", .None)
+    let parent = std.sys.Env.var("TRACEPARENT") ?? ""
+    if std.log.SpanContext.parse_traceparent(parent) is .Some(_) {
+        call.trace = std.text.split(parent.trim(), "-")[1].clone()
+    }
+    call
+}
+
 /// Where steps are written. `began` is when the step did, by the clock that only goes forward.
 pub service Trace {
     /// Fails when no step could be written now.
     fn ready() fails { tack.Refused }
+    fn id() -> str
     fn add(
         step: str,
         about: str,
@@ -76,9 +108,9 @@ pub service Trace {
 /// Stands where a text was cut.
 const CUT: str = "… ("
 
-fn cut(text: str) -> str {
-    if text.len() <= KEPT { return text.clone() }
-    let start = std.text.from_utf8_lossy(std.bytes.of_str(text)[0..KEPT])
+fn cut(text: str, most: u64) -> str {
+    if text.len() <= most { return text.clone() }
+    let start = std.text.from_utf8_lossy(std.bytes.of_str(text)[0..most])
     "$start$CUT${text.len()} bytes)"
 }
 
@@ -128,6 +160,7 @@ pub layer Tracing(home: str, call: Call): Trace needs { std.sys.Clock, std.sys.F
             ),
         )
     }
+    fn id() -> str { call.trace.clone() }
     fn add(
         step: str,
         about: str,
@@ -151,12 +184,12 @@ pub layer Tracing(home: str, call: Call): Trace needs { std.sys.Clock, std.sys.F
                 agent: call.agent.clone(),
                 session: call.session.clone(),
                 step: step.clone(),
-                about: cut(about),
+                about: cut(about, KEPT),
                 code: code.clone(),
                 ms: (std.sys.Clock.now() - began) / 1000000,
                 bytes,
-                input: if full { "" } else { cut(input) },
-                output: if full { "" } else { cut(output) },
+                input: if full { "" } else { cut(input, KEPT) },
+                output: if full { "" } else { cut(output, KEPT) },
             })
             std.sys.Fs.write_all(fd, "$line\n")?
         } catch {
@@ -216,21 +249,46 @@ pub fn answered(
     }
 }
 
+/// Writes the step, and gives what came of it.
+pub fn noted<T: std.Clone>(
+    step: str,
+    about: str,
+    began: u64,
+    input: str,
+    got: Result<T, tack.Refused>,
+    said: T -> str,
+) -> T needs { Trace } fails { tack.Refused } {
+    match got {
+        .Ok(v) => { note(step, about, began, input, .Ok(said(v))); v.clone() }
+        .Err(r) => { note(step, about, began, input, .Err(r.clone())); fail r.clone() }
+    }
+}
+
 /// The services as they are, with a step for each use.
-pub layer TracedOutside: tack.Outside needs { Trace, std.sys.Clock, tack.Outside } {
+pub layer TracedOutside(home: str): tack.Outside needs {
+    Trace,
+    std.sys.Clock,
+    std.sys.Env,
+    std.sys.Fs,
+    std.sys.Process,
+    tack.Outside,
+} {
     fn http(url: str, options: std.json.Value) -> std.json.Value fails { tack.Refused } {
         let began = std.sys.Clock.now()
         let got = try tack.Outside.http(url, options)
-        note("http", url, began, options.encode(), got.clone().map(|move v: std.json.Value| -> str {
-            v.encode()
-        }))
-        match got { .Ok(v) => v, .Err(r) => fail r }
+        noted("http", url, began, options.encode(), got, { v => v.encode() })?
     }
     fn mcp(program: str, tool: str, args: std.json.Value) -> str fails { tack.Refused } {
         let began = std.sys.Clock.now()
         let got = try tack.Outside.mcp(program, tool, args)
         note("mcp", "$program $tool", began, args.encode(), got)
         match got { .Ok(v) => v, .Err(r) => fail r }
+    }
+    fn ask(question: str, about: std.json.Value) -> Vec<tack.Answer> {
+        let began = std.sys.Clock.now()
+        let all = ask_all(home, Trace.id(), question, about)
+        note("ask", question, began, "", .Ok(std.json.encode(all)))
+        all
     }
     fn settings() -> std.json.Value fails { tack.Refused } { tack.Outside.settings()? }
     fn signed(name: str, text: str, signature: str) -> bool {
@@ -242,7 +300,6 @@ pub layer TracedModel: tack.Model needs { Trace, std.sys.Clock, tack.Model } {
     fn judge(question: str, text: str) -> f64 fails { tack.Refused } {
         let began = std.sys.Clock.now()
         let got = try tack.Model.judge(question, text)
-        note("judge", question, began, text, got.clone().map(|move p: f64| -> str { "$p" }))
-        match got { .Ok(p) => p, .Err(r) => fail r }
+        noted("judge", question, began, text, got, { p => "$p" })?
     }
 }

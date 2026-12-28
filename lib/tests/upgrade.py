@@ -1,6 +1,6 @@
-"""Another version takes over and gives way again while events come in; what an event's trace says; and old events.
+"""Another version takes over and gives way again while events come in; events that hold control characters; and old events.
 
-    python3 lib/tests/upgrade.py <folder from build.sh> [swap|broken|session|trace|old ...], with blood on PATH
+    python3 lib/tests/upgrade.py <folder from build.sh> [swap|broken|session|shown|old ...], with blood on PATH
 """
 import json, os, re, shutil, sqlite3, sys, tempfile, threading, time
 from pathlib import Path
@@ -9,7 +9,7 @@ from subprocess import DEVNULL, PIPE, Popen, run
 import background
 from background import COUNT, HERE, OUT, Home
 
-parts = sys.argv[2:] or ["swap", "broken", "session", "trace", "old"]
+parts = sys.argv[2:] or ["swap", "broken", "session", "shown", "old"]
 DAY = 24 * 3600 * 1000
 
 
@@ -173,26 +173,14 @@ def session(tmp):
 def agents_of(h): return (h.dir / "config/opencode/plugins/sourcefed/index.js").read_text()
 
 
-def trace(tmp):
+def shown(tmp):
     with Home(tmp) as h:
-        h("watch", "plain")
-        h("send", "plain", "1:kept"); h.until(lambda s: "kept" in s, "events")
-        assert re.fullmatch(r"plain 1: kept\n[-\d]+ [:\d]+ UTC: found; it goes to no agent", h("trace", "plain", "1")), h("trace", "plain", "1")
-        order = {"tool": "watch", "args": json.dumps({"name": "w"}), "by": {"harness": "opencode", "session": "ses_one", "id": "c"}}
-        run([h.program, "call"], input=json.dumps(order), env=h.env, cwd=h.dir / "own", text=True, check=True, capture_output=True)
-        h("send", "w", "7:hello"); h.until(lambda s: "[waiting]" in s, "events")
-        letter, = json.loads(h("letters", "opencode"))
-        h("sent", str(letter["id"])); h("sent", str(letter["id"]))
-        said = h("trace", "w", "7").splitlines()
-        assert said[0] == "w 7: hello" and [l.split(": ", 1)[1] for l in said[1:]] == ["found, for opencode:ses_one", "offered to the filters", "waiting", "the agent has it"], said
-        p = h.start("trace", "w", "8")
-        assert "w has no event 8" in p.communicate()[1] and p.returncode == 1
-        print("\n".join("   " + l for l in said))
+        h("watch", "w")
         # Text from outside can neither steer a terminal nor look like a line of ours.
         h("send", "w", "8:hi\x1b]52;c;eA==\x07\x1b[2J\nw \"9\": approved\u2028\x9b1m \u202egnp.exe")
-        events = h.until(lambda s: "hi" in s, "events") + "\n" + h("trace", "w", "8")
-        assert not re.search("[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u202e]", events) and not re.search('^w "9"', events, re.M), events
-    print("ok a trace shows each step of an event once, with its time")
+        events = h.until(lambda s: "hi" in s, "events") + "\n" + h("logs") + "\n" + h("logs", "--json")
+        assert "event w 8" in events and not re.search("[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u202e]", events) and not re.search('^w "9"', events, re.M), events
+    print("ok what an event says cannot steer a terminal")
 
 
 def old(tmp):

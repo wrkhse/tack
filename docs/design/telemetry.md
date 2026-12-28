@@ -1,6 +1,6 @@
 # Traces
 
-It is for one question: **what went wrong, and where?** Step 1 of [Building it](#building-it) is built; the rest is a design.
+It is for one question: **what went wrong, and where?** Steps 1 and 2 of [Building it](#building-it) are built; the rest is a design.
 
 ## What you see
 
@@ -53,7 +53,9 @@ One tool call can start several programs: two plugins before it, the tool, two p
 gives each the same call ID. **The trace's ID is made from the agent, the session and that call ID**, so every program arrives at the
 same one without asking.
 
-- An event's trace ID is made from its watch and the event's ID, so it holds from the first poll to the delivery.
+- An event's trace ID is made from its watch and the event's ID, so it holds from the poll that found it to the delivery.
+- **A poll that finds nothing new leaves nothing,** or quiet watches would fill the file. One that fails is a trace of its own, once for as long
+  as it goes on failing in the same way without reaching anything outside.
 - A plugin that asks another passes its trace on in `TRACEPARENT`, the standard way.
 - What has no call ID, such as a prompt, is a trace of its own. The session is on every line.
 
@@ -136,8 +138,8 @@ have to wait for the network first. Blood's `log` package has a file, but it ask
 Each step is a commit that works by itself, and is reviewed.
 
 1. **The file and `logs`. Built.** Calls and hooks, with each file, site, program and question to a model in them. Replaces `audit.jsonl`.
-2. **One trace across programs.** Call IDs from all four agents, events with the background work that finds them, and plugins that ask
-   each other. Replaces `sourcefed trace`.
+2. **One trace across programs. Built.** Call IDs from all four agents, events with the background work that finds them, and plugins that
+   ask each other. Replaces `sourcefed trace`.
 3. **Authors' own lines,** from `std.Log` and Lua's `print`.
 4. **Sending,** with both transports, on `otel`. After v0.0.25, Blood moves its network code out of `otel` into `otel.http`. We should
    be on that version by then, so that no plugin's program takes in network code it does not use.
