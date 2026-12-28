@@ -48,7 +48,7 @@ def turn(agent, env, port, home, work, prompt, over):
     base = f"http://127.0.0.1:{port}"
     if agent == "claude":
         env = dict(env, ANTHROPIC_BASE_URL=base, ANTHROPIC_API_KEY="dummy", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_AUTOUPDATER="1")
-        command = ["claude", "-p", prompt, "--model", "claude-sonnet-4-5", "--allowedTools", "mcp__plugin_files_files__write_file,Bash(touch *),Bash(echo *)"]
+        command = ["claude", "-p", prompt, "--model", "claude-sonnet-4-5", "--allowedTools", "mcp__plugin_files_files__write_file,mcp__plugin_notecheck_notecheck__falter,Bash(touch *),Bash(echo *)"]
         return run(command, env=env, cwd=work, stdin=DEVNULL, capture_output=True, text=True, timeout=120)
     if agent == "codex":
         # Hooks run here because install approved them; nothing in this command does.
@@ -256,6 +256,12 @@ def hear(agent, tmp):
     if agent == "opencode":
         assert heard("tools") and '"webfetch"' in json.dumps(heard("tools")[0]) and "webfetch" not in bodies, why
         assert [m["limit"]["context"] for m in got["data"] if m["id"] in ("wanted", "unwanted")] == [23456], got
+    log.unlink()
+    failing = {"claude": [{"name": "ToolSearch", "input": {"query": "falter"}}, {"own": "falter", "input": {}}], "codex": [{"search": "falter"}, {"own": "falter", "input": {}}], "pi": [{"own": "falter", "input": {}}],
+               "opencode": [{"name": "execute", "input": {"code": "return tools.notecheck.falter({})"}}]}[agent]
+    got, seen = play(agent, env, home, work, failing, over=over)
+    count = lambda when: len([s for s in heard(when) if "falter" in s["tool"]])
+    assert "as always" in json.dumps(seen[-1]["body"]) and (count("before"), count("after")) == (1, 0 if agent == "codex" else 1), ("only Codex says nothing of our tool when it failed", count("before"), count("after"), got)
     log.unlink()
     got, seen = play(agent, env, home, work, [], "#blocked go")
     assert not seen and len(heard("prompt")) == 1 and {"codex": "UserPromptSubmit Blocked", "opencode": "500"}.get(agent, "notecheck: blocked") in got.stdout + got.stderr, (got, seen)

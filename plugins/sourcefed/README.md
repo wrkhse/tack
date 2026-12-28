@@ -46,7 +46,7 @@ They are optional, and only save waiting for the next poll:
 3. Put the secrets in `~/.tack/tokens/github-webhook` and `~/.tack/tokens/slack-webhook`.
 
 **A webhook brings no event itself.** It wakes the watches it is about, and they ask the site as usual. So a forged or repeated delivery
-cannot invent an event, and a lost one loses none.
+cannot invent an event, and a lost one loses none. A watch that asked less than 15 seconds ago waits until those are over.
 
 ## The path of an event
 
@@ -61,7 +61,7 @@ stateDiagram-v2
     waiting --> sent: in the session
 ```
 
-- **[Chauffeur](../chauffeur) can drop an event,** if it is installed. Without it, every event arrives.
+- **[Chauffeur](../chauffeur) can drop an event,** if it is installed. Without it, every event arrives. Events that are only kept are not checked.
 - **When OpenCode is off, the event waits** and arrives when the project is opened again.
 - **Events lose their content after 30 days.**
 

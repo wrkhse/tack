@@ -181,7 +181,7 @@ def polls(h):
     h("watch", "--name", "eager", "--source", "eager")
     time.sleep(5)
     seen = [l for l in h("events").splitlines() if l.startswith("eager ")]
-    assert 2 <= len(seen) <= 6 and all(l.endswith("false") for l in seen), seen
+    assert 2 <= len(seen) <= 6 and all(l.endswith("false [kept]") for l in seen), seen
     print("ok a longer rate limit stays; large states and a source that never waits leave the others alone")
 
 

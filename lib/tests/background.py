@@ -93,7 +93,7 @@ def lost(tmp):
                     else: dropped[order if isinstance(order, str) else next(iter(order))] += 1
         threading.Thread(target=pump, daemon=True).start()
         for i in range(1, 61): h("send", "w", f"line {i}")
-        want = [f"w {i}: line {i}" for i in range(1, 61)]
+        want = [f"w {i}: line {i} [kept]" for i in range(1, 61)]
         got = h.until(lambda s: len(s.splitlines()) >= 60, "events").splitlines()
         time.sleep(1)
         assert got == want and h("events").splitlines() == want, got
@@ -144,7 +144,7 @@ def stalls(tmp):
             h("send", "w", "1:one")
             time.sleep(2)
             assert (h("events"), len(h.pids("work"))) == ("no events", 1)
-        h.until(lambda s: s == 'w "1": one', "events", seconds=3)
+        h.until(lambda s: s == 'w "1": one [kept]', "events", seconds=3)
         print("ok work waits for a program left over from a killed daemon")
 
     with Home(tmp + "/bad") as h:
@@ -183,7 +183,7 @@ def kills(tmp):
             killed[what] += h.kill(what)
         done.set()
         for f in feeders: f.join()
-        want = [f'{n} "{i}": event {i}' for n in ("a", "b") for i in range(1, sent[n] + 1)]
+        want = [f'{n} "{i}": event {i} [kept]' for n in ("a", "b") for i in range(1, sent[n] + 1)]
         got = h.until(lambda said: len(said.splitlines()) >= len(want), "events", seconds=60).splitlines()
         assert sorted(got) == sorted(want), f"seed {SEED}: {len(got)} of {len(want)}"
         for n in "a", "b": assert [l for l in got if l.startswith(n)] == [l for l in want if l.startswith(n)], "in order"
@@ -252,7 +252,7 @@ def scripts(tmp):
         print("ok a broken and an endless script stop only their own watch; a fix counts at once")
 
         def says(what, extra=""): return f'function source(ctx, state) state.n = (state.n or 0) + 1 ctx.emit({{ id = "{what}" .. state.n, summary = "{what} " .. state.n }}) {extra} ctx.sleep(100) end'
-        def last(want): h.until(lambda s: s.splitlines()[-1].endswith(want), "events", seconds=5)
+        def last(want): h.until(lambda s: s.splitlines()[-1].endswith(f"{want} [kept]"), "events", seconds=5)
         project = h.dir / "project"
         inner = project / "inner"
         inner.mkdir(parents=True)

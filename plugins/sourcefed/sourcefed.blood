@@ -145,16 +145,10 @@ pub fn send(name: str, line: str) -> str needs { tack.Daemon } fails { tack.Refu
 pub fn events() -> str needs { tack.Daemon } fails { tack.Refused } {
     let rows: Vec<str> = []
     for e in tack.Daemon.events()? {
-        let fate = if e.state == "kept" {
-            ""
-        } else if e.why.is_empty() {
-            " [${e.state}]"
-        } else {
-            " [${e.state}: ${e.why}]"
-        }
+        let why = if e.why.is_empty() { "" } else { ": ${e.why}" }
         rows.push(
             tack.clean(
-                "${e.work} ${(e.data.get("id") ?? .Null).encode()}: ${said(e.data, "summary")}$fate",
+                "${e.work} ${(e.data.get("id") ?? .Null).encode()}: ${said(e.data, "summary")} [${e.state}$why]",
                 false,
             ),
         )

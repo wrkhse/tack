@@ -152,5 +152,11 @@ It is done when:
 
 ## To find out first
 
-- Whether Codex gives a tool the same call ID as it gives the hooks around it. If not, those show as separate traces there.
-- Whether OpenCode and Pi give our code the call ID in every hook that is about a tool.
+- Whether OpenCode gives our code the call ID in every hook that is about a tool.
+
+Codex and Pi do, seen in Codex 0.180.0 and Pi 1.11.0. Our hooks do not read it yet:
+
+| Agent | In a hook     | In the tool's own call |
+| ----- | ------------- | ---------------------- |
+| Codex | `tool_use_id` | `_meta.callId`         |
+| Pi    | `toolCallId`  | `toolCallId`           |

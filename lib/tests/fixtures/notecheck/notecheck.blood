@@ -5,6 +5,10 @@ namespace notecheck
 @derive(tack.ReadTool)
 pub fn hello() -> str { "hi" }
 
+/// Always fails
+@derive(tack.ReadTool)
+pub fn falter() -> str fails { tack.Refused } { fail tack.refuse("faltered", "as always") }
+
 fn add(row: str) -> std.json.Value needs { tack.Shared } fails { tack.Refused } {
     tack.Shared.set("log", .Str { value: "${tack.Shared.get("log").as_str() ?? ""}$row\n" })?
     .Null

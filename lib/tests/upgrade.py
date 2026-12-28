@@ -65,7 +65,7 @@ def swap(tmp):
                 assert time.time() < end, ("still the old one", was, h.pids("daemon"), h.pids("work"))
                 time.sleep(0.05)
         done.set(); feeder.join()
-        want = [f"w {i}: line {i}" for i in range(1, sent[0] + 1)]
+        want = [f"w {i}: line {i} [kept]" for i in range(1, sent[0] + 1)]
         got = h.until(lambda s: len(s.splitlines()) >= len(want), "events", seconds=60).splitlines()
         assert got == want, (len(got), len(want))
         h("unwatch", "w")
@@ -97,7 +97,7 @@ def broken(tmp):
         h("rollback", program=kept.with_name("sourcefed.before"))
         assert kept.read_bytes() == good and agents_of(h) == was
         h.until(lambda s: s == "w (lines)", "watching")
-        h("send", "w", "1:after"); h.until(lambda s: s == 'w "1": after', "events")
+        h("send", "w", "1:after"); h.until(lambda s: s == 'w "1": after [kept]', "events")
         # Somebody else's file in our place stops nothing else.
         (h.dir / ".claude/skills/sourcefed/.claude-plugin").mkdir(parents=True)
         (h.dir / ".claude/skills/sourcefed/.claude-plugin/plugin.json").write_text("{}")

@@ -63,7 +63,7 @@ class Home:
 def rules(tmp):
     with Home(tmp) as h:
         assert "only kept" in h("watch", "plain")
-        h("send", "plain", "1:kept"); h.fate("kept$")
+        h("send", "plain", "1:kept"); h.fate(r"kept \[kept\]$")
         h.watch("w")
         began = time.time()
         h("send", "w", "1:hello"); h.fate(r"\[waiting\]$")

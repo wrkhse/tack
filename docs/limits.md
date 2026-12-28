@@ -23,16 +23,18 @@
 - A workspace on another machine has to send or take at least 256 KB a minute, or finish within one. After a large
   upload it has a minute to start its answer.
 - After going back to an older version, an agent that was open may have to be restarted. Its watches go on meanwhile.
-- Events reach OpenCode only. A watch made in Claude Code or a terminal keeps its events in the list, and says so.
+- Events reach OpenCode only. A watch made in Claude Code, Codex, Pi or a terminal keeps its events in the list, and says so when it
+  starts. Nothing is shown when one comes; `sourcefed events` lists them.
 - What a rule hands to `ctx.judge` goes to the model as it is, secrets included.
 - Events for a session that was deleted stay `waiting` for a week, since the session may belong to another copy of OpenCode.
 - `sourcefed watching` shows what is wrong with a watch, but not when it polls next or whether it has polled yet.
 - A new rule with a mistake in it refuses every tool call until a person fixes it, since it never had a working version.
 - What a Lua file prints is not shown anywhere.
-- When a rule fails after a call, Claude Code shows it. OpenCode only writes it to its log, since a notice needs a second kind of plugin.
+- When a rule fails after a call, Claude Code and Pi show it. OpenCode only writes it to its log, since a notice needs a second kind of plugin.
 - A rule that only computes can take about 10 seconds before it is stopped.
 - The last working version of a trusted project's rules is saved for each folder an agent works in, and stays after that folder is gone.
 - Someone who can reach the webhook port can still slow it by opening connections again and again. Polling goes on meanwhile.
-- A watch's name belongs to the session that made it. Another session has to use another name, or `unwatch` it first.
+- A watch's name belongs to the OpenCode session that made it. Another session has to use another name, or `unwatch` it first. One made
+  anywhere else has no owner, so the next watch with its name takes its place.
 - A large backlog moves at about 33 events a second, mostly the cost of saving each step safely.
 - After a failed save, `bsqlite` must be closed and reopened, and the save may have happened. Ids make trying again safe.

@@ -69,6 +69,10 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: "Run the 
 - **When a hook fails, the agent goes on** and the reason is shown or logged. A plugin that has to refuse then does so itself.
 - **`on_after` can give plain text as the new result.** Claude Code and OpenCode do not take a new result for a failed tool. Claude Code
   also needs the tool's own form for its own tools, other than the shell and reading a file.
+- **Codex does not start `on_after` when a plugin's tool fails,** only when its own shell command does.
+- **A hook has 60 seconds,** and `on_tools` and `on_models` have 10. Then the agent goes on without it.
+- **A plugin's tool has a name of its own in each agent,** such as `mcp__files__write_file` in Codex and `files_write_file` in Pi. Look at how
+  `tool` ends.
 
 ## Background work
 
