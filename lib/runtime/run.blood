@@ -100,7 +100,8 @@ fn answer(
 ) -> Answer needs { Machine } {
     let call = call_of(plugin, tool.name, spec, by)
     provide { Tracing(home(), call.clone()) } {
-        let began = begin(args)
+        // Once it is cut, `logs` can no longer read it as JSON.
+        let began = begin(if args.len() > KEPT { respelled(args) } else { args })
         let got = try {
             let given = arguments(tool, args)?
             at.lock(true)?

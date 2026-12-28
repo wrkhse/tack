@@ -68,13 +68,14 @@ fn secrets(home: str) -> Vec<(str, str)> needs { std.sys.Fs } fails { std.sys.Io
     all
 }
 
+/// JSON with one way to write each character, whatever the agent wrote. Any other text stays as it is.
+fn respelled(text: str) -> str {
+    match try std.json.Value.parse(text) { .Ok(v) => v.encode(), .Err(_) => text.clone() }
+}
+
 /// Text with each token replaced by its name. This comes before any other change to it, or a part of one could stay.
 fn hidden(tokens: Vec<(str, str)>, text: str) -> str {
-    // One way to write each character, whatever the agent wrote.
-    let safe = match try std.json.Value.parse(text) {
-        .Ok(v) => v.encode(),
-        .Err(_) => text.clone()
-    }
+    let safe = respelled(text)
     for (token, name) in tokens { safe = safe.replace(token, "[$name]") }
     let end = std.text.rfind(safe, CUT) ?? { return safe }
     for (token, name) in tokens {
@@ -131,6 +132,8 @@ fn row(start: Line, end: Option<Line>) -> str needs { std.sys.Clock } {
 /// The step with no token in it.
 fn safe(tokens: Vec<(str, str)>, l: Line) -> Line {
     Line {
+        agent: hidden(tokens, l.agent),
+        session: hidden(tokens, l.session),
         call: hidden(tokens, l.call),
         folder: hidden(tokens, l.folder),
         about: hidden(tokens, l.about),

@@ -75,16 +75,18 @@ def hides(h):
     (h.at / "tokens/odd").write_text(odd)
     call = lambda args: run([OUT / "files", "call"], input=json.dumps({"tool": "read_text_file", "args": args}), env=h.env, cwd=h.work, capture_output=True, text=True, timeout=60)
     call('{"path": "x\\u0061b\\"cd\\/ef-12345678"}')
+    call('{"path": "x\\u0061b\\"cd\\/ef-12345678' + "p" * 66000 + '"}')
     call(json.dumps({"path": "p" * 60 + SECRET}))
     call(json.dumps({"path": "q" * (65536 - len('{"path": "') - 9) + SECRET}))
-    for args in ["logs"], ["logs", "--json"], ["logs", "--problems"], *(["logs", l["trace"], "--full"] for l in h.lines()[-9:]):
+    for args in ["logs"], ["logs", "--json"], ["logs", "--problems"], *(["logs", l["trace"], "--full"] for l in h.lines()[-12:]):
         got = h("tack", *args)
         assert not any(part in got for part in (SECRET[:6], "cd/ef", "cd\\/ef", "12345678")), (args, got[-3000:])
     (h.at / "tokens/odd").chmod(0)
     h("tack", "logs", code=1)
     (h.at / "tokens/odd").chmod(0o600)
-    run([OUT / "files", "call"], input=json.dumps({"tool": "read_text_file", "args": '{"path": "x"}', "by": {"harness": "\x1b[2J", "session": "s", "id": "i"}}), env=h.env, cwd=h.work, capture_output=True, text=True)
-    assert "\x1b" not in h("tack", "logs")
+    run([OUT / "files", "call"], input=json.dumps({"tool": "read_text_file", "args": '{"path": "x"}', "by": {"harness": "\x1b[2J" + SECRET, "session": SECRET, "id": "i"}}), env=h.env, cwd=h.work, capture_output=True, text=True)
+    for args in ["logs"], ["logs", "--json"], ["logs", h.lines()[-1]["trace"]]:
+        assert "\x1b" not in h("tack", *args) and SECRET not in h("tack", *args), args
     print("ok a token is hidden however it was written, and also a part of one")
 
 
