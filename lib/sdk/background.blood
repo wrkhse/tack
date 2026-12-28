@@ -70,7 +70,7 @@ pub service Job {
     /// The next line, or none when none comes within a fifth of a second.
     fn receive() -> Option<str> fails { Refused }
     /// Saves the events and the state, and lets go of the lines received: all of it together, or none.
-    /// Returns the events that are new.
+    /// Returns the events that are new, or none when the daemon had to be asked twice.
     fn save(
         events: Vec<std.json.Value>,
         state: std.json.Value,

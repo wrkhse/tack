@@ -294,10 +294,26 @@ pub layer Shared: tack.Daemon needs { Host, tack.Plugin } {
 pub fn deliver(token: str) needs { Host, tack.Plugin, runtime.Tools } fails { tack.Refused } {
     while ask("", token, .Next)? is .Events { events, .. } {
         let id = events[0].id
-        let _ = ask("", token, match try runtime.Tools.deliver(events[0]) {
-            .Ok(outcome) => .Settle { event: id, outcome },
-            .Err(r) => .Later { event: id, why: r.message.clone() },
-        })?
+        // Codex takes messages from a command. In the others runs our own code, which comes for its letters.
+        let thread = std.text.strip_prefix(events[0].session, "codex:") ?? ""
+        let settled = try {
+            let outcome = runtime.Tools.deliver(events[0])?
+            let sends = outcome is .Send { .. } && !thread.is_empty()
+            if outcome is .Send { text, .. } && sends {
+                runtime.queue(runtime.home(), tack.Plugin.name(), thread, text)?
+            }
+            let _ = ask("", token, .Settle { event: id, outcome })?
+            if sends {
+                let _ = ask("", "", .Sent { event: id, why: "" })?
+            }
+        }
+        if settled is .Err(r) {
+            let _ = ask("", token, if r.code == "no_session" {
+                .Settle { event: id, outcome: .Drop { why: r.message.clone() } }
+            } else {
+                .Later { event: id, why: r.message.clone() }
+            })?
+        }
     }
 }
 

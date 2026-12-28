@@ -411,17 +411,13 @@ fn obey(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Messa
                     text(m.plugin),
                 ],
             )?
-            if settled > 0 && state == "dropped" {
-                retrace(home, mut db, event, "end", state, why)?
-            } else if settled > 0 {
-                retrace(
-                    home,
-                    mut db,
-                    event,
-                    state,
-                    if why.is_empty() { "" } else { "problem" },
-                    why,
-                )?
+            if settled > 0 {
+                let (step, code) = if state == "dropped" {
+                    ("end", state)
+                } else {
+                    (state, if why.is_empty() { "" } else { "problem" })
+                }
+                retrace(home, mut db, event, step, code, why)?
             }
             // Agents watch this folder. One that is not running looks when it starts.
             std.sys.Fs.make_dir_all("$home/letters") ?? {}

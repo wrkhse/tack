@@ -47,9 +47,10 @@ pub struct By { harness: str, session: str, id: str }
 /// One tool call's authority: the place, narrowed to what the tool declared.
 pub struct Seat { pub call: Call, access: tack.Access }
 
-/// Where the caller can be sent messages. Only OpenCode can take them so far.
+/// Where the caller can be sent messages. Claude Code has no way to take them.
 pub fn Seat.session(s: Seat) -> str {
-    if s.call.agent == "opencode" { "opencode:${s.call.session}" } else { "" }
+    let takes = ["opencode", "codex", "pi"].to_vec().contains(s.call.agent)
+    if takes && !s.call.session.is_empty() { "${s.call.agent}:${s.call.session}" } else { "" }
 }
 
 /// One call's workspace, narrowed to what its tool declared. Every reach is written down, refused or not, before the plugin

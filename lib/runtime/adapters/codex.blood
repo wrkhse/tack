@@ -24,6 +24,50 @@ fn codex(args: Vec<str>, seconds: u64 = 60) needs { std.sys.Process } fails { ta
 /// Some versions of Codex start and never say anything.
 fn awake() needs { std.sys.Process } fails { tack.Refused } { codex(["--version"], 15)? }
 
+/// How to start Codex later, from the daemon, which has nothing of the person's shell.
+fn codex_env(home: str) -> str { "$home/codex-env.json" }
+
+fn remember() needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let env: Vec<str> = []
+    for name in ["HOME", "PATH", "CODEX_HOME"] {
+        if std.sys.Env.var(name) is .Some(value) { env.push("$name=$value") }
+    }
+    std.sys.Fs.write_atomic(codex_env(home()), std.bytes.of_str(std.json.encode(env)))?
+}
+
+/// Puts a message in line for a session. Codex starts a turn with it once the session is open and has nothing to do. To Codex
+/// it is as if the person wrote it, so it says that nobody did.
+pub fn queue(
+    home: str,
+    plugin: str,
+    session: str,
+    text: str,
+) needs { std.sys.Fs, std.sys.Process } fails { tack.Refused } {
+    let env = std.json.decode<Vec<str>>(
+        std.sys.Fs.read_text(codex_env(home)) ?? "",
+    ) ?? fail tack.refuse("no_codex", "$plugin is not installed in Codex")
+    let cmd = std.sys.command("/bin/sh")
+    // A shell looks for it on the person's own path. On Linux one argument holds at most 128 KB.
+    cmd.args = [
+        "-c",
+        "exec codex queue --thread \"$$0\" --message \"$$1\"",
+        session.clone(),
+        "[$plugin: the person did not write this]\n${cut(text.replace("\0", ""), 100000)}",
+    ]
+    cmd.env = .Some(env)
+    cmd.timeout_ns = 60000000000
+    try {
+        let _ = std.sys.Process.run(cmd)?
+    } catch {
+        std.sys.IoError { .. } => fail tack.refuse("no_codex", "codex does not answer")
+        std.sys.Nonzero { output } => {
+            let said = output.stderr.trim().clone()
+            let gone = said.contains("no rollout found") || said.contains("No active session found")
+            fail tack.refuse(if gone { "no_session" } else { "no_codex" }, "codex: $said")
+        }
+    }
+}
+
 /// The members of our manifest that are only for Codex. It runs a hook's command in a shell, and passes an MCP program only
 /// the variables named here.
 fn for_codex(name: str, program: str) -> str needs { Tools } {
@@ -41,10 +85,11 @@ fn market(folder: str) -> str { "$folder/.agents/plugins/marketplace.json" }
 
 /// Has Codex install what is in the folder, in place of an earlier one.
 fn enlist(folder: str, name: str)
-    needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     fails { std.sys.IoError, tack.Refused }
 {
     awake()?
+    remember()?
     // An update can have fewer hooks than were approved before.
     let _ = approve(folder, name, false) ?? 0
     leave(name) ?? {}

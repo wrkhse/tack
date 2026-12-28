@@ -23,10 +23,17 @@
 - A workspace on another machine has to send or take at least 256 KB a minute, or finish within one. After a large
   upload it has a minute to start its answer.
 - After going back to an older version, an agent that was open may have to be restarted. Its watches go on meanwhile.
-- Events reach OpenCode only. A watch made in Claude Code, Codex, Pi or a terminal keeps its events in the list, and says so when it
-  starts. Nothing is shown when one comes; `sourcefed events` lists them.
+- Events do not reach Claude Code. A watch made there or in a terminal keeps its events in the list, and says so when it starts. Nothing
+  is shown when one comes; `sourcefed events` lists them.
+- **In Codex an event arrives as if the person had typed it,** since Codex has no other way in. It begins by saying that the person did not
+  write it. A plugin's `on_prompt` hears it too, and a quiet event also starts a turn.
+- An open Codex looks for new messages every 10 seconds or so. There an event counts as `sent` once it is in Codex's own queue, also when
+  the session is closed. If the program is killed right then, it can come twice.
+- Codex is started for this with the `PATH` and `CODEX_HOME` from when the plugin was installed. After moving Codex, install again.
+- `pi -p` and `codex exec` end after one turn, so an event waits until that session is opened again.
 - What a rule hands to `ctx.judge` goes to the model as it is, secrets included.
-- Events for a session that was deleted stay `waiting` for a week, since the session may belong to another copy of OpenCode.
+- Events for a session that was deleted stay `waiting` for a week, since the session may belong to another copy of OpenCode. In Pi they
+  stay `waiting` until they are 30 days old.
 - `sourcefed watching` shows what is wrong with a watch, but not when it polls next or whether it has polled yet.
 - A new rule with a mistake in it refuses every tool call until a person fixes it, since it never had a working version.
 - What a Lua file prints is not shown anywhere.
@@ -34,7 +41,7 @@
 - A rule that only computes can take about 10 seconds before it is stopped.
 - The last working version of a trusted project's rules is saved for each folder an agent works in, and stays after that folder is gone.
 - Someone who can reach the webhook port can still slow it by opening connections again and again. Polling goes on meanwhile.
-- A watch's name belongs to the OpenCode session that made it. Another session has to use another name, or `unwatch` it first. One made
+- A watch's name belongs to the OpenCode, Codex or Pi session that made it. Another session has to use another name, or `unwatch` it first. One made
   anywhere else has no owner, so the next watch with its name takes its place.
 - A large backlog moves at about 33 events a second, mostly the cost of saving each step safely.
 - After a failed save, `bsqlite` must be closed and reopened, and the save may have happened. Ids make trying again safe.

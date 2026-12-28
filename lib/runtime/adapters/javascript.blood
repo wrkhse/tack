@@ -37,6 +37,41 @@ async function ask(when, seen, warn = log) {
   if (said.problem) warn(said.problem);
   return said;
 }
+
+/**
+ * The daemon writes to the folder LETTERS whenever a message is waiting. `bring` hands over what there is, and returns in
+ * how many ms to look again.
+ */
+function receive(bring) {
+  let queue = Promise.resolve();
+  let timer;
+  let due = Infinity;
+  let stopped = false;
+  // Never puts off a look that is already due sooner.
+  const again = (ms) => {
+    if (stopped || Date.now() + ms >= due) return;
+    clearTimeout(timer);
+    due = Date.now() + ms;
+    timer = setTimeout(() => {
+      due = Infinity;
+      check(true);
+    }, ms);
+  };
+  const check = (later) => {
+    queue = queue.then(() => (stopped ? Infinity : bring(later))).then(again, (error) => {
+      console.error(`[${PLUGIN}] ${error.message}`);
+      again(10_000);
+    });
+  };
+  mkdirSync(LETTERS, { recursive: true });
+  const watcher = watch(LETTERS, (_, file) => (!file || file === PLUGIN) && check(false));
+  check(false);
+  return () => {
+    stopped = true;
+    watcher.close();
+    clearTimeout(timer);
+  };
+}
 "#
 
 const OPENCODE: str = r#"
@@ -81,38 +116,6 @@ async function bring(ctx, cwd, later) {
       }
     }
   }
-}
-
-/** The daemon writes to the folder LETTERS whenever a message is waiting. */
-function receive(ctx, cwd) {
-  let queue = Promise.resolve();
-  let timer;
-  let due = Infinity;
-  let stopped = false;
-  // Never puts off a look that is already due sooner.
-  const again = (ms) => {
-    if (stopped || Date.now() + ms >= due) return;
-    clearTimeout(timer);
-    due = Date.now() + ms;
-    timer = setTimeout(() => {
-      due = Infinity;
-      check(true);
-    }, ms);
-  };
-  const check = (later) => {
-    queue = queue.then(() => (stopped ? Infinity : bring(ctx, cwd, later))).then(again, (error) => {
-      console.error(`[${PLUGIN}] ${error.message}`);
-      again(10_000);
-    });
-  };
-  mkdirSync(LETTERS, { recursive: true });
-  const watcher = watch(LETTERS, (_, file) => (!file || file === PLUGIN) && check(false));
-  check(false);
-  return () => {
-    stopped = true;
-    watcher.close();
-    clearTimeout(timer);
-  };
 }
 
 /** Hears of what OpenCode only tells everyone, whichever project it is in. Each session's turns come one after another. */
@@ -227,7 +230,7 @@ export default {
     const over = new AbortController();
     if (["message", "idle", "ask"].some((when) => HOOKS.includes(when)))
       listen(ctx, cwd, over.signal, nudged, turns).catch((error) => over.signal.aborted || log(error.message));
-    const stop = LETTERS ? receive(ctx, cwd) : () => {};
+    const stop = LETTERS ? receive((later) => bring(ctx, cwd, later)) : () => {};
     return async () => {
       over.abort();
       stop();
@@ -238,7 +241,41 @@ export default {
 "#
 
 const PI: str = r#"
+/** Puts waiting events into this session. One counts as sent once the session has it, so none is lost or comes twice. */
+async function bring(pi, ctx, handed) {
+  const session = "pi:" + ctx.sessionManager.getSessionId();
+  const there = new Set(ctx.sessionManager.getEntries().map((entry) => entry.customType === PLUGIN && entry.details?.event));
+  let next = Infinity;
+  let page;
+  for (let after = 0; ; after = page.at(-1).id) {
+    page = await start(["letters", "pi", String(after)], "", { cwd: ctx.cwd });
+    if (!page.length) return next;
+    for (const letter of page.filter((letter) => letter.session === session)) {
+      const event = `${letter.at}_${letter.id}`;
+      if (there.has(event)) {
+        await start(["sent", String(letter.id)], "", { cwd: ctx.cwd });
+        continue;
+      }
+      next = 1_000;
+      if (handed.has(event)) continue;
+      handed.add(event);
+      // Without a window Pi ends after its one prompt, and a turn of ours would be in the way of that.
+      const how = ctx.hasUI ? { triggerTurn: !letter.quiet, deliverAs: "steer" } : { deliverAs: "nextTurn" };
+      pi.sendMessage({ customType: PLUGIN, content: letter.text, display: true, details: { event } }, how);
+    }
+  }
+}
+
 export default async function (pi) {
+  let stop = () => {};
+  if (LETTERS) {
+    pi.on("session_start", (_, ctx) => {
+      stop();
+      const handed = new Set();
+      stop = receive(() => bring(pi, ctx, handed));
+    });
+    pi.on("session_shutdown", () => stop());
+  }
   const sessionOf = (ctx) => ctx.sessionManager.getSessionId();
   const say = (ctx, text) => (ctx.hasUI ? ctx.ui.notify(`${PLUGIN}: ${text}`, "error") : log(text));
   const said = (text) => ({ type: "text", text });

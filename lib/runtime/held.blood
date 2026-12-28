@@ -13,7 +13,6 @@ pub fn held() -> std.sync.Shared<std.sync.Mutex<Held>> {
 
 pub layer Holding(all: view std.sync.Shared<std.sync.Mutex<Held>>): Trace needs { std.sys.Clock } {
     fn ready() fails { tack.Refused } {}
-    fn id() -> str { "" }
     fn add(
         step: str,
         about: str,
@@ -54,9 +53,7 @@ pub layer TracedJob(
         let (lines, session) = std.sync.Shared.with_mutex(all) { h =>
             h.saved = true
             h.problem = ""
-            let was = (h.lines.clone(), h.session.clone())
-            if !new.is_empty() { h.lines = [] }
-            was
+            (if new.is_empty() { [] } else { std.mem.take(mut h.lines) }, h.session.clone())
         }
         for i in 0..new.len() {
             let call = of_event(plugin, name, session, new[i])
@@ -80,10 +77,12 @@ pub layer TracedJob(
     fn problem(text: str) fails { tack.Refused } {
         tack.Job.problem(text)?
         let (lines, before) = std.sync.Shared.with_mutex(all) { h =>
-            let was = (h.lines.clone(), h.problem.clone())
-            h.problem = text.clone()
-            if !text.is_empty() || h.saved { h.lines = [] }
-            was
+            let lines: Vec<Line> = if !text.is_empty() || h.saved {
+                std.mem.take(mut h.lines)
+            } else {
+                []
+            }
+            (lines, std.mem.replace(mut h.problem, text.clone()))
         }
         // It is told again every second while it lasts.
         if text.is_empty() || lines.is_empty() && text == before { return }

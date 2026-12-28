@@ -412,5 +412,5 @@ def agent(tmp):
             stop(server); scripted.kill(); scripted.wait()
 
 
-for part in parts:
+for part in parts if __name__ == "__main__" else []:
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp: globals()[part](tmp)

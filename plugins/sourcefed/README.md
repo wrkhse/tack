@@ -1,7 +1,7 @@
 # Sourcefed
 
-Sourcefed watches things outside and brings what happens there to your agent. In OpenCode an event arrives in the session that asked for it, and
-wakes the agent. In the other agents and in a terminal, events are kept in a list.
+Sourcefed watches things outside and brings what happens there to your agent. In OpenCode, Codex and Pi an event arrives in the session that asked
+for it, and wakes the agent. In Claude Code and in a terminal, events are kept in a list.
 
 ```bash
 sourcefed install opencode
@@ -54,7 +54,7 @@ cannot invent an event, and a lost one loses none. A watch that asked less than 
 stateDiagram-v2
     direction LR
     [*] --> new: saved
-    [*] --> kept: watch made outside OpenCode
+    [*] --> kept: watch made in Claude Code or a terminal
     new --> dropped: a rule said so
     new --> waiting: let through
     new --> new: failed, tried again later
@@ -62,7 +62,7 @@ stateDiagram-v2
 ```
 
 - **[Chauffeur](../chauffeur) can drop an event,** if it is installed. Without it, every event arrives. Events that are only kept are not checked.
-- **When OpenCode is off, the event waits** and arrives when the project is opened again.
+- **When the agent is off, the event waits.** It arrives when the project is opened again in OpenCode, or the session in Codex or Pi.
 - **Events lose their content after 30 days.**
 
 ## Your own source

@@ -44,17 +44,17 @@ fn call_of(plugin: str, name: str, folder: str, by: Option<By>) -> Call needs { 
         .None => ("", "", ""),
     }
     Call {
-        trace: if id.is_empty() { fresh() } else { made_of("$agent\n$session\n$id") },
+        trace: if id.is_empty() {
+            std.enc.hex_str(std.sys.Random.bytes(16) ?? [])
+        } else {
+            made_of("$agent\n$session\n$id")
+        },
         plugin: plugin.clone(),
         name: name.clone(),
         folder: folder.clone(),
         agent,
         session,
     }
-}
-
-fn fresh() -> str needs { std.sys.Random } {
-    std.enc.hex_str_in(std.sys.Random.bytes(16) ?? [], .Lower)
 }
 
 fn made_of(ids: str) -> str {
@@ -83,8 +83,8 @@ pub fn of_event(plugin: str, work: str, session: str, data: std.json.Value) -> C
 pub fn asked(plugin: str, question: str) -> Call needs { std.sys.Env, std.sys.Random } {
     let call = call_of(plugin, "answer $question", "", .None)
     let parent = std.sys.Env.var("TRACEPARENT") ?? ""
-    if std.log.SpanContext.parse_traceparent(parent) is .Some(_) {
-        call.trace = std.text.split(parent.trim(), "-")[1].clone()
+    if std.log.SpanContext.parse_traceparent(parent) is .Some(p) {
+        call.trace = p.trace_id.to_hex()
     }
     call
 }
@@ -93,7 +93,8 @@ pub fn asked(plugin: str, question: str) -> Call needs { std.sys.Env, std.sys.Ra
 pub service Trace {
     /// Fails when no step could be written now.
     fn ready() fails { tack.Refused }
-    fn id() -> str
+    /// Empty when the steps are in no trace yet.
+    fn id() -> str { "" }
     fn add(
         step: str,
         about: str,
