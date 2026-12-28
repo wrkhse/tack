@@ -86,7 +86,7 @@ pub service Tools {
     fn has() -> Has
     fn deliver(event: tack.Event) -> tack.Outcome fails { tack.Refused }
     fn answer(question: str, about: std.json.Value) -> std.json.Value fails { tack.Refused }
-    fn hook(when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused }
+    fn hook(agent: str, when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused }
 }
 
 fn answer(
@@ -96,21 +96,25 @@ fn answer(
     tool: tack.Tool,
     args: str,
     by: Option<By>,
-) -> Answer needs { Tools, std.os.Libc, std.sys.Clock, std.sys.Process } {
-    try {
-        let given = arguments(tool, args)?
-        at.lock(true)?
-        defer at.lock(false) ?? {}
-        let seat = Seat {
-            plugin: plugin.clone(),
-            place: spec.clone(),
-            tool: tool.name.clone(),
-            access: tool.access,
-            by: by.clone(),
+) -> Answer needs { Tools, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let call = call_of(plugin, tool.name, spec, by)
+    provide { Tracing(home(), call.clone()) } {
+        let began = begin(args)
+        let got = try {
+            let given = arguments(tool, args)?
+            at.lock(true)?
+            defer at.lock(false) ?? {}
+            .Text(
+                Tools.run(tool.name, .Run(given), at, Seat { call, access: tool.access })?,
+            )
+        } catch {
+            tack.Refused { code, message } => .Refused(tack.Refused { code, message })
         }
-        .Text(Tools.run(tool.name, .Run(given), at, seat)?)
-    } catch {
-        tack.Refused { code, message } => .Refused(tack.Refused { code, message })
+        note("end", "", began, "", match got {
+            .Text(said) => .Ok(said.clone()),
+            .Refused(r) => .Err(r.clone())
+        })
+        got
     }
 }
 
@@ -185,6 +189,14 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         }
         .Upgrade => install("", name, tools)?,
         .Rollback => rollback(name)?,
+        .Logs { id, full, follow, problems, json } => logs(home(), Wanted {
+            plugin: name.clone(),
+            id,
+            full,
+            follow,
+            problems,
+            json,
+        })?,
         .Trust { remove } => { let _ = trust(home(), ".", !remove)? },
         .Mcp => {
             let (spec, at) = here()?
@@ -223,13 +235,8 @@ fn described(name: str) -> Vec<tack.Tool>
     defer at.close()
     let tools: Vec<tack.Tool> = []
     for n in Tools.names() {
-        let about = Tools.run(n, .Describe, at, Seat {
-            plugin: name.clone(),
-            place: "/",
-            tool: n.clone(),
-            access: .Read,
-            by: .None,
-        })?
+        let seat = Seat { call: call_of(name, n, "/", .None), access: .Read }
+        let about = Tools.run(n, .Describe, at, seat)?
         tools.push(std.json.decode<tack.Tool>(about) ?? fail tack.refuse("no_tool", n))
     }
     tools

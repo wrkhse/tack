@@ -84,7 +84,7 @@ fn ask(
     when: str,
     seen: tack.Hook,
 ) -> tack.Verdict needs { Tools } fails { tack.Refused } {
-    let said = Tools.hook(when, seen)?
+    let said = Tools.hook(harness, when, seen)?
     if said.change is .Null { return said }
     let fits = match when {
         "before" => said.change is .Object { .. },

@@ -101,10 +101,15 @@ You choose which functions a script can call, with a layer of `tack.Functions`.
 | `upgrade`                                        | Puts this version in place in every agent that has it   |
 | `rollback`                                       | Goes back to the version before                         |
 | `trust [--remove]`                               | Lets this project's own scripts count, for every plugin |
+| `logs [ID]`                                      | Shows what happened lately, or all of one call          |
 | `mcp`                                            | Serves the tools to any MCP client                      |
 
 `install` keeps the program in `~/.tack/bin`, with the version before it beside it as `NAME.before`. If the version in place cannot run at all,
 run `~/.tack/bin/NAME.before rollback`.
+
+**When something went wrong,** `logs` shows each call and hook with its time and result, and `logs ID --full` what went in and came out. You
+write nothing for it. `tack logs` does the same for all plugins. The files are in `~/.tack/traces`, for 7 days. Tokens are hidden in what `logs`
+shows, but other secrets are not, so look before you share it.
 
 **In Codex,** `install` also approves the plugin's own hooks, because Codex skips the others without a word. `/hooks` in Codex shows them.
 `codex exec` cannot ask anyone, so a tool that writes has to be allowed in Codex's settings first.

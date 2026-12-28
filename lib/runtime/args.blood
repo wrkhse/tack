@@ -45,6 +45,20 @@ enum Own {
         /// No longer let them
         remove: bool,
     },
+    /// Show what happened lately, or all of one trace
+    Logs {
+        /// The first characters of a trace's ID are enough
+        @cli.Command(positional: true)
+        id: str = "",
+        /// With what went in and came out
+        full: bool,
+        /// Go on as more happens
+        follow: bool,
+        /// Only what was refused, failed or never ended
+        problems: bool,
+        /// Each step as JSON
+        json: bool,
+    },
     /// Serve the tools over MCP
     Mcp,
 }

@@ -32,7 +32,8 @@ python3 lib/tests/checks.py out
 
 | Suite        | What it covers                                                           |
 | ------------ | ------------------------------------------------------------------------ |
-| `checks`     | Tools, the log, and attempts to leave the workspace                      |
+| `checks`     | Tools, and attempts to leave the workspace                               |
+| `traces`     | What is recorded, what `logs` shows, and that tokens stay hidden         |
 | `author`     | `tack new`, `build` and `release`, and plugins that must not compile     |
 | `rules`      | Chauffeur's rules                                                        |
 | `sources`    | Sourcefed's sources, against recorded answers                            |

@@ -4,7 +4,7 @@ namespace tack_cli
 const BLOOD: str = "0.0.25"
 
 /// What every plugin's command line already uses.
-const COMMANDS: [str; 16] = [
+const COMMANDS: [str; 17] = [
     "answer",
     "call",
     "daemon",
@@ -14,6 +14,7 @@ const COMMANDS: [str; 16] = [
     "hook",
     "install",
     "letters",
+    "logs",
     "mcp",
     "reach",
     "rollback",

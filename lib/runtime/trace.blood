@@ -1,0 +1,233 @@
+/// What a plugin did, one JSON line for each step, in a file for each day that all plugins share.
+namespace runtime
+
+const DAY: i64 = 86400000000000
+const DAYS: i64 = 7
+/// What the files may take together. Today's gets no more inputs and results once it is this large by itself.
+const ROOM: u64 = 1000000000
+/// How much of an input or a result is kept.
+const KEPT: u64 = 65536
+
+/// A call or hook has a `start` and an `end`; every other step comes between them. `code` says why it was refused or failed.
+@derive(std.Json)
+struct Line {
+    at: i64,
+    trace: str,
+    plugin: str,
+    call: str,
+    folder: str = "",
+    agent: str = "",
+    session: str = "",
+    step: str,
+    about: str = "",
+    code: str = "",
+    ms: u64 = 0,
+    bytes: u64 = 0,
+    input: str = "",
+    output: str = "",
+}
+
+/// The call or hook that steps belong to.
+pub struct Call {
+    trace: str,
+    plugin: str,
+    name: str,
+    folder: str,
+    agent: str,
+    session: str,
+}
+
+/// Programs that are started for the same call of an agent make the same trace of it. Without a call's ID it is one of its own.
+fn call_of(plugin: str, name: str, folder: str, by: Option<By>) -> Call needs { std.sys.Clock } {
+    let (agent, session, id) = match by {
+        .Some(b) => (b.harness.clone(), b.session.clone(), b.id.clone()),
+        .None => ("", "", ""),
+    }
+    let own = if id.is_empty() {
+        "$plugin ${std.sys.Clock.wall().ns} ${std.sys.Clock.now()}"
+    } else {
+        "$id"
+    }
+    let hash = std.enc.hex_32(std.crypto.sha256(std.bytes.of_str("$agent\n$session\n$own")))
+    Call {
+        trace: "${hash[0..32]}",
+        plugin: plugin.clone(),
+        name: name.clone(),
+        folder: folder.clone(),
+        agent,
+        session,
+    }
+}
+
+/// Where steps are written. `began` is when the step did, by the clock that only goes forward.
+pub service Trace {
+    fn add(
+        step: str,
+        about: str,
+        code: str,
+        began: u64,
+        bytes: u64,
+        input: str,
+        output: str,
+    ) fails { tack.Refused }
+}
+
+fn cut(text: str) -> str {
+    if text.len() <= KEPT { return text.clone() }
+    let start = std.text.from_utf8_lossy(std.bytes.of_str(text)[0..KEPT])
+    "$start… (${text.len()} bytes)"
+}
+
+/// The files, oldest first.
+fn days(home: str) -> Vec<str> needs { std.sys.Fs } {
+    let names: Vec<str> = []
+    for entry in std.sys.Fs.list("$home/traces") ?? [] {
+        if entry.name.ends_with(".jsonl") { names.push(entry.name.clone()) }
+    }
+    names.sort()
+    names
+}
+
+/// Deletes the days that are too old, and the oldest while all take too much.
+fn sweep(home: str, now: i64) needs { std.sys.Fs } {
+    let oldest = day_of(now - DAYS * DAY)
+    let total: u64 = 0
+    let names = days(home)
+    for n in 0..names.len() {
+        let name = names[names.len() - 1 - n]
+        total += (std.sys.Fs.stat("$home/traces/$name") ?? continue).len
+        if name <= oldest || total > ROOM { std.sys.Fs.remove("$home/traces/$name") ?? {} }
+    }
+}
+
+fn day_of(ns: i64) -> str {
+    "${std.time.format_civil(std.time.utc(std.time.Timestamp { ns }), "%Y-%m-%d")}.jsonl"
+}
+
+/// Appends each step at once, so that what a killed program did is there.
+pub layer Tracing(home: str, call: Call): Trace needs { std.sys.Clock, std.sys.Fs } {
+    fn add(
+        step: str,
+        about: str,
+        code: str,
+        began: u64,
+        bytes: u64,
+        input: str,
+        output: str,
+    ) fails { tack.Refused } {
+        let now = std.sys.Clock.wall().ns
+        let file = "$home/traces/${day_of(now)}"
+        try {
+            if !std.sys.Fs.exists(file)? {
+                std.sys.Fs.make_dir_all("$home/traces")?
+                sweep(home, now)
+            }
+            let fd = std.sys.Fs.open(file, .Append)?
+            defer std.sys.Fs.close_quiet(move fd)
+            let full = std.sys.Fs.size(fd)? > ROOM
+            let line = std.json.encode(Line {
+                at: now / 1000000,
+                trace: call.trace.clone(),
+                plugin: call.plugin.clone(),
+                call: call.name.clone(),
+                folder: call.folder.clone(),
+                agent: call.agent.clone(),
+                session: call.session.clone(),
+                step: step.clone(),
+                about: cut(about),
+                code: code.clone(),
+                ms: (std.sys.Clock.now() - began) / 1000000,
+                bytes,
+                input: if full { "" } else { cut(input) },
+                output: if full { "" } else { cut(output) },
+            })
+            std.sys.Fs.write_all(fd, "$line\n")?
+        } catch {
+            std.sys.IoError { .. } => fail tack.refuse("trace_failed", "$file cannot be written")
+        }
+    }
+}
+
+/// Writes a step that may go unwritten: a full disk must not stop the agent.
+fn note(
+    step: str,
+    about: str,
+    began: u64,
+    input: str,
+    got: Result<str, tack.Refused>,
+) needs { Trace } {
+    match got {
+        .Ok(said) => Trace.add(step, about, "", began, said.len(), input, said) ?? {},
+        .Err(r) => Trace.add(step, about, r.code, began, 0, input, r.message) ?? {},
+    }
+}
+
+/// The first line of a call or hook. Returns when it began.
+pub fn begin(input: str) -> u64 needs { Trace, std.sys.Clock } {
+    let began = std.sys.Clock.now()
+    Trace.add("start", "", "", began, input.len(), input, "") ?? {}
+    began
+}
+
+pub fn heard(plugin: str, agent: str, when: str, seen: tack.Hook) -> Call needs { std.sys.Clock } {
+    let by = By { harness: agent.clone(), session: seen.session.clone(), id: "" }
+    call_of(plugin, "$when ${seen.tool}".trim().clone(), seen.folder, .Some(by))
+}
+
+/// The last line of a hook, where a refusal is an answer.
+pub fn answered(
+    began: u64,
+    got: Result<tack.Verdict, tack.Refused>,
+) -> tack.Verdict needs { Trace } fails { tack.Refused } {
+    match got {
+        .Ok(v) => {
+            let code = if !v.refuse.is_empty() {
+                "refused"
+            } else if !v.problem.is_empty() {
+                "problem"
+            } else {
+                ""
+            }
+            let said = std.json.encode(v)
+            Trace.add("end", "", code, began, said.len(), "", said) ?? {}
+            v.clone()
+        }
+        .Err(r) => { note("end", "", began, "", .Err(r.clone())); fail r.clone() }
+    }
+}
+
+/// The services as they are, with a step for each use.
+pub layer TracedOutside: tack.Outside needs { Trace, std.sys.Clock, tack.Outside } {
+    fn http(url: str, options: std.json.Value) -> std.json.Value fails { tack.Refused } {
+        let began = std.sys.Clock.now()
+        let got = try tack.Outside.http(url, options)
+        note("http", url, began, options.encode(), encoded(got))
+        match got { .Ok(v) => v, .Err(r) => fail r }
+    }
+    fn mcp(program: str, tool: str, args: std.json.Value) -> str fails { tack.Refused } {
+        let began = std.sys.Clock.now()
+        let got = try tack.Outside.mcp(program, tool, args)
+        note("mcp", "$program $tool", began, args.encode(), got)
+        match got { .Ok(v) => v, .Err(r) => fail r }
+    }
+    fn settings() -> std.json.Value fails { tack.Refused } { tack.Outside.settings()? }
+    fn signed(name: str, text: str, signature: str) -> bool {
+        tack.Outside.signed(name, text, signature)
+    }
+}
+
+fn encoded(got: Result<std.json.Value, tack.Refused>) -> Result<str, tack.Refused> {
+    match got { .Ok(v) => .Ok(v.encode()), .Err(r) => .Err(r.clone()) }
+}
+
+pub layer TracedModel: tack.Model needs { Trace, std.sys.Clock, tack.Model } {
+    fn judge(question: str, text: str) -> f64 fails { tack.Refused } {
+        let began = std.sys.Clock.now()
+        let got = try tack.Model.judge(question, text)
+        note("judge", question, began, text, match got {
+            .Ok(p) => .Ok("$p"),
+            .Err(r) => .Err(r.clone())
+        })
+        match got { .Ok(p) => p, .Err(r) => fail r }
+    }
+}

@@ -1,6 +1,6 @@
 # Traces
 
-A design, not built yet. It is for one question: **what went wrong, and where?**
+It is for one question: **what went wrong, and where?** Step 1 of [Building it](#building-it) is built; the rest is a design.
 
 ## What you see
 
@@ -135,8 +135,9 @@ have to wait for the network first. Blood's `log` package has a file, but it ask
 
 Each step is a commit that works by itself, and is reviewed.
 
-1. **The file and `logs`.** Calls, hooks and every service. Replaces `audit.jsonl`.
-2. **One trace across programs.** Call IDs from all four agents, events, and plugins that ask each other. Replaces `sourcefed trace`.
+1. **The file and `logs`. Built.** Calls and hooks, with each file, site, program and question to a model in them. Replaces `audit.jsonl`.
+2. **One trace across programs.** Call IDs from all four agents, events with the background work that finds them, and plugins that ask
+   each other. Replaces `sourcefed trace`.
 3. **Authors' own lines,** from `std.Log` and Lua's `print`.
 4. **Sending,** with both transports, on `otel`. After v0.0.25, Blood moves its network code out of `otel` into `otel.http`. We should
    be on that version by then, so that no plugin's program takes in network code it does not use.

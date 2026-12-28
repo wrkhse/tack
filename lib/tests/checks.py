@@ -30,8 +30,8 @@ class Home:
         self.env = {"TACK_HOME": str(self.home), "PATH": os.environ["PATH"]}
 
     def log(self):
-        file = self.home / "audit.jsonl"
-        return [json.loads(l) for l in file.read_text().splitlines()] if file.exists() else []
+        lines = [json.loads(l) for file in sorted((self.home / "traces").glob("*.jsonl")) for l in file.read_text().splitlines()]
+        return [l for l in lines if l["step"] in ("read", "write")]
 
 
 class Client:
@@ -207,10 +207,11 @@ def dripping_link(tmp):
 
 def unwritable_log(tmp):
     d = Home(tmp)
-    (d.home / "audit.jsonl").mkdir(parents=True)
+    d.home.mkdir(parents=True)
+    (d.home / "traces").write_text("")
     (Path(tmp) / "secret").write_text("deep")
     got = run([FILES, "read-text-file", "--path", "secret"], env=d.env, cwd=tmp, capture_output=True)
-    assert got.returncode == 1 and b"audit_failed" in got.stderr and b"deep" not in got.stdout, got
+    assert got.returncode == 1 and b"traces" in got.stderr and b"deep" not in got.stdout, got
 
 
 def command_line(tmp):
@@ -267,7 +268,7 @@ def two_plugins(tmp):
     for room in rooms:
         assert (room / "TODO.md").read_text() == "".join(f"- [ ] {room.name} {n}\n" for n in range(20))
         for plugin, want in ("files", [(WRITE, "write", "note"), (READ, "read", "note")]), ("todos", [("add_todo", "read", "TODO.md"), ("add_todo", "write", "TODO.md")]):
-            got = [(l["tool"], l["op"], l["path"]) for l in d.log() if l["workspace"] == str(room) and l["plugin"] == plugin]
+            got = [(l["call"], l["step"], l["about"]) for l in d.log() if l["folder"] == str(room) and l["plugin"] == plugin]
             assert got == want * 20, (room, plugin, len(got))
     assert len(d.log()) == 160
     for c in clients: c.close()
@@ -287,10 +288,10 @@ def world(tmp):
 
 def audit(d, at_least):
     lines = d.log()
-    assert len(lines) >= at_least and all(l["plugin"] == "files" and l["tool"] in (READ, WRITE) for l in lines)
-    refused = [l for l in lines if l["refused"]]
-    assert any(l["path"] == "../out/file" and l["refused"] == "fs_denied" for l in refused)
-    assert not any(l["tool"] == READ and l["op"] == "write" for l in lines)
+    assert len(lines) >= at_least and all(l["plugin"] == "files" and l["call"] in (READ, WRITE) for l in lines)
+    refused = [l for l in lines if l["code"]]
+    assert any(l["about"] == "../out/file" and l["code"] == "fs_denied" for l in refused)
+    assert not any(l["call"] == READ and l["step"] == "write" for l in lines)
     return len(lines), len(refused)
 
 

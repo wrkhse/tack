@@ -107,15 +107,20 @@ layer Me(session: str): tack.Plugin needs { std.sys.Env, std.sys.Fs } {
     fn session() -> str { session.clone() }
 }
 
-layer Plugin: runtime.Tools needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, runtime.Audit, $given } {
+layer Plugin(home: str): runtime.Tools needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, $given } {
     fn names() -> Vec<str> { [${std.text.join(names, ", ")}] }
     fn run(tool: str, asked: tack.Asked, at: runtime.Place, seat: runtime.Seat) -> str fails { tack.Refused } {
-        provide { runtime.At(at, seat), Me(seat.session()) } { dispatch(tool, asked)? }
+        provide { runtime.Tracing(home, seat.call) } { provide { runtime.At(at, seat), Me(seat.session()), runtime.TracedOutside, runtime.TracedModel } { dispatch(tool, asked)? } }
     }
     fn has() -> runtime.Has { runtime.Has { deliver: $deliver, answer: $answer, hooks: [${std.text.join(hooks, ", ")}] } }
     fn deliver(event: tack.Event) -> tack.Outcome fails { tack.Refused } { deliver(event)? }
     fn answer(question: str, about: std.json.Value) -> std.json.Value fails { tack.Refused } { answer(question, about)? }
-    fn hook(when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused } { hook(when, seen)? }
+    fn hook(agent: str, when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
+        provide { runtime.Tracing(home, runtime.heard("$name", agent, when, seen)) } { provide { runtime.TracedOutside, runtime.TracedModel } {
+            let began = runtime.begin(std.json.encode(seen))
+            runtime.answered(began, try hook(when, seen))?
+        } }
+    }
 }
 
 pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.Unix } {
@@ -127,7 +132,7 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net,
         runtime.NOWHERE
     } }
     let shipped: Map<str, str> = Map.new()
-$shipped    provide { std.os.Libc, Me(""), runtime.Judging(home), runtime.Notes("$name", home), runtime.Reach("$name", home), runtime.Wall, runtime.Journal("$$home/audit.jsonl"), runtime.Nearest("$name", home, shipped)$layers } { provide { Plugin } {
+$shipped    provide { std.os.Libc, Me(""), runtime.Judging(home), runtime.Notes("$name", home), runtime.Reach("$name", home), runtime.Wall, runtime.Nearest("$name", home, shipped)$layers } { provide { Plugin(home) } {
 $hidden
         runtime.main("$name")
     } }
