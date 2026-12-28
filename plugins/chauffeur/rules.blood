@@ -1,0 +1,227 @@
+/// Finds the rules that count, and runs them.
+namespace chauffeur
+
+fn file(path: str) -> str { std.path.file_name(path) ?? path }
+
+/// The files in a folder's reach: ours, then yours, then a project's. A rule of yours takes the place of one of ours with
+/// the same name. Helpers never do, since our rules need ours.
+fn counting(
+    inner: str,
+    folder: str,
+) -> Vec<tack.Script> needs { tack.Scripts } fails { tack.Refused } {
+    let all = tack.Scripts.all(inner, folder)?
+    let kept: Vec<tack.Script> = []
+    for rule in all {
+        if rule.level > 0
+            || inner == "lib"
+            || !all.any({ other => other.level == 1 && file(other.path) == file(rule.path) }) {
+            kept.push(rule.clone())
+        }
+    }
+    kept
+}
+
+/// The same, each as it last was without a mistake, so that a rule goes on working while it is edited. Yours are kept once
+/// for all folders.
+fn working(
+    inner: str,
+    folder: str,
+) -> Vec<tack.Script> needs { tack.Scripts, tack.Shared } fails { tack.Refused } {
+    let rules = counting(inner, folder)?
+    for yours in [true, false] {
+        let note = if yours {
+            inner.clone()
+        } else {
+            std.enc.hex_str_in(std.hash.blake3(std.bytes.of_str("$inner $folder")), .Lower)
+        }
+        let was = tack.Shared.get(note)
+        let known = std.json.decode<Map<str, str>>(was.encode()) ?? Map.new()
+        let now: Map<str, str> = Map.new()
+        for i in 0..rules.len() {
+            if rules[i].level == 0 || (rules[i].level == 1) != yours { continue }
+            let old = known.get_cloned(rules[i].path)
+            if rules[i].problem.is_empty() {
+                if (try lua_scripts.check(rules[i].text)) is .Err(r) {
+                    rules[i].problem = r.message
+                }
+            }
+            if !rules[i].problem.is_empty() {
+                rules[i].text = old.clone() ?? continue
+                rules[i].problem = ""
+            }
+            // Some editors empty a file before they fill it.
+            now.insert(rules[i].path.clone(), if rules[i].text.trim().is_empty() {
+                old ?? ""
+            } else {
+                rules[i].text.clone()
+            })
+        }
+        let next = std.json.Value.parse(std.json.encode(now)) ?? .Null
+        // The rules count all the same when this cannot be saved.
+        if next != was && !(now.is_empty() && was is .Null) { tack.Shared.set(note, next) ?? {} }
+    }
+    rules
+}
+
+fn failed(path: str, why: str) -> tack.Refused {
+    tack.Refused {
+        code: "rule_failed",
+        message: "$path: ${why.strip_prefix("script_failed ") ?? why}",
+    }
+}
+
+/// Runs one function of a rule, after the helpers of its own level and those below, so that a project's helpers cannot
+/// change what your rules do.
+fn ask(
+    rule: tack.Script,
+    libs: Vec<tack.Script>,
+    function: str,
+    given: std.json.Value,
+) -> std.json.Value needs { tack.Model } fails { tack.Refused } {
+    let texts: Vec<str> = []
+    for lib in libs {
+        if lib.level > rule.level { continue }
+        if !lib.problem.is_empty() { fail failed(lib.path, lib.problem) }
+        texts.push(lib.text.clone())
+    }
+    if !rule.problem.is_empty() { fail failed(rule.path, rule.problem) }
+    texts.push(rule.text.clone())
+    try {
+        provide { lua_scripts.Scripts, ForRules } { lua_scripts.Lua.ask(texts, function, given)? }
+    }
+    catch {
+        tack.Refused { message, .. } => fail failed(rule.path, message)
+    }
+}
+
+/// The functions a rule for tool calls may have. `said` is what it returned.
+const BEFORE: str = "(function(ctx, call) return { said = tool_before and tool_before(ctx, call) } end)"
+const AFTER: str = "(function(ctx, call) return { said = tool_after and tool_after(ctx, call), cooldown = cooldown } end)"
+
+/// All rules together get this many seconds. It leaves time for one last answer of the model, and for a rule that computes,
+/// before the agent stops waiting and lets the call go on.
+const PATIENCE: i64 = 20
+
+layer Until(end: i64): tack.Model needs { tack.Clock, tack.Model } {
+    fn judge(question: str, text: str) -> f64 fails { tack.Refused } {
+        if seconds()? >= end { fail late() }
+        tack.Model.judge(question, text)?
+    }
+}
+
+fn late() -> tack.Refused {
+    tack.refuse("too_slow", "the rules took longer than $PATIENCE seconds")
+}
+
+fn seconds() -> i64 needs { tack.Clock } fails { tack.Refused } {
+    (std.time.parse_rfc3339(tack.Clock.now()) ?? fail tack.refuse(
+        "no_clock",
+        "the time cannot be read",
+    )).ns / 1000000000
+}
+
+pub fn on_before(
+    seen: tack.Hook,
+) -> tack.Verdict needs { tack.Clock, tack.Model, tack.Scripts, tack.Shared } {
+    try {
+        checked(seen, true)?
+    } catch {
+        tack.Refused { message, .. } => tack.Verdict {
+            refuse: "the rules cannot be applied: $message",
+        }
+    }
+}
+
+pub fn on_after(seen: tack.Hook) -> tack.Verdict
+    needs { tack.Clock, tack.Model, tack.Scripts, tack.Shared }
+    fails { tack.Refused }
+{ checked(seen, false)? }
+
+/// Before a call, the first rule that says something refuses it, and so does one that fails. After it, all of them are told.
+/// None of a project's files is opened before the other rules are done, so that it cannot hold them up.
+fn checked(seen: tack.Hook, before: bool) -> tack.Verdict
+    needs { tack.Clock, tack.Model, tack.Scripts, tack.Shared }
+    fails { tack.Refused }
+{
+    let begun = seconds()?
+    let call = "{\"tool\":${std.json.encode(seen.tool)},\"workspace\":${std.json.encode(seen.folder)},\"text\":${std.json.encode(seen.input.encode())},\"input\":${seen.input.encode()}}"
+    let given = std.json.Value.parse(call) ?? fail tack.refuse(
+        "invalid_args",
+        "the call is too large or too deep",
+    )
+    let told: Vec<str> = []
+    let wrong: Vec<str> = []
+    for (folder, project) in [("", false), (seen.folder.clone(), true)] {
+        let libs = working("lib", folder)?
+        for rule in working("tools", folder)? {
+            if (rule.level > 1) != project { continue }
+            let (said, problem) = match try in_time(
+                begun + PATIENCE,
+                rule,
+                libs,
+                if before { BEFORE } else { AFTER },
+                given,
+            ) { .Ok(v) => (v.clone(), ""), .Err(r) => (std.json.Value.Null, r.message.clone()) }
+            let text = match said.get("said") ?? .Null {
+                .Str { value } => value.clone(),
+                .Null => "",
+                .Bool { value: false } => "",
+                _ => { problem = "${rule.path}: it returned something other than text"; "" }
+            }
+            if !problem.is_empty() {
+                if before { return tack.Verdict { refuse: "a rule failed: $problem" } }
+                wrong.push(problem)
+            } else if !text.is_empty() {
+                if before { return tack.Verdict { refuse: text } }
+                if seen.session.is_empty()
+                    || due(
+                        "${seen.session} ${seen.helper} ${rule.path} $text",
+                        begun,
+                        (said.get("cooldown") ?? .Null).as_i64() ?? 0,
+                    ) {
+                    told.push(text)
+                }
+            }
+        }
+    }
+    tack.Verdict { tell: std.text.join(told, "\n\n"), problem: std.text.join(wrong, "; ") }
+}
+
+fn in_time(
+    end: i64,
+    rule: tack.Script,
+    libs: Vec<tack.Script>,
+    function: str,
+    given: std.json.Value,
+) -> std.json.Value needs { tack.Clock, tack.Model } fails { tack.Refused } {
+    if seconds()? >= end { fail failed(rule.path, late().message) }
+    provide { Until(end) } { ask(rule, libs, function, given)? }
+}
+
+/// Whether to say it: not within the cooldown, which is a week at most. When that cannot be saved, it is said again.
+fn due(key: str, now: i64, cooldown: i64) -> bool needs { tack.Shared } {
+    if cooldown <= 0 { return true }
+    match try tack.Shared.turn("told", { =>
+        try told(key, now, if cooldown < 604800 { cooldown } else { 604800 })
+    }) {
+        .Ok(said) => said.as_bool() == .Some(true),
+        .Err(_) => true,
+    }
+}
+
+fn told(
+    key: str,
+    now: i64,
+    cooldown: i64,
+) -> std.json.Value needs { tack.Shared } fails { tack.Refused } {
+    let left: Map<str, i64> = Map.new()
+    for (words, until) in (std.json.decode<Map<str, i64>>(
+        tack.Shared.get("told").encode(),
+    ) ?? Map.new()).entries() {
+        if until > now { left.insert(words.clone(), until) }
+    }
+    if left.contains(key) { return .Bool { value: false } }
+    left.insert(key.clone(), now + cooldown)
+    tack.Shared.set("told", std.json.Value.parse(std.json.encode(left)) ?? .Null)?
+    .Bool { value: true }
+}

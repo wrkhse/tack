@@ -1,0 +1,277 @@
+/// `tack build` writes everything around the author's files and makes the program.
+namespace tack_cli
+
+const BLOOD: str = "0.0.25"
+
+/// What every plugin's command line already uses.
+const COMMANDS: [str; 16] = [
+    "answer",
+    "call",
+    "daemon",
+    "deliver",
+    "describe",
+    "help",
+    "hook",
+    "install",
+    "letters",
+    "mcp",
+    "reach",
+    "rollback",
+    "sent",
+    "trust",
+    "upgrade",
+    "work",
+]
+
+/// What a plugin can hear of an agent, each in a function `on_NAME`.
+const HOOKS: [str; 8] = ["before", "after", "prompt", "message", "idle", "ask", "tools", "models"]
+
+/// In every folder we write in, so that we never touch someone else's. A repository can bring a folder with this in it, so
+/// only the finished program goes there. All the work is done in the person's own home.
+const MARK: str = "# Written by tack build\n*\n"
+
+@derive(std.Json)
+struct Defined { name: str, sig: str }
+
+@derive(std.Json)
+struct Map { sigs: Vec<Defined> }
+
+struct Tool { name: str, access: str }
+
+fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+/// Copies the Blood files of one folder, and of those inside it when `deep`, and returns all they say.
+fn copy(
+    from: str,
+    to: str,
+    deep: bool,
+) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if std.sys.Fs.exists(to)? { std.sys.Fs.remove_tree(to)? }
+    std.sys.Fs.make_dir_all(to)?
+    let all = ""
+    for entry in std.sys.Fs.list(from)? {
+        if deep && entry.kind is .Dir {
+            all.push(copy("$from/${entry.name}", "$to/${entry.name}", true)?)
+        }
+        if !entry.name.ends_with(".blood") { continue }
+        let text = std.sys.Fs.read_regular_bounded("$from/${entry.name}", 16777216)?.to_str()?
+        put("$to/${entry.name}", text)?
+        all.push(text)
+    }
+    all
+}
+
+/// The Lua files in the author's folders, as code that puts them in the program.
+fn shipped(folder: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let rows = ""
+    for inner in std.sys.Fs.list(folder)? {
+        if !(inner.kind is .Dir) || inner.name == "build" || inner.name.starts_with(".") {
+            continue
+        }
+        let names: Vec<str> = []
+        for entry in std.sys.Fs.list("$folder/${inner.name}")? {
+            if entry.kind is .File && entry.name.ends_with(".lua") {
+                names.push(entry.name.clone())
+            }
+        }
+        names.sort()
+        for name in names {
+            let path = "${inner.name}/$name"
+            let text = std.json.encode(std.sys.Fs.read_text("$folder/$path")?).replace("$$", "$$$$")
+            rows.push("    shipped.insert(${std.json.encode(path).replace("$$", "$$$$")}, $text)\n")
+        }
+    }
+    rows
+}
+
+fn blood(
+    work: str,
+    args: [str],
+) -> str needs { std.sys.Process } fails { std.sys.IoError, tack.Refused } {
+    let all: Vec<str> = ["blood"]
+    all.append_cloned(args.to_vec())
+    run(work, all, "the plugin does not build")?
+}
+
+/// Runs a program and returns what it said. Only what is wrong is shown. A compiler, older or newer, fetches the version we
+/// ask for. What the workspace asks for is not enough, since a newer compiler refuses one it finds too old.
+fn run(
+    work: str,
+    words: Vec<str>,
+    wrong: str,
+) -> str needs { std.sys.Process } fails { std.sys.IoError, tack.Refused } {
+    let all: Vec<str> = ["BLOOD_TOOLCHAIN_AUTO=1", "BLOOD_TOOLCHAIN=$BLOOD"]
+    all.append_cloned(words)
+    let got = std.sys.Process.run_status(std.sys.Command {
+        program: "/usr/bin/env",
+        args: move all,
+        cwd: work.clone(),
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: 0,
+    })?
+    match got.status {
+        .Code { code: 0 } => got.stdout,
+        .Code { code: 127 } => fail tack.refuse(
+            "no_blood",
+            "the Blood compiler cannot be started; to install it, see https://github.com/anomalyco/blood\n${got.stderr}",
+        ),
+        _ => fail tack.refuse("build_failed", "$wrong\n${got.stdout}${got.stderr}"),
+    }
+}
+
+fn no_tools(folder: str) -> tack.Refused {
+    tack.refuse(
+        "no_tools",
+        "$folder has no function marked @derive(tack.ReadTool) or @derive(tack.WriteTool), and no hook such as on_before",
+    )
+}
+
+fn build(given: str, release: bool) -> u8
+    needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, tack.Refused }
+{
+    if release && std.os.linux() {
+        fail tack.refuse(
+            "needs_mac",
+            "programs for macOS can only be made on a Mac, so tack release needs one",
+        )
+    }
+    let folder = std.sys.Fs.resolve(given)?
+    let name = name_of(folder)?
+    let out = "$folder/build"
+    // The command we end with has to name these very files, and gh takes what follows a # for a label and looks for
+    // other files that match a wildcard, quoted or not.
+    if release
+        && (tack.clean(out, false) != out
+            || ["#", "*", "?", "[", "\\"].to_vec().any({ c => out.contains(c) })) {
+        fail tack.refuse(
+            "bad_folder",
+            "${tack.clean(folder, false)}: a release cannot be made in a folder with # * ? [ \\ or invisible characters in its path",
+        )
+    }
+    let work = "${runtime.own_home()?}/build/$name-${std.enc.hex_str_in(std.hash.blake3(std.bytes.of_str(folder)), .Lower)}"
+    let root = try {
+        std.os.DirFd.open_dir(folder)?
+    } catch {
+        std.os.Errno { .. } => fail tack.refuse("no_plugin", folder)
+    }
+    defer std.os.DirFd.close_quiet(move root)
+    // Two builds of one folder take turns.
+    runtime.lock_folder(root, true)?
+    if !std.sys.Fs.exists(out)? {
+        std.sys.Fs.make_dir_all(out)?
+        put("$out/.gitignore", MARK)?
+    } else if std.sys.Fs.resolve(out)? != out
+        || (std.sys.Fs.read_regular_bounded(
+            "$out/.gitignore",
+            1024,
+        ) ?? std.bytes.Bytes.new()) != std.bytes.of_str(MARK) {
+        fail tack.refuse("not_ours", "$out was not made by tack build; move it away first")
+    }
+    std.sys.Fs.make_dir_all("$work/${name}main")?
+
+    let library = "${std.path.parent(std.sys.Fs.resolve(runtime.own_path()?)?) ?? "."}/lib"
+    let text = copy(folder, "$work/$name", false)?
+    if text.is_empty() { fail no_tools(folder) }
+    // What reaches the machine is only for the program; the plugin's own code cannot name it.
+    let daemon = text.contains("tack.Daemon") || text.contains("tack.Job")
+    let lua = text.contains("lua_scripts.")
+    for (part, wanted) in [
+        ("sdk", true),
+        ("runtime", true),
+        ("daemon/client", daemon),
+        ("daemon/server", daemon),
+        ("lua", lua),
+    ] {
+        if wanted { let _ = copy("$library/$part", "$work/lib/${part.replace("/", "_")}", true)? }
+    }
+    let scripts = if lua { ", Dep { name: \"lua_scripts\" }" } else { "" }
+    let held = if daemon {
+        ", Dep { name: \"daemon\", allow_ffi: true, caps: [.Clock, .Fs] }, Dep { name: \"daemon_server\", allow_ffi: true, caps: [.Clock, .Fs, .Stdio] }"
+    } else {
+        ""
+    }
+    let web = if daemon && text.contains("tack.Web") {
+        ", Dep { name: \"http\", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }"
+    } else {
+        ""
+    }
+    let grants = if web.is_empty() {
+        ""
+    } else {
+        ", grants: [Grant { via: [\"http\", \"tls\"], caps: [.Fs] }, Grant { via: [\"http\", \"tls.io\"], caps: [.Fs, .Net] }]"
+    }
+    put(
+        "$work/workspace.blood",
+        "Workspace { toolchain: \"$BLOOD\", members: [\"lib/*\", \"$name\", \"${name}main\"]$grants }\n",
+    )?
+    put(
+        "$work/$name/package.blood",
+        "Package { name: \"$name\", caps: [], deps: [Dep { name: \"tack\" }$scripts] }\n",
+    )?
+    put(
+        "$work/${name}main/package.blood",
+        "Package { name: \"${name}main\", ffi: Ffi {}, deps: [Dep { name: \"tack\" }, Dep { name: \"$name\", caps: [] }, Dep { name: \"runtime\", allow_ffi: true, caps: [.Clock, .Fs] }$held$web] }\n",
+    )?
+    put("$work/${name}main/main.blood", "namespace ${name}main\n")?
+
+    let _ = blood(work, ["pkg", "lock"])?
+    let map: Option<str> = try blood(work, ["map", "--sig", "--all", "--json", "$name.*"])
+    // The same mistakes, said for people.
+    if map is .None {
+        let _ = blood(work, ["check"])?
+    }
+    let defined = (std.json.decode<Map>(map ?? "") ?? fail tack.refuse(
+        "build_failed",
+        "the compiler's list of functions cannot be read",
+    )).sigs
+    let tools: Vec<Tool> = []
+    for d in defined {
+        let when = std.text.strip_prefix(d.name, "$name.on_") ?? HOOKS[0]
+        if d.sig.starts_with("pub fn ") && !HOOKS.to_vec().contains(when) {
+            fail tack.refuse(
+                "bad_name",
+                "there is no hook on_$when, only on_${std.text.join(HOOKS.to_vec(), ", on_")}",
+            )
+        }
+        for access in ["Read", "Write"] {
+            let tool = std.text.strip_prefix(
+                d.sig,
+                "impl tack.${access}Tool for $name.",
+            ) ?? continue
+            if COMMANDS.to_vec().contains(tool) {
+                fail tack.refuse(
+                    "bad_name",
+                    "a tool cannot be called $tool, which every plugin already has as a command",
+                )
+            }
+            tools.push(Tool { name: tool.clone(), access: access.clone() })
+        }
+    }
+    if tools.is_empty()
+        && !defined.any({ d =>
+            HOOKS.to_vec().any({ when => d.name == "$name.on_$when" })
+        }) {
+        fail no_tools(folder)
+    }
+    put("$work/${name}main/main.blood", program(name, tools, defined, daemon, shipped(folder)?))?
+
+    let args: Vec<str> = ["build", "${name}main.main", "--release", "-o", "$work/program"]
+    if std.os.linux() {
+        args.push(
+            "--target=${if std.os.uname_arch() is .Some(.Aarch64) { "arm64" } else { "x86_64" }}-linux-musl",
+        )
+    }
+    let _ = blood(work, args)?
+    runtime.put("$work/program", "$out/$name")?
+    let rows: Vec<str> = ["built ${tack.clean(out, false)}/$name"]
+    for t in tools {
+        rows.push("  ${t.name} (${if t.access == "Read" { "reads" } else { "writes" }})")
+    }
+    runtime.print(std.text.join(rows, "\n"))?
+    if release { publishable(name, work, out)? }
+    0
+}

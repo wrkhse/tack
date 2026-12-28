@@ -1,0 +1,99 @@
+/// Work that goes on when nobody is calling, and the shared daemon that keeps it.
+namespace tack
+
+/// One piece of background work. `state` and `problem` are the daemon's to fill in.
+@derive(std.Json)
+pub struct Work {
+    pub name: str
+    pub kind: str
+    pub folder: str
+    /// The agent session its events go to, or empty to only keep them.
+    pub session: str = ""
+    pub input: std.json.Value = .Null
+    pub state: std.json.Value = .Null
+    pub problem: str = ""
+}
+
+/// Something that happened, as its work told it. The same `data.mark`, or `data.id` without one, counts once. `state` is `kept`
+/// when it goes to no agent, and otherwise `new`, `waiting` for the agent, `sent` or `dropped`, with what there is to say.
+/// `steps` is how it got there, each a line with the time in ms and what happened.
+@derive(std.Json)
+pub struct Event {
+    pub id: i64,
+    pub work: str,
+    pub folder: str,
+    pub at: i64,
+    pub data: std.json.Value,
+    pub state: str,
+    pub why: str,
+    pub steps: str = ""
+}
+
+/// What a plugin's `deliver` makes of an event: a message that wakes the agent unless it is `quiet`, or nothing.
+@derive(std.Json)
+pub enum Outcome { Send { text: str, quiet: bool, why: str }, Drop { why: str } }
+
+/// What another plugin said, or the problem that kept it from saying anything.
+@derive(std.Json)
+pub struct Answer { pub by: str, pub value: std.json.Value, pub problem: str }
+
+/// The plugin this program is.
+pub service Plugin {
+    fn name() -> str
+    /// The folder the person or agent is working in.
+    fn folder() -> str
+    /// The agent session this call came from, or empty when nothing can be sent there.
+    fn session() -> str
+}
+
+/// The work of this plugin. The daemon runs the plugin's own program for each piece until it is stopped.
+pub service Daemon {
+    /// Starts it, or starts it again. The state it had is kept as long as its kind and input stay the same.
+    fn start(work: Work) fails { Refused }
+    fn stop(name: str) fails { Refused }
+    fn list() -> Vec<Work> fails { Refused }
+    /// Hands the work a line to receive. An empty one only wakes it, so one that is still waiting is enough.
+    fn send(name: str, line: str) fails { Refused }
+    fn events() -> Vec<Event> fails { Refused }
+    /// Asks every installed plugin that has an `answer` function.
+    fn ask(question: str, about: std.json.Value) -> Vec<Answer> fails { Refused }
+}
+
+/// The model that answers yes or no. Which one is the person's choice.
+pub service Model {
+    /// How likely yes is, from 0 to 1.
+    fn judge(question: str, text: str) -> f64 fails { Refused }
+}
+
+/// The piece of work this program was started for. Each call fails once the work is stopped or another program has it.
+pub service Job {
+    /// The work as last saved. Lines received since then will be received again.
+    fn work() -> Work fails { Refused }
+    /// The next line, or none when none comes within a fifth of a second.
+    fn receive() -> Option<str> fails { Refused }
+    /// Saves the events and the state, and lets go of the lines received: all of it together, or none.
+    fn save(events: Vec<std.json.Value>, state: std.json.Value) fails { Refused }
+    fn sleep(seconds: f64) fails { Refused }
+    /// Shows people what is wrong, until the next save.
+    fn problem(text: str) fails { Refused }
+}
+
+/// `problem` says why a file could not be read. `level` is 0 for the plugin's own, 1 for the person's, and more
+/// for a project's, the nearest folder last.
+pub struct Script { pub path: str, pub text: str, pub problem: str = "", pub level: u64 = 0 }
+
+/// The files a plugin finds by name.
+pub service Scripts {
+    /// The one nearest to `folder`: in the plugin's folder there or in a parent, up to the repository's root when that is
+    /// trusted, then the person's own, then the plugin's.
+    fn nearest(path: str, folder: str) -> Script from {} fails { Refused }
+    /// Every Lua file in `inner` at all of these levels, from level 0 up, and by name within one. With
+    /// no folder, a project's are left alone.
+    fn all(inner: str, folder: str) -> Vec<Script> fails { Refused }
+}
+
+/// What a plugin gives its scripts to call, whatever language they are in.
+pub service Functions {
+    fn names() -> Vec<str>
+    fn call(name: str, args: Vec<std.json.Value>) -> std.json.Value fails { Refused }
+}

@@ -1,0 +1,11 @@
+Package {
+    name: "runtime"
+    version: "0.2.0"
+    deps: [
+        Dep { name: "tack" },
+        Dep { name: "mcp", source: .Blood },
+        Dep { name: "schedule", source: .Blood, caps: [.Clock] },
+        Dep { name: "time", source: .Blood, caps: [.Fs] },
+    ]
+    ffi: Ffi {}
+}
