@@ -3,7 +3,7 @@ namespace daemon
 
 /// Raise this with every change to the daemon: a program that brings a newer one replaces the older. Orders and tables
 /// are only ever added to, because older programs go on using them.
-pub const VERSION: u64 = 5
+pub const VERSION: u64 = 6
 
 @derive(std.Json)
 pub enum Order {
@@ -36,6 +36,18 @@ pub struct Letter {
     pub work: str,
     pub text: str,
     pub quiet: bool
+}
+
+/// What it takes to reach the daemon, or to be it.
+pub bundle Host = {
+    std.os.Libc,
+    std.sys.Clock,
+    std.sys.Env,
+    std.sys.Fs,
+    std.sys.Net,
+    std.sys.Process,
+    std.sys.Random,
+    std.sys.Unix
 }
 
 /// The longest message to the daemon.
@@ -166,20 +178,11 @@ pub fn launch(
 }
 
 /// Sends an order, and starts the daemon when none answers. Programs that do so at once all start one; its lock lets one stay.
-fn ask(name: str, token: str, order: Order) -> Reply
-    needs {
-        std.os.Libc,
-        std.sys.Clock,
-        std.sys.Env,
-        std.sys.Fs,
-        std.sys.Net,
-        std.sys.Process,
-        std.sys.Random,
-        std.sys.Unix,
-        tack.Plugin,
-    }
-    fails { tack.Refused }
-{
+fn ask(
+    name: str,
+    token: str,
+    order: Order,
+) -> Reply needs { Host, tack.Plugin } fails { tack.Refused } {
     let home = runtime.home()
     if socket_of(home).len() > 103 {
         fail tack.refuse(
@@ -262,17 +265,7 @@ pub fn alone(
 }
 
 /// The daemon all plugins share.
-pub layer Shared: tack.Daemon needs {
-    std.os.Libc,
-    std.sys.Clock,
-    std.sys.Env,
-    std.sys.Fs,
-    std.sys.Net,
-    std.sys.Process,
-    std.sys.Random,
-    std.sys.Unix,
-    tack.Plugin,
-} {
+pub layer Shared: tack.Daemon needs { Host, tack.Plugin } {
     fn start(work: tack.Work) fails { tack.Refused } {
         let _ = ask(work.name, "", .Start { work: work.clone() })?
     }
@@ -301,21 +294,7 @@ pub layer Shared: tack.Daemon needs {
 }
 
 /// Has the plugin deliver its events, one at a time, until none is due. One that fails is tried again later.
-pub fn deliver(token: str)
-    needs {
-        std.os.Libc,
-        std.sys.Clock,
-        std.sys.Env,
-        std.sys.Fs,
-        std.sys.Net,
-        std.sys.Process,
-        std.sys.Random,
-        std.sys.Unix,
-        tack.Plugin,
-        runtime.Tools,
-    }
-    fails { tack.Refused }
-{
+pub fn deliver(token: str) needs { Host, tack.Plugin, runtime.Tools } fails { tack.Refused } {
     while ask("", token, .Next)? is .Events { events, .. } {
         let id = events[0].id
         let _ = ask("", token, match try runtime.Tools.deliver(events[0]) {
@@ -326,20 +305,7 @@ pub fn deliver(token: str)
 }
 
 /// What an agent's side asks: `letters AGENT AFTER`, the next messages for its sessions, or `sent ID [WHY NOT]`.
-pub fn post(argv: Vec<str>) -> str
-    needs {
-        std.os.Libc,
-        std.sys.Clock,
-        std.sys.Env,
-        std.sys.Fs,
-        std.sys.Net,
-        std.sys.Process,
-        std.sys.Random,
-        std.sys.Unix,
-        tack.Plugin,
-    }
-    fails { tack.Refused }
-{
+pub fn post(argv: Vec<str>) -> str needs { Host, tack.Plugin } fails { tack.Refused } {
     let (first, second) = (argv.get_cloned(1) ?? "", argv.get_cloned(2) ?? "")
     let order: Order = if argv[0] == "letters" {
         .Letters { agent: first, after: std.num.parse_i64(second) ?? 0 }
@@ -350,17 +316,7 @@ pub fn post(argv: Vec<str>) -> str
 }
 
 /// The work a daemon started this program for.
-pub layer Worker(name: str, token: str): tack.Job needs {
-    std.os.Libc,
-    std.sys.Clock,
-    std.sys.Env,
-    std.sys.Fs,
-    std.sys.Net,
-    std.sys.Process,
-    std.sys.Random,
-    std.sys.Unix,
-    tack.Plugin,
-} {
+pub layer Worker(name: str, token: str): tack.Job needs { Host, tack.Plugin } {
     fn work() -> tack.Work fails { tack.Refused } {
         match ask(name, token, .Resume)? {
             .Works(all) => all[0].clone(),

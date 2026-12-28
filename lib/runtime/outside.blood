@@ -169,13 +169,7 @@ fn converse(
     let cmd = std.sys.command(argv[0])
     cmd.args = argv[1..].to_vec()
     let c = try {
-        std.sys.spawn_io(cmd, .{
-            stdin: .Pipe,
-            stdout: .Capture,
-            stderr: .Null,
-            own_group: true,
-            reset_sigpipe: true,
-        })?
+        pipe(cmd)?
     }
     catch {
         std.sys.IoError { .. } => fail no("could not start (${argv[0]})")
@@ -289,18 +283,12 @@ pub layer Notes(plugin: str, home: str): tack.Shared needs { std.sys.Fs } {
         f: () -> Result<std.json.Value, tack.Refused>,
     ) -> std.json.Value fails { tack.Refused } {
         let _ = parts_of(name)?
-        let lock = try {
-            std.sys.Fs.make_dir_all("$home/shared")?
-            std.sys.Fs.open("$home/shared/$plugin-$name.lock", .ReadWriteCreate)?
-        } catch {
-            std.sys.IoError { path, .. } => fail tack.refuse("fs_failed", "$path cannot be written")
-        }
-        defer std.sys.Fs.close_quiet(move lock)
         try {
-            std.sys.Fs.lock(lock, .Exclusive)?
+            std.sys.Fs.make_dir_all("$home/shared")?
+            std.sys.Fs.with_lock("$home/shared/$plugin-$name.lock", .Exclusive, { => f()? })?
         } catch {
             std.sys.IoError { path, .. } => fail tack.refuse("fs_failed", "$path cannot be locked")
+            _ => ?
         }
-        f()?
     }
 }

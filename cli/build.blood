@@ -104,14 +104,10 @@ fn run(
 ) -> str needs { std.sys.Process } fails { std.sys.IoError, tack.Refused } {
     let all: Vec<str> = ["BLOOD_TOOLCHAIN_AUTO=1", "BLOOD_TOOLCHAIN=$BLOOD"]
     all.append_cloned(words)
-    let got = std.sys.Process.run_status(std.sys.Command {
-        program: "/usr/bin/env",
-        args: move all,
-        cwd: work.clone(),
-        stdout: .Capture,
-        stderr: .Capture,
-        timeout_ns: 0,
-    })?
+    let cmd = std.sys.command("/usr/bin/env")
+    cmd.args = move all
+    cmd.cwd = work.clone()
+    let got = std.sys.Process.run_status(cmd)?
     match got.status {
         .Code { code: 0 } => got.stdout,
         .Code { code: 127 } => fail tack.refuse(

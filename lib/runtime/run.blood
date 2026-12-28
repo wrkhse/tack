@@ -66,6 +66,17 @@ pub fn folder() -> str needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } 
 
 pub struct Has { pub deliver: bool, pub answer: bool, pub hooks: Vec<str> }
 
+/// All that a plugin's program is given.
+bundle Machine = {
+    Tools,
+    std.os.Libc,
+    std.sys.Clock,
+    std.sys.Env,
+    std.sys.Fs,
+    std.sys.Process,
+    std.sys.Stdio
+}
+
 /// The plugin's own part of the program.
 pub service Tools {
     fn names() -> Vec<str>
@@ -103,17 +114,7 @@ fn answer(
     }
 }
 
-pub fn main(name: str) -> u8
-    needs {
-        Tools,
-        std.os.Libc,
-        std.sys.Clock,
-        std.sys.Env,
-        std.sys.Fs,
-        std.sys.Process,
-        std.sys.Stdio,
-    }
-{
+pub fn main(name: str) -> u8 needs { Machine } {
     try {
         start(name)?
     } catch {
@@ -129,18 +130,7 @@ pub fn main(name: str) -> u8
     }
 }
 
-fn start(name: str) -> u8
-    needs {
-        Tools,
-        std.os.Libc,
-        std.sys.Clock,
-        std.sys.Env,
-        std.sys.Fs,
-        std.sys.Process,
-        std.sys.Stdio,
-    }
-    fails { tack.Refused, std.sys.IoError, std.Malformed }
-{
+fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoError, std.Malformed } {
     let argv = std.os.args()
     let what = argv.get_cloned(0) ?? ""
     // What only programs ask: the far end of a link, other plugins and the agents.

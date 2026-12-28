@@ -438,6 +438,8 @@ fn tend(mut db: bsqlite.Database, mut runs: Vec<Run>) -> bool
 
 /// Answers one connection. Says which newer program should have this daemon's place, if any. `current` is whether `program`
 /// is still this daemon's: then one that says to be newer was there before a rollback, and starting it would start us again.
+/// `due` is when to tend all work again: at once after an order that may bring some. After each of the many others it would cost
+/// far more with every watch.
 fn attend(
     home: str,
     mut db: bsqlite.Database,
@@ -445,6 +447,7 @@ fn attend(
     fd: std.os.Fd,
     program: str,
     current: bool,
+    mut due: u64,
 ) -> str
     needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process }
     fails { bsqlite.Error }
@@ -455,6 +458,7 @@ fn attend(
         _ => { return "" }
     }
     if m.version > daemon.VERSION && !(current && m.program == program) { return m.program.clone() }
+    if m.token.is_empty() || m.order is .Save { .. } { due = 0 }
     let reply = try {
         if m.version > daemon.VERSION {
             fail tack.refuse(
@@ -507,19 +511,7 @@ fn forget(
 
 /// Runs until it is replaced or has had nothing to do for a while. The lock makes it the only one for this home. After a
 /// failed save it ends, since what it holds of the database may be wrong; the next order starts it afresh.
-pub fn serve() -> u8
-    needs {
-        std.os.Libc,
-        std.sys.Clock,
-        std.sys.Env,
-        std.sys.Fs,
-        std.sys.Net,
-        std.sys.Process,
-        std.sys.Random,
-        std.sys.Stdio,
-        std.sys.Unix,
-    }
-{
+pub fn serve() -> u8 needs { daemon.Host, std.sys.Stdio } {
     let home = runtime.home()
     let program = runtime.lasting_path() ?? ""
     // The one that asked may be work of ours, which ends with us, so it cannot be left to start the next daemon.
@@ -538,19 +530,10 @@ pub fn serve() -> u8
 }
 
 /// Returns the program that should be the daemon from now on, if any: a newer one, or what has taken this one's place.
-fn serve_in(home: str, program: str) -> str
-    needs {
-        std.os.Libc,
-        std.sys.Clock,
-        std.sys.Env,
-        std.sys.Fs,
-        std.sys.Net,
-        std.sys.Process,
-        std.sys.Random,
-        std.sys.Unix,
-    }
-    fails { std.os.Errno, std.sys.IoError, bsqlite.Error }
-{
+fn serve_in(
+    home: str,
+    program: str,
+) -> str needs { daemon.Host } fails { std.os.Errno, std.sys.IoError, bsqlite.Error } {
     let lock = std.sys.Fs.open("$home/daemon.lock", .ReadWriteCreate)?
     defer std.sys.Fs.close_quiet(move lock)
     try {
@@ -580,7 +563,12 @@ fn serve_in(home: str, program: str) -> str
     let asked = std.sys.Clock.now()
     let clean = asked
     let first = std.os.args().get_cloned(1) ?? ""
-    while tend(mut db, mut runs)? || std.sys.Clock.now() - asked < IDLE {
+    let (busy, due) = (true, 0u64)
+    while busy || std.sys.Clock.now() - asked < IDLE {
+        if std.sys.Clock.now() >= due {
+            busy = tend(mut db, mut runs)?
+            due = std.sys.Clock.now() + 1000000000
+        }
         let from = daemon.stamp(program)
         if !from.is_empty() && from != first { return program.clone() }
         if std.sys.Clock.now() >= clean {
@@ -591,7 +579,15 @@ fn serve_in(home: str, program: str) -> str
         asked = std.sys.Clock.now()
         let fd = std.sys.Unix.accept(listener)?
         defer std.sys.Net.close_quiet(move fd)
-        let next = attend(home, mut db, mut runs, fd, program, daemon.stamp(program) == first)?
+        let next = attend(
+            home,
+            mut db,
+            mut runs,
+            fd,
+            program,
+            daemon.stamp(program) == first,
+            mut due,
+        )?
         if !next.is_empty() { return next }
     }
     ""

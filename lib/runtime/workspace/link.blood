@@ -16,13 +16,8 @@ struct Head { op: str = "", path: str = "", max: u64 = 0, len: u64 = 0, code: st
 
 /// One JSON line, then `len` raw bytes.
 fn frame(head: Head, body: [u8]) -> std.bytes.Bytes {
-    let sized = Head {
-        op: head.op.clone(),
-        path: head.path.clone(),
-        max: head.max,
-        len: body.len(),
-        code: head.code.clone(),
-    }
+    let sized = head.clone()
+    sized.len = body.len()
     let out = std.bytes.Bytes.new()
     out.push_str("${std.json.encode(sized)}\n")
     out.push_bytes(body)
@@ -125,23 +120,10 @@ fn exchange(
         .Some(c) => c,
         .None => {
             if head.op != "lock" { fail gone }
-            let cmd = std.sys.Command {
-                program: "/bin/sh",
-                args: ["-c", l.command.clone()],
-                cwd: "",
-                env: .None,
-                stdout: .Capture,
-                stderr: .Null,
-                timeout_ns: 0
-            }
+            let cmd = std.sys.command("/bin/sh")
+            cmd.args = ["-c", l.command.clone()]
             try {
-                std.sys.spawn_io(cmd, .{
-                    stdin: .Pipe,
-                    stdout: .Capture,
-                    stderr: .Null,
-                    own_group: true,
-                    reset_sigpipe: true,
-                })?
+                pipe(cmd)?
             }
             catch {
                 std.sys.IoError { .. } => fail gone

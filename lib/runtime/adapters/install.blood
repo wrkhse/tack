@@ -204,18 +204,11 @@ fn connected(
 }
 
 /// Connects this program to one agent, and to each that had an earlier version. With no agent named, only to those.
-fn install(harness: str, name: str, tools: Vec<tack.Tool>)
-    needs {
-        Tools,
-        std.os.Libc,
-        std.sys.Clock,
-        std.sys.Env,
-        std.sys.Fs,
-        std.sys.Process,
-        std.sys.Stdio,
-    }
-    fails { std.sys.IoError, std.Malformed, tack.Refused }
-{
+fn install(
+    harness: str,
+    name: str,
+    tools: Vec<tack.Tool>,
+) needs { Machine } fails { std.sys.IoError, std.Malformed, tack.Refused } {
     if !harness.is_empty() { let _ = installed(spot(harness, name)?)? }
     let all = settle(name)? || harness.is_empty()
     let wrong: Vec<str> = []
@@ -244,18 +237,10 @@ fn install(harness: str, name: str, tools: Vec<tack.Tool>)
     if !rows.is_empty() { print("$name: ${std.text.join(rows, ", ")}")? }
 }
 
-fn join(harness: str, name: str)
-    needs {
-        Tools,
-        std.os.Libc,
-        std.sys.Clock,
-        std.sys.Env,
-        std.sys.Fs,
-        std.sys.Process,
-        std.sys.Stdio,
-    }
-    fails { std.sys.IoError, std.Malformed, tack.Refused }
-{
+fn join(
+    harness: str,
+    name: str,
+) needs { Machine } fails { std.sys.IoError, std.Malformed, tack.Refused } {
     let path = kept(name)
     let program = std.json.encode(path)
     let has = Tools.has()
