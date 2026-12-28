@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "tear test sites.tear.ts --runs 200 && bun webhooks.ts"
+  },
+  "devDependencies": {
+    "@anomaly/tear": "0.4.0",
+    "emulate": "0.15.0"
+  }
+}
