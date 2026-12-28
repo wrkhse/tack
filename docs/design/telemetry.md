@@ -95,8 +95,9 @@ Without `~/.tack/traces.json`, traces stay on this machine for 7 days, or up to 
 - **`program`** gets the lines on its standard input. This is how to add a transport that Tack does not have.
 - `level` is `debug`, `info`, `warn` or `error`. A step is `debug`, a call `info`, a refusal `warn` and a failure `error`.
 - `plugins` replaces the settings for one plugin.
-- **Inputs, results, paths, commands, questions, reasons and an author's own text are never sent,** to either kind. Only names, IDs,
-  times, sizes, decisions and scores are. No setting changes that.
+- **Inputs, results, paths, commands, questions and an author's own text are never sent,** to either kind. No setting changes that. Names,
+  IDs, times, sizes, decisions, scores and the reasons for a refusal are. A reason is whatever the plugin wrote, so it can quote a command
+  or a path. Known tokens are replaced in it, as in the file.
 
 ## Sending
 
@@ -141,7 +142,7 @@ It is done when:
 - a call that two plugins look at is one trace in each of the four agents
 - twenty programs writing at once lose or mix no line
 - a program killed halfway shows as `no end`
-- a token never appears in the file, and no private text in what is sent
+- a token never appears in the file, and what is sent holds nothing from a call but the reason for a refusal
 - a hook takes at most 2 ms longer than without traces, and no longer when a place to send to is down
 
 ## To find out first
