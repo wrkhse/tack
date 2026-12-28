@@ -135,11 +135,12 @@ def stalls(tmp):
         time.sleep(10.5)
         deaf[1].settimeout(1); part = deaf[1].makefile("rb").read()
         assert part and len(part) < len(whole), ("one that never reads is let go", len(part))
+        began = time.time()
         with callers(1)[0] as endless:
             endless.settimeout(5)
             try: endless.sendall(b"x" * 5_000_000); left = endless.recv(1)
             except (BrokenPipeError, ConnectionResetError): left = b""
-            assert left == b"", "a request without an end is let go before its time is up"
+            assert left == b"" and time.time() - began < 9, "a request without an end is let go before its time is up"
         for s in deaf: s.close()
         quick("callers that left")
         print("ok 20 slow and 20 deaf callers hold nobody up; 20 MB of events come in pages")
@@ -179,11 +180,11 @@ def stalls(tmp):
 def idle(tmp):
     with Home(tmp) as h:
         h("watching"); began = time.time(); daemon = h.pids("daemon")
-        time.sleep(59.5)
+        time.sleep(55)
         with socket.socket(socket.AF_UNIX) as s:
             s.connect(str(h.dir / "home/daemon.sock"))
             s.sendall(json.dumps({"version": 1, "id": "x", "plugin": "sourcefed", "program": "", "name": "", "token": "", "order": "List"}).encode())
-            time.sleep(1.5); s.sendall(b"\n")
+            time.sleep(7); s.sendall(b"\n")
             assert "Works" in json.loads(s.makefile("rb").readline()) and h.pids("daemon") == daemon
         print(f"ok a daemon about to end after {time.time() - began:.0f} idle seconds first hears who is still asking")
 
