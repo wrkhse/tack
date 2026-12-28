@@ -102,7 +102,7 @@ for agent in agents:
                 assert (last.count("The deploy broke"), last.count("While you were away")) == (1, 1), "it came twice"
         finally: model.kill(); model.wait()
         if agent == "codex":
-            known = h.dir / "home/codex-env.json"
+            known = h.dir / "home/codex-sourcefed.json"
             env, order = known.read_text(), {"tool": "watch", "args": '{"name": "lost"}', "by": {"harness": "codex", "session": "01a2bb06-a994-75c2-b5e0-2a7332f1f049", "id": "c"}}
             h("call", input=json.dumps(order))
             known.write_text(json.dumps([v for v in json.loads(env) if not v.startswith("PATH=")] + ["PATH=/usr/bin:/bin"]))

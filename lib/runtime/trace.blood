@@ -111,7 +111,7 @@ const CUT: str = "… ("
 
 fn cut(text: str, most: u64) -> str {
     if text.len() <= most { return text.clone() }
-    let start = std.text.from_utf8_lossy(std.bytes.of_str(text)[0..most])
+    let start = text[0..text.floor_char_boundary(most)]
     "$start$CUT${text.len()} bytes)"
 }
 

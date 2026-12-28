@@ -30,6 +30,7 @@ pub struct Event {
 }
 
 /// What a plugin's `deliver` makes of an event: a message that wakes the agent unless it is `quiet`, or nothing.
+/// Codex cannot be told quietly.
 @derive(std.Json)
 pub enum Outcome { Send { text: str, quiet: bool, why: str }, Drop { why: str } }
 

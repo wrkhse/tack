@@ -5,10 +5,10 @@ namespace runtime
 const HELD: u64 = 100
 
 /// `saved` is whether a save came after the lines, so that only a problem still needs them.
-pub struct Held { lines: Vec<Line>, saved: bool, problem: str, session: str }
+pub struct Held { lines: Vec<Line>, saved: bool, problem: str, session: Option<str> }
 
 pub fn held() -> std.sync.Shared<std.sync.Mutex<Held>> {
-    std.sync.Shared.new_mutex<Held>(Held { lines: [], saved: false, problem: "", session: "" })
+    std.sync.Shared.new_mutex<Held>(Held { lines: [], saved: false, problem: "", session: .None })
 }
 
 pub layer Holding(all: view std.sync.Shared<std.sync.Mutex<Held>>): Trace needs { std.sys.Clock } {
@@ -40,7 +40,7 @@ pub layer TracedJob(
 ): tack.Job needs { std.sys.Clock, std.sys.Fs, std.sys.Random, tack.Job } {
     fn work() -> tack.Work fails { tack.Refused } {
         let work = tack.Job.work()?
-        std.sync.Shared.with_mutex(all) { h => h.session = work.session.clone() }
+        std.sync.Shared.with_mutex(all) { h => h.session = .Some(work.session.clone()) }
         work
     }
     fn receive() -> Option<str> fails { tack.Refused } { tack.Job.receive()? }
@@ -56,7 +56,7 @@ pub layer TracedJob(
             (if new.is_empty() { [] } else { std.mem.take(mut h.lines) }, h.session.clone())
         }
         for i in 0..new.len() {
-            let call = of_event(plugin, name, session, new[i])
+            let call = of_event(plugin, name, session ?? "", new[i])
             for l in lines {
                 // Once is enough for what can be large.
                 let line = if i == 0 {
@@ -67,7 +67,7 @@ pub layer TracedJob(
                 append(home, call, line) ?? {}
             }
             // One for an agent ends when the agent has it.
-            if session.is_empty() {
+            if session == .Some("") {
                 let said = "kept; it goes to no agent"
                 append(home, call, line_of("end", "", "", std.sys.Clock.now(), 0, "", said)) ?? {}
             }

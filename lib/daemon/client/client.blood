@@ -3,7 +3,7 @@ namespace daemon
 
 /// Raise this with every change to the daemon: a program that brings a newer one replaces the older. Orders and tables
 /// are only ever added to, because older programs go on using them.
-pub const VERSION: u64 = 7
+pub const VERSION: u64 = 8
 
 @derive(std.Json)
 pub enum Order {
@@ -20,7 +20,8 @@ pub enum Order {
     Alive,
     // From the program that delivers, which is the work without a name.
     Next,
-    Settle { event: i64, outcome: tack.Outcome },
+    /// `sent` is whether the agent has it already.
+    Settle { event: i64, outcome: tack.Outcome, sent: bool = false },
     Later { event: i64, why: str },
     // From an agent's side.
     Letters { agent: str, after: i64 },
@@ -302,10 +303,7 @@ pub fn deliver(token: str) needs { Host, tack.Plugin, runtime.Tools } fails { ta
             if outcome is .Send { text, .. } && sends {
                 runtime.queue(runtime.home(), tack.Plugin.name(), thread, text)?
             }
-            let _ = ask("", token, .Settle { event: id, outcome })?
-            if sends {
-                let _ = ask("", "", .Sent { event: id, why: "" })?
-            }
+            let _ = ask("", token, .Settle { event: id, outcome, sent: sends })?
         }
         if settled is .Err(r) {
             let _ = ask("", token, if r.code == "no_session" {

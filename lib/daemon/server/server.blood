@@ -395,9 +395,11 @@ fn obey(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Messa
                 }
             }
         }
-        .Settle { event, outcome } => {
+        .Settle { event, outcome, sent } => {
             let (state, said, quiet, why) = match outcome {
-                .Send { text, quiet, why } => ("waiting", text.clone(), quiet, why.clone()),
+                .Send { text, quiet, why } => {
+                    (if sent { "sent" } else { "waiting" }, text.clone(), quiet, why.clone())
+                }
                 .Drop { why } => ("dropped", "", false, why.clone()),
             }
             let settled = db.exec_params(
@@ -412,12 +414,15 @@ fn obey(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Messa
                 ],
             )?
             if settled > 0 {
-                let (step, code) = if state == "dropped" {
-                    ("end", state)
-                } else {
-                    (state, if why.is_empty() { "" } else { "problem" })
+                let code = if why.is_empty() { "" } else { "problem" }
+                match state {
+                    "dropped" => retrace(home, mut db, event, "end", state, why)?,
+                    "sent" => {
+                        let said = if why.is_empty() { "the agent has it" } else { why }
+                        retrace(home, mut db, event, "end", code, said)?
+                    }
+                    _ => retrace(home, mut db, event, state, code, why)?,
                 }
-                retrace(home, mut db, event, step, code, why)?
             }
             // Agents watch this folder. One that is not running looks when it starts.
             std.sys.Fs.make_dir_all("$home/letters") ?? {}

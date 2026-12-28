@@ -25,14 +25,14 @@ fn codex(args: Vec<str>, seconds: u64 = 60) needs { std.sys.Process } fails { ta
 fn awake() needs { std.sys.Process } fails { tack.Refused } { codex(["--version"], 15)? }
 
 /// How to start Codex later, from the daemon, which has nothing of the person's shell.
-fn codex_env(home: str) -> str { "$home/codex-env.json" }
+fn codex_env(home: str, plugin: str) -> str { "$home/codex-$plugin.json" }
 
-fn remember() needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+fn remember(plugin: str) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
     let env: Vec<str> = []
     for name in ["HOME", "PATH", "CODEX_HOME"] {
         if std.sys.Env.var(name) is .Some(value) { env.push("$name=$value") }
     }
-    std.sys.Fs.write_atomic(codex_env(home()), std.bytes.of_str(std.json.encode(env)))?
+    std.sys.Fs.write_atomic(codex_env(home(), plugin), std.bytes.of_str(std.json.encode(env)))?
 }
 
 /// Puts a message in line for a session. Codex starts a turn with it once the session is open and has nothing to do. To Codex
@@ -44,7 +44,7 @@ pub fn queue(
     text: str,
 ) needs { std.sys.Fs, std.sys.Process } fails { tack.Refused } {
     let env = std.json.decode<Vec<str>>(
-        std.sys.Fs.read_text(codex_env(home)) ?? "",
+        std.sys.Fs.read_text(codex_env(home, plugin)) ?? "",
     ) ?? fail tack.refuse("no_codex", "$plugin is not installed in Codex")
     let cmd = std.sys.command("/bin/sh")
     // A shell looks for it on the person's own path. On Linux one argument holds at most 128 KB.
@@ -89,7 +89,7 @@ fn enlist(folder: str, name: str)
     fails { std.sys.IoError, tack.Refused }
 {
     awake()?
-    remember()?
+    remember(name)?
     // An update can have fewer hooks than were approved before.
     let _ = approve(folder, name, false) ?? 0
     leave(name) ?? {}
