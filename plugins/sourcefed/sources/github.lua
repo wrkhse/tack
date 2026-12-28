@@ -162,31 +162,29 @@ local function check(input, cursor, now)
     function(c) return (c.path or "") .. (c.line and ":" .. c.line or "") .. " — " end)
   said(input.repo .. "/issues/" .. input.prNumber, "issue:", function() return ref end, function() return "" end)
 
-  local ci = sorted(pr.checks, function(c) return state_of(c, "PENDING") end)
-  if ci ~= "" and ci ~= cursor.ciState then
-    cursor.ciState = ci
-    local failed, still = {}, {}
-    for _, c in ipairs(pr.checks) do if bad(c.conclusion) then failed[#failed + 1] = c end end
-    if #failed > 0 then
-      -- Asked twice: a check that is being run again is not a failure.
-      for _, c in ipairs(read(input, now).checks) do still[name_of(c)] = bad(state_of(c, "PENDING")) end
-      local kept = {}
-      for _, c in ipairs(failed) do if still[name_of(c)] then kept[#kept + 1] = c end end
-      failed = kept
-    end
-    local which = sorted(failed, function(c) return name_of(c) .. ":" .. state_of(c, "FAILURE") end)
-    if #failed > 0 and which ~= cursor.ciFailureState then
-      local names, lines, logs = {}, {}, 0
-      for i, c in ipairs(failed) do names[i], lines[i] = name_of(c), "- " .. name_of(c) .. ": " .. state_of(c, "FAILURE") end
-      for _, c in ipairs(failed) do
-        local log = logs < 3 and log_of(input, c, now)
-        if log then lines[#lines + 1], logs = log, logs + 1 end
-      end
-      emit("ci", "ci:" .. which, now, "CI failed on " .. ref .. ": " .. table.concat(names, ", "), nil, true)
-      events[#events].body = table.concat(lines, "\n")
-    end
-    cursor.ciFailureState = which
+  -- Compared with the failures told last, by name: another check may fail as this one passes.
+  local function failures(list) return sorted(list, function(c) return name_of(c) .. ":" .. state_of(c, "FAILURE") end) end
+  local failed = {}
+  for _, c in ipairs(pr.checks) do if bad(c.conclusion) then failed[#failed + 1] = c end end
+  if #failed > 0 and failures(failed) ~= cursor.ciFailureState then
+    -- Asked twice: a check that is being run again is not a failure.
+    local kept, still = {}, {}
+    for _, c in ipairs(read(input, now).checks) do still[name_of(c)] = bad(state_of(c, "PENDING")) end
+    for _, c in ipairs(failed) do if still[name_of(c)] then kept[#kept + 1] = c end end
+    failed = kept
   end
+  local which = failures(failed)
+  if #failed > 0 and which ~= cursor.ciFailureState then
+    local names, lines, logs = {}, {}, 0
+    for i, c in ipairs(failed) do names[i], lines[i] = name_of(c), "- " .. name_of(c) .. ": " .. state_of(c, "FAILURE") end
+    for _, c in ipairs(failed) do
+      local log = logs < 3 and log_of(input, c, now)
+      if log then lines[#lines + 1], logs = log, logs + 1 end
+    end
+    emit("ci", "ci:" .. which, now, "CI failed on " .. ref .. ": " .. table.concat(names, ", "), nil, true)
+    events[#events].body = table.concat(lines, "\n")
+  end
+  cursor.ciState, cursor.ciFailureState = sorted(pr.checks, function(c) return state_of(c, "PENDING") end), which
 
   local mergeable = pr.mergeable or pr.mergeStateStatus or "UNKNOWN"
   if mergeable ~= cursor.mergeable and (mergeable == "CONFLICTING" or mergeable == "DIRTY") then
