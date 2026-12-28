@@ -655,7 +655,7 @@ fn serve_in(
     let clean = last
     let first = std.os.args().get_cloned(1) ?? ""
     let (busy, due) = (true, 0u64)
-    while busy || std.sys.Clock.now() - last < IDLE {
+    while busy || !all.calls.is_empty() || std.sys.Clock.now() - last < IDLE {
         if std.sys.Clock.now() >= due {
             busy = tend(home, program, mut db, mut runs)?
             due = std.sys.Clock.now() + 1000000000

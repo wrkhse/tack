@@ -132,6 +132,14 @@ def stalls(tmp):
         time.sleep(0.1); quick("answers nobody reads")
         whole = deaf[0].makefile("rb").readline()
         assert len(json.loads(whole)["Events"]["events"]) == 1 and len(whole) > 1_000_000, whole[:200]
+        time.sleep(10.5)
+        deaf[1].settimeout(1); part = deaf[1].makefile("rb").read()
+        assert part and len(part) < len(whole), ("one that never reads is let go", len(part))
+        with callers(1)[0] as endless:
+            endless.settimeout(5)
+            try: endless.sendall(b"x" * 5_000_000); left = endless.recv(1)
+            except (BrokenPipeError, ConnectionResetError): left = b""
+            assert left == b"", "a request without an end is let go before its time is up"
         for s in deaf: s.close()
         quick("callers that left")
         print("ok 20 slow and 20 deaf callers hold nobody up; 20 MB of events come in pages")
@@ -166,6 +174,18 @@ def stalls(tmp):
         p = h.start("watching"); wrong = p.communicate(timeout=30)[1]
         assert p.returncode == 1 and "too long a path" in wrong, wrong
         print("ok a broken database and a path too long say so")
+
+
+def idle(tmp):
+    with Home(tmp) as h:
+        h("watching"); began = time.time(); daemon = h.pids("daemon")
+        time.sleep(59.5)
+        with socket.socket(socket.AF_UNIX) as s:
+            s.connect(str(h.dir / "home/daemon.sock"))
+            s.sendall(json.dumps({"version": 1, "id": "x", "plugin": "sourcefed", "program": "", "name": "", "token": "", "order": "List"}).encode())
+            time.sleep(1.5); s.sendall(b"\n")
+            assert "Works" in json.loads(s.makefile("rb").readline()) and h.pids("daemon") == daemon
+        print(f"ok a daemon about to end after {time.time() - began:.0f} idle seconds first hears who is still asking")
 
 
 def feed(h, name, line, ok=True):
@@ -334,5 +354,5 @@ def many(tmp):
     print(f"ok 200 watches with nothing to do: the daemon works {took:.1f} s of 10")
 
 
-for part in [] if __name__ != "__main__" else sys.argv[2:] or ["races", "newer", "scripts", "lost", "stalls", "many", "kills"]:
+for part in [] if __name__ != "__main__" else sys.argv[2:] or ["races", "newer", "scripts", "lost", "stalls", "idle", "many", "kills"]:
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp: globals()[part](tmp)

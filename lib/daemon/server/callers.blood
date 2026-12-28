@@ -110,14 +110,23 @@ fn Callers.hear(
     .None
 }
 
-/// Serves everyone until `end` or a moment after someone has asked, and returns what was asked.
-fn Callers.wait(mut c: Callers, end: u64) -> Vec<Asked>
+/// Serves everyone until `due`, a caller's time is up or someone has asked, and returns what was asked.
+fn Callers.wait(mut c: Callers, due: u64) -> Vec<Asked>
     needs { std.os.Libc, std.sys.Clock, std.sys.Net, std.sys.Poll }
     fails { std.sys.IoError }
 {
     let now = std.sys.Clock.now()
+    let end = due
     let i: u64 = 0
-    while i < c.calls.len() { if now >= c.calls[i].until { c.drop(i) } else { i += 1 } }
+    while i < c.calls.len() {
+        if now >= c.calls[i].until {
+            c.drop(i)
+        }
+        else {
+            end = std.num.min(end, c.calls[i].until)
+            i += 1
+        }
+    }
     let room = c.calls.len() < AT_ONCE
     if room != c.open {
         let raw = c.door.borrow().raw_fd()
