@@ -43,7 +43,7 @@ python3 lib/tests/checks.py out
 | `agents`     | The real Claude Code, OpenCode, Codex and Pi, which have to be installed |
 | `owner`      | Another user's files. Needs root, so run it in a Linux container         |
 
-The suites use scratch folders and stand-ins for models and sites, so they need no accounts. CI runs all of them except those with real agents,
-so run `agents` and `deliver` yourself when you change something an agent sees. In Docker, Codex needs `--security-opt seccomp=unconfined`.
+The suites use scratch folders and stand-ins for models and sites, so they need no accounts. Nothing runs them for you on GitHub, so run
+those your change touches before you merge, and `agents` and `deliver` when you change something an agent sees. After changing the commit hook, run `bash .github/scripts/test-pre-commit.sh`. In Docker, Codex needs `--security-opt seccomp=unconfined`.
 
-Moving to a newer Blood means changing its version in `workspace.blood`, `cli/build.blood` and `.github/workflows/check.yml`.
+Moving to a newer Blood means changing its version in `workspace.blood` and `cli/build.blood`.
