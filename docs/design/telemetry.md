@@ -67,8 +67,9 @@ One JSON line for each step, in `~/.tack/traces/2026-12-28.jsonl`, open to its o
 - A call or hook writes a line when it starts and one when it ends, so one that was stopped halfway shows. Steps inside write one.
 - **A new file each day,** because programs that write at the same time cannot safely rename one. Old days are deleted.
 - Inputs and results are kept whole up to 64 KB each, then cut, with a note of the full size.
-- Every value in `~/.tack/tokens` is replaced by its name before writing. **Other secrets are not recognised,** such as a password in a
-  command or in a file that was read. They stay in this file until its day is deleted.
+- **Nothing is hidden in the file itself.** It is as private as `~/.tack/tokens`, which is in the same folder. A token is replaced by its
+  name when a trace leaves the file: when `logs` shows it, and when it is sent. So no hook has to read a token.
+- **Other secrets are not recognised,** such as a password in a command or in a file that was read. They stay until their day is deleted.
 
 ## Settings
 
@@ -97,7 +98,7 @@ Without `~/.tack/traces.json`, traces stay on this machine for 7 days, or up to 
 - `plugins` replaces the settings for one plugin.
 - **Inputs, results, paths, commands, questions and an author's own text are never sent,** to either kind. No setting changes that. Names,
   IDs, times, sizes, decisions, scores and the reasons for a refusal are. A reason is whatever the plugin wrote, so it can quote a command
-  or a path. Known tokens are replaced in it, as in the file.
+  or a path. Known tokens are replaced in it first.
 
 ## Sending
 
@@ -118,11 +119,14 @@ Blood has an `otel` package, and it does the OpenTelemetry part. We write none o
 | What a span is                                  | `otel.SpanData`. It takes any ID and time, so one program can send what others recorded |
 | Turning spans into OTLP, and reading the answer | `otel`                                                                                  |
 | An author's own lines                           | `std.Log`                                                                               |
+| One sender at a time, and when to try again     | `Fs.with_lock` and `pkg/schedule`                                                       |
+| Settings, and showing times and columns         | `std.json`, `std.time` and `std.unicode`                                                |
 | The shared file, and who sends when             | Tack                                                                                    |
 | The request itself                              | `curl`, as for every other site                                                         |
 
-**Why `curl`, when `otel` can send too:** no Tack program holds a token today, since only `curl` reads it. Blood's own sender would need
-the token and the network in our program, and Blood says that its TLS has not been audited. Once it has, this is one function to replace.
+**Why `curl`, when `otel` can send too:** `curl` reads the token for a request from its file, so it is never among ours to pass on. Blood's own
+sender would need the network in our program, and Blood says that its TLS has not been audited. Once it has, this is one function to replace.
+Two things do read tokens themselves: the check of a webhook's signature, as today, and hiding them in `logs` and in what is sent.
 
 **Why the file, when `otel` can queue spans:** its queue is in memory, in one program. A hook's program ends within milliseconds, and would
 have to wait for the network first. Blood's `log` package has a file, but it asks for a single writer or a lock around it.
@@ -142,7 +146,7 @@ It is done when:
 - a call that two plugins look at is one trace in each of the four agents
 - twenty programs writing at once lose or mix no line
 - a program killed halfway shows as `no end`
-- a token never appears in the file, and what is sent holds nothing from a call but the reason for a refusal
+- a token never appears in what `logs` shows or in what is sent, and what is sent holds nothing from a call but the reason for a refusal
 - a hook takes at most 2 ms longer than without traces, and no longer when a place to send to is down
 
 ## To find out first
