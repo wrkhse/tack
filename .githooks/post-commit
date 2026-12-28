@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Says which commit to review; .chauffeur/rules/review-commits.js waits for this line.
-if git diff-tree --root --no-commit-id --name-only -r HEAD | grep -qv '\.md$'; then
+# Of a merge, only what differs from both sides counts.
+if [[ -n "$(git diff-tree --root --cc --no-commit-id --name-only -r HEAD -- ':!*.md')" ]]; then
   printf 'review-due: %s\n' "$(git rev-parse HEAD)"
 fi

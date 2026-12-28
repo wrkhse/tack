@@ -1,6 +1,6 @@
 # Commit reviews
 
-Chauffeur asks for these after each commit that has more than Markdown. The agent that committed launches them as subagents, so their
+Chauffeur asks for these after each commit that has more than Markdown. A merge counts when conflicts were resolved in it. The agent that committed launches them as subagents, so their
 findings come back to it.
 
 Two commits can go unnoticed: one whose `review-due` line is in the middle of a long output, which Chauffeur does not see, and one made by a
