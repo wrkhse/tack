@@ -3,6 +3,8 @@ GITHUB = "https://api.github.com"
 
 local function limited(reply, now)
   local h = reply.headers
+  -- What GitHub says to anyone without a token, for whom waiting does not help.
+  if h["x-ratelimit-limit"] == "0" then error("GitHub answers this only with a token; name one for api.github.com in access/sourcefed.json", 0) end
   local reset = tonumber(h["x-ratelimit-reset"])
   if not h["retry-after"] and h["x-ratelimit-remaining"] == "0" and reset and reset > epoch(now) then
     error({ wait = math.ceil(reset - epoch(now)) })

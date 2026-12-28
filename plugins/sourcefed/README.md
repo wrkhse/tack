@@ -32,6 +32,7 @@ Sourcefed reaches nothing until you say so in `~/.tack/access/sourcefed.json`. `
 }
 ```
 
+- **Leave out what you do not need.** Public issues on GitHub need no `token`; pull requests always do.
 - **A source never sees a token.** It belongs to one site and is added on the way there.
 - **`user@slack.com` is optional:** your own token, for what the bot may not see.
 - **`user` names a file too,** for a site that needs a name and a password.

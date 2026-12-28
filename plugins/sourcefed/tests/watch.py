@@ -66,7 +66,7 @@ class Home:
         self.sources = self.dir / "config/sourcefed/sources"
         for f in self.sources, self.dir / "home/access", self.dir / "home/tokens": f.mkdir(parents=True)
         (self.dir / "home/tokens/site").write_text("a-token\n")
-        (self.dir / "home/access/sourcefed.json").write_text(json.dumps({"sites": {self.site.at: {"token": "site"}, "allowed.example": {}, "*.wild.example": {"token": "site"}}, "programs": {}, "settings": {"site": f"http://{self.site.at}"}}))
+        (self.dir / "home/access/sourcefed.json").write_text(json.dumps({"sites": {self.site.at: {"token": "site"}, "allowed.example": {}, "*.wild.example": {"token": "site"}}, "settings": {"site": f"http://{self.site.at}"}}))
 
     def source(self, name, body): (self.sources / f"{name}.lua").write_text(f"function poll(input, cursor, now)\n{body}\nend\n")
     def raw(self, *args): return run([self.program, *args], env=self.env, cwd=self.dir, capture_output=True, text=True, timeout=60)
@@ -107,6 +107,16 @@ def hostile(h):
         got = h.raw("watch", "--name", "x", "--source", kind)
         assert got.returncode == 1 and why in got.stderr, got
     print(f"ok {len(HOSTILE)} hostile sources each fail with their reason, and reach nothing")
+
+    access = h.dir / "home/access/sourcefed.json"
+    good = access.read_text()
+    h.source("asks", "return http('https://allowed.example/', {})")
+    for text, why in ('{"sites": {"x": {"tokn": "a-secret"}}}', 'in "tokn"'), ('{"sites": ["x"]}', 'in "sites": it needs an object'), ("{", "at byte 1"):
+        access.write_text(text)
+        said = h.raw("try-source", "--source", "asks", "--input", "{}").stderr
+        assert why in said and "a-secret" not in said, said
+    access.write_text(good)
+    print("ok a mistake in the access file is told by its place, without what is there")
 
 
 def polls(h):

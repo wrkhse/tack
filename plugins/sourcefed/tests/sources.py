@@ -116,7 +116,12 @@ def main():
         (home / "tack" / "access").mkdir()
         (home / "tack" / "access/sourcefed.json").write_text(json.dumps({"sites": SITES, "programs": {"yab": ["yab"]}, "settings": {"jira": "https://jira.example"}}))
         for file in sorted((HERE / "fixtures/polls").glob("*.json")):
-            for case in json.loads(file.read_text())["cases"]:
+            cases = json.loads(file.read_text())["cases"]
+            if file.stem == "github":
+                body = {"message": "API rate limit exceeded for 192.0.2.1."}
+                reply = {"status": 403, "headers": {"x-ratelimit-limit": "0", "x-ratelimit-remaining": "0", "x-ratelimit-reset": "4102444800"}, "body": body}
+                cases.append(dict(cases[-1], name="no-token", deferred=False, error="only with a token", replies=[reply]))
+            for case in cases:
                 total += 1
                 wrong = replay(home, file.stem, case)
                 bad += bool(wrong)

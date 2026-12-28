@@ -13,8 +13,8 @@ struct Site { token: str = "", user: str = "" }
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
 struct Access {
-    sites: Map<str, Site>,
-    programs: Map<str, Vec<str>>,
+    sites: Map<str, Site> = Map.new(),
+    programs: Map<str, Vec<str>> = Map.new(),
     settings: std.json.Value = .Null
 }
 
@@ -259,9 +259,13 @@ pub layer Reach(plugin: str, home: str): tack.Outside needs {
 fn access(plugin: str, home: str) -> Access needs { std.sys.Fs } fails { tack.Refused } {
     let file = "$home/access/$plugin.json"
     try {
-        if !std.sys.Fs.exists(file)? { return Access { sites: Map.new(), programs: Map.new() } }
+        if !std.sys.Fs.exists(file)? { return Access {} }
         std.json.decode<Access>(std.sys.Fs.read_text(file)?)?
     } catch {
+        std.json.Bad { at, field, expected, .. } => {
+            let place = if field is .Some(name) { "byte $at, in \"$name\"" } else { "byte $at" }
+            fail no("$file is wrong at $place: it needs $expected there")
+        }
         _ => fail no("$file cannot be read")
     }
 }
