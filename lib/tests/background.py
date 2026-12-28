@@ -107,23 +107,34 @@ def stalls(tmp):
         sock = str(h.dir / "home/daemon.sock")
         def quick(why):
             began = time.time(); h("watching"); took = time.time() - began
-            assert took < 2.5, (why, took)
-        with socket.socket(socket.AF_UNIX) as slow:
-            slow.connect(sock)
-            def dribble():
-                try:
-                    while True: slow.sendall(b"x"); time.sleep(0.3)
-                except OSError: pass
-            threading.Thread(target=dribble, daemon=True).start()
-            time.sleep(0.1); quick("a request that never ends")
+            assert took < 0.5, (why, took)
+        def callers(n):
+            all = [socket.socket(socket.AF_UNIX) for _ in range(n)]
+            for s in all: s.connect(sock)
+            return all
+        slow, done = callers(20), threading.Event()
+        def dribble():
+            while not done.wait(0.3):
+                for s in slow:
+                    try: s.sendall(b"x")
+                    except OSError: pass
+        dribbling = threading.Thread(target=dribble, daemon=True); dribbling.start()
+        time.sleep(0.1); quick("requests that never end")
+        time.sleep(10.5)
+        done.set(); dribbling.join()
+        for s in slow: s.settimeout(1); assert s.recv(1) == b"", "one that never asks is let go"; s.close()
         big = "y" * 1_000_000
         for i in range(20): feed(h, "w", f"{i}:{big}")
         h.until(lambda s: s.count("\n") == 19, "events", seconds=60)
-        with socket.socket(socket.AF_UNIX) as deaf:
-            deaf.connect(sock)
-            deaf.sendall(json.dumps({"version": 1, "id": "x", "plugin": "sourcefed", "program": "", "name": "", "token": "", "order": {"Events": {"after": 0}}}).encode() + b"\n")
-            time.sleep(0.1); quick("an answer nobody reads")
-        print("ok a slow or deaf caller holds the others up for a second at most; 20 MB of events come in pages")
+        deaf = callers(20)
+        for s in deaf:
+            s.sendall(json.dumps({"version": 1, "id": "x", "plugin": "sourcefed", "program": "", "name": "", "token": "", "order": {"Events": {"after": 0}}}).encode() + b"\n")
+        time.sleep(0.1); quick("answers nobody reads")
+        whole = deaf[0].makefile("rb").readline()
+        assert len(json.loads(whole)["Events"]["events"]) == 1 and len(whole) > 1_000_000, whole[:200]
+        for s in deaf: s.close()
+        quick("callers that left")
+        print("ok 20 slow and 20 deaf callers hold nobody up; 20 MB of events come in pages")
         got = feed(h, "w", "z" * 5_000_000, ok=False)
         assert "at most 4 MB" in got, got
         h.program.rename(h.dir / "moved")
