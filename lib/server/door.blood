@@ -146,6 +146,18 @@ layer Ticks(home: str, open: runtime.Open): http.Ticker needs {
 
 fn drop_seen(move m: std.sync.Mutex<Map<str, str>>) { let _ = std.sync.Mutex.into_inner(move m) }
 
+/// On Linux the program before this one can hold the address for a moment after its end.
+fn listener_on(
+    addr: u32,
+    port: u16,
+) -> std.os.Fd needs { std.sys.Clock, std.sys.Net } fails { std.sys.IoError } {
+    for _ in 0..20 {
+        if (try http.listen_on(addr, port)) is .Ok(fd) { return fd }
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+    http.listen_on(addr, port)?
+}
+
 /// Serves until the daemon is gone.
 pub fn door(home: str)
     needs {
@@ -166,7 +178,7 @@ pub fn door(home: str)
         "listen in $home/server.json is not ADDRESS:PORT",
     )
     try {
-        let listener = http.listen_on(
+        let listener = listener_on(
             std.sys.Ipv4Addr.parse(at.before)?.bits(),
             std.num.parse_i64(at.after)?.to_u16(),
         )?
@@ -190,9 +202,12 @@ pub fn door(home: str)
                         http.serve_exchange_on(listener, http.ServeOptions {
                             config: http.Config { max_body: MOST },
                             tick_ms: .Some(50),
+                            drain_ms: 0,
                         })?
                     }
                 }
+                // A call that still goes on would hold us up.
+                if !watched() { std.os.exit(0) }
                 pool.close()
                 std.tasks.Task.join_ok(move work)
                 if done is .None { fail tack.refuse("no_server", "the server stopped") }

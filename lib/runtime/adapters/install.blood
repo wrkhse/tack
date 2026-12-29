@@ -209,7 +209,6 @@ fn install(
     name: str,
     tools: Vec<tack.Tool>,
 ) needs { Machine } fails { std.sys.IoError, std.Malformed, tack.Refused } {
-    if !harness.is_empty() { let _ = installed(spot(harness, name)?)? }
     let all = settle(name)? || harness.is_empty()
     let wrong: Vec<str> = []
     for h in HARNESSES {

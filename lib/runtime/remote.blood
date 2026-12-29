@@ -41,6 +41,19 @@ fn where_file(name: str) -> str needs { std.sys.Env, std.sys.Fs } { "${home()}/s
 
 fn open_file() -> str needs { std.sys.Env, std.sys.Fs } { "${home()}/server.json" }
 
+fn opened() -> Option<Open>
+    needs { std.sys.Env, std.sys.Fs }
+    fails { std.sys.IoError, tack.Refused }
+{
+    if !std.sys.Fs.exists(open_file())? { return .None }
+    .Some(
+        std.json.decode<Open>(std.sys.Fs.read_text(open_file()) ?? "") ?? fail tack.refuse(
+            "no_server",
+            "${open_file()} cannot be read",
+        ),
+    )
+}
+
 /// Uses the plugin on the server at `url`, or here when there is none.
 fn point(name: str, url: Option<str>, folder: str)
     needs { Remote, std.sys.Env, std.sys.Fs, std.sys.Stdio }
@@ -59,6 +72,7 @@ fn point(name: str, url: Option<str>, folder: str)
         token,
         folder: folder.clone(),
     }
+    Remote.greet(there)?
     let left = Remote.here()?
     if !left.is_empty() {
         fail tack.refuse(
@@ -66,7 +80,6 @@ fn point(name: str, url: Option<str>, folder: str)
             "$name still has work on this machine, which would go on unseen; stop it first: ${std.text.join(left, ", ")}",
         )
     }
-    Remote.greet(there)?
     std.sys.Fs.make_dir_all("${home()}/servers")?
     std.sys.Fs.write_atomic(where_file(name), std.bytes.of_str(std.json.encode(there)))?
 }
@@ -77,9 +90,8 @@ fn open_up(
     listen: Option<str>,
 ) needs { Machine } fails { std.sys.IoError, tack.Refused } {
     let _ = Remote.here()?
-    let file = open_file()
-    let before = std.sys.Fs.read_text(file) ?? ""
-    let open = std.json.decode<Open>(before) ?? Open {
+    let before = opened()?
+    let open = before.clone() ?? Open {
         token: std.enc.hex_str_in(
             std.sys.Random.bytes(24) ?? fail tack.refuse(
                 "no_server",
@@ -91,7 +103,8 @@ fn open_up(
     if listen is .Some(at) { open.listen = at.clone() }
     if !open.plugins.contains(name) { open.plugins.push(name.clone()) }
     let _ = settle(name)?
-    std.sys.Fs.write_atomic(file, std.bytes.of_str(std.json.encode(open)))?
+    let ours = std.json.encode(open)
+    std.sys.Fs.write_atomic(open_file(), std.bytes.of_str(ours))?
     wake_daemon(name)
     let at = Where {
         url: "http://${open.listen.replace("0.0.0.0", "127.0.0.1")}",
@@ -106,23 +119,30 @@ fn open_up(
         }
         std.sys.Clock.sleep(std.time.millis(100))
     }
-    if before.is_empty() {
-        std.sys.Fs.remove(file)?
-    } else {
-        std.sys.Fs.write_atomic(file, std.bytes.of_str(before))?
+    // Unless the person changed it meanwhile.
+    if (std.sys.Fs.read_text(open_file()) ?? "") == ours {
+        match before {
+            .Some(was) => std.sys.Fs.write_atomic(
+                open_file(),
+                std.bytes.of_str(std.json.encode(was)),
+            )?,
+            .None => std.sys.Fs.remove(open_file())?,
+        }
     }
     fail tack.refuse(
         "no_server",
-        "nothing answers at ${open.listen}, so nothing was changed; ${home()}/daemon.log may say why",
+        "nothing answers at ${open.listen}, so it is as before; ${home()}/daemon.log may say why",
     )
 }
 
 /// One word of a line for cron, to which a % means a new line.
-fn for_cron(word: str) -> str { "'${word.replace("'", "'\\''").replace("%", "\\%")}'" }
+fn for_cron(word: str) -> str { std.os.shell_quote(word).replace("%", "\\%") }
 
 /// Ends that. The server itself goes with the last plugin.
-fn shut(name: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    if (try std.json.decode<Open>(std.sys.Fs.read_text(open_file()) ?? "")) is .Ok(open) {
+fn shut(
+    name: str,
+) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, tack.Refused } {
+    if opened()? is .Some(open) {
         let left = open.plugins.filter({ p => p != name })
         if left.is_empty() {
             std.sys.Fs.remove(open_file())?

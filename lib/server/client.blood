@@ -8,6 +8,7 @@ struct Reply { result: Option<str>, error: Option<Wrong> }
 struct Wrong { message: str }
 
 const WEEK: i64 = 604800000
+const PATIENCE_MS: u64 = 80000
 const POLICY: http.StreamConfig = http.StreamConfig { allow_http: true, allow_private_ips: true }
 
 fn where_of(home: str, plugin: str) -> runtime.Where needs { std.sys.Fs } fails { tack.Refused } {
@@ -32,7 +33,7 @@ pub layer Client(home: str, plugin: str): runtime.Remote needs {
     fn on() -> bool { std.sys.Fs.exists("$home/servers/$plugin.json") ?? true }
     fn ask(method: str, args: Vec<str>, input: str) -> str fails { tack.Refused } {
         let at = where_of(home, plugin)?
-        tell(at, plugin, method, args, input, 80000)?
+        tell(at, plugin, method, args, input, PATIENCE_MS)?
     }
     fn greet(at: runtime.Where) fails { tack.Refused } {
         let _ = tell(at, plugin, "describe", [], "", 5000)?
@@ -40,9 +41,7 @@ pub layer Client(home: str, plugin: str): runtime.Remote needs {
     fn here() -> Vec<str> fails { tack.Refused } {
         // Asking would start the daemon.
         if !(std.sys.Fs.exists("$home/daemon.db") ?? true) { return [] }
-        let names: Vec<str> = []
-        for w in tack.Daemon.list()? { names.push(w.name.clone()) }
-        names
+        tack.Daemon.list()?.map({ w => w.name.clone() })
     }
 }
 
@@ -82,7 +81,7 @@ fn tell(
     if status != 200 { fail tack.refuse("unreachable", "${at.url}: $said") }
     let reply = std.json.decode<Reply>(said) ?? fail unreachable(plugin, at)
     if reply.error is .Some(e) { fail tack.refuse("failed", e.message) }
-    reply.result ?? ""
+    reply.result ?? fail unreachable(plugin, at)
 }
 
 /// Hands Codex the messages that wait on the server, for as long as our standard input is open. OpenCode and Pi run our own
@@ -90,7 +89,6 @@ fn tell(
 pub fn listen(home: str, plugin: str)
     needs {
         http.HostLookup,
-        runtime.Remote,
         std.os.Libc,
         std.sys.Clock,
         std.sys.Fs,
@@ -112,7 +110,7 @@ pub fn listen(home: str, plugin: str)
                     POLICY,
                     { e =>
                         // The first time also for what came while nobody listened.
-                        if fresh || e.data == plugin { hand(home, plugin) ?? {} }
+                        if fresh || e.data == plugin { hand(home, plugin, at) ?? {} }
                         fresh = false
                         watched()
                     },
@@ -132,31 +130,38 @@ fn watched() -> bool needs { std.os.Libc } {
 }
 
 /// One program at a time, so that two open sessions do not both hand over the same message.
-fn hand(home: str, plugin: str)
-    needs { runtime.Remote, std.sys.Clock, std.sys.Fs, std.sys.Process }
+fn hand(home: str, plugin: str, at: runtime.Where)
+    needs { http.HostLookup, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process }
     fails { tack.Refused, std.sys.IoError }
 {
     let lock = std.sys.Fs.open("$home/servers/$plugin.lock", .ReadWriteCreate)?
     defer std.sys.Fs.close_quiet(move lock)
     std.sys.Fs.lock(lock, .Exclusive)?
-    // The last one Codex took. The connection can break before the server hears of it.
+    // What Codex took. The connection can break before the server hears of it.
     let file = "$home/servers/$plugin.taken"
     let taken = std.sys.Fs.read_text(file) ?? ""
     let after: i64 = 0
     loop {
         let page = std.json.decode<Vec<Letter>>(
-            runtime.Remote.ask("letters", [runtime.FAR_CODEX, "$after"], "")?,
+            tell(at, plugin, "letters", [runtime.FAR_CODEX, "$after"], "", PATIENCE_MS)?,
         ) ?? []
-        if page.is_empty() { return }
+        if page.is_empty() {
+            // By now the server heard of all of them.
+            if !taken.is_empty() { std.sys.Fs.remove(file)? }
+            return
+        }
         for l in page {
             after = l.id
             let thread = std.text.strip_prefix(l.session, "${runtime.FAR_CODEX}:") ?? continue
-            let mark = "${l.at}/${l.id}"
+            let mark = "${l.at}/${l.id}\n"
             let why = match try {
-                if taken != mark { runtime.queue(home, plugin, thread, l.text)? }
+                if !std.text.contains(taken, mark) {
+                    runtime.queue(home, plugin, thread, l.text)?
+                    taken = "$taken$mark"
+                }
             } {
                 .Ok(_) => {
-                    std.sys.Fs.write_atomic(file, std.bytes.of_str(mark))?
+                    std.sys.Fs.write_atomic(file, std.bytes.of_str(taken))?
                     ""
                 },
                 // It may be another machine's, which then has a week to take it.
@@ -167,7 +172,7 @@ fn hand(home: str, plugin: str)
                     continue
                 },
             }
-            let _ = runtime.Remote.ask("sent", ["${l.id}", why], "")?
+            let _ = tell(at, plugin, "sent", ["${l.id}", why], "", PATIENCE_MS)?
         }
     }
 }

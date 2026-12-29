@@ -34,7 +34,8 @@ class Home:
 
 
 def together(h):
-    def one(n): h("files", "write-file", "--path", f"f{n}", "--content", str(n) * 90000)
+    # Linux takes no argument this large.
+    def one(n): h("files", "call", given=json.dumps({"tool": "write_file", "args": json.dumps({"path": f"f{n}", "content": str(n) * 90000})}))
     with ThreadPoolExecutor(20) as pool: list(pool.map(one, range(100, 200)))
     traces = {}
     for l in h.lines(): traces.setdefault(l["trace"], []).append(l)

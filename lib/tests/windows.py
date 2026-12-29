@@ -49,7 +49,9 @@ class Window:
 
 def codex(h, port):
     base = {"name": "fake", "base_url": f"http://127.0.0.1:{port}/v1", "env_key": "FAKE_KEY", "wire_api": "responses", "supports_websockets": False}
-    with (h.dir / "codex/config.toml").open("a") as f:
+    config = h.dir / "codex/config.toml"
+    config.write_text("check_for_update_on_startup = false\n" + config.read_text())
+    with config.open("a") as f:
         f.write("\n".join(["", '[plugins."sourcefed@tack-sourcefed".mcp_servers.sourcefed]', 'default_tools_approval_mode = "approve"', f'[projects."{h.dir}/work"]', 'trust_level = "trusted"', "[tui]", "screen_reader_detection_done = true",
                            "[model_providers.fake]", *(f"{k} = {json.dumps(v)}" for k, v in base.items()), ""]))
     command = ["--no-alt-screen", "-s", "workspace-write", "-m", "gpt-5.5", "-c", 'model_provider="fake"']
@@ -81,6 +83,7 @@ for agent in agents:
                 w.type("go")
                 w.until(lambda: "builds" in h("watching"), 30, "it does not watch")
                 if agent == "pi": h("send", "builds", "0:While you were busy")
+                if agent == "pi": w.until(heard("While you were busy"), 60, "it did not come to a busy agent")
                 w.wait(8)
                 assert agent != "pi" or log.read_text().splitlines()[-1].count("While you were busy") == 1, "it came never or twice to a busy agent"
                 began = time.time()

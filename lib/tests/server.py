@@ -5,6 +5,7 @@
 Both machines are scratch folders here, with a connection between them that can be cut. Needs node on PATH.
 """
 import json, re, shutil, socket, sqlite3, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.argv = [*sys.argv[:2], "none"]
@@ -13,10 +14,11 @@ from deliver import Home
 CODEX = """#!/bin/sh
 case "$1 $2" in
     "queue --thread=lost") echo "no rollout found" >&2; exit 1;;
-    queue*) test -f "$HOME/off" && exit 1; echo "$2 $3" >> "$HOME/queued"; if test -f "$HOME/slow"; then sleep 2; fi;;
+    queue*) if test -f "$HOME/off"; then case "$3" in *"$(cat "$HOME/off")"*) exit 1;; esac; fi; echo "$2 $3" >> "$HOME/queued"; if test -f "$HOME/slow"; then sleep 2; fi;;
 esac
 """
 OPENCODE = """
+import { existsSync } from "node:fs";
 import plugin from "./index.mjs";
 const nothing = async () => {};
 await plugin.setup({
@@ -24,7 +26,10 @@ await plugin.setup({
   tool: { transform: nothing },
   session: {
     get: async () => ({ projectID: "p", location: { directory: process.cwd() } }),
-    synthetic: async ({ text }) => console.log(text),
+    synthetic: async ({ text }) => {
+      console.log(text);
+      while (existsSync("hold")) await new Promise((done) => setTimeout(done, 50));
+    },
   },
 });
 """
@@ -33,7 +38,7 @@ await plugin.setup({
 class Link:
     """A road to the server. `cut` ends what is on it and lets nobody in, `hush` only swallows everything."""
     def __init__(self, to):
-        self.to, self.open, self.hush, self.live = to, True, False, []
+        self.to, self.open, self.hush, self.live, self.said = to, True, False, [], []
         self.door = socket.create_server(("127.0.0.1", 0))
         self.port = self.door.getsockname()[1]
         threading.Thread(target=self.serve, daemon=True).start()
@@ -50,6 +55,7 @@ class Link:
     def pump(self, a, b):
         try:
             while said := a.recv(65536):
+                self.said.append(said)
                 if not self.hush: b.sendall(said)
         except OSError: pass
         for s in a, b:
@@ -88,26 +94,40 @@ def folders(home):
     with sqlite3.connect(home.dir / "home/daemon.db", timeout=20) as base: return [json.loads(w)["folder"] for w, in base.execute("select work from works")]
 
 
-with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's") as there, Home(Path(tmp) / "here") as here:
+with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1%") as there, Home(Path(tmp) / "here") as here:
     for h in there, here: shutil.copy(Path(sys.argv[1]) / "files", h.dir / "files")
     with socket.create_server(("127.0.0.1", 0)) as taken:
         port = taken.getsockname()[1]
         busy = refuses(there, "install", "server", "--listen", f"127.0.0.1:{port}")
         assert "nothing answers" in busy and not (there.dir / "home/server.json").exists(), busy
-    assert "background" in refuses(there, "install", "server", program="files")
+    assert "background" in refuses(there, "install", "server", program="files") and not (there.dir / "home/server.json").exists()
     said = there("install", "server", "--listen", f"127.0.0.1:{port}")
     token, line = re.search(r"token is (\w+)", said)[1], re.search(r"^\* \* \* \* \* (.*)$", said, re.M)[1]
+    assert "there'\\''s 1\\%/" in line, line
     def up():
         try: return ask(f"http://127.0.0.1:{port}/events", None)[0] == 401
         except OSError: return False
     until(up, 10, "nobody listens")
+    # Another address that is taken changes nothing, and what was removed meanwhile stays removed.
+    settings = there.dir / "home/server.json"; before = json.loads(settings.read_text())
+    with socket.create_server(("127.0.0.1", 0)) as taken:
+        other = "install", "server", "--listen", f"127.0.0.1:{taken.getsockname()[1]}"
+        refuses(there, *other)
+        assert json.loads(settings.read_text()) == before; until(up, 10, "nobody listens any more")
+        with ThreadPoolExecutor(1) as pool:
+            late = pool.submit(refuses, there, *other)
+            until(lambda: json.loads(settings.read_text()) != before, 5, "it does not try"); there("install", "server", "--remove"); late.result()
+        assert not settings.exists()
+    settings.write_text("{"); assert "cannot be read" in refuses(there, "install", "server", "--remove")
+    slow = there.dir / "home/bin/slow"; slow.write_text("#!/bin/sh\ntouch called\nexec sleep 10\n"); slow.chmod(0o755)
+    settings.write_text(json.dumps(before | {"plugins": ["sourcefed", "slow"]})); until(up, 10, "nobody listens again")
 
     url = f"http://127.0.0.1:{port}/sourcefed"
     order = {"jsonrpc": "2.0", "id": 7, "method": "describe", "params": {}}
     assert [ask(url, t, order)[0] for t in (None, "x", token + "x", token[:-1])] == [401] * 4
     assert ask(url.replace("sourcefed", "chauffeur"), token, order)[0] == 404
     code, got = ask(url, token, order)
-    assert (code, got["id"]) == (200, 7) and "watch" in got["result"], got
+    assert (code, got["id"]) == (200, 7) and got["jsonrpc"] == "2.0" and "watch" in got["result"], got
     assert "no_method" in ask(url, token, order | {"method": "install"})[1]["error"]["message"]
     print("ok only who has the token gets in, and only to what a plugin on a server may be asked")
 
@@ -118,7 +138,11 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's")
     far = "--server", f"http://127.0.0.1:{link.port}"
     here.watch("old")
     assert "old" in refuses(here, "install", "opencode", *far), "a watch here would go on unseen"
-    here("unwatch", "old")
+    # One that waits here is still here when the plugin comes back.
+    here("send", "old", "1:left"); here.fate(r"left \[waiting\]$")
+    here("unwatch", "old"); here.kill()
+    aside = here.dir / "aside"; aside.mkdir()
+    for f in (here.dir / "home").glob("daemon.db*"): f.rename(aside / f.name)
     # This session is open from before the move.
     here("install", "opencode")
     shutil.copy(here.dir / "config/opencode/plugins/sourcefed/index.js", here.dir / "index.mjs")
@@ -128,6 +152,16 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's")
     time.sleep(2)
     assert "background" in refuses(here, "install", "opencode", *far, program="files")
     assert "token" in refuses(here, "install", "opencode", *far, TACK_TOKEN="wrong")
+    with socket.create_server(("127.0.0.1", 0)) as web:
+        def answer(said, first=lambda: None):
+            with web.accept()[0] as c: c.recv(65536); first(); c.sendall(f"HTTP/1.1 200 OK\r\nContent-Length: {len(said)}\r\nConnection: close\r\n\r\n{said}".encode())
+        other = "install", "opencode", "--server", f"http://127.0.0.1:{web.getsockname()[1]}"
+        with ThreadPoolExecutor(1) as pool:
+            pool.submit(answer, "{}"); assert "does not answer" in refuses(here, *other), "it takes any web server"
+            pool.submit(answer, '{"result":"[]"}', lambda: here.watch("late")); assert "late" in refuses(here, *other), "a watch from meanwhile would go on unseen"
+        here("unwatch", "late")
+    foreign = here.dir / "config/opencode/plugins/sourcefed/index.js"; own = foreign.read_text()
+    foreign.write_text("theirs"); refuses(here, "install", "opencode", *far); foreign.write_text(own)
     assert not list((here.dir / "home").glob("servers/*.json"))
     here.kill()
     for f in (here.dir / "home").glob("daemon.*"): f.unlink()
@@ -136,7 +170,9 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's")
     here("install", "opencode", *far, "--folder", str(there.dir / "work"), input=token + "\n")
     here("install", "codex", *far, "--folder", str(there.dir / "work"), input=token + "\n")
     assert "no_harness" in refuses(here, "install", "opencod")
-    here.watch("w")
+    here.watch("w"); link.said.clear(); here("watching")
+    asked = b"".join(link.said)
+    assert b'"jsonrpc":"2.0"' in asked and asked.count(b'"method":"call"') == 1 and b'"describe"' not in asked, asked
     for name, thread in ("c", "open"), ("lost", "lost"):
         here("call", input=json.dumps({"tool": "watch", "args": json.dumps({"name": name}), "by": {"harness": "codex", "session": thread, "id": "c"}}))
     assert json.loads(there("call", input=json.dumps({"tool": "watching", "args": "{}"}))) and str(there.dir / "work") in folders(there)
@@ -168,18 +204,28 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's")
         send("cut"); time.sleep(3)
         assert times("cut") == (0, 0)
         link.open = True; arrives("cut", 20)
+        # An answer that is swallowed now would hold them up for 80 s.
+        until(lambda: "waiting" not in there("events"), 10, there("events")); time.sleep(1)
         link.hush = True; send("silent"); time.sleep(20); link.hush = False; arrives("silent", 40)
         # Only the daemon, so that what listens has to notice.
         old = there.pids("door"); assert len(old) == 1, old
-        there.kill("daemon"); until(lambda: old[0] not in there.pids("door"), 5, "it listens without its daemon"); there.kill(); time.sleep(1)
+        def hangs():
+            try: ask(url.replace("sourcefed", "slow"), token, order)
+            except OSError: pass
+        call = threading.Thread(target=hangs); call.start(); until((there.dir / "home/called").exists, 5, "it is not called")
+        assert there.pids("door") == old
+        there.kill("daemon"); until(lambda: old[0] not in there.pids("door"), 3, "it listens without its daemon"); call.join()
+        there.kill(); time.sleep(1)
         # As cron does it: with a shell, and nothing of the person's.
-        subprocess.run(["/bin/sh", "-c", line], env={"HOME": there.env["HOME"], "PATH": "/usr/bin:/bin"}, check=True)
+        subprocess.run(["/bin/sh", "-c", line.replace("\\%", "%")], env={"HOME": there.env["HOME"], "PATH": "/usr/bin:/bin"}, check=True)
         send("killed"); arrives("killed", 20)
         print("ok events wait while the connection is cut or silent, or the server is killed, and the line for cron starts it again")
 
-        (here.dir / "slow").touch(); send("half")
-        until(lambda: times("half")[1], 10, "Codex does not get it"); link.cut(); time.sleep(3)
-        (here.dir / "slow").unlink(); link.open = True; until(lambda: "waiting" not in there("events"), 20, there("events"))
+        (here.dir / "slow").touch(); (here.dir / "off").write_text("first"); send("first"); send("second")
+        for text in "second", "first":
+            until(lambda: times(text)[1], 20, "Codex does not get it"); link.cut(); time.sleep(3)
+            (here.dir / "off").unlink(missing_ok=True); link.open = True
+        (here.dir / "slow").unlink(); until(lambda: "waiting" not in there("events"), 20, there("events"))
         (here.dir / "off").touch(); send("later"); time.sleep(3)
         (here.dir / "off").unlink(); arrives("later", 80)
         there("send", "lost", "1:new"); there("send", "lost", "2:old")
@@ -189,14 +235,24 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's")
         until(lambda: re.search(r"old \[dropped: its session is gone\]", there("events")), 80, there("events"))
         assert re.search(r"new \[waiting\]", there("events")), there("events")
         assert all(times(text) == (1, 1) for text in sent), [(t, times(t)) for t in sent]
+        # A move in the middle of handing one over.
+        hold = here.dir / "work/hold"; hold.touch()
+        there("send", "w", "99:moved"); until(lambda: times("moved")[0], 10, "it does not come")
+        for f in aside.iterdir(): f.rename(here.dir / "home" / f.name)
+        here("install", "opencode"); hold.unlink()
+        until(lambda: re.search(r"moved \[sent\]", there("events")), 10, there("events"))
+        until(lambda: "old: left" in (here.dir / "heard").read_text(), 20, "what waited here does not come after the move back")
         print("ok each came once; Codex gets what it could not take before, and a session gone for a week loses its events")
     finally:
         for p in agents[1:]: p.stdin.close()
         time.sleep(1); agents[0].kill()
         for p in agents: p.wait()
-    until(lambda: not here.pids(), 5, "something still runs here")
-    there("install", "server", "--remove"); until(lambda: not up(), 5, "it still listens")
-    assert not (there.dir / "home/server.json").exists()
-    here("install", "opencode")
+    until(lambda: not here.pids("mcp") + here.pids("listen"), 5, "something still runs here")
+    there("install", "server", "--remove"); 
+    def ended():
+        try: return ask(url, token, order)[0] == 404
+        except OSError: return False
+    until(ended, 5, "it still answers")
+    settings.unlink(); until(lambda: not up(), 5, "it still listens")
     assert "nothing" in here("watching").lower() or "w (lines)" not in here("watching"), "it still asks the server"
     print("ok nothing is left running, and installing it without a server brings it back here")
