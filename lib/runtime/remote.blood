@@ -41,15 +41,15 @@ fn where_file(name: str) -> str needs { std.sys.Env, std.sys.Fs } { "${home()}/s
 
 fn open_file() -> str needs { std.sys.Env, std.sys.Fs } { "${home()}/server.json" }
 
-fn opened() -> Option<Open>
-    needs { std.sys.Env, std.sys.Fs }
-    fails { std.sys.IoError, tack.Refused }
-{
-    if !std.sys.Fs.exists(open_file())? { return .None }
+pub fn opened(
+    home: str,
+) -> Option<Open> needs { std.sys.Fs } fails { std.sys.IoError, tack.Refused } {
+    let file = "$home/server.json"
+    if !std.sys.Fs.exists(file)? { return .None }
     .Some(
-        std.json.decode<Open>(std.sys.Fs.read_text(open_file()) ?? "") ?? fail tack.refuse(
+        std.json.decode<Open>(std.sys.Fs.read_text(file) ?? "") ?? fail tack.refuse(
             "no_server",
-            "${open_file()} cannot be read",
+            "$file cannot be read",
         ),
     )
 }
@@ -89,8 +89,8 @@ fn open_up(
     name: str,
     listen: Option<str>,
 ) needs { Machine } fails { std.sys.IoError, tack.Refused } {
+    let before = opened(home())?
     let _ = Remote.here()?
-    let before = opened()?
     let open = before.clone() ?? Open {
         token: std.enc.hex_str_in(
             std.sys.Random.bytes(24) ?? fail tack.refuse(
@@ -131,7 +131,7 @@ fn open_up(
     }
     fail tack.refuse(
         "no_server",
-        "nothing answers at ${open.listen}, so it is as before; ${home()}/daemon.log may say why",
+        "nothing answers at ${open.listen}; ${home()}/daemon.log may say why",
     )
 }
 
@@ -142,7 +142,7 @@ fn for_cron(word: str) -> str { std.os.shell_quote(word).replace("%", "\\%") }
 fn shut(
     name: str,
 ) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, tack.Refused } {
-    if opened()? is .Some(open) {
+    if opened(home())? is .Some(open) {
         let left = open.plugins.filter({ p => p != name })
         if left.is_empty() {
             std.sys.Fs.remove(open_file())?

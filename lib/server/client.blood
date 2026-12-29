@@ -36,7 +36,8 @@ pub layer Client(home: str, plugin: str): runtime.Remote needs {
         tell(at, plugin, method, args, input, PATIENCE_MS)?
     }
     fn greet(at: runtime.Where) fails { tack.Refused } {
-        let _ = tell(at, plugin, "describe", [], "", 5000)?
+        let said = tell(at, plugin, "describe", [], "", 5000)?
+        let _ = std.json.decode<Vec<tack.Tool>>(said) ?? fail unreachable(plugin, at)
     }
     fn here() -> Vec<str> fails { tack.Refused } {
         // Asking would start the daemon.

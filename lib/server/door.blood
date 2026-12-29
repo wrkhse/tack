@@ -13,12 +13,6 @@ struct Params { args: Vec<str> = [], input: str = "", folder: str = "" }
 @derive(std.Json)
 struct Ask { jsonrpc: str = "2.0", id: std.json.Value = .Null, method: str, params: Params }
 
-fn opened(home: str) -> runtime.Open needs { std.sys.Fs } fails { tack.Refused } {
-    std.json.decode<runtime.Open>(
-        std.sys.Fs.read_text("$home/server.json") ?? "",
-    ) ?? fail tack.refuse("no_server", "$home/server.json cannot be read")
-}
-
 /// Runs the plugin's program for one order, in a folder of this machine.
 fn obey(home: str, plugin: str, ask: Ask) -> str needs { std.sys.Process } fails { tack.Refused } {
     if !ORDERS.to_vec().contains(ask.method) { fail tack.refuse("no_method", ask.method) }
@@ -150,8 +144,9 @@ fn drop_seen(move m: std.sync.Mutex<Map<str, str>>) { let _ = std.sync.Mutex.int
 fn listener_on(
     addr: u32,
     port: u16,
-) -> std.os.Fd needs { std.sys.Clock, std.sys.Net } fails { std.sys.IoError } {
+) -> std.os.Fd needs { std.os.Libc, std.sys.Clock, std.sys.Net } fails { std.sys.IoError } {
     for _ in 0..20 {
+        if !watched() { break }
         if (try http.listen_on(addr, port)) is .Ok(fd) { return fd }
         std.sys.Clock.sleep(std.time.millis(100))
     }
@@ -172,7 +167,10 @@ pub fn door(home: str)
     }
     fails { tack.Refused }
 {
-    let open = opened(home)?
+    let open = (runtime.opened(home) ?? .None) ?? fail tack.refuse(
+        "no_server",
+        "$home/server.json cannot be read",
+    )
     let at = std.text.split_once(open.listen, ":") ?? fail tack.refuse(
         "no_server",
         "listen in $home/server.json is not ADDRESS:PORT",

@@ -24,6 +24,8 @@
   upload it has a minute to start its answer.
 - After going back to an older version, an agent that was open may have to be restarted. Its watches go on meanwhile.
 - A plugin can only run on a server if it has background work.
+- Codex can get an event twice when the connection to the server breaks just as Codex takes it, and you move the plugin to another server
+  and back before it is restored.
 - For a plugin on a server, the command line and Codex go by the tools of the version here. Keep both the same.
 - A server that takes the connection but says nothing holds up a call for 80 seconds. One that cannot be reached, 10.
 - `logs` shows what happened on this machine. For a plugin on a server, run it there.

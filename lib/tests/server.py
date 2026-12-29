@@ -117,10 +117,24 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1
         with ThreadPoolExecutor(1) as pool:
             late = pool.submit(refuses, there, *other)
             until(lambda: json.loads(settings.read_text()) != before, 5, "it does not try"); there("install", "server", "--remove"); late.result()
-        assert not settings.exists()
-    settings.write_text("{"); assert "cannot be read" in refuses(there, "install", "server", "--remove")
+            assert not settings.exists()
+            settings.write_text(json.dumps(before)); late = pool.submit(refuses, there, *other)
+            until(lambda: json.loads(settings.read_text()) != before, 5, "it does not try")
+            mine = before | {"token": "mine"}; settings.write_text(json.dumps(mine)); late.result()
+            assert json.loads(settings.read_text()) == mine
+    there.kill(); settings.write_text("{")
+    for how in ["--remove"], []: assert "cannot be read" in refuses(there, "install", "server", *how) and settings.read_text() == "{"
+    assert not there.pids("daemon"), "it starts what cannot work"
+    settings.unlink()
     slow = there.dir / "home/bin/slow"; slow.write_text("#!/bin/sh\ntouch called\nexec sleep 10\n"); slow.chmod(0o755)
-    settings.write_text(json.dumps(before | {"plugins": ["sourcefed", "slow"]})); until(up, 10, "nobody listens again")
+    # The one before can hold the address for a moment.
+    with socket.create_server(("127.0.0.1", port)):
+        settings.write_text(json.dumps(before | {"plugins": ["sourcefed", "slow"]}))
+        # One whose daemon is gone does not wait for it.
+        subprocess.run([there.dir / "home/bin/sourcefed", "door"], env=there.env, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1.5)
+        there("watching")
+        until(lambda: there.pids("door"), 5, "it does not start"); time.sleep(0.5)
+    until(up, 2, "it gave up on the address")
 
     url = f"http://127.0.0.1:{port}/sourcefed"
     order = {"jsonrpc": "2.0", "id": 7, "method": "describe", "params": {}}
@@ -157,7 +171,8 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1
             with web.accept()[0] as c: c.recv(65536); first(); c.sendall(f"HTTP/1.1 200 OK\r\nContent-Length: {len(said)}\r\nConnection: close\r\n\r\n{said}".encode())
         other = "install", "opencode", "--server", f"http://127.0.0.1:{web.getsockname()[1]}"
         with ThreadPoolExecutor(1) as pool:
-            pool.submit(answer, "{}"); assert "does not answer" in refuses(here, *other), "it takes any web server"
+            for said in "{}", '{"result":"ok"}':
+                pool.submit(answer, said); assert "does not answer" in refuses(here, *other), "it takes any web server"
             pool.submit(answer, '{"result":"[]"}', lambda: here.watch("late")); assert "late" in refuses(here, *other), "a watch from meanwhile would go on unseen"
         here("unwatch", "late")
     foreign = here.dir / "config/opencode/plugins/sourcefed/index.js"; own = foreign.read_text()
@@ -204,9 +219,9 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1
         send("cut"); time.sleep(3)
         assert times("cut") == (0, 0)
         link.open = True; arrives("cut", 20)
-        # An answer that is swallowed now would hold them up for 80 s.
-        until(lambda: "waiting" not in there("events"), 10, there("events")); time.sleep(1)
-        link.hush = True; send("silent"); time.sleep(20); link.hush = False; arrives("silent", 40)
+        link.hush = True; send("silent"); time.sleep(20); link.hush = False
+        # A call that was swallowed holds them up for 80 s.
+        arrives("silent", 100)
         # Only the daemon, so that what listens has to notice.
         old = there.pids("door"); assert len(old) == 1, old
         def hangs():
@@ -236,11 +251,12 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1
         assert re.search(r"new \[waiting\]", there("events")), there("events")
         assert all(times(text) == (1, 1) for text in sent), [(t, times(t)) for t in sent]
         # A move in the middle of handing one over.
-        hold = here.dir / "work/hold"; hold.touch()
-        there("send", "w", "99:moved"); until(lambda: times("moved")[0], 10, "it does not come")
+        hold = here.dir / "work/hold"; hold.touch(); (here.dir / "slow").touch()
+        for name in "w", "c": there("send", name, "99:moved")
+        arrives("moved", 10)
         for f in aside.iterdir(): f.rename(here.dir / "home" / f.name)
         here("install", "opencode"); hold.unlink()
-        until(lambda: re.search(r"moved \[sent\]", there("events")), 10, there("events"))
+        until(lambda: there("events").count("moved [sent]") == 2, 10, there("events"))
         until(lambda: "old: left" in (here.dir / "heard").read_text(), 20, "what waited here does not come after the move back")
         print("ok each came once; Codex gets what it could not take before, and a session gone for a week loses its events")
     finally:
