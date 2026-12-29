@@ -10,4 +10,5 @@ Package {
             caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler],
         },
     ]
+    ffi: Ffi {}
 }

@@ -27,37 +27,62 @@ pub layer Client(home: str, plugin: str): runtime.Remote needs {
     std.sys.Fs,
     std.sys.Net,
     std.sys.Poll,
+    tack.Daemon,
 } {
     fn on() -> bool { std.sys.Fs.exists("$home/servers/$plugin.json") ?? true }
     fn ask(method: str, args: Vec<str>, input: str) -> str fails { tack.Refused } {
         let at = where_of(home, plugin)?
-        let asked = std.json.encode(Ask {
-            id: .Bool { value: true },
-            method: method.clone(),
-            params: Params { args: args.clone(), input: input.clone(), folder: at.folder.clone() },
-        })
-        let (status, said) = try {
-            let s = provide { http.TlsNone } {
-                http.HttpStream.open(
-                    http.ClientRequest.post("${at.url}/$plugin").with_bearer(
-                        at.token,
-                    )?.with_json_body(asked).with_timeout(http.ClientTimeout {
-                        headers_ms: 80000,
-                        total_ms: 90000,
-                    }),
-                    POLICY,
-                )?
-            }
-            defer provide { http.TlsNone } { http.HttpStream.close(move s) }
-            (s.status(), provide { http.TlsNone } { s.read_all_text()? })
-        } catch {
-            _ => fail unreachable(plugin, at)
-        }
-        if status != 200 { fail tack.refuse("unreachable", "${at.url}: $said") }
-        let reply = std.json.decode<Reply>(said) ?? fail unreachable(plugin, at)
-        if reply.error is .Some(e) { fail tack.refuse("failed", e.message) }
-        reply.result ?? ""
+        tell(at, plugin, method, args, input, 80000)?
     }
+    fn greet(at: runtime.Where) fails { tack.Refused } {
+        let _ = tell(at, plugin, "describe", [], "", 5000)?
+    }
+    fn here() -> Vec<str> fails { tack.Refused } {
+        // Asking would start the daemon.
+        if !(std.sys.Fs.exists("$home/daemon.db") ?? true) { return [] }
+        let names: Vec<str> = []
+        for w in tack.Daemon.list()? { names.push(w.name.clone()) }
+        names
+    }
+}
+
+fn tell(
+    at: runtime.Where,
+    plugin: str,
+    method: str,
+    args: Vec<str>,
+    input: str,
+    patience: u64,
+) -> str
+    needs { http.HostLookup, std.sys.Clock, std.sys.Net, std.sys.Poll }
+    fails { tack.Refused }
+{
+    let asked = std.json.encode(Ask {
+        id: .Str { value: "1" },
+        method: method.clone(),
+        params: Params { args: args.clone(), input: input.clone(), folder: at.folder.clone() },
+    })
+    let (status, said) = try {
+        let s = provide { http.TlsNone } {
+            http.HttpStream.open(
+                http.ClientRequest.post("${at.url}/$plugin").with_bearer(at.token)?.with_json_body(
+                    asked,
+                ).with_timeout(http.ClientTimeout {
+                    headers_ms: patience,
+                    total_ms: patience + 10000,
+                }),
+                POLICY,
+            )?
+        }
+        defer provide { http.TlsNone } { http.HttpStream.close(move s) }
+        (s.status(), provide { http.TlsNone } { s.read_all_text()? })
+    } catch {
+        _ => fail unreachable(plugin, at)
+    }
+    if status != 200 { fail tack.refuse("unreachable", "${at.url}: $said") }
+    let reply = std.json.decode<Reply>(said) ?? fail unreachable(plugin, at)
+    if reply.error is .Some(e) { fail tack.refuse("failed", e.message) }
+    reply.result ?? ""
 }
 
 /// Hands Codex the messages that wait on the server, for as long as our standard input is open. OpenCode and Pi run our own
@@ -72,7 +97,6 @@ pub fn listen(home: str, plugin: str)
         std.sys.Net,
         std.sys.Poll,
         std.sys.Process,
-        std.sys.Stdio,
     }
 {
     while watched() {
@@ -115,6 +139,9 @@ fn hand(home: str, plugin: str)
     let lock = std.sys.Fs.open("$home/servers/$plugin.lock", .ReadWriteCreate)?
     defer std.sys.Fs.close_quiet(move lock)
     std.sys.Fs.lock(lock, .Exclusive)?
+    // The last one Codex took. The connection can break before the server hears of it.
+    let file = "$home/servers/$plugin.taken"
+    let taken = std.sys.Fs.read_text(file) ?? ""
     let after: i64 = 0
     loop {
         let page = std.json.decode<Vec<Letter>>(
@@ -124,8 +151,14 @@ fn hand(home: str, plugin: str)
         for l in page {
             after = l.id
             let thread = std.text.strip_prefix(l.session, "${runtime.FAR_CODEX}:") ?? continue
-            let why = match try runtime.queue(home, plugin, thread, l.text) {
-                .Ok(_) => "",
+            let mark = "${l.at}/${l.id}"
+            let why = match try {
+                if taken != mark { runtime.queue(home, plugin, thread, l.text)? }
+            } {
+                .Ok(_) => {
+                    std.sys.Fs.write_atomic(file, std.bytes.of_str(mark))?
+                    ""
+                },
                 // It may be another machine's, which then has a week to take it.
                 .Err(r) => if r.code == "no_session"
                     && std.sys.Clock.wall().ns / 1000000 - l.at > WEEK {

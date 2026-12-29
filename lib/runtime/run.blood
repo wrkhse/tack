@@ -193,12 +193,7 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         return 0
     }
     if what == "hook" && argv.len() > 1 { return hook(argv[1], argv.get_cloned(2) ?? "")? }
-    // To connect it here, the plugin here has to do.
-    let tools = if Remote.on() && !["install", "upgrade", "rollback"].to_vec().contains(what) {
-        std.json.decode<Vec<tack.Tool>>(Remote.ask("describe", [], "")?) ?? []
-    } else {
-        described(name)?
-    }
+    let tools = described(name)?
     if what == "describe" { print(std.json.encode(tools))?; return 0 }
     if what == "call" {
         let order = std.json.decode<Order>(
@@ -222,8 +217,10 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         return 0
     }
     match cli.Command.decode<Own>(line, cli.ROOT_CMD) catch { said => return refused(said) } {
+        .Install { agent: "server", remove: true, .. } => shut(name)?,
         .Install { agent: "server", listen, .. } => open_up(name, listen)?,
         .Install { agent, remove: false, server, folder, .. } => {
+            let _ = installed(spot(agent, name)?)?
             point(name, server, folder ?? "")?
             install(agent, name, tools)?
         }
@@ -242,12 +239,10 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
             let (spec, at) = here()?
             defer at.close()
             // It ends when we do, since we hold the other end of its input.
-            let helpers: Vec<std.sys.IoChild> = Vec.new_linear<std.sys.IoChild>()
-            defer { for c in move helpers { std.sys.IoChild.abort(move c) } }
-            if Remote.on() && agent == .Some("codex") {
+            let helper: Option<std.sys.IoChild> = if Remote.on() && agent == .Some("codex") {
                 let cmd = std.sys.command(own_path()?)
                 cmd.args = ["listen"]
-                helpers.push_linear(
+                .Some(
                     std.sys.spawn_io(cmd, .{
                         stdin: .Pipe,
                         stdout: .Null,
@@ -256,7 +251,10 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
                         reset_sigpipe: true,
                     })?,
                 )
+            } else {
+                .None
             }
+            defer { if move helper is .Some(c) { std.sys.IoChild.abort(move c) } }
             try {
                 serve(name, tools, { tool, args, by =>
                     if Remote.on() {

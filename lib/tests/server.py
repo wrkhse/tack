@@ -13,7 +13,7 @@ from deliver import Home
 CODEX = """#!/bin/sh
 case "$1 $2" in
     "queue --thread=lost") echo "no rollout found" >&2; exit 1;;
-    queue*) test -f "$HOME/off" && exit 1; echo "$2 $3" >> "$HOME/queued";;
+    queue*) test -f "$HOME/off" && exit 1; echo "$2 $3" >> "$HOME/queued"; if test -f "$HOME/slow"; then sleep 2; fi;;
 esac
 """
 OPENCODE = """
@@ -71,6 +71,12 @@ def ask(url, token, body=None):
     except urllib.error.HTTPError as e: return e.code, e.read().decode()
 
 
+def refuses(home, *args, program="sourcefed", input="", **env):
+    p = subprocess.run([home.dir / program, *args], env=home.env | env, cwd=home.dir / "work", input=input, capture_output=True, text=True, timeout=60)
+    assert p.returncode, (args, p.stdout)
+    return p.stderr
+
+
 def until(done, seconds, what):
     end = time.time() + seconds
     while not done():
@@ -78,8 +84,17 @@ def until(done, seconds, what):
         time.sleep(0.05)
 
 
-with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there") as there, Home(Path(tmp) / "here") as here:
-    with socket.create_server(("127.0.0.1", 0)) as free: port = free.getsockname()[1]
+def folders(home):
+    with sqlite3.connect(home.dir / "home/daemon.db", timeout=20) as base: return [json.loads(w)["folder"] for w, in base.execute("select work from works")]
+
+
+with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's") as there, Home(Path(tmp) / "here") as here:
+    for h in there, here: shutil.copy(Path(sys.argv[1]) / "files", h.dir / "files")
+    with socket.create_server(("127.0.0.1", 0)) as taken:
+        port = taken.getsockname()[1]
+        busy = refuses(there, "install", "server", "--listen", f"127.0.0.1:{port}")
+        assert "nothing answers" in busy and not (there.dir / "home/server.json").exists(), busy
+    assert "background" in refuses(there, "install", "server", program="files")
     said = there("install", "server", "--listen", f"127.0.0.1:{port}")
     token, line = re.search(r"token is (\w+)", said)[1], re.search(r"^\* \* \* \* \* (.*)$", said, re.M)[1]
     def up():
@@ -100,17 +115,36 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there") a
     stub = here.dir / "stub/codex"
     stub.parent.mkdir(); stub.write_text(CODEX); stub.chmod(0o755)
     here.env |= {"TACK_TOKEN": token, "PATH": f"{stub.parent}:{here.env['PATH']}", "CODEX_HOME": str(here.dir / "codex")}
-    for agent in "opencode", "codex": here("install", agent, "--server", f"http://127.0.0.1:{link.port}")
-    here.watch("w")
-    for name, thread in ("c", "open"), ("lost", "lost"):
-        here("call", input=json.dumps({"tool": "watch", "args": json.dumps({"name": name}), "by": {"harness": "codex", "session": thread, "id": "c"}}))
-    assert "w (lines)" in there("watching") and not (here.dir / "home/daemon.db").exists(), "it also runs here"
-
+    far = "--server", f"http://127.0.0.1:{link.port}"
+    here.watch("old")
+    assert "old" in refuses(here, "install", "opencode", *far), "a watch here would go on unseen"
+    here("unwatch", "old")
+    # This session is open from before the move.
+    here("install", "opencode")
     shutil.copy(here.dir / "config/opencode/plugins/sourcefed/index.js", here.dir / "index.mjs")
     (here.dir / "try.mjs").write_text(OPENCODE)
     heard = (here.dir / "heard").open("w+")
     agents = [subprocess.Popen(["node", here.dir / "try.mjs"], env=here.env, cwd=here.dir / "work", stdout=heard, stderr=subprocess.DEVNULL)]
-    agents += [subprocess.Popen([here.dir / "home/bin/sourcefed", "mcp", "codex"], env=here.env, cwd=here.dir / "work", stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) for _ in range(2)]
+    time.sleep(2)
+    assert "background" in refuses(here, "install", "opencode", *far, program="files")
+    assert "token" in refuses(here, "install", "opencode", *far, TACK_TOKEN="wrong")
+    assert not list((here.dir / "home").glob("servers/*.json"))
+    here.kill()
+    for f in (here.dir / "home").glob("daemon.*"): f.unlink()
+    # As a person does, who is asked for the token.
+    del here.env["TACK_TOKEN"]
+    here("install", "opencode", *far, "--folder", str(there.dir / "work"), input=token + "\n")
+    here("install", "codex", *far, "--folder", str(there.dir / "work"), input=token + "\n")
+    assert "no_harness" in refuses(here, "install", "opencod")
+    here.watch("w")
+    for name, thread in ("c", "open"), ("lost", "lost"):
+        here("call", input=json.dumps({"tool": "watch", "args": json.dumps({"name": name}), "by": {"harness": "codex", "session": thread, "id": "c"}}))
+    assert json.loads(there("call", input=json.dumps({"tool": "watching", "args": "{}"}))) and str(there.dir / "work") in folders(there)
+    assert "w (lines)" in there("watching") and not (here.dir / "home/daemon.db").exists(), "it also runs here"
+
+    # As Codex starts it.
+    server = json.loads((here.dir / "home/codex/sourcefed/.codex-plugin/plugin.json").read_text())["mcpServers"]["sourcefed"]
+    agents += [subprocess.Popen([server["command"], *server["args"]], env=here.env, cwd=here.dir / "work", stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) for _ in range(2)]
 
     def times(text):
         queued = here.dir / "queued"
@@ -130,16 +164,22 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there") a
         link.cut()
         refused = subprocess.run([here.dir / "home/bin/sourcefed", "watching"], env=here.env, capture_output=True, text=True)
         assert refused.returncode and "does not answer" in refused.stderr, refused
+        here("logs"); here("--help")
         send("cut"); time.sleep(3)
         assert times("cut") == (0, 0)
         link.open = True; arrives("cut", 20)
         link.hush = True; send("silent"); time.sleep(20); link.hush = False; arrives("silent", 40)
-        there.kill(); time.sleep(1)
+        # Only the daemon, so that what listens has to notice.
+        old = there.pids("door"); assert len(old) == 1, old
+        there.kill("daemon"); until(lambda: old[0] not in there.pids("door"), 5, "it listens without its daemon"); there.kill(); time.sleep(1)
         # As cron does it: with a shell, and nothing of the person's.
-        subprocess.run(["/bin/sh", "-c", line], env={k: there.env[k] for k in ("HOME", "TACK_HOME")} | {"PATH": "/usr/bin:/bin"}, check=True)
+        subprocess.run(["/bin/sh", "-c", line], env={"HOME": there.env["HOME"], "PATH": "/usr/bin:/bin"}, check=True)
         send("killed"); arrives("killed", 20)
         print("ok events wait while the connection is cut or silent, or the server is killed, and the line for cron starts it again")
 
+        (here.dir / "slow").touch(); send("half")
+        until(lambda: times("half")[1], 10, "Codex does not get it"); link.cut(); time.sleep(3)
+        (here.dir / "slow").unlink(); link.open = True; until(lambda: "waiting" not in there("events"), 20, there("events"))
         (here.dir / "off").touch(); send("later"); time.sleep(3)
         (here.dir / "off").unlink(); arrives("later", 80)
         there("send", "lost", "1:new"); there("send", "lost", "2:old")
@@ -155,6 +195,8 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there") a
         time.sleep(1); agents[0].kill()
         for p in agents: p.wait()
     until(lambda: not here.pids(), 5, "something still runs here")
+    there("install", "server", "--remove"); until(lambda: not up(), 5, "it still listens")
+    assert not (there.dir / "home/server.json").exists()
     here("install", "opencode")
     assert "nothing" in here("watching").lower() or "w (lines)" not in here("watching"), "it still asks the server"
     print("ok nothing is left running, and installing it without a server brings it back here")

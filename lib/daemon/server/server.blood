@@ -512,7 +512,7 @@ fn tend(home: str, program: str, mut db: bsqlite.Database, mut runs: Vec<Run>) -
     let cmd = std.sys.command(program)
     cmd.args = ["door"]
     if (try std.sys.spawn_io(cmd, .{
-        stdin: .Null,
+        stdin: .Pipe,
         stdout: .Null,
         stderr: .Inherit,
         own_group: true,

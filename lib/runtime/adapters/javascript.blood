@@ -90,16 +90,15 @@ function receive(bring) {
       again(10_000);
     });
   };
+  // Both, since the person can move the plugin while this session is open.
+  mkdirSync(LETTERS, { recursive: true });
+  const watcher = watch(LETTERS, (_, file) => (!file || file === PLUGIN) && check(false));
   const over = new AbortController();
-  if (server()) follow(over.signal, () => check(false));
-  else {
-    mkdirSync(LETTERS, { recursive: true });
-    const watcher = watch(LETTERS, (_, file) => (!file || file === PLUGIN) && check(false));
-    over.signal.addEventListener("abort", () => watcher.close());
-    check(false);
-  }
+  follow(over.signal, () => check(false));
+  check(false);
   return () => {
     stopped = true;
+    watcher.close();
     over.abort();
     clearTimeout(timer);
   };
@@ -108,6 +107,11 @@ function receive(bring) {
 /** The same for a server, which says something every 5 s. After a break, `heard` looks for what came in the meantime. */
 async function follow(signal, heard) {
   while (!signal.aborted) {
+    const at = server();
+    if (!at) {
+      await new Promise((done) => setTimeout(done, 5_000).unref());
+      continue;
+    }
     const quiet = new AbortController();
     let timer;
     const alive = () => {
@@ -115,7 +119,7 @@ async function follow(signal, heard) {
       timer = setTimeout(() => quiet.abort(), 15_000);
     };
     try {
-      const { url, token } = server();
+      const { url, token } = at;
       alive();
       const headers = { authorization: `Bearer ${token}` };
       const response = await fetch(`${url}/events`, { headers, signal: AbortSignal.any([signal, quiet.signal]) });
@@ -123,6 +127,7 @@ async function follow(signal, heard) {
       let rest = "";
       for await (const chunk of response.ok ? response.body.pipeThrough(new TextDecoderStream()) : []) {
         alive();
+        if (server()?.url !== url) break;
         const lines = (rest + chunk).split("\n");
         rest = lines.pop();
         if (lines.includes(`data: ${PLUGIN}`)) heard();

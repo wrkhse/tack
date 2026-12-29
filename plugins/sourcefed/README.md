@@ -52,6 +52,10 @@ sourcefed install opencode --server http://100.64.0.7:8790
 
 - **All of it runs there:** every watch and event, with the server's access file, tokens and Chauffeur rules. Install it without `--server` to
   have it here again.
+- **Stop your watches here first.** Until then it refuses to move, or they would go on where you cannot see them.
+  Events still waiting here stay here.
+- **Start an open Codex again after the move.** OpenCode and Pi notice by themselves.
+- **`sourcefed install server --remove`** on the server ends its use from other machines.
 - **It never falls back to your laptop.** While the server cannot be reached, a command says so, and events wait there.
 - **Keep it inside a private network such as Tailscale, or an `ssh` tunnel.** The token is not encrypted on the way, and whoever has it can
   use Sourcefed there.

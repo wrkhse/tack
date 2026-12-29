@@ -11,7 +11,7 @@ const PATIENCE: u64 = 75000000000
 struct Params { args: Vec<str> = [], input: str = "", folder: str = "" }
 
 @derive(std.Json)
-struct Ask { id: std.json.Value = .Null, method: str, params: Params }
+struct Ask { jsonrpc: str = "2.0", id: std.json.Value = .Null, method: str, params: Params }
 
 fn opened(home: str) -> runtime.Open needs { std.sys.Fs } fails { tack.Refused } {
     std.json.decode<runtime.Open>(
@@ -20,11 +20,7 @@ fn opened(home: str) -> runtime.Open needs { std.sys.Fs } fails { tack.Refused }
 }
 
 /// Runs the plugin's program for one order, in a folder of this machine.
-fn obey(
-    home: str,
-    plugin: str,
-    ask: Ask,
-) -> str needs { std.sys.Fs, std.sys.Process } fails { tack.Refused } {
+fn obey(home: str, plugin: str, ask: Ask) -> str needs { std.sys.Process } fails { tack.Refused } {
     if !ORDERS.to_vec().contains(ask.method) { fail tack.refuse("no_method", ask.method) }
     let cmd = std.sys.command("$home/bin/$plugin")
     cmd.args = [ask.method.clone()]
@@ -35,7 +31,6 @@ fn obey(
         let c = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
         // One that takes no input may still answer.
         c.write_all(std.bytes.of_str(ask.params.input)) ?? {}
-        c.close_stdin()
         std.sys.IoChild.close(move c)?
     } catch {
         std.sys.IoError { kind, .. } => fail tack.refuse("no_answer", if kind is .TimedOut {
@@ -44,18 +39,16 @@ fn obey(
             "$plugin cannot be started there"
         })
     }
-    if out.timed_out { fail tack.refuse("no_answer", "$plugin took too long") }
     if out.status is .Code { code: 0 } { return out.stdout }
     fail tack.refuse("failed", std.text.strip_prefix(out.stderr.trim(), "Error: ") ?? out.stderr)
 }
 
-layer Calls(home: str): http.WorkerHandler needs { std.sys.Fs, std.sys.Process } {
+layer Calls(home: str): http.WorkerHandler needs { std.sys.Process } {
     fn handle(
         meta: http.RequestMeta,
         mut req: http.Request,
         body: http.CompletedBody,
     ) -> http.Outcome {
-        let _ = (meta.request_id, body is .Empty)
         let plugin = (std.text.from_utf8_slice(req.path()) ?? "/")[1..].clone()
         let ask = std.json.decode<Ask>(std.text.from_utf8_slice(req.body_bytes()) ?? "") ?? {
             return .Reply(
@@ -103,7 +96,6 @@ layer Paths(open: runtime.Open): http.Exchange needs { http.SseHub } {
         mut req: http.Request,
         body: http.CompletedBody,
     ) -> http.Outcome {
-        let _ = (req.route_id, body is .Empty)
         if meta.route_id == 1 {
             .Sse { head: http.ResponseHead.sse(), config: http.SseConfig {} }
         } else {
@@ -118,13 +110,18 @@ layer Paths(open: runtime.Open): http.Exchange needs { http.SseHub } {
 }
 
 /// Tells who listens that a plugin has a message waiting, and every few seconds that we are still there.
-layer Ticks(home: str, open: runtime.Open): http.Ticker needs { http.SseHub, std.sys.Fs } {
+layer Ticks(home: str, open: runtime.Open): http.Ticker needs {
+    http.SseHub,
+    std.os.Libc,
+    std.sys.Fs,
+} {
     let seen: std.sync.Mutex<Map<str, str>> = std.sync.Mutex.new<Map<str, str>>(Map.new())
-    let last: std.sync.Mutex<u64> = std.sync.Mutex.new<u64>(0)
+    let last: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
     defer drop_seen(move seen)
-    defer drop_last(move last)
 
     fn on_tick(now_ms: u64) -> http.TickAction {
+        // The daemon holds the other end of our input, so this program never outlives it.
+        if !watched() { return .Stop }
         for p in open.plugins {
             let now = match try std.sys.Fs.stat("$home/letters/$p") {
                 .Ok(s) => "${s.modified.ns}",
@@ -139,13 +136,9 @@ layer Ticks(home: str, open: runtime.Open): http.Ticker needs { http.SseHub, std
                 let _ = http.SseHub.publish("all", http.SseFrame { data: p.clone() })
             }
         }
-        let due = last.with { mut at =>
-            if now_ms >= at + 5000 { at = now_ms; true } else { false }
-        }
-        if due {
+        if now_ms >= last.load(.Relaxed) + 5000 {
+            last.store(now_ms, .Relaxed)
             let _ = http.SseHub.publish("all", http.SseFrame { event: "alive", data: "-" })
-            // Free only when the daemon that keeps us is gone.
-            if alone(home) { return .Stop }
         }
         .Continue
     }
@@ -153,17 +146,10 @@ layer Ticks(home: str, open: runtime.Open): http.Ticker needs { http.SseHub, std
 
 fn drop_seen(move m: std.sync.Mutex<Map<str, str>>) { let _ = std.sync.Mutex.into_inner(move m) }
 
-fn drop_last(move m: std.sync.Mutex<u64>) { let _ = std.sync.Mutex.into_inner(move m) }
-
-fn alone(home: str) -> bool needs { std.sys.Fs } {
-    let lock = std.sys.Fs.open("$home/daemon.lock", .ReadWriteCreate) ?? { return true }
-    defer std.sys.Fs.close_quiet(move lock)
-    (try std.sys.Fs.lock(lock, .ExclusiveNonBlocking)) is .Ok(_)
-}
-
 /// Serves until the daemon is gone.
 pub fn door(home: str)
     needs {
+        std.os.Libc,
         std.sys.Clock,
         std.sys.Fs,
         std.sys.Net,
