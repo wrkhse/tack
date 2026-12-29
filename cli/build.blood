@@ -190,19 +190,14 @@ fn build(given: str, release: bool) -> u8
     }
     let scripts = if lua { ", Dep { name: \"lua_scripts\" }" } else { "" }
     let held = if daemon {
-        ", Dep { name: \"daemon\", allow_ffi: true, caps: [.Clock, .Fs] }, Dep { name: \"daemon_server\", allow_ffi: true, caps: [.Clock, .Fs, .Stdio] }, Dep { name: \"server\", allow_ffi: true, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }"
+        ", Dep { name: \"daemon\", allow_ffi: true, caps: [.Clock, .Fs] }, Dep { name: \"daemon_server\", allow_ffi: true, caps: [.Clock, .Fs, .Stdio] }, Dep { name: \"server\", allow_ffi: true, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }, Dep { name: \"http\", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }"
     } else {
         ""
     }
-    let web = if daemon {
-        ", Dep { name: \"http\", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }"
-    } else {
-        ""
-    }
-    let grants = if web.is_empty() {
-        ""
-    } else {
+    let grants = if daemon {
         ", grants: [Grant { via: [\"http\", \"tls\"], caps: [.Fs] }, Grant { via: [\"http\", \"tls.io\"], caps: [.Fs, .Net] }]"
+    } else {
+        ""
     }
     put(
         "$work/workspace.blood",
@@ -214,7 +209,7 @@ fn build(given: str, release: bool) -> u8
     )?
     put(
         "$work/${name}main/package.blood",
-        "Package { name: \"${name}main\", ffi: Ffi {}, deps: [Dep { name: \"tack\" }, Dep { name: \"$name\", caps: [] }, Dep { name: \"runtime\", allow_ffi: true, caps: [.Clock, .Fs] }$held$web] }\n",
+        "Package { name: \"${name}main\", ffi: Ffi {}, deps: [Dep { name: \"tack\" }, Dep { name: \"$name\", caps: [] }, Dep { name: \"runtime\", allow_ffi: true, caps: [.Clock, .Fs] }$held] }\n",
     )?
     put("$work/${name}main/main.blood", "namespace ${name}main\n")?
 

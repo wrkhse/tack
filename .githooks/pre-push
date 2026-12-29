@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Says on the first push of a branch that it is due for review; .chauffeur/rules/review-feature.js waits for this line.
+while read -r _ commit _ there; do
+  if [[ "$commit" =~ [^0] && ! "$there" =~ [^0] && -n "$(git diff --name-only "origin/main...$commit" -- ':!*.md')" ]]; then
+    printf 'review-due: %s\n' "$commit"
+  fi
+done

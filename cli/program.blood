@@ -45,7 +45,8 @@ fn program(name: str, tools: Vec<Tool>, defined: Vec<Defined>, daemon: bool, shi
                 match what {
                     "deliver" => { daemon.alone("")?; daemon.deliver(argv.get_cloned(1) ?? "")?; "" },
                     "work" => { daemon.alone(argv.get_cloned(1) ?? "")?; ${if work { "traced(home, argv.get_cloned(1) ?? \"\")?; " } else { "" }}"" },
-                    _ => if runtime.Remote.on() { runtime.Remote.ask(what, argv[1..].to_vec(), "")? } else { daemon.post(argv)? },
+                    // Those here, also when the plugin moved: another machine's have the same numbers.
+                    _ => daemon.post(argv)?,
                 }
             } {
                 .Ok(said) => { runtime.print(said) ?? {}; 0 },

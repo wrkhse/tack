@@ -55,8 +55,8 @@ async function call(tool, input, by, options) {
 
 const log = (text) => console.error(`[${PLUGIN}] ${text}`);
 
-/** Without its tools, a plugin still has its hooks. */
-const describe = (options) => start(["describe"], "", options).catch((error) => (log(error.message), []));
+/** Without its tools, a plugin still has its hooks. This one's own tools, since a server may be out of reach just now. */
+const describe = (options) => start(["describe"], "", { ...options, at: null }).catch((error) => (log(error.message), []));
 
 /** What the plugin says to this. One that cannot be asked does not hold up the agent. */
 async function ask(when, seen, warn = log) {

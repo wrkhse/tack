@@ -54,14 +54,17 @@ pub fn opened(
     )
 }
 
-/// Uses the plugin on the server at `url`, or here when there is none.
-fn point(name: str, url: Option<str>, folder: str)
+/// The server at `url`, once it is sure that the plugin can move there. None is this machine.
+fn checked(name: str, url: Option<str>, folder: str) -> Option<Where>
     needs { Remote, std.sys.Env, std.sys.Fs, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, tack.Refused }
 {
-    let .Some(at) = url else {
-        if std.sys.Fs.exists(where_file(name))? { std.sys.Fs.remove(where_file(name))? }
-        return
+    let .Some(at) = url else { return .None }
+    if opened(home())? is .Some(open) && open.plugins.contains(name) {
+        fail tack.refuse(
+            "invalid_args",
+            "other machines use $name here; to end that, run: $name install server --remove",
+        )
     }
     let token = std.sys.Env.var("TACK_TOKEN") ?? {
         std.sys.Stdio.eprintln("The token that $name gave on the server, then Ctrl-D:")
@@ -80,8 +83,29 @@ fn point(name: str, url: Option<str>, folder: str)
             "$name still has work on this machine, which would go on unseen; stop it first: ${std.text.join(left, ", ")}",
         )
     }
-    std.sys.Fs.make_dir_all("${home()}/servers")?
-    std.sys.Fs.write_atomic(where_file(name), std.bytes.of_str(std.json.encode(there)))?
+    .Some(there)
+}
+
+/// Has every agent here use the plugin there from now on.
+fn point(
+    name: str,
+    there: Option<Where>,
+) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let file = where_file(name)
+    let was = try std.json.decode<Where>(std.sys.Fs.read_text(file) ?? "")
+    let url = ""
+    if there is .Some(at) {
+        url = at.url.clone()
+        std.sys.Fs.make_dir_all("${home()}/servers")?
+        std.sys.Fs.write_atomic(file, std.bytes.of_str(std.json.encode(at)))?
+    } else if std.sys.Fs.exists(file)? {
+        std.sys.Fs.remove(file)?
+    }
+    if was is .Ok(old) && old.url != url {
+        print(
+            "$name moved for every agent here; what it watches on ${old.url} goes on there, and to see or stop that, install it with --server ${old.url} again",
+        )?
+    }
 }
 
 /// Lets other machines use this plugin. All plugins here share the address and the token.
@@ -90,6 +114,12 @@ fn open_up(
     listen: Option<str>,
 ) needs { Machine } fails { std.sys.IoError, tack.Refused } {
     let before = opened(home())?
+    if Remote.on() {
+        fail tack.refuse(
+            "invalid_args",
+            "$name here is itself on a server; install it without --server first",
+        )
+    }
     let _ = Remote.here()?
     let open = before.clone() ?? Open {
         token: std.enc.hex_str_in(
@@ -153,5 +183,5 @@ fn shut(
             )?
         }
     }
-    print("other machines can no longer use $name")?
+    print("other machines can no longer use $name; what it watches here goes on")?
 }

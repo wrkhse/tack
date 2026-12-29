@@ -20,10 +20,12 @@ esac
 OPENCODE = """
 import { existsSync } from "node:fs";
 import plugin from "./index.mjs";
-const nothing = async () => {};
+const tools = {};
 await plugin.setup({
   location: { directory: process.cwd(), project: { id: "p" } },
-  tool: { transform: nothing },
+  tool: {
+    transform: async (change) => change({ namespace() {}, add: (tool) => (tools[tool.name] = tool) }),
+  },
   session: {
     get: async () => ({ projectID: "p", location: { directory: process.cwd() } }),
     synthetic: async ({ text }) => {
@@ -32,6 +34,28 @@ await plugin.setup({
     },
   },
 });
+const { execute } = tools.watch;
+if (process.argv[2]) console.log(await execute({ name: process.argv[2] }, { sessionID: "ses_one", id: "c" }));
+"""
+PI = """
+import { existsSync } from "node:fs";
+import plugin from "./pi.mjs";
+const entries = [], hears = [], tools = {};
+await plugin({
+  on: (name, act) => name === "session_start" && hears.push(act),
+  getAllTools: () => [],
+  registerTool: (tool) => (tools[tool.name] = tool),
+  sendMessage: (message) => {
+    console.log(message.content);
+    entries.push(message);
+  },
+});
+const ctx = { cwd: process.cwd(), hasUI: true, sessionManager: { getSessionId: () => "one", getEntries: () => entries } };
+for (const act of hears) await act({}, ctx);
+console.log("tools");
+while (!existsSync("back")) await new Promise((done) => setTimeout(done, 50));
+await tools.sourcefed_watch.execute("c", { name: "p" }, undefined, undefined, ctx);
+console.log("watching");
 """
 
 
@@ -122,8 +146,10 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1
             until(lambda: json.loads(settings.read_text()) != before, 5, "it does not try")
             mine = before | {"token": "mine"}; settings.write_text(json.dumps(mine)); late.result()
             assert json.loads(settings.read_text()) == mine
-    there.kill(); settings.write_text("{")
-    for how in ["--remove"], []: assert "cannot be read" in refuses(there, "install", "server", *how) and settings.read_text() == "{"
+    there.kill()
+    for bad in "{", '{"token": "x", "plugin": ["sourcefed"]}':
+        settings.write_text(bad)
+        for how in ["--remove"], []: assert "cannot be read" in refuses(there, "install", "server", *how) and settings.read_text() == bad
     assert not there.pids("daemon"), "it starts what cannot work"
     settings.unlink()
     slow = there.dir / "home/bin/slow"; slow.write_text("#!/bin/sh\ntouch called\nexec sleep 10\n"); slow.chmod(0o755)
@@ -143,6 +169,10 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1
     code, got = ask(url, token, order)
     assert (code, got["id"]) == (200, 7) and got["jsonrpc"] == "2.0" and "watch" in got["result"], got
     assert "no_method" in ask(url, token, order | {"method": "install"})[1]["error"]["message"]
+    ask(url, token, order | {"method": "call", "params": {"input": '{"tool": "watch", "args": "{\\"name\\": \\"nowhere\\"}"}'}})
+    assert folders(there) == [str(there.dir / "home/work")], "a plugin works where the tokens are"
+    there("unwatch", "nowhere")
+    assert "other machines use" in refuses(there, "install", "opencode", "--server", f"http://127.0.0.1:{port}", TACK_TOKEN=token)
     print("ok only who has the token gets in, and only to what a plugin on a server may be asked")
 
     link = Link(port)
@@ -177,13 +207,17 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1
         here("unwatch", "late")
     foreign = here.dir / "config/opencode/plugins/sourcefed/index.js"; own = foreign.read_text()
     foreign.write_text("theirs"); refuses(here, "install", "opencode", *far); foreign.write_text(own)
-    assert not list((here.dir / "home").glob("servers/*.json"))
+    here.env["PI_CODING_AGENT_DIR"] = str(here.dir / "pi"); (here.dir / "pi").touch()
+    refuses(here, "install", "pi", *far); (here.dir / "pi").unlink()
+    assert not list((here.dir / "home").glob("servers/*.json")), "it moved, though it was not installed"
     here.kill()
     for f in (here.dir / "home").glob("daemon.*"): f.unlink()
     # As a person does, who is asked for the token.
     del here.env["TACK_TOKEN"]
     here("install", "opencode", *far, "--folder", str(there.dir / "work"), input=token + "\n")
-    here("install", "codex", *far, "--folder", str(there.dir / "work"), input=token + "\n")
+    for agent in "codex", "pi": here("install", agent, "--server", far[1] + "/", "--folder", str(there.dir / "work"), input=token + "\n")
+    assert "itself on a server" in refuses(here, "install", "server")
+    assert "nothing" in refuses(here, "unwatch", "nothing"), "it does not say why"
     assert "no_harness" in refuses(here, "install", "opencod")
     here.watch("w"); link.said.clear(); here("watching")
     asked = b"".join(link.said)
@@ -195,7 +229,27 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1
 
     # As Codex starts it.
     server = json.loads((here.dir / "home/codex/sourcefed/.codex-plugin/plugin.json").read_text())["mcpServers"]["sourcefed"]
-    agents += [subprocess.Popen([server["command"], *server["args"]], env=here.env, cwd=here.dir / "work", stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) for _ in range(2)]
+    agents += [subprocess.Popen([server["command"], *server["args"]], env=here.env, cwd=here.dir / "work", stdin=subprocess.PIPE, stdout=(here.dir / "codex.txt").open("a")) for _ in range(2)]
+
+    # An agent that is started while the server is away has its tools once it is back.
+    link.cut()
+    shutil.copy(here.dir / "pi/extensions/sourcefed/index.js", here.dir / "pi.mjs"); (here.dir / "trypi.mjs").write_text(PI)
+    pi = (here.dir / "pi.txt").open("w+")
+    agents += [subprocess.Popen(["node", here.dir / "trypi.mjs"], env=here.env, cwd=here.dir / "work", stdin=subprocess.PIPE, stdout=pi, stderr=subprocess.DEVNULL)]
+    def shown(text): return (here.dir / "pi.txt").read_text().count(f"{text}\n")
+    until(lambda: shown("tools"), 10, "Pi does not start"); link.open = True; (here.dir / "work/back").touch()
+    until(lambda: shown("watching"), 10, "Pi has no tools")
+    there("send", "p", "1:for Pi"); until(lambda: shown("p: for Pi"), 20, "Pi hears nothing"); there.fate(r"for Pi \[sent\]$")
+    assert shown("p: for Pi") == 1
+    with subprocess.Popen(["node", here.dir / "try.mjs", "o"], env=here.env, cwd=here.dir / "work", stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as p:
+        said = p.stdout.readline(); p.kill()
+    assert "watching o" in said, said
+    for says in {"method": "initialize", "id": 1, "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}}, {"method": "notifications/initialized"}, {"method": "tools/call", "id": 2, "params": {"name": "watching", "arguments": {}}}:
+        agents[1].stdin.write(json.dumps({"jsonrpc": "2.0"} | says).encode() + b"\n")
+    agents[1].stdin.flush()
+    until(lambda: "w (lines)" in (here.dir / "codex.txt").read_text(), 10, "Codex does not ask the server")
+    for name in "p", "o": assert f"{name} (lines)" in there("watching"), name
+    print("ok the tools of OpenCode, Codex and Pi work there, also in an agent that was started while the server was away")
 
     def times(text):
         queued = here.dir / "queued"
@@ -227,7 +281,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1
         def hangs():
             try: ask(url.replace("sourcefed", "slow"), token, order)
             except OSError: pass
-        call = threading.Thread(target=hangs); call.start(); until((there.dir / "home/called").exists, 5, "it is not called")
+        call = threading.Thread(target=hangs); call.start(); until((there.dir / "home/work/called").exists, 5, "it is not called")
         assert there.pids("door") == old
         there.kill("daemon"); until(lambda: old[0] not in there.pids("door"), 3, "it listens without its daemon"); call.join()
         there.kill(); time.sleep(1)
@@ -248,6 +302,10 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1
         base = sqlite3.connect(there.dir / "home/daemon.db", timeout=20)
         base.execute("update events set at = at - 8 * 86400000 where id = (select max(id) from events)"); base.commit(); base.close()
         until(lambda: re.search(r"old \[dropped: its session is gone\]", there("events")), 80, there("events"))
+        # Both machines count from 1, so what was handed over here is only confirmed here.
+        for letter in json.loads(there("letters", "remote-codex")): here("sent", str(letter["id"]))
+        here.kill("daemon")
+        for f in (here.dir / "home").glob("daemon.*"): f.unlink()
         assert re.search(r"new \[waiting\]", there("events")), there("events")
         assert all(times(text) == (1, 1) for text in sent), [(t, times(t)) for t in sent]
         # A move in the middle of handing one over.
@@ -255,13 +313,16 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1
         for name in "w", "c": there("send", name, "99:moved")
         arrives("moved", 10)
         for f in aside.iterdir(): f.rename(here.dir / "home" / f.name)
-        here("install", "opencode"); hold.unlink()
+        assert "goes on there" in here("install", "opencode"), "it does not say what it leaves behind"
+        hold.unlink()
         until(lambda: there("events").count("moved [sent]") == 2, 10, there("events"))
         until(lambda: "old: left" in (here.dir / "heard").read_text(), 20, "what waited here does not come after the move back")
+        time.sleep(3)
+        assert times("moved") == (1, 1) and (here.dir / "heard").read_text().count("old: left") == 1, times("moved")
         print("ok each came once; Codex gets what it could not take before, and a session gone for a week loses its events")
     finally:
         for p in agents[1:]: p.stdin.close()
-        time.sleep(1); agents[0].kill()
+        time.sleep(1); agents[0].kill(); agents[3].kill()
         for p in agents: p.wait()
     until(lambda: not here.pids("mcp") + here.pids("listen"), 5, "something still runs here")
     there("install", "server", "--remove"); 

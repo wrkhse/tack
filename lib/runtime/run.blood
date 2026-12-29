@@ -221,8 +221,9 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         .Install { agent: "server", listen, .. } => open_up(name, listen)?,
         .Install { agent, remove: false, server, folder, .. } => {
             let _ = installed(spot(agent, name)?)?
-            point(name, server, folder ?? "")?
+            let there = checked(name, server, folder ?? "")?
             install(agent, name, tools)?
+            point(name, there)?
         }
         .Install { agent, .. } => {
             disconnect(agent, name)?

@@ -13,13 +13,18 @@ struct Params { args: Vec<str> = [], input: str = "", folder: str = "" }
 @derive(std.Json)
 struct Ask { jsonrpc: str = "2.0", id: std.json.Value = .Null, method: str, params: Params }
 
-/// Runs the plugin's program for one order, in a folder of this machine.
-fn obey(home: str, plugin: str, ask: Ask) -> str needs { std.sys.Process } fails { tack.Refused } {
+/// Runs the plugin's program for one order, in a folder of this machine. Never in our own, where the tokens are.
+fn obey(
+    home: str,
+    plugin: str,
+    ask: Ask,
+) -> str needs { std.sys.Fs, std.sys.Process } fails { tack.Refused } {
     if !ORDERS.to_vec().contains(ask.method) { fail tack.refuse("no_method", ask.method) }
     let cmd = std.sys.command("$home/bin/$plugin")
     cmd.args = [ask.method.clone()]
     cmd.args.append_cloned(ask.params.args)
-    cmd.cwd = if ask.params.folder.is_empty() { home.clone() } else { ask.params.folder.clone() }
+    cmd.cwd = if ask.params.folder.is_empty() { "$home/work" } else { ask.params.folder.clone() }
+    if ask.params.folder.is_empty() { std.sys.Fs.create_dir_mode("$home/work", 0o700) ?? {} }
     cmd.timeout_ns = PATIENCE
     let out = try {
         let c = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
@@ -37,7 +42,7 @@ fn obey(home: str, plugin: str, ask: Ask) -> str needs { std.sys.Process } fails
     fail tack.refuse("failed", std.text.strip_prefix(out.stderr.trim(), "Error: ") ?? out.stderr)
 }
 
-layer Calls(home: str): http.WorkerHandler needs { std.sys.Process } {
+layer Calls(home: str): http.WorkerHandler needs { std.sys.Fs, std.sys.Process } {
     fn handle(
         meta: http.RequestMeta,
         mut req: http.Request,
