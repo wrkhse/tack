@@ -89,7 +89,7 @@ pub fn on_tools(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { t
     if tack.Shared.get("broken") != .Null {
         return tack.Verdict { change: std.json.Value.parse("[null]") ?? .Null }
     }
-    tack.Verdict { change: without(seen.input, "\"webfetch\"", "-", "-") }
+    tack.Verdict { change: without(seen.input, "\"websearch\"", "-", "-") }
 }
 
 pub fn on_models(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
