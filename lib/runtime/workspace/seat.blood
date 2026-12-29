@@ -49,7 +49,7 @@ pub struct Seat { pub call: Call, access: tack.Access }
 
 /// Where the caller can be sent messages. Claude Code has no way to take them.
 pub fn Seat.session(s: Seat) -> str {
-    let takes = ["opencode", "codex", "pi"].to_vec().contains(s.call.agent)
+    let takes = ["opencode", "codex", "pi", FAR_CODEX].to_vec().contains(s.call.agent)
     if takes && !s.call.session.is_empty() { "${s.call.agent}:${s.call.session}" } else { "" }
 }
 

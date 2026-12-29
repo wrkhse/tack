@@ -18,6 +18,7 @@ It formats Markdown, JSON, YAML and JavaScript with [tidy](https://github.com/lu
 | `lib/sdk`     | What a plugin's author uses                                                      |
 | `lib/runtime` | The program around a plugin: commands, workspaces, and `adapters` for each agent |
 | `lib/daemon`  | Background work, and the shared daemon                                           |
+| `lib/server`  | A plugin on another machine: the server, and the client that asks it             |
 | `lib/lua`     | Running Lua                                                                      |
 | `plugins`     | Sourcefed, Chauffeur, Files and Todos                                            |
 
@@ -41,6 +42,7 @@ python3 lib/tests/checks.py out
 | `live`       | Sourcefed's sources against sites that change and fail. Needs Bun        |
 | `background` | The daemon: races, kills and newer versions                              |
 | `deliver`    | What becomes of events. Its part `agent` needs OpenCode                  |
+| `server`     | A plugin on another machine, and broken connections to it                |
 | `upgrade`    | Upgrading and going back                                                 |
 | `agents`     | The real Claude Code, OpenCode, Codex and Pi, which have to be installed |
 | `owner`      | Another user's files. Needs root, so run it in a Linux container         |

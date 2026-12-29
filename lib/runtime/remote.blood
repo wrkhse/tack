@@ -1,0 +1,87 @@
+/// A plugin can run on another machine. Then this program is only its front here, and asks the one there.
+namespace runtime
+
+/// What Codex on another machine is called where the plugin runs, since `codex queue` only works beside Codex.
+pub const FAR_CODEX: str = "remote-codex"
+
+/// This plugin on its server. Without the daemon a plugin has none.
+pub service Remote default Remote.Nowhere {
+    fn on() -> bool
+    /// Has the program there run one of its orders, and returns what it said.
+    fn ask(method: str, args: Vec<str>, input: str) -> str fails { tack.Refused }
+}
+
+pub layer Remote.Nowhere: Remote {
+    fn on() -> bool { false }
+    fn ask(method: str, args: Vec<str>, input: str) -> str fails { tack.Refused } {
+        fail tack.refuse("unreachable", method)
+    }
+}
+
+/// `~/.tack/server.json`: where to listen, the token that lets a client in, and the plugins it may use.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Open { pub listen: str = "127.0.0.1:8790", pub token: str, pub plugins: Vec<str> = [] }
+
+/// `~/.tack/servers/PLUGIN.json`: the server's address, and a folder there to work in.
+@derive(std.Json)
+pub struct Where { pub url: str, pub token: str, pub folder: str = "" }
+
+fn where_file(name: str) -> str needs { std.sys.Env, std.sys.Fs } { "${home()}/servers/$name.json" }
+
+/// Uses the plugin on the server at `url`, or here when there is none.
+fn point(name: str, url: Option<str>, folder: str)
+    needs { Remote, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, tack.Refused }
+{
+    let .Some(at) = url else {
+        if std.sys.Fs.exists(where_file(name))? { std.sys.Fs.remove(where_file(name))? }
+        return
+    }
+    let token = std.sys.Env.var("TACK_TOKEN") ?? {
+        std.sys.Stdio.eprintln("The token that $name gave on the server, then Ctrl-D:")
+        std.sys.Stdio.read_all_bytes(4096)?.to_str()?.trim().clone()
+    }
+    if token.is_empty() { fail tack.refuse("invalid_args", "a server needs its token") }
+    std.sys.Fs.make_dir_all("${home()}/servers")?
+    std.sys.Fs.write_atomic(
+        where_file(name),
+        std.bytes.of_str(std.json.encode(Where {
+            url: std.text.strip_suffix(at, "/") ?? at.clone(),
+            token,
+            folder: folder.clone(),
+        })),
+    )?
+    if !Remote.on() {
+        std.sys.Fs.remove(where_file(name))?
+        fail tack.refuse(
+            "invalid_args",
+            "$name has no work of its own in the background, so it only runs here",
+        )
+    }
+}
+
+/// Lets other machines use this plugin. All plugins here share the address and the token.
+fn open_up(
+    name: str,
+    listen: Option<str>,
+) needs { Machine } fails { std.sys.IoError, tack.Refused } {
+    let file = "${home()}/server.json"
+    let open = std.json.decode<Open>(std.sys.Fs.read_text(file) ?? "") ?? Open {
+        token: std.enc.hex_str_in(
+            std.sys.Random.bytes(24) ?? fail tack.refuse(
+                "no_server",
+                "the system gives no random numbers",
+            ),
+            .Lower,
+        ),
+    }
+    if listen is .Some(at) { open.listen = at.clone() }
+    if !open.plugins.contains(name) { open.plugins.push(name.clone()) }
+    let _ = settle(name)?
+    std.sys.Fs.write_atomic(file, std.bytes.of_str(std.json.encode(open)))?
+    wake_daemon(name)
+    print(
+        "$name answers at http://${open.listen}\nits token is ${open.token}\nto have it start with this machine, add this line with crontab -e:\n* * * * * '${kept(name)}' letters none 0 >/dev/null",
+    )?
+}

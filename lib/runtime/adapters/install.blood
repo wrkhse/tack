@@ -224,10 +224,8 @@ fn install(
     let has = Tools.has()
     if has.answer && connected(name)? { listed(home(), name, true)? }
     // Its work goes on with this version, and the daemon learns where that is.
-    if has.deliver && std.sys.Fs.exists("${home()}/daemon.db")? {
-        let cmd = std.sys.command(kept(name))
-        cmd.args = ["letters", "none", "0"]
-        let _: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    if has.deliver && !Remote.on() && std.sys.Fs.exists("${home()}/daemon.db")? {
+        wake_daemon(name)
     }
     if !wrong.is_empty() { fail tack.refuse("install_failed", std.text.join(wrong, "\n")) }
     let rows: Vec<str> = []
@@ -235,6 +233,13 @@ fn install(
         rows.push("${t.name} (${if t.access is .Read { "reads" } else { "writes" }})")
     }
     if !rows.is_empty() { print("$name: ${std.text.join(rows, ", ")}")? }
+}
+
+/// Any order starts the daemon, and tells it where this plugin's program is.
+fn wake_daemon(name: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let cmd = std.sys.command(kept(name))
+    cmd.args = ["letters", "none", "0"]
+    let _: Option<std.sys.Output> = try std.sys.Process.run(cmd)
 }
 
 fn join(
@@ -247,7 +252,7 @@ fn join(
     connect(harness, name, match harness {
         "opencode" | "pi" => {
             let letters = std.json.encode(if has.deliver { "${home()}/letters" } else { "" })
-            "const PROGRAM = $program;\nconst AGENT = ${std.json.encode(harness)};\nconst LETTERS = $letters;\nconst HOOKS = ${std.json.encode(has.hooks)};\n$COMMON${if harness == "pi" { PI } else { OPENCODE }}"
+            "const PROGRAM = $program;\nconst AGENT = ${std.json.encode(harness)};\nconst LETTERS = $letters;\nconst SERVER = ${std.json.encode(where_file(name))};\nconst HOOKS = ${std.json.encode(has.hooks)};\n$COMMON${if harness == "pi" { PI } else { OPENCODE }}"
         }
         "codex" => for_codex(name, path),
         _ => {

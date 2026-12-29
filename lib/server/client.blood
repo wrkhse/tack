@@ -1,0 +1,143 @@
+/// How a plugin here uses itself on another machine. Its commands, its MCP server and its hooks ask through this one place.
+namespace server
+
+@derive(std.Json)
+struct Reply { result: Option<str>, error: Option<Wrong> }
+
+@derive(std.Json)
+struct Wrong { message: str }
+
+const WEEK: i64 = 604800000
+const POLICY: http.StreamConfig = http.StreamConfig { allow_http: true, allow_private_ips: true }
+
+fn where_of(home: str, plugin: str) -> runtime.Where needs { std.sys.Fs } fails { tack.Refused } {
+    std.json.decode<runtime.Where>(
+        std.sys.Fs.read_text("$home/servers/$plugin.json") ?? "",
+    ) ?? fail tack.refuse("unreachable", "$home/servers/$plugin.json cannot be read")
+}
+
+/// Never answers from this machine instead: the plugin would then have work in two places.
+fn unreachable(plugin: str, at: runtime.Where) -> tack.Refused {
+    tack.refuse("unreachable", "$plugin is on ${at.url}, which does not answer")
+}
+
+pub layer Client(home: str, plugin: str): runtime.Remote needs {
+    http.HostLookup,
+    std.sys.Clock,
+    std.sys.Fs,
+    std.sys.Net,
+    std.sys.Poll,
+} {
+    fn on() -> bool { std.sys.Fs.exists("$home/servers/$plugin.json") ?? true }
+    fn ask(method: str, args: Vec<str>, input: str) -> str fails { tack.Refused } {
+        let at = where_of(home, plugin)?
+        let asked = std.json.encode(Ask {
+            id: .Bool { value: true },
+            method: method.clone(),
+            params: Params { args: args.clone(), input: input.clone(), folder: at.folder.clone() },
+        })
+        let (status, said) = try {
+            let s = provide { http.TlsNone } {
+                http.HttpStream.open(
+                    http.ClientRequest.post("${at.url}/$plugin").with_bearer(
+                        at.token,
+                    )?.with_json_body(asked).with_timeout(http.ClientTimeout {
+                        headers_ms: 80000,
+                        total_ms: 90000,
+                    }),
+                    POLICY,
+                )?
+            }
+            defer provide { http.TlsNone } { http.HttpStream.close(move s) }
+            (s.status(), provide { http.TlsNone } { s.read_all_text()? })
+        } catch {
+            _ => fail unreachable(plugin, at)
+        }
+        if status != 200 { fail tack.refuse("unreachable", "${at.url}: $said") }
+        let reply = std.json.decode<Reply>(said) ?? fail unreachable(plugin, at)
+        if reply.error is .Some(e) { fail tack.refuse("failed", e.message) }
+        reply.result ?? ""
+    }
+}
+
+/// Hands Codex the messages that wait on the server, for as long as our standard input is open. OpenCode and Pi run our own
+/// code, which does this itself.
+pub fn listen(home: str, plugin: str)
+    needs {
+        http.HostLookup,
+        runtime.Remote,
+        std.os.Libc,
+        std.sys.Clock,
+        std.sys.Fs,
+        std.sys.Net,
+        std.sys.Poll,
+        std.sys.Process,
+        std.sys.Stdio,
+    }
+{
+    while watched() {
+        try {
+            let at = where_of(home, plugin)?
+            let fresh = true
+            provide { http.TlsNone } {
+                let _ = http.stream_request_sse(
+                    http.ClientRequest.get("${at.url}/events").with_bearer(at.token)?.with_timeout(
+                        // Then again, for what Codex could not take before.
+                        http.ClientTimeout { total_ms: 60000, idle_ms: 15000 },
+                    ),
+                    POLICY,
+                    { e =>
+                        // The first time also for what came while nobody listened.
+                        if fresh || e.data == plugin { hand(home, plugin) ?? {} }
+                        fresh = false
+                        watched()
+                    },
+                )?
+            }
+        } catch {
+            _ => {}
+        }
+        std.sys.Clock.sleep(std.time.millis(1000))
+    }
+}
+
+/// Whether the program that started us still holds the other end of our standard input.
+fn watched() -> bool needs { std.os.Libc } {
+    let ready = std.os.poll_batch(0, std.os.POLLIN)
+    (std.os.Libc.poll(mut ready, std.ffi.CNfds.from_u64(1), 0) ?? 1) == 0
+}
+
+/// One program at a time, so that two open sessions do not both hand over the same message.
+fn hand(home: str, plugin: str)
+    needs { runtime.Remote, std.sys.Clock, std.sys.Fs, std.sys.Process }
+    fails { tack.Refused, std.sys.IoError }
+{
+    let lock = std.sys.Fs.open("$home/servers/$plugin.lock", .ReadWriteCreate)?
+    defer std.sys.Fs.close_quiet(move lock)
+    std.sys.Fs.lock(lock, .Exclusive)?
+    let after: i64 = 0
+    loop {
+        let page = std.json.decode<Vec<Letter>>(
+            runtime.Remote.ask("letters", [runtime.FAR_CODEX, "$after"], "")?,
+        ) ?? []
+        if page.is_empty() { return }
+        for l in page {
+            after = l.id
+            let thread = std.text.strip_prefix(l.session, "${runtime.FAR_CODEX}:") ?? continue
+            let why = match try runtime.queue(home, plugin, thread, l.text) {
+                .Ok(_) => "",
+                // It may be another machine's, which then has a week to take it.
+                .Err(r) => if r.code == "no_session"
+                    && std.sys.Clock.wall().ns / 1000000 - l.at > WEEK {
+                    "its session is gone"
+                } else {
+                    continue
+                },
+            }
+            let _ = runtime.Remote.ask("sent", ["${l.id}", why], "")?
+        }
+    }
+}
+
+@derive(std.Json)
+struct Letter { id: i64, at: i64, session: str, text: str }

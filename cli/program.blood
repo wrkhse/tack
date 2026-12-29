@@ -27,21 +27,25 @@ fn program(name: str, tools: Vec<Tool>, defined: Vec<Defined>, daemon: bool, shi
     let webhook = daemon && defined.any({ d => d.name == "$name.webhook" })
     let nothing = "fail tack.refuse(\"no_tool\", \"$name has no such function\")"
     let layers = if daemon {
-        ", daemon.Shared, daemon.Worker(if argv.len() > 2 { argv[1].clone() } else { \"\" }, if argv.is_empty() { \"\" } else { argv[argv.len() - 1].clone() })"
+        ", server.Client(home, \"$name\"), http.DnsLookup, daemon.Shared, daemon.Worker(if argv.len() > 2 { argv[1].clone() } else { \"\" }, if argv.is_empty() { \"\" } else { argv[argv.len() - 1].clone() })"
     } else {
-        ""
+        ", runtime.Remote.Nowhere"
     }
     let hidden = ""
     if daemon {
         let work = defined.any({ d => d.name == "$name.work" })
         hidden = """
         if what == "daemon" { return daemon_server.serve() }
+        if what == "listen" { server.listen(home, "$name"); return 0 }
+        if what == "door" {
+            return match (provide { std.tasks.PoolTasks } { try server.door(home) }) { .Ok(_) => 0, .Err(r) => { std.sys.Stdio.eprintln(r.message); 1 } }
+        }
         if ["letters", "sent", "deliver", "work"].to_vec().contains(what) {
             return match try {
                 match what {
                     "deliver" => { daemon.alone("")?; daemon.deliver(argv.get_cloned(1) ?? "")?; "" },
                     "work" => { daemon.alone(argv.get_cloned(1) ?? "")?; ${if work { "traced(home, argv.get_cloned(1) ?? \"\")?; " } else { "" }}"" },
-                    _ => daemon.post(argv)?,
+                    _ => if runtime.Remote.on() { runtime.Remote.ask(what, argv[1..].to_vec(), "")? } else { daemon.post(argv)? },
                 }
             } {
                 .Ok(said) => { runtime.print(said) ?? {}; 0 },
@@ -140,7 +144,7 @@ layer Plugin(home: str): runtime.Tools needs { std.os.Libc, std.sys.Clock, std.s
     }
 }
 
-pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.Unix } {
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.Unix } {
     let argv = std.os.args()
     let what = argv.get_cloned(0) ?? ""
     let home = match (provide { std.os.Libc } { try runtime.own_home() }) { .Ok(at) => at.clone(), .Err(r) => {

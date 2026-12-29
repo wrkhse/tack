@@ -33,6 +33,12 @@ enum Own {
     Install {
         @cli.Command(positional: true)
         agent: str,
+        /// Use the plugin on this server, such as http://server:8790
+        server: Option<str>,
+        /// The folder there to work in
+        folder: Option<str>,
+        /// With `install server`: the address and port to listen at
+        listen: Option<str>,
         /// Take it away again
         remove: bool,
     },
@@ -48,7 +54,10 @@ enum Own {
     /// Show what happened lately, or all of one trace
     Logs(Wanted),
     /// Serve the tools over MCP
-    Mcp,
+    Mcp {
+        @cli.Command(positional: true)
+        agent: Option<str>,
+    },
 }
 
 /// The whole command line. A tool's arguments go by name or in their order.
