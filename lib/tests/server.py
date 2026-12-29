@@ -20,7 +20,7 @@ esac
 OPENCODE = """
 import { existsSync } from "node:fs";
 import plugin from "./index.mjs";
-const tools = {};
+const tools = {}, had = new Set();
 await plugin.setup({
   location: { directory: process.cwd(), project: { id: "p" } },
   tool: {
@@ -28,8 +28,10 @@ await plugin.setup({
   },
   session: {
     get: async () => ({ projectID: "p", location: { directory: process.cwd() } }),
-    synthetic: async ({ text }) => {
-      console.log(text);
+    synthetic: async ({ id, text }) => {
+      // As OpenCode does with an id it already has.
+      if (!had.has(id)) console.log(text);
+      had.add(id);
       while (existsSync("hold")) await new Promise((done) => setTimeout(done, 50));
     },
   },
