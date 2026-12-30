@@ -159,6 +159,26 @@ def back(env, work):
     print("ok escape goes back to the list, and so does a file that is gone")
 
 
+def asks(env, work):
+    """A key with `confirm` runs nothing until the person says yes."""
+    shelf = work / "shelf"
+    shutil.copytree(Path(__file__).resolve().parent / "fixtures/shelf", shelf, ignore=shutil.ignore_patterns("build"))
+    run([str(Path(FILES).parent / "tack"), "build", str(shelf)], env=dict(os.environ, TACK_HOME=str(work / "tack")), check=True, capture_output=True)
+    books = work / "shelf.txt"
+    books.write_text("Dune\nEmma\n")
+    s = Screen(env, work, str(shelf / "build/shelf"))
+    s.shows("›  * Dune")
+    s.keys("d"); s.shows("Toss Dune? y / n")
+    s.keys("n"); s.lacks("Toss Dune?")
+    s.keys("d"); s.shows("Toss Dune? y / n")
+    assert books.read_text() == "Dune\nEmma\n"
+    s.keys("y"); s.shows("tossed Dune")
+    assert books.read_text().split() == ["Emma"]
+    s.keys("q")
+    s.ended()
+    print("ok a key that asks waits for a yes")
+
+
 def helpers(of):
     """The programs that this process started and that still run."""
     said = run(["ps", "-A", "-o", "pid=,ppid=,stat="], check=True, capture_output=True, text=True).stdout
@@ -321,7 +341,7 @@ if __name__ == "__main__":
         print("ok what a file is called, and what is in it, steers no terminal")
         print("ok files: open, change and save, and nobody's text is lost")
 
-        for part in tall, leaving, back, again:
+        for part in tall, leaving, back, asks, again:
             folder = Path(tmp) / part.__name__
             folder.mkdir()
             part(env, folder)
