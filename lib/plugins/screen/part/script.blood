@@ -17,9 +17,9 @@ const lines = (element, depth = 0) =>
 
 /**
  * What is on a screen. `send` tells the program what is wished, and `draw` comes after each change. `put` fills the box
- * with a file's text, and returns what the box made of it.
+ * with a file's text, and returns what the box made of it. `undo` is the key for that.
  */
-function screen(send, draw, put = (text) => text) {
+function screen(send, draw, put = (text) => text, undo = "Ctrl-R") {
   const s = { note: "", folders: [], file: "", shown: "", text: "" };
   let was = "";
   let filled = "";
@@ -39,7 +39,7 @@ function screen(send, draw, put = (text) => text) {
     if (s.shown === path && text === was) return;
     if (s.shown === path && text === saving?.content) return saved();
     if (s.shown === path && text === s.text) return void (was = filled = text);
-    if (s.unsaved()) return void (s.note = "Changed outside. Ctrl-R takes that version");
+    if (s.unsaved()) return void (s.note = `Changed outside. ${undo} takes that version`);
     s.shown = path;
     fill(text);
   };
@@ -61,7 +61,10 @@ function screen(send, draw, put = (text) => text) {
     if (refused) s.note = refused;
     if (said !== undefined || refused) saving = undefined;
     // What is on screen stays while the plugin cannot be asked.
-    if (problem) s.note = problem;
+    if (problem) {
+      s.note = problem;
+      saving = undefined;
+    }
     if (view && lost) s.note = "";
     lost = Boolean(problem) || (lost && !view);
     if (view) {
@@ -87,7 +90,7 @@ function screen(send, draw, put = (text) => text) {
       s.folders = folder === "open" ? s.folders.filter((f) => f !== id) : [...s.folders, id];
       send({ folders: s.folders });
     } else if (s.part("Editor") && id !== s.file) {
-      if (s.unsaved()) s.note = "Save first, or Ctrl-R to undo";
+      if (s.unsaved()) s.note = `Save first, or ${undo} to undo`;
       else {
         s.note = "";
         send({ file: (s.file = id) });

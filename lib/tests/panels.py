@@ -4,11 +4,11 @@
 
 It needs tmux and the agents themselves. No account is used, and no model is asked.
 """
-import base64, json, os, re, shutil, signal, sys, tempfile, urllib.request
+import base64, json, os, re, shutil, signal, sys, tempfile, time, urllib.request
 from pathlib import Path
 from subprocess import DEVNULL, PIPE, STDOUT, Popen, run
 
-names = sys.argv[2:] or ["opencode"]
+names = sys.argv[2:] or ["opencode", "claude"]
 sys.argv = sys.argv[:2]
 from checks import FILES, TODOS, Home
 from screens import Screen, until
@@ -27,7 +27,7 @@ def settle(home, agent):
     for program in TODOS, FILES, str(home / "shelf/build/shelf"): run([program, "install", agent], env=env, cwd=home, check=True, capture_output=True)
     (home / "one/TODO.md").write_text("- [ ] milk\n- [ ] bread\n- [x] eggs\n")
     (home / "one/shelf.txt").write_text("Dune\nEmma\n")
-    (home / "one/notes/ideas.md").write_text("an idea\r\n")
+    (home / "one/notes/ideas.md").write_bytes(b"\tan idea\r\n")
     (home / "two/TODO.md").write_text("- [ ] paint\n")
     return env
 
@@ -115,7 +115,7 @@ def opencode(home, env):
             s.shows("(unsaved)", " of mine")
             s.keys("C-s")
             s.shows("wrote notes/ideas.md")
-            assert "(unsaved)" not in s.text() and (home / "one/notes/ideas.md").read_bytes() == b"an idea\r\n of mine"
+            assert "(unsaved)" not in s.text() and (home / "one/notes/ideas.md").read_bytes() == b"\tan idea\r\n of mine"
             s.click("  ideas.md")
             s.shows("ctrl-s save")
             s.keys("-l", "x"); s.shows("(unsaved)")
@@ -129,6 +129,67 @@ def opencode(home, env):
             os.killpg(server.pid, signal.SIGKILL)
     s.do("kill-server")
     until(lambda: following(home), lambda left: not left)
+
+
+def claude(home, env):
+    trusted = {str(home / folder): {"hasTrustDialogAccepted": True, "hasCompletedProjectOnboarding": True} for folder in ("one", "two")}
+    (home / "claude/.claude.json").write_text(json.dumps({"hasCompletedOnboarding": True, "theme": "dark", "customApiKeyResponses": {"approved": ["dummy"], "rejected": []}, "projects": trusted}))
+    env = dict(env, ANTHROPIC_BASE_URL="http://127.0.0.1:9", ANTHROPIC_API_KEY="dummy", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_AUTOUPDATER="1")
+    checked = run(["claude", "plugin", "validate", str(home / "claude/skills/shelf")], env=env, capture_output=True, text=True)
+    assert checked.returncode == 0, checked.stdout
+    s = Screen(env, home / "one", "claude", size=(150, 40))
+    s.shows("❯", "auto mode")
+
+    def slash(name):
+        s.keys("-l", "/" + name)
+        s.shows("/" + name, name + ": its screen")
+        s.keys("Enter")
+
+    slash("shelf")
+    s.shows("Books to read", "› * Dune late", "Pages: 4")
+    s.keys("Down")
+    s.shows("› * Emma late")
+    s.keys("d")
+    s.shows("Toss Emma?", "y: yes")
+    s.keys("n")
+    gone(s, "Toss Emma?")
+    (home / "one/shelf.txt").write_text("Dune\nEmma\nUlysses\n")
+    s.shows("Ulysses")
+    s.keys("d"); s.shows("Toss Emma?"); s.keys("y")
+    s.shows("tossed Emma")
+    assert (home / "one/shelf.txt").read_text().split() == ["Dune", "Ulysses"]
+    s.keys("Escape")
+    gone(s, "Books to read")
+    until(lambda: following(home), lambda left: not left)
+    print("ok claude: a list by key, and its program ends with the pane")
+
+    slash("files")
+    s.shows("Choose a file", "▸ notes")
+    s.keys("Down"); s.keys("Enter"); s.shows("▾ notes", "ideas.md")
+    s.keys("Down"); s.keys("Enter")
+    assert "(unsaved)" not in s.shows("notes/ideas.md", "an idea")
+    s.shows("⏎ save")
+    s.keys("End"); s.keys("-l", " of mine")
+    s.shows("(unsaved)", " of mine")
+    s.keys("Escape")
+    gone(s, "(unsaved)")
+    slash("files")
+    s.shows("(unsaved)", " of mine")
+    s.click("s: save")
+    s.shows("wrote notes/ideas.md")
+    assert "(unsaved)" not in s.text() and (home / "one/notes/ideas.md").read_bytes() == b"\tan idea\r\n of mine"
+    s.click("  ideas.md")
+    s.click("an idea"); s.shows("⏎ save"); s.keys("-l", "x"); s.shows("(unsaved)")
+    (home / "one/notes/ideas.md").write_text("theirs")
+    s.shows("Changed outside")
+    s.click("s: save"); s.shows("has other text by now")
+    s.click("r: undo"); s.shows("theirs")
+    assert (home / "one/notes/ideas.md").read_text() == "theirs" and "(unsaved)" not in s.text()
+    s.keys("Escape")
+    gone(s, "theirs")
+    s.do("kill-server")
+    until(lambda: following(home), lambda left: not left)
+    print("ok claude: files in a pane, and typed text outlives it")
 
 
 for agent in names:

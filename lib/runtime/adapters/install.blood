@@ -167,10 +167,9 @@ fn connect(harness: str, name: str, head: str, inside: str)
         "{\"name\":$id,\"version\":\"0.0.0\",\"description\":\"$MARK $harness\",$inside}\n"
     }))?
     for f in Extra.files(harness) {
-        std.sys.Fs.write(
-            "${at.inner}/${f.name}",
-            std.bytes.of_str(f.text.replace("__HEAD__", head)),
-        )?
+        let to = "${at.folder}/${f.name}"
+        std.sys.Fs.make_dir_all(std.path.parent(to) ?? at.folder)?
+        std.sys.Fs.write(to, std.bytes.of_str(f.text.replace("__HEAD__", head)))?
     }
     print("wrote ${at.file}")?
     if harness == "codex" { enlist(at.folder, name)? }
@@ -193,10 +192,17 @@ fn disconnect(harness: str, name: str)
         }
         std.sys.Fs.remove_tree("${at.folder}/.agents") ?? {}
     }
-    for f in Extra.files(harness) { std.sys.Fs.remove("${at.inner}/${f.name}") ?? {} }
+    let folders: Vec<str> = []
+    for f in Extra.files(harness) {
+        let to = "${at.folder}/${f.name}"
+        std.sys.Fs.remove(to) ?? {}
+        folders.push(std.path.parent(to) ?? at.folder.clone())
+    }
+    folders.push(at.inner)
+    folders.push(at.folder)
     std.sys.Fs.remove(at.file)?
     print("removed ${at.file}")?
-    for folder in [at.inner, at.folder] {
+    for folder in folders {
         if std.sys.Fs.exists(folder)? && std.sys.Fs.list(folder)?.is_empty() {
             std.sys.Fs.remove(folder)?
         }

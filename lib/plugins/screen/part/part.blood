@@ -42,6 +42,10 @@ pub layer Part(home: str, plugin: str): runtime.Extra needs { Takes } {
             "opencode" => [
                 runtime.Written { name: "tui.tsx", text: "$OPENCODE$SCREEN$FOLLOW" },
             ],
+            "claude" => [
+                runtime.Written { name: "hooks/hooks.json", text: MODULES },
+                runtime.Written { name: "hooks/screen.js", text: "$CLAUDE$SCREEN" },
+            ],
             _ => [],
         }
     }
