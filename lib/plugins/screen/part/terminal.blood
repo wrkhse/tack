@@ -2,7 +2,7 @@
 /// as it does for the agents, so a slow machine never holds up a key.
 namespace screen_part
 
-enum Msg { Choose { id: str } }
+enum Msg { Choose { id: str }, Heard { line: str }, Ended }
 
 @derive(std.Json)
 struct File { path: str, text: Option<str> = .None, problem: str = "" }
@@ -18,9 +18,8 @@ struct Heard {
 }
 
 struct Screen {
-    /// What the other program has said, and what it is still to be told.
-    inbox: std.bytes.Bytes,
-    outbox: std.bytes.Bytes,
+    /// What the other program is still to be told.
+    wishes: Vec<str> = [],
     all: Vec<screen.Part> = [],
     chosen: str = "",
     folders: Vec<str> = [],
@@ -48,23 +47,42 @@ fn follower() -> std.sys.IoChild
 }
 
 fn Screen.wish(mut s: Screen, wish: Wish) {
-    s.outbox.push_str("${std.json.encode(wish)}\n")
+    s.wishes.push("${std.json.encode(wish)}\n")
 }
 
-/// Sends and takes what can go through now, without waiting.
-fn Screen.exchange(mut s: Screen, mut c: std.sys.IoChild) {
-    while s.outbox.len() > 0 {
-        let sent = c.write_some(s.outbox.view_range(0, s.outbox.len())) ?? break
-            s.outbox.consume(sent)
-    }
+/// Tells the other program each wish at once, and wakes the screen for each line it says, until no more wishes can come.
+/// The screen draws only when it is woken, so a look at the pipe costs next to nothing.
+fn talk(
+    child: std.sync.Shared<std.sync.Mutex<std.sys.IoChild>>,
+    wishes: std.sync.Channel<str>,
+    heard: std.sync.Channel<Msg>,
+    screen: terminal.Waker,
+) needs { terminal.TermWakeSys } {
+    let inbox = std.bytes.Bytes.new()
     loop {
-        match try c.read_stdout_within(mut s.inbox, 0) {
-            .Ok(0) => { s.note = "this screen has ended; open it again"; break }
-            .Ok(_) => {}
-            .Err(_) => break,
+        match wishes.recv_timeout(200000000) {
+            .Ok(wish) => std.sync.Shared.with_mutex(child) { c =>
+                c.write_all(std.bytes.of_str(wish)) ?? {}
+            },
+            .Err(.Timeout) => {}
+            .Err(.Closed) => return,
         }
+        let ended = std.sync.Shared.with_mutex(child) { c =>
+            let ended = false
+            while !ended && (try c.read_stdout_within(mut inbox, 0)) is .Ok(got) {
+                ended = got == 0
+            }
+            ended
+        }
+        loop {
+            let end = std.bytes.find_byte(inbox, 0, inbox.len(), 10)
+            if end >= inbox.len() { break }
+            let _ = heard.send(.Heard { line: (inbox.to_str_range(0, end) ?? "").clone() })
+            inbox.consume(end + 1)
+            let _ = screen.wake()
+        }
+        if ended { let _ = heard.send(.Ended); let _ = screen.wake(); return }
     }
-    s.hear()
 }
 
 fn Screen.unsaved(s: Screen) -> bool { !s.shown.is_empty() && s.text.text() != s.was }
@@ -80,29 +98,23 @@ fn Screen.rows(s: Screen) -> Vec<screen.Part> {
     rows
 }
 
-fn Screen.hear(mut s: Screen) {
-    loop {
-        let end = std.bytes.find_byte(s.inbox, 0, s.inbox.len(), 10)
-        if end >= s.inbox.len() { return }
-        let line = (s.inbox.to_str_range(0, end) ?? "").clone()
-        s.inbox.consume(end + 1)
-        let heard = std.json.decode<Heard>(line) ?? continue
+fn Screen.hear(mut s: Screen, line: str) {
+    let heard = std.json.decode<Heard>(line) ?? return
         if heard.said is .Some(said) {
             s.note = said.clone()
             if s.saving.take() is .Some(text) { s.was = text }
         }
-        if heard.refused is .Some(why) { s.note = why.clone(); s.saving = .None }
-        // What is on screen stays while the plugin cannot be asked.
-        if !heard.problem.is_empty() { s.note = heard.problem.clone(); s.lost = true }
-        if heard.view.is_empty() { continue }
-        if s.lost { s.note = ""; s.lost = false }
-        s.all = screen.heard(heard.view)
-        let rows = s.rows()
-        if !rows.any({ r => r.get("id") == s.chosen }) {
-            s.chosen = if rows.is_empty() { "" } else { rows[0].get("id") }
-        }
-        if heard.file is .Some(file) { s.opened(file) }
+    if heard.refused is .Some(why) { s.note = why.clone(); s.saving = .None }
+    // What is on screen stays while the plugin cannot be asked.
+    if !heard.problem.is_empty() { s.note = heard.problem.clone(); s.lost = true }
+    if heard.view.is_empty() { return }
+    if s.lost { s.note = ""; s.lost = false }
+    s.all = screen.heard(heard.view)
+    let rows = s.rows()
+    if !rows.any({ r => r.get("id") == s.chosen }) {
+        s.chosen = if rows.is_empty() { "" } else { rows[0].get("id") }
     }
+    if heard.file is .Some(file) { s.opened(file) }
 }
 
 /// Text that nobody is changing here follows the file.
@@ -343,32 +355,72 @@ fn on_event(mut s: Screen, ev: terminal.Event, rx: [u8]) -> tui.Action {
     }
 }
 
-fn show(title: str) -> u8 needs { Takes } fails { std.sys.IoError, tack.Refused } {
-    let config = tui.RunConfig { title: title.clone(), tick_ms: 250 }
+bundle Terminal = {
+    std.os.ExitCleanup,
+    std.os.Libc,
+    std.sys.Env,
+    std.sys.Fs,
+    std.sys.Process,
+    std.sys.Stdio,
+    std.tasks.Tasks,
+    terminal.HostSys,
+    terminal.TermWakeCtlSys,
+    terminal.TermWakeSys
+}
+
+/// Shows the screen when a person gives the plugin's name alone. None is for the command line, which also says what is
+/// wrong with the words. Only `main` can start the thread that this needs.
+pub fn drawn(plugin: str) -> Option<u8> needs { Terminal } {
+    if !std.sys.Stdio.is_tty(0) || !std.sys.Stdio.is_tty(1) { return .None }
+    let asked = core.asked(plugin) ?? return .None
+    if !asked.argv.is_empty() { return .None }
+    .Some(
+        show(plugin) ?? {
+            std.sys.Stdio.eprintln("Error: this program cannot be started again")
+            1
+        },
+    )
+}
+
+fn show(title: str) -> u8 needs { Terminal } fails { std.sys.IoError, tack.Refused } {
+    let config = tui.RunConfig { title: title.clone() }
     let rt = tui.Runtime.new<Msg>(80, 24, ui.tokens.Theme.Dark, terminal.caps_from_env(), config)
     let wake = terminal.WakeChannel.open()
     defer terminal.WakeChannel.close(move wake)
-    let inbox = std.sync.Channel.new<Msg>(16)
-    defer std.sync.Channel.release(inbox)
+    // Neither has a limit, so neither side ever waits for the other.
+    let heard = std.sync.Channel.new<Msg>(0)
+    defer std.sync.Channel.release(heard)
+    let wishes = std.sync.Channel.new<str>(0)
+    defer std.sync.Channel.release(wishes)
     let child = std.sync.Shared.new_mutex<std.sys.IoChild>(follower()?)
     defer std.sync.Shared.release_mutex_with(move child) { move c => std.sys.IoChild.abort(move c) }
-    let state = Screen {
-        inbox: std.bytes.Bytes.new(),
-        outbox: std.bytes.Bytes.new(),
-        text: tui.TextInputState.multiline(),
+    let waker = wake.waker()
+    let state = Screen { text: tui.TextInputState.multiline() }
+    scope {
+        let talking = fork { talk(child, wishes, heard, waker) }
+        let status = tui.run(
+            mut rt,
+            mut state,
+            config,
+            wake,
+            heard,
+            { mut s, mut v =>
+                for wish in s.wishes { let _ = wishes.send(wish.clone()) }
+                s.wishes = []
+                draw(mut s, mut v)
+            },
+            { mut s, move msg =>
+                match msg {
+                    .Choose { id } => s.choose(id)
+                    .Heard { line } => s.hear(line)
+                    .Ended => { s.note = "this screen has ended; open it again" }
+                }
+                .Redraw
+            },
+            { mut s, ev, rx => on_event(mut s, ev, rx) },
+        )
+        wishes.close()
+        std.tasks.Task.join_ok(move talking)
+        if status == 0 { 0 } else { 1 }
     }
-    let status = tui.run(
-        mut rt,
-        mut state,
-        config,
-        wake,
-        inbox,
-        { mut s, mut v =>
-            std.sync.Shared.with_mutex(child) { c => s.exchange(mut c) }
-            draw(mut s, mut v)
-        },
-        { mut s, move msg => match msg { .Choose { id } => s.choose(id) }; .Redraw },
-        { mut s, ev, rx => on_event(mut s, ev, rx) },
-    )
-    if status == 0 { 0 } else { 1 }
 }

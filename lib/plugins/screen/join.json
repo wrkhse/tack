@@ -1,13 +1,18 @@
 {
   "commands": ["view"],
   "deps": [
-    "Dep { name: \"screen_part\", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Process, .Stdio] }",
+    "Dep { name: \"screen_part\", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio] }",
     "Dep { name: \"terminal\", source: .Blood, caps: [.Env], allow_ffi: true }"
+  ],
+  "first": [
+    "if screen_part.drawn(tack.Plugin.name()) is .Some(code) { return code }"
   ],
   "layers": [
     "std.os.ExitCleanup",
+    "std.tasks.PoolTasks",
     "terminal.HostSys",
     "terminal.TermWakeCtlSys",
+    "terminal.TermWakeSys",
     "Drawn(home)"
   ]
 }

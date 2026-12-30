@@ -2,7 +2,7 @@
 
     python3 lib/tests/screens.py <folder from build.sh>
 """
-import atexit, json, tempfile, time
+import atexit, json, shlex, shutil, tempfile, time
 from pathlib import Path
 from subprocess import PIPE, Popen, run
 
@@ -48,6 +48,21 @@ class Screen:
         y = [i for i, line in enumerate(lines) if word in line][which]
         at = f"{lines[y].index(word) + 1};{y + 1}"
         self.do("send-keys", "-l", f"\x1b[<0;{at}M\x1b[<0;{at}m")
+
+
+def instructions(pid):
+    """Instructions retired by one process, where the system says; None where it does not."""
+    try:
+        import ctypes
+        lib = ctypes.CDLL("/usr/lib/libproc.dylib")
+    except OSError:
+        return None
+    lib.proc_pid_rusage.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
+    lib.proc_pid_rusage.restype = ctypes.c_int
+    got = ctypes.create_string_buffer(296)
+    if lib.proc_pid_rusage(pid, 4, got) != 0:
+        return None
+    return int.from_bytes(got.raw[248:256], "little")
 
 
 if __name__ == "__main__":
@@ -132,3 +147,18 @@ if __name__ == "__main__":
         s.ended()
         print("ok what a file is called, and what is in it, steers no terminal")
         print("ok files: open, change and save, and nobody's text is lost")
+
+        # Nothing moving means no frames, not a frame every tick. On a system that counts instructions, an idle
+        # screen that still redraws every 250 ms spends much more than one waiting on the pipe.
+        s = Screen(env, work, TODOS)
+        s.shows("Todos", "q quit")
+        pane = int(s.do("display", "-p", "#{pane_pid}").strip())
+        time.sleep(0.3)
+        before = instructions(pane)
+        if before is not None:
+            time.sleep(3)
+            after = instructions(pane)
+            assert after is not None and after - before < 700_000, ("the screen redrew while idle", after - before)
+            print("ok the terminal screen draws nothing while nothing changes")
+        s.keys("q")
+        s.ended()

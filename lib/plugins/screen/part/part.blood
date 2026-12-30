@@ -5,16 +5,13 @@ namespace screen_part
 pub bundle Takes = {
     Drawn,
     core.Extra,
-    std.os.ExitCleanup,
     std.os.Libc,
     std.sys.Clock,
     std.sys.Env,
     std.sys.Fs,
     std.sys.Process,
     std.sys.Random,
-    std.sys.Stdio,
-    terminal.HostSys,
-    terminal.TermWakeCtlSys
+    std.sys.Stdio
 }
 
 pub layer Part(home: str, plugin: str): core.Extra needs { Takes } {
@@ -30,9 +27,6 @@ pub layer Part(home: str, plugin: str): core.Extra needs { Takes } {
         argv: Vec<str>,
         watched: Vec<str>,
     ) -> Option<u8> fails { tack.Refused, std.sys.IoError, std.Malformed } {
-        if argv.is_empty() && std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) {
-            return .Some(show(plugin)?)
-        }
         match std.text.join(argv, " ") {
             "view" => .Some(view(plugin, watched, false)?),
             "view --follow" => .Some(view(plugin, watched, true)?),
