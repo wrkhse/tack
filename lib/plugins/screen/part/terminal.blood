@@ -440,15 +440,22 @@ fn ctrl(key: u32, ev: terminal.Event) -> bool {
     tui.matches_chord(tui.chord(key, terminal.MOD_CTRL), ev)
 }
 
+/// Shift, Ctrl and the like by themselves, which some terminals report too.
+fn modifier(code: u32) -> bool { code >= 57441 && code <= 57454 }
+
 fn on_event(mut s: Screen, ev: terminal.Event, rx: [u8]) -> tui.Action {
     if ctrl('q', ev) || ctrl('c', ev) {
-        if s.leaving || !s.unsaved() { return .Quit }
+        if !s.unsaved() { return .Quit }
+        // One that is held down is not a second press.
+        if ev is .Key { kind, .. } && kind != terminal.KEY_PRESS { return .None }
+        if s.leaving { return .Quit }
         s.leaving = true
         s.note = "Not saved. Press again to leave without it"
         return .Redraw
     }
     if s.leaving
-        && (ev is .Key { kind, .. } && kind != terminal.KEY_RELEASE || ev is .Paste { .. }) {
+        && (ev is .Key { code, kind, .. } && kind != terminal.KEY_RELEASE && !modifier(code)
+            || ev is .Paste { .. }) {
         s.leaving = false
         s.note = ""
     }

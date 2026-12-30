@@ -2,7 +2,7 @@
 
     python3 lib/tests/screens.py <folder from build.sh>
 """
-import atexit, json, os, shlex, shutil, signal, tempfile, time
+import atexit, fcntl, json, os, pty, select, shlex, shutil, signal, struct, tempfile, termios, time
 from pathlib import Path
 from subprocess import PIPE, Popen, run
 
@@ -127,6 +127,51 @@ def leaving(env, work):
         s.ended()
     assert file.read_text() == "kept"
     print("ok unsaved text is left only by pressing twice")
+
+
+def every_key(env, work):
+    """In a terminal that also tells of keys held and let go, and of Ctrl by itself. tmux does not."""
+    (work / "a.txt").write_text("kept")
+    pid, terminal = pty.fork()
+    if pid == 0:
+        os.chdir(work)
+        os.execve(FILES, [str(FILES)], env)
+    fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 90, 0, 0))
+    said = b""
+
+    def hears(word):
+        nonlocal said
+        end = time.time() + 15
+        while word not in said:
+            assert select.select([terminal], [], [], max(0, end - time.time()))[0], (word, said)
+            said += os.read(terminal, 65536)
+        said = said.split(word, 1)[1]
+
+    def press(*keys):
+        for key in keys: os.write(terminal, b"\x1b[%su" % key)
+
+    def left(seconds):
+        """Whether the program ends in that time. It cannot while nobody reads what it says."""
+        end = time.time() + seconds
+        while time.time() < end:
+            if select.select([terminal], [], [], 0.05)[0]:
+                try: os.read(terminal, 65536)
+                except OSError: pass
+            if os.waitpid(pid, os.WNOHANG)[0]: return True
+        return False
+
+    hears(b"\x1b[?u"); os.write(terminal, b"\x1b[?0u")
+    hears(b"a.txt"); os.write(terminal, b"\r")
+    hears(b"kept"); os.write(terminal, b"x")
+    hears(b"(unsaved)"); press(b"113;5")
+    hears(b"Not saved")
+    # Held, let go, and Ctrl by itself: neither a second press nor another key.
+    press(b"113;5:2", b"113;5:3", b"57442;1:3", b"57442;5")
+    assert not left(1), "a key held down leaves"
+    press(b"113;5")
+    assert left(15), "a second press does not leave"
+    os.close(terminal)
+    print("ok a key held down is one press, and Ctrl alone is none")
 
 
 def back(env, work):
@@ -341,7 +386,7 @@ if __name__ == "__main__":
         print("ok what a file is called, and what is in it, steers no terminal")
         print("ok files: open, change and save, and nobody's text is lost")
 
-        for part in tall, leaving, back, asks, restarted:
+        for part in tall, leaving, every_key, back, asks, restarted:
             folder = Path(tmp) / part.__name__
             folder.mkdir()
             part(env, folder)
