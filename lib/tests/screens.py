@@ -37,6 +37,17 @@ class Screen:
     def steered(self): return "STEERED" in self.do("display", "-p", "#{pane_title}")
     def keys(self, *keys): self.do("send-keys", *keys)
     def shows(self, *words): return until(self.text, lambda text: all(word in text for word in words))
+    def lacks(self, word): return until(self.text, lambda text: word not in text)
+
+    def cursor(self):
+        """The line on screen that the cursor is in, up to it and after it; None while it is hidden."""
+        x, y, on = map(int, self.do("display", "-p", "#{cursor_x} #{cursor_y} #{cursor_flag}").split())
+        line = self.text().split("\n")[y].ljust(x)
+        return (line[:x], line[x:]) if on else None
+
+    def at(self, before, after):
+        """Waits until the cursor is seen between these two."""
+        until(self.cursor, lambda got: got and got[0].endswith(before) and got[1].startswith(after))
 
     def ended(self):
         until(lambda: self.do("display", "-p", "#{pane_dead}"), lambda dead: dead.strip() == "1")
@@ -63,6 +74,40 @@ def instructions(pid):
     if lib.proc_pid_rusage(pid, 4, got) != 0:
         return None
     return int.from_bytes(got.raw[248:256], "little")
+
+
+def tall(env, work):
+    """A file that is taller and wider than its box."""
+    lines = [f"line{n:03}" for n in range(1, 101)]
+    lines[43] += "-" * 100 + "end"
+    file = work / "tall.txt"
+    file.write_text("\n".join(lines))
+    s = Screen(env, work, FILES)
+    s.click("tall.txt")
+    s.shows("line001")
+    s.at("  ", "line001")
+    s.click("e003"); s.keys("-l", "ZZ")
+    s.at("linZZ", "e003")
+    s.keys("-N", "40", "Down")
+    s.at("line0", "43")
+    s.keys("Down"); s.keys("End")
+    s.at("-end", "")
+    s.click("--end"); s.keys("-l", "YY")
+    s.at("-YY", "--")
+    s.keys("C-s"); s.shows("wrote tall.txt")
+    lines[2], lines[43] = "linZZe003", lines[43].replace("--end", "YY--end")
+    assert file.read_text() == "\n".join(lines)
+    lines[41] = "theirs"
+    file.write_text("\n".join(lines))
+    s.keys("Home")
+    s.shows("theirs")
+    s.at("  ", "line044")
+    s.keys("C-r"); s.at("  ", "line044")
+    s.keys("-N", "60", "Up")
+    s.at("  ", "line001")
+    s.keys("C-q")
+    s.ended()
+    print("ok the cursor starts at the top, goes where a click is, and stays in sight")
 
 
 if __name__ == "__main__":
@@ -147,6 +192,11 @@ if __name__ == "__main__":
         s.ended()
         print("ok what a file is called, and what is in it, steers no terminal")
         print("ok files: open, change and save, and nobody's text is lost")
+
+        for part in tall,:
+            folder = Path(tmp) / part.__name__
+            folder.mkdir()
+            part(env, folder)
 
         # Nothing moving means no frames, not a frame every tick. On a system that counts instructions, an idle
         # screen that still redraws every 250 ms spends much more than one waiting on the pipe.

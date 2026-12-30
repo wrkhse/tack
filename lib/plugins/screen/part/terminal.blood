@@ -17,6 +17,20 @@ struct Heard {
     refused: Option<str> = .None
 }
 
+/// How wide the list beside a box is.
+const LIST: u16 = 30
+
+/// The library tells a drawing neither where a box is nor how large, so `draw` counts it out.
+struct Pane {
+    x: u64 = 0,
+    y: u64 = 0,
+    width: u64 = 0,
+    height: u64 = 0,
+    left: u64 = 0,
+    top: u64 = 0,
+    widths: ui.tokens.WidthMethod = .Unicode,
+}
+
 struct Screen {
     /// What the other program is still to be told.
     wishes: Vec<str> = [],
@@ -28,6 +42,8 @@ struct Screen {
     shown: str = "",
     was: str = "",
     text: tui.TextInputState,
+    /// Where the box is on screen, and what part of the text it shows.
+    box: Pane = Pane {},
     typing: bool = false,
     saving: Option<str> = .None,
     asked: Option<screen.Part> = .None,
@@ -130,9 +146,45 @@ fn Screen.opened(mut s: Screen, file: File) {
     if s.shown == file.path && now == s.was { return }
     if s.shown == file.path && now == s.text.text() { s.was = now; return }
     if s.unsaved() { s.note = "Changed outside. Ctrl-R takes that version"; return }
+    // Ctrl-R leaves none shown, and the cursor where it was.
+    let same = s.shown.is_empty() || s.shown == file.path
+    let (col, line) = if same { s.text.cursor_coords() } else { (0u64, 0u64) }
     s.shown = file.path.clone()
     s.was = now.clone()
     s.text.set_text(now)
+    s.go(line, col)
+}
+
+fn Screen.tap(mut s: Screen, code: u32) {
+    let _ = s.text.handle_key(tui.KeyEvent { code })
+}
+
+/// Puts the cursor on a line, at a column or before it. The library's box can only be told so by its keys.
+fn Screen.go(mut s: Screen, line: u64, col: u64) {
+    s.tap(terminal.KEY_HOME)
+    let (_, from) = s.text.cursor_coords()
+    for _ in from..line { s.tap(terminal.KEY_DOWN) }
+    for _ in line..from { s.tap(terminal.KEY_UP) }
+    let text = s.text.text()
+    let (at, x) = (s.text.caret(), 0u64)
+    while at < text.len() {
+        let next = std.text.next_grapheme(text, at)
+        x += ui.tokens.cluster_width_with(text, at, next, s.box.widths)
+        if x > col || std.bytes.of_str(text)[next - 1] == '\n' { return }
+        s.tap(terminal.KEY_RIGHT)
+        at = next
+    }
+}
+
+/// Puts the cursor where the box was clicked, and says whether it was.
+fn Screen.point(mut s: Screen, x: u64, y: u64) -> bool {
+    let b = s.box
+    if s.shown.is_empty() || x < b.x || y < b.y || x >= b.x + b.width
+        || y >= b.y + b.height {
+        return false
+    }
+    s.go(b.top + y - b.y, b.left + x - b.x)
+    true
 }
 
 fn Screen.open(mut s: Screen, row: screen.Part) {
@@ -141,6 +193,7 @@ fn Screen.open(mut s: Screen, row: screen.Part) {
         "" => {
             if s.find("Tree") is .None || id == s.file { return }
             if s.unsaved() { s.note = "Save first, or Ctrl-R to undo"; return }
+            if s.shown.is_empty() { s.text.clear() }
             s.file = id.clone()
             s.note = ""
             s.wish(Wish { file: .Some(id) })
@@ -259,7 +312,7 @@ fn draw(mut s: Screen, mut v: tui.View<Msg>) {
     v.col(tui.Box { width: .Fill, height: .Fill, background: th.base }) { mut v =>
         v.row(tui.Box { width: .Fill, height: .Fill }) { mut v =>
             v.scroll("rows", tui.Scroll {
-                width: if tree { .fixed(30) } else { .Fill },
+                width: if tree { .fixed(LIST) } else { .Fill },
                 height: .Fill,
                 padding: .all(1),
             }) { mut v => list(s, mut v) }
@@ -273,6 +326,12 @@ fn draw(mut s: Screen, mut v: tui.View<Msg>) {
                         foreground: th.title.foreground,
                         bold: true,
                     )
+                    // Around it are the list, a margin, the file's name with a line below it, and the status bar.
+                    let (width, height) = (
+                        v.width().to_u64().saturating_sub(LIST.to_u64() + 2),
+                        v.height().to_u64().saturating_sub(5),
+                    )
+                    s.text.sync_scroll_with(width.to_u16(), height.to_u16(), v.width_method)
                     tui.text_input_themed(
                         mut v,
                         "editor",
@@ -281,6 +340,16 @@ fn draw(mut s: Screen, mut v: tui.View<Msg>) {
                         tui.TextInputOptions { height: .Fill, background: th.base },
                     )
                     s.typing = v.last_focused()
+                    let part = v.decl.inputs[v.decl.inputs.len() - 1]
+                    s.box = Pane {
+                        x: LIST.to_u64() + 1,
+                        y: 3,
+                        width,
+                        height,
+                        left: part.scroll_x.to_u64(),
+                        top: part.scroll_y.to_u64(),
+                        widths: v.width_method,
+                    }
                 }
             }
         }
@@ -326,7 +395,6 @@ fn on_event(mut s: Screen, ev: terminal.Event, rx: [u8]) -> tui.Action {
     if ctrl('s', ev) { s.save(); return .Redraw }
     if ctrl('r', ev) {
         // It asks for the file again, as it is now.
-        s.text.set_text(s.was.clone())
         s.shown = ""
         s.note = ""
         s.wish(Wish { file: .Some(s.file.clone()) })
@@ -344,6 +412,10 @@ fn on_event(mut s: Screen, ev: terminal.Event, rx: [u8]) -> tui.Action {
             if code == 'q' && s.asked is .None && s.find("Tree") is .None { return .Quit }
             s.press(code)
             .Redraw
+        }
+        .Mouse { kind, button, col, row, .. } => {
+            if kind != terminal.MOUSE_PRESS || button != 0 { return .None }
+            if s.point(col.to_u64(), row.to_u64()) { .Redraw } else { .None }
         }
         .Paste { span } => {
             if !s.typing { return .None }
