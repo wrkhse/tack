@@ -118,7 +118,7 @@ ${std.text.join(hears, "")}        _ => $nothing,
 
 layer Me(session: str): tack.Plugin needs { std.sys.Env, std.sys.Fs } {
     fn name() -> str { "$name" }
-    fn folder() -> str { runtime.folder() ?? "." }
+    fn folder() -> str { runtime.folder("$name") ?? "." }
     fn session() -> str { session.clone() }
 }
 

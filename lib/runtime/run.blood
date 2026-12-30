@@ -55,7 +55,9 @@ pub fn own_home() -> str needs { std.os.Libc, std.sys.Env, std.sys.Fs } fails { 
 }
 
 /// The folder the person or agent is working in, as a name that stays the same.
-pub fn folder() -> str needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } {
+pub fn folder(name: str) -> str needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } {
+    let place = on()
+    if !place.is_empty() { return spec_of(name, place)? }
     let spec = std.sys.Env.var("TACK_WORKSPACE") ?? "."
     if spec.starts_with("|") {
         spec
@@ -129,7 +131,7 @@ fn once(
     by: Option<By>,
 ) -> Answer needs { Machine } fails { tack.Refused } {
     if Remote.on() { return far(tool.name, args, by)? }
-    match try here() {
+    match try here(name) {
         .Ok((spec, at)) => {
             defer at.close()
             answer(name, spec, at, tool, args, by)
@@ -158,8 +160,9 @@ pub fn main(name: str) -> u8 needs { Machine } {
     try {
         start(name)?
     } catch {
-        tack.Refused { message, .. } => {
-            std.sys.Stdio.eprintln("Error: ${tack.clean(message, true)}")
+        tack.Refused { code, message } => {
+            let said = plainly(name, tack.Refused { code, message })
+            std.sys.Stdio.eprintln("Error: ${tack.clean(said, true)}")
             1
         }
         std.sys.IoError { path, .. } => {
@@ -171,8 +174,10 @@ pub fn main(name: str) -> u8 needs { Machine } {
 }
 
 fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoError, std.Malformed } {
-    let argv = std.os.args()
+    let Typed { argv, on, name: called } = typed(std.os.args())?
     let what = argv.get_cloned(0) ?? ""
+    if !called.is_empty() { call_it(called, on)?; on = called }
+    fits(name, on, what)?
     // What only programs ask: the far end of a link, other plugins and the agents.
     if what == "reach" && argv.len() == 2 { return reach(argv[1])? }
     if what == "answer" && argv.len() == 2 {
@@ -220,24 +225,24 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         .Install { agent: "server", remove: true, .. } => shut(name)?,
         .Install { agent: "server", listen, .. } => open_up(name, listen)?,
         .Install { agent, remove: false, server, folder, .. } => {
-            let _ = installed(spot(agent, name)?)?
+            let _ = installed(spot(agent, id_of(name, on))?)?
             let there = checked(name, server, folder ?? "")?
-            install(agent, name, tools)?
+            install(agent, name, tools, on)?
             point(name, there)?
         }
         .Install { agent, .. } => {
-            disconnect(agent, name)?
+            disconnect(agent, id_of(name, on))?
             if !connected(name)? {
                 listed(home(), name, false)?
                 print("no agent has $name now; its program stays in ${kept(name)}")?
             }
         }
-        .Upgrade => install("", name, tools)?,
+        .Upgrade => install("", name, tools, "")?,
         .Rollback => rollback(name)?,
         .Logs(w) => logs(home(), name, w)?,
         .Trust { remove } => { let _ = trust(home(), ".", !remove)? },
         .Mcp { agent } => {
-            let (spec, at) = here()?
+            let (spec, at) = here(name)?
             defer at.close()
             // It ends when we do, since we hold the other end of its input.
             let helper: Option<std.sys.IoChild> = if Remote.on() && agent == .Some("codex") {
@@ -284,8 +289,10 @@ fn refused(move said: cli.Usage) -> u8 needs { std.sys.Stdio } {
 }
 
 /// The workspace, and what names it.
-fn here() -> (str, Place) needs { std.os.Libc, std.sys.Env, std.sys.Fs } fails { tack.Refused } {
-    let spec = folder()?
+fn here(
+    name: str,
+) -> (str, Place) needs { std.os.Libc, std.sys.Env, std.sys.Fs } fails { tack.Refused } {
+    let spec = folder(name)?
     let at = place(spec)?
     (spec, move at)
 }

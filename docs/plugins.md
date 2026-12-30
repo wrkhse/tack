@@ -120,11 +120,19 @@ shows, but other secrets are not, so look before you share it.
 
 ## A workspace on another machine
 
-`TACK_WORKSPACE` can name another folder, or a command that reaches one. The plugin has to be on that machine too:
+Every plugin takes `--on`, for one command or for an install. `--as` gives the address a short name, which all your plugins then know:
 
 ```bash
-TACK_WORKSPACE='|ssh server files reach /srv/project' files read-text-file --path README.md
+files --on me@studio.example.com:/home/me/site --as studio read-text-file README.md
+files --on studio read-text-file README.md
+files install opencode --on studio       # beside the one for this machine, as files_studio
 ```
+
+- **The plugin has to be installed on that machine too,** and SSH has to connect without asking for anything.
+- **An install for another machine has only the tools.** Hooks and events belong to the one for this machine.
+- **The names are in `~/.tack/places.json`.** Edit it to change or remove one.
+
+`TACK_WORKSPACE` can name another folder, or any command that reaches one: `TACK_WORKSPACE='|ssh server files reach /srv/project'`.
 
 ## Publishing
 

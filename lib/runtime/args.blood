@@ -63,6 +63,15 @@ enum Own {
 /// The whole command line. A tool's arguments go by name or in their order.
 fn commands(name: str, tools: Vec<tack.Tool>) -> cli.Spec {
     let all = cli.describe<Own>(name)
+    // `typed` takes them before this is asked; here they are for the help.
+    for (word, help) in [
+        ("on", "Use the folder on another machine: HOST:FOLDER, or a name given with --as"),
+        ("as", "Give the address after --on a short name, for every plugin"),
+    ] {
+        let _ = cli.arg(mut all, cli.ROOT_CMD, word.clone(), .Maybe, cli.Attrs {
+            help: help.clone(),
+        })
+    }
     for t in tools {
         let at = cli.sub(mut all, cli.ROOT_CMD, t.name.replace("_", "-"), t.description.clone())
         let schema = std.json.Value.parse(t.schema) ?? .Null

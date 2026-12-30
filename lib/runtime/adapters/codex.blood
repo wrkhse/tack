@@ -70,15 +70,19 @@ pub fn queue(
 }
 
 /// The members of our manifest that are only for Codex. It runs a hook's command in a shell, and passes an MCP program only
-/// the variables named here.
-fn for_codex(name: str, program: str) -> str needs { Tools } {
+/// the variables named here. The last is for ssh.
+fn for_codex(name: str, program: str, args: Vec<str>, hooks: bool) -> str needs { Tools } {
     let command = std.json.encode("'${program.replace("'", "'\\''")}' hook codex ")
-    let events = settings(
-        "codex",
-        "{\"type\":\"command\",\"command\":${command[0..command.len() - 1]}",
-        "\",\"timeout\":60}",
-    )
-    let server = "{\"command\":${std.json.encode(program)},\"args\":[\"mcp\",\"codex\"],\"env_vars\":[\"HOME\",\"XDG_CONFIG_HOME\",\"TACK_HOME\",\"TACK_WORKSPACE\"]}"
+    let events = if !hooks {
+        ""
+    } else {
+        settings(
+            "codex",
+            "{\"type\":\"command\",\"command\":${command[0..command.len() - 1]}",
+            "\",\"timeout\":60}",
+        )
+    }
+    let server = "{\"command\":${std.json.encode(program)},\"args\":${std.json.encode(args)},\"env_vars\":[\"HOME\",\"XDG_CONFIG_HOME\",\"TACK_HOME\",\"TACK_WORKSPACE\",\"SSH_AUTH_SOCK\"]}"
     "\"mcpServers\":{${std.json.encode(name)}:$server}${if events.is_empty() { "" } else { ",\"hooks\":{$events}" }}"
 }
 
