@@ -1,7 +1,7 @@
 /// `tack build` writes everything around the author's files and makes the program.
 namespace tack_cli
 
-const BLOOD: str = "0.0.27"
+const BLOOD: str = "0.0.28"
 
 /// What every plugin's command line already uses. Optional plugins name theirs in their `join.json`.
 const COMMANDS: [str; 11] = [
