@@ -40,10 +40,9 @@ function list(s, theme) {
 }
 
 function tree(s, theme) {
-  return s.lines().filter(of("Row")).map(({ props, depth }) => {
-    const text = "  ".repeat(depth) + ({ open: "▾ ", closed: "▸ " }[props.folder] ?? "  ") + props.text;
+  return s.rows().map(({ props, branch }) => {
     const here = props.id === s.chosen;
-    return [here ? theme.style(text, { bold: true }) : theme.fg("dim", text), () => s.choose(props.id), here];
+    return [here ? theme.style(branch, { bold: true }) : theme.fg("dim", branch), () => s.choose(props.id), here];
   });
 }
 
@@ -95,8 +94,8 @@ function show(it, tui, theme, keys, done) {
     type(!s.row()?.props.folder);
   };
   const actions = () => {
-    if (s.asked) return [["y", "yes", () => s.answer(true)], ["n", "no", () => s.answer(false)]];
-    if (isList()) return [...s.keys().map((key) => [key.press, key.title, () => s.press(key)]), ["escape", "close", done]];
+    if (s.asked) return s.actions();
+    if (isList()) return [...s.actions(), ["escape", "close", done]];
     const file = [["ctrl+s", "save", () => s.save()], ["ctrl+r", "undo", () => s.undo()]];
     return typing ? [...file, ["escape", "files", () => type(false)]] : [["enter", "open", open], ...file, ["escape", "close", done]];
   };

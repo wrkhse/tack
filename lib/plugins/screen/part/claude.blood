@@ -86,9 +86,8 @@ function list(ui) {
     const more = id === s.chosen ? chosen.children.filter(of("Detail")) : [];
     return [line, ...more.map(({ props }) => Text({ dimColor: true, wrap: "truncate", children: ["    " + props.name + ": " + props.value] }))];
   });
-  const foot = s.asked
-    ? [Text({ color: "yellow", children: [s.asked.confirm] }), button(ui, "y", "yes", () => s.answer(true)), button(ui, "n", "no", () => s.answer(false))]
-    : s.keys().map((key) => button(ui, key.press, key.title, () => s.press(key)));
+  const asked = s.asked ? [Text({ color: "yellow", children: [s.asked.confirm] })] : [];
+  const foot = [...asked, ...s.actions().map((action) => button(ui, ...action))];
   return Box({
     flexDirection: "column",
     children: [
@@ -103,10 +102,10 @@ function list(ui) {
 function files(ui, e) {
   const { Box, Text, Button, Input } = ui;
   const wide = e.props.bodyColumns >= 70;
-  const rows = s.lines().filter(of("Row")).map(({ props, depth }, at) =>
+  const rows = s.rows().map(({ props, branch }, at) =>
     Button({
       key: "row-" + props.id,
-      label: "  ".repeat(depth) + ({ open: "▾ ", closed: "▸ " }[props.folder] ?? "  ") + props.text,
+      label: branch,
       plain: true,
       dimColor: props.id !== s.chosen,
       onPress: () => {

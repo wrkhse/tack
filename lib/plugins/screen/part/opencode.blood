@@ -46,23 +46,18 @@ function Sidebar({ ctx, cwd }) {
 
 /** What can be done now. Each is a key, and a place to click. */
 function Foot({ ctx, now }) {
-  const all = () => {
-    const { asked } = now();
-    if (asked) return [["y", "yes", () => now().answer(true)], ["n", "no", () => now().answer(false)]];
-    return now().keys().map((key) => [key.press, key.title, () => now().press(key)]);
-  };
   ctx.keymap.layer(() => ({
     mode: "global",
     priority: 100,
     commands: [
       ...(now().asked ? [] : [{ title: "Previous", bind: "up", run: () => now().step(-1) }, { title: "Next", bind: "down", run: () => now().step(1) }]),
-      ...all().map(([bind, title, run]) => ({ title, bind, run })),
+      ...now().actions().map(([bind, title, run]) => ({ title, bind, run })),
     ],
   }));
   return (
     <box flexDirection="row" gap={2}>
       <text fg={now().asked ? ctx.theme.text.feedback.warning.base : ctx.theme.text.muted}>{now().asked?.confirm ?? "↑↓ choose"}</text>
-      <For each={all()}>{([bind, title, run]) => <text fg={ctx.theme.text.muted} onMouseUp={run}>{bind + " " + title}</text>}</For>
+      <For each={now().actions()}>{([bind, title, run]) => <text fg={ctx.theme.text.muted} onMouseUp={run}>{bind + " " + title}</text>}</For>
     </box>
   );
 }
@@ -149,11 +144,11 @@ function Files({ ctx, cwd, focused, focus, close }) {
       <box flexDirection="row" flexGrow={1} minHeight={0}>
         <scrollbox width={28} flexShrink={0} padding={1}>
           <For each={now().rows()}>
-            {({ props, depth }) => {
+            {({ props, branch }) => {
               const here = () => props.id === now().chosen;
               return (
                 <text fg={here() ? ctx.theme.text.base : ctx.theme.text.muted} attributes={here() ? 1 : 0} wrapMode="none" onMouseUp={() => pick(props.id)}>
-                  {"  ".repeat(depth) + ({ open: "▾ ", closed: "▸ " }[props.folder] ?? "  ") + props.text}
+                  {branch}
                 </text>
               );
             }}

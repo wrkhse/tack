@@ -63,10 +63,8 @@ pub fn main(name: str) -> u8 needs { Machine } {
 }
 
 fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoError, std.Malformed } {
-    let core.Typed { argv, on, name: called } = core.typed(std.os.args())?
+    let core.Typed { argv, on, .. } = core.asked(name)?
     let what = argv.get_cloned(0) ?? ""
-    if !called.is_empty() { core.call_it(called, on)?; on = called }
-    core.fits(name, on, what)?
     if core.Extra.run(argv.clone(), core.Extra.watched())? is .Some(code) { return code }
     // What only programs ask: the far end of a link, other plugins and the agents.
     if what == "reach" && argv.len() == 2 { return broker.reach(argv[1])? }

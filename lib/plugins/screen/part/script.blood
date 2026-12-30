@@ -7,10 +7,10 @@ const grown = ({ root, elements }) => {
   const grow = (id) => ({ ...elements[id], children: elements[id].children.map(grow) });
   return grow(root);
 };
-/** The rows and the names of sections, in the order they are drawn. */
+/** The rows and the names of sections, in the order they are drawn. A row's `branch` is how a tree shows it. */
 const lines = (element, depth = 0) =>
   (element?.children ?? []).flatMap((e) => {
-    if (e.type === "Row") return [{ ...e, depth }, ...lines(e, depth + 1)];
+    if (e.type === "Row") return [{ ...e, branch: "  ".repeat(depth) + ({ open: "▾ ", closed: "▸ " }[e.props.folder] ?? "  ") + e.props.text }, ...lines(e, depth + 1)];
     if (e.type === "Section") return [e, ...lines(e, depth)];
     return e.type === "Tree" ? lines(e, depth) : [];
   });
@@ -63,6 +63,8 @@ function screen(send, draw, put = (text) => text, undo = "Ctrl-R") {
   s.rows = () => s.lines().filter(of("Row"));
   s.row = () => s.rows().find(({ props }) => props.id === s.chosen);
   s.keys = () => [...(s.row()?.children ?? []), ...(s.view?.children ?? [])].filter(of("Key")).map(({ props }) => props);
+  /** What can be done now: the key for it, its name, and what does it. */
+  s.actions = () => (s.asked ? [["y", "yes", () => s.answer(true)], ["n", "no", () => s.answer(false)]] : s.keys().map((key) => [key.press, key.title, () => s.press(key)]));
   s.unsaved = () => s.shown !== "" && s.text !== filled;
   s.hear = ({ view, file, problem, said, refused }) => {
     if (said !== undefined) {
