@@ -8,8 +8,6 @@ const GAP: u64 = 5000000000
 const IDLE: u64 = 60000000000
 /// The key of the program that lets other machines in. It has no /, so that no plugin's work is called this.
 const DOOR: str = "door"
-/// How long one caller may keep the others waiting, each way.
-const PATIENCE: u64 = 1000000000
 /// Events lose what they say after this many ms.
 const KEEP: i64 = 2592000000
 /// See `page`.
@@ -531,7 +529,7 @@ fn tend(home: str, program: str, mut db: bsqlite.Database, mut runs: Vec<Run>) -
     true
 }
 
-/// Answers one connection. Says which newer program should have this daemon's place, if any. `current` is whether `program`
+/// Answers one caller. Says which newer program should have this daemon's place, if any. `current` is whether `program`
 /// is still this daemon's: then one that says to be newer was there before a rollback, and starting it would start us again.
 /// `due` is when to tend all work again: at once after an order that brings some. After each of the many others it would cost far
 /// more with every watch.
@@ -539,18 +537,22 @@ fn attend(
     home: str,
     mut db: bsqlite.Database,
     mut runs: Vec<Run>,
-    fd: std.os.Fd,
+    mut all: Callers,
+    asked: Asked,
     program: str,
     current: bool,
     mut due: u64,
 ) -> str
-    needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process }
-    fails { bsqlite.Error }
+    needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process }
+    fails { bsqlite.Error, std.sys.IoError }
 {
-    let m = try {
-        std.json.decode<daemon.Message>(daemon.line_from(fd, PATIENCE, daemon.MOST)?)?
-    } catch {
-        _ => { return "" }
+    let m = std.json.decode<daemon.Message>(asked.line) ?? {
+        if all.at(asked.id) is .Some(i) { all.drop(i) }
+        return ""
+    }
+    if m.version > daemon.VERSION && m.program.is_empty() {
+        if all.at(asked.id) is .Some(i) { all.drop(i) }
+        return ""
     }
     if m.version > daemon.VERSION && !(current && m.program == program) { return m.program.clone() }
     let more = match m.order {
@@ -570,17 +572,16 @@ fn attend(
     } catch {
         tack.Refused { code, message } => .Refused(tack.Refused { code, message })
         e => {
-            daemon.line_to(
-                fd,
+            all.answer(
+                asked.id,
                 std.json.encode(
                     daemon.Reply.Refused(tack.refuse("save_failed", bsqlite.error_text(e))),
                 ),
-                PATIENCE,
-            ) ?? {}
+            )?
             fail e
         }
     }
-    daemon.line_to(fd, std.json.encode(reply), PATIENCE) ?? {}
+    all.answer(asked.id, std.json.encode(reply))?
     ""
 }
 
@@ -611,7 +612,7 @@ fn forget(
 
 /// Runs until it is replaced or has had nothing to do for a while. The lock makes it the only one for this home. After a
 /// failed save it ends, since what it holds of the database may be wrong; the next order starts it afresh.
-pub fn serve() -> u8 needs { daemon.Host, std.sys.Stdio } {
+pub fn serve() -> u8 needs { daemon.Host, std.sys.Poll, std.sys.Stdio } {
     let home = runtime.home()
     let program = runtime.lasting_path() ?? ""
     // The one that asked may be work of ours, which ends with us, so it cannot be left to start the next daemon.
@@ -624,7 +625,6 @@ pub fn serve() -> u8 needs { daemon.Host, std.sys.Stdio } {
             std.sys.Stdio.eprintln("Error: input or output failed $path")
             1
         }
-        std.os.Errno { .. } => { std.sys.Stdio.eprintln("Error: the socket failed"); 1 }
         e => { std.sys.Stdio.eprintln("Error: ${bsqlite.error_text(e)}"); 1 }
     }
 }
@@ -633,7 +633,7 @@ pub fn serve() -> u8 needs { daemon.Host, std.sys.Stdio } {
 fn serve_in(
     home: str,
     program: str,
-) -> str needs { daemon.Host } fails { std.os.Errno, std.sys.IoError, bsqlite.Error } {
+) -> str needs { daemon.Host, std.sys.Poll } fails { std.sys.IoError, bsqlite.Error } {
     let lock = std.sys.Fs.open("$home/daemon.lock", .ReadWriteCreate)?
     defer std.sys.Fs.close_quiet(move lock)
     try {
@@ -649,17 +649,17 @@ fn serve_in(
     let _ = db.exec("PRAGMA fullfsync=ON")?
     for t in TABLES { let _ = db.exec(t)? }
     if std.sys.Fs.exists(daemon.socket_of(home))? { std.sys.Fs.remove(daemon.socket_of(home))? }
-    let listener = std.sys.Unix.listen_with_mode(daemon.socket_of(home), 128, 0o600)?
-    defer std.sys.Net.close_quiet(move listener)
+    let all = callers(daemon.socket_of(home))?
+    defer Callers.close(move all)
     let runs: Vec<Run> = Vec.new_linear<Run>()
     defer {
         for run in move runs { let Run { child, .. } = move run; std.sys.IoChild.abort(move child) }
     }
-    let asked = std.sys.Clock.now()
-    let clean = asked
+    let last = std.sys.Clock.now()
+    let clean = last
     let first = std.os.args().get_cloned(1) ?? ""
     let (busy, due) = (true, 0u64)
-    while busy || std.sys.Clock.now() - asked < IDLE {
+    while busy || !all.calls.is_empty() || std.sys.Clock.now() - last < IDLE {
         if std.sys.Clock.now() >= due {
             busy = tend(home, program, mut db, mut runs)?
             due = std.sys.Clock.now() + 1000000000
@@ -669,23 +669,20 @@ fn serve_in(
         if std.sys.Clock.now() >= clean {
             clean = std.sys.Clock.now() + if forget(mut db)? { 1000000000 } else { 3600000000000 }
         }
-        let ready = std.os.poll_batch_fd(listener.borrow(), std.os.POLLIN)
-        let now = std.sys.Clock.now()
-        let wait = if due > now { ((due - now) / 1000000 + 1).to_i32() } else { 0 }
-        if std.os.Libc.poll(mut ready, std.ffi.CNfds.from_u64(1), wait)? == 0 { continue }
-        asked = std.sys.Clock.now()
-        let fd = std.sys.Unix.accept(listener)?
-        defer std.sys.Net.close_quiet(move fd)
-        let next = attend(
-            home,
-            mut db,
-            mut runs,
-            fd,
-            program,
-            daemon.stamp(program) == first,
-            mut due,
-        )?
-        if !next.is_empty() { return next }
+        for asked in all.wait(due)? {
+            last = std.sys.Clock.now()
+            let next = attend(
+                home,
+                mut db,
+                mut runs,
+                mut all,
+                asked,
+                program,
+                daemon.stamp(program) == first,
+                mut due,
+            )?
+            if !next.is_empty() { return next }
+        }
     }
     ""
 }

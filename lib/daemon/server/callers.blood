@@ -1,0 +1,176 @@
+/// The programs that are talking to the daemon. Each has a buffer and an end of its own, so a slow one holds up nobody.
+namespace daemon_server
+
+/// How long a caller may take to ask, and then to take its answer.
+const PATIENCE: u64 = 10000000000
+/// More than this many wait outside, or their sockets could be more than a process may have open where few are allowed.
+const AT_ONCE: u64 = 32
+/// The poller's name for the socket itself. Callers count from 1.
+const SOCKET: std.sys.Token = std.sys.Token { raw: 0 }
+
+/// `from` is how far the line was searched for its end, and then how much of the answer is sent.
+linear struct Call {
+    id: u64,
+    fd: std.os.Fd,
+    bytes: std.bytes.Bytes,
+    from: u64,
+    asked: bool,
+    until: u64
+}
+
+linear struct Callers {
+    door: std.os.Fd,
+    open: bool,
+    poller: std.sys.Poller,
+    calls: Vec<Call>,
+    last: u64
+}
+
+struct Asked { id: u64, line: str }
+
+fn callers(
+    socket: str,
+) -> Callers needs { std.sys.Net, std.sys.Poll, std.sys.Unix } fails { std.sys.IoError } {
+    let poller = std.sys.Poll.open()?
+    let door = std.sys.Unix.listen_with_mode(socket, 128, 0o600)?
+    Callers { door: move door, open: false, poller, calls: Vec.new_linear<Call>(), last: 0 }
+}
+
+fn Callers.close(move c: Callers) needs { std.sys.Net, std.sys.Poll } {
+    let Callers { door, poller, calls, .. } = move c
+    for call in move calls { let Call { fd, .. } = move call; std.sys.Net.close_quiet(move fd) }
+    std.sys.Net.close_quiet(move door)
+    std.sys.Poll.close(mut poller) ?? {}
+}
+
+fn Callers.at(c: Callers, id: u64) -> Option<u64> {
+    for i in 0..c.calls.len() { if c.calls[i].id == id { return .Some(i) } }
+    .None
+}
+
+fn Callers.drop(mut c: Callers, i: u64) needs { std.sys.Net, std.sys.Poll } {
+    if (try c.calls.swap_remove(i)) is .Ok(call) {
+        let Call { fd, .. } = move call
+        std.sys.Poll.deregister(mut c.poller, fd.borrow().raw_fd()) ?? {}
+        std.sys.Net.close_quiet(move fd)
+    }
+}
+
+/// Sends what the socket takes now. Lets go of a caller that has all of its answer, or is gone.
+fn Callers.send(mut c: Callers, i: u64) needs { std.sys.Net, std.sys.Poll } {
+    let sent = try {
+        std.sys.Net.send_from(c.calls[i].fd, c.calls[i].bytes, c.calls[i].from)?
+    } catch {
+        std.sys.IoError { kind: .WouldBlock, .. } => 0
+        _ => { c.drop(i); return }
+    }
+    c.calls[i].from += sent
+    if c.calls[i].from == c.calls[i].bytes.len() { c.drop(i) }
+}
+
+fn Callers.answer(
+    mut c: Callers,
+    id: u64,
+    line: str,
+) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+    let i = c.at(id) ?? { return }
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str(line)
+    bytes.push_str("\n")
+    c.calls[i].bytes = bytes
+    c.calls[i].from = 0
+    c.calls[i].until = std.sys.Clock.now() + PATIENCE
+    std.sys.Poll.modify(
+        mut c.poller,
+        c.calls[i].fd.borrow().raw_fd(),
+        std.sys.Token { raw: id },
+        std.sys.Interest.of(.Writable),
+    )?
+    c.send(i)
+}
+
+/// Reads what is there. Returns the line once it is whole, and lets go of a caller that ended before that or says too much.
+fn Callers.hear(
+    mut c: Callers,
+    i: u64,
+) -> Option<str> needs { std.os.Libc, std.sys.Net, std.sys.Poll } {
+    let raw = c.calls[i].fd.borrow().raw_fd()
+    let got = std.sys.read_fd_within(raw, "tack", mut c.calls[i].bytes, 0, false) ?? 0
+    let (from, len) = (c.calls[i].from, c.calls[i].bytes.len())
+    let end = std.bytes.find_byte(c.calls[i].bytes, from, len, 10)
+    if end < len {
+        if (try c.calls[i].bytes.to_str_range(0, end)) is .Ok(line) {
+            c.calls[i].asked = true
+            c.calls[i].bytes.clear()
+            return .Some(line)
+        }
+    }
+    c.calls[i].from = len
+    if got == 0 || end < len || len > daemon.MOST { c.drop(i) }
+    .None
+}
+
+/// Serves everyone until `due`, a caller's time is up or someone has asked, and returns what was asked.
+fn Callers.wait(mut c: Callers, due: u64) -> Vec<Asked>
+    needs { std.os.Libc, std.sys.Clock, std.sys.Net, std.sys.Poll }
+    fails { std.sys.IoError }
+{
+    let now = std.sys.Clock.now()
+    let end = due
+    let i: u64 = 0
+    while i < c.calls.len() {
+        if now >= c.calls[i].until {
+            c.drop(i)
+        }
+        else {
+            end = std.num.min(end, c.calls[i].until)
+            i += 1
+        }
+    }
+    let room = c.calls.len() < AT_ONCE
+    if room != c.open {
+        let raw = c.door.borrow().raw_fd()
+        if room {
+            std.sys.Poll.register(mut c.poller, raw, SOCKET, std.sys.Interest.of(.Readable))?
+        } else {
+            std.sys.Poll.deregister(mut c.poller, raw)?
+        }
+        c.open = room
+    }
+    let events: Vec<std.sys.PollEvent> = []
+    let _ = std.sys.Poll.wait(mut c.poller, mut events, .Some(if end > now {
+        end - now
+    } else {
+        0
+    }))?
+    let asked: Vec<Asked> = []
+    for e in events {
+        if e.token == SOCKET {
+            let fd = std.sys.Net.accept_nonblocking(c.door)?
+            c.last += 1
+            let raw = fd.borrow().raw_fd()
+            c.calls.push(Call {
+                id: c.last,
+                fd: move fd,
+                bytes: std.bytes.Bytes.new(),
+                from: 0,
+                asked: false,
+                until: std.sys.Clock.now() + PATIENCE,
+            })
+            std.sys.Poll.register(
+                mut c.poller,
+                raw,
+                std.sys.Token { raw: c.last },
+                std.sys.Interest.of(.Readable),
+            )?
+        } else if c.at(e.token.raw) is .Some(i) {
+            if c.calls[i].asked {
+                if !c.calls[i].bytes.is_empty() { c.send(i) }
+            }
+            else if c.hear(i) is .Some(line) {
+                asked.push(Asked { id: e.token.raw, line })
+            }
+        }
+    }
+    asked
+}

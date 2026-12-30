@@ -101,29 +101,73 @@ def lost(tmp):
     print(f"ok {sum(dropped.values())} answers thrown away: 60 lines counted, each once")
 
 
+def ask(order, version=1): return json.dumps({"version": version, "id": "x", "plugin": "sourcefed", "program": "", "name": "", "token": "", "order": order}).encode() + b"\n"
+
+
+def few(tmp):
+    """The daemon has the limit of the program that starts it."""
+    with Home(tmp) as h:
+        assert run(["sh", "-c", 'ulimit -n 64; exec "$0" watch w', h.program], env=h.env, cwd=h.dir / "own", capture_output=True).returncode == 0
+        daemon = h.pids("daemon")
+        silent = [socket.socket(socket.AF_UNIX) for _ in range(70)]
+        for s in silent: s.connect(str(h.dir / "home/daemon.sock"))
+        time.sleep(1)
+        assert h.pids("daemon") == daemon, "the daemon ended"
+        for s in silent: s.close()
+        assert "w" in h("watching") and h.pids("daemon") == daemon
+    print("ok 70 silent callers do not end a daemon that may open 64 files")
+
+
 def stalls(tmp):
     with Home(tmp) as h:
         h("watch", "w")
         sock = str(h.dir / "home/daemon.sock")
         def quick(why):
             began = time.time(); h("watching"); took = time.time() - began
-            assert took < 2.5, (why, took)
-        with socket.socket(socket.AF_UNIX) as slow:
-            slow.connect(sock)
-            def dribble():
-                try:
-                    while True: slow.sendall(b"x"); time.sleep(0.3)
-                except OSError: pass
-            threading.Thread(target=dribble, daemon=True).start()
-            time.sleep(0.1); quick("a request that never ends")
+            assert took < 0.5, (why, took)
+        def callers(n):
+            all = [socket.socket(socket.AF_UNIX) for _ in range(n)]
+            for s in all: s.connect(sock)
+            return all
+        slow, done = callers(20), threading.Event()
+        def dribble():
+            while not done.wait(0.3):
+                for s in slow:
+                    try: s.sendall(b"x")
+                    except OSError: pass
+        dribbling = threading.Thread(target=dribble, daemon=True); dribbling.start()
+        time.sleep(0.1); quick("requests that never end")
+        time.sleep(10.5)
+        done.set(); dribbling.join()
+        for s in slow: s.settimeout(1); assert s.recv(1) == b"", "one that never asks is let go"; s.close()
         big = "y" * 1_000_000
         for i in range(20): feed(h, "w", f"{i}:{big}")
         h.until(lambda s: s.count("\n") == 19, "events", seconds=60)
-        with socket.socket(socket.AF_UNIX) as deaf:
-            deaf.connect(sock)
-            deaf.sendall(json.dumps({"version": 1, "id": "x", "plugin": "sourcefed", "program": "", "name": "", "token": "", "order": {"Events": {"after": 0}}}).encode() + b"\n")
-            time.sleep(0.1); quick("an answer nobody reads")
-        print("ok a slow or deaf caller holds the others up for a second at most; 20 MB of events come in pages")
+        late = callers(1)[0]
+        time.sleep(6)
+        deaf = callers(20)
+        for s in [late, *deaf]: s.sendall(ask({"Events": {"after": 0}}))
+        time.sleep(0.1); quick("answers nobody reads")
+        whole = deaf[0].makefile("rb").readline()
+        assert len(json.loads(whole)["Events"]["events"]) == 1 and len(whole) > 1_000_000, whole[:200]
+        time.sleep(5)
+        assert late.makefile("rb").readline() == whole, "taking an answer has a time of its own"
+        time.sleep(5.5)
+        deaf[1].settimeout(1); part = deaf[1].makefile("rb").read()
+        assert part and len(part) < len(whole), ("one that never reads is let go", len(part))
+        began = time.time()
+        with callers(1)[0] as endless:
+            endless.settimeout(5)
+            try: endless.sendall(b"x" * 5_000_000); left = endless.recv(1)
+            except (BrokenPipeError, ConnectionResetError): left = b""
+            assert left == b"" and time.time() - began < 9, "a request without an end is let go before its time is up"
+        for s in deaf: s.close()
+        quick("callers that left")
+        nameless = callers(40)
+        for s in nameless: s.sendall(ask("List", version=999))
+        for s in nameless: s.settimeout(1); assert s.recv(1) == b"", "a newer program without a name is let go"; s.close()
+        quick("newer programs without a name")
+        print("ok 20 slow and 20 deaf callers hold nobody up; 20 MB of events come in pages")
         got = feed(h, "w", "z" * 5_000_000, ok=False)
         assert "at most 4 MB" in got, got
         h.program.rename(h.dir / "moved")
@@ -155,6 +199,18 @@ def stalls(tmp):
         p = h.start("watching"); wrong = p.communicate(timeout=30)[1]
         assert p.returncode == 1 and "too long a path" in wrong, wrong
         print("ok a broken database and a path too long say so")
+
+
+def idle(tmp):
+    with Home(tmp) as h:
+        h("watching"); began = time.time(); daemon = h.pids("daemon")
+        time.sleep(55)
+        with socket.socket(socket.AF_UNIX) as s:
+            s.connect(str(h.dir / "home/daemon.sock"))
+            s.sendall(json.dumps({"version": 1, "id": "x", "plugin": "sourcefed", "program": "", "name": "", "token": "", "order": "List"}).encode())
+            time.sleep(7); s.sendall(b"\n")
+            assert "Works" in json.loads(s.makefile("rb").readline()) and h.pids("daemon") == daemon
+        print(f"ok a daemon about to end after {time.time() - began:.0f} idle seconds first hears who is still asking")
 
 
 def feed(h, name, line, ok=True):
@@ -323,5 +379,5 @@ def many(tmp):
     print(f"ok 200 watches with nothing to do: the daemon works {took:.1f} s of 10")
 
 
-for part in [] if __name__ != "__main__" else sys.argv[2:] or ["races", "newer", "scripts", "lost", "stalls", "many", "kills"]:
+for part in [] if __name__ != "__main__" else sys.argv[2:] or ["races", "newer", "scripts", "lost", "stalls", "few", "idle", "many", "kills"]:
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp: globals()[part](tmp)
