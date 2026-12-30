@@ -140,12 +140,14 @@ fn Screen.opened(mut s: Screen, file: File) {
         .Some(text) => text.clone(),
         .None => {
             s.note = file.problem.clone()
+            if s.shown != file.path { s.typing = false }
             return
         }
     }
     if s.shown == file.path && now == s.was { return }
     if s.shown == file.path && now == s.text.text() { s.was = now; return }
     if s.unsaved() { s.note = "Changed outside. Ctrl-R takes that version"; return }
+    if s.shown != file.path { s.typing = true }
     // Ctrl-R leaves none shown, and the cursor where it was.
     let same = s.shown.is_empty() || s.shown == file.path
     let (col, line) = if same { s.text.cursor_coords() } else { (0u64, 0u64) }
@@ -183,6 +185,8 @@ fn Screen.point(mut s: Screen, x: u64, y: u64) -> bool {
         || y >= b.y + b.height {
         return false
     }
+    s.typing = true
+    s.asked = .None
     s.go(b.top + y - b.y, b.left + x - b.x)
     true
 }
@@ -191,14 +195,17 @@ fn Screen.open(mut s: Screen, row: screen.Part) {
     let id = row.get("id")
     match row.get("folder") {
         "" => {
-            if s.find("Tree") is .None || id == s.file { return }
+            if s.find("Tree") is .None { return }
+            if id == s.file { s.typing = s.shown == id; return }
             if s.unsaved() { s.note = "Save first, or Ctrl-R to undo"; return }
             if s.shown.is_empty() { s.text.clear() }
             s.file = id.clone()
+            s.typing = false
             s.note = ""
             s.wish(Wish { file: .Some(id) })
         }
         _ => {
+            s.typing = false
             if s.folders.contains(id) {
                 s.folders.retain({ f => f != id })
             } else {
@@ -337,9 +344,12 @@ fn draw(mut s: Screen, mut v: tui.View<Msg>) {
                         "editor",
                         mut s.text,
                         "Empty file",
-                        tui.TextInputOptions { height: .Fill, background: th.base },
+                        tui.TextInputOptions {
+                            height: .Fill,
+                            background: th.base,
+                            disabled: !s.typing,
+                        },
                     )
-                    s.typing = v.last_focused()
                     let part = v.decl.inputs[v.decl.inputs.len() - 1]
                     s.box = Pane {
                         x: LIST.to_u64() + 1,
@@ -353,8 +363,13 @@ fn draw(mut s: Screen, mut v: tui.View<Msg>) {
                 }
             }
         }
-        if tree { hint = "enter open   ctrl-s save   " }
-        for k in s.keys() { hint.push("${k.get("press")} ${k.get("title")}   ") }
+        if tree && !s.typing { hint = "enter open   " }
+        if !s.shown.is_empty() { hint.push("ctrl-s save   ") }
+        if s.typing {
+            hint.push("escape files   ")
+        } else {
+            for k in s.keys() { hint.push("${k.get("press")} ${k.get("title")}   ") }
+        }
         tui.kit.status_bar(
             mut v,
             "foot",
@@ -403,6 +418,7 @@ fn on_event(mut s: Screen, ev: terminal.Event, rx: [u8]) -> tui.Action {
     match ev {
         .Key { code, mods, kind, .. } => {
             if s.typing {
+                if code == terminal.KEY_ESCAPE { s.typing = false; return .Redraw }
                 if s.text.handle_key(tui.KeyEvent { code, mods, kind }) is .Submit {
                     let _ = s.text.insert("\n")
                 }

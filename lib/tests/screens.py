@@ -110,6 +110,36 @@ def tall(env, work):
     print("ok the cursor starts at the top, goes where a click is, and stays in sight")
 
 
+def back(env, work):
+    (work / "a.txt").write_text("aaa")
+    (work / "b.txt").write_text("bbb")
+    s = Screen(env, work, FILES)
+    s.shows("enter open"); s.lacks("ctrl-s save")
+    s.click("a.txt"); s.shows("aaa", "escape files", "ctrl-s save"); s.lacks("enter open")
+    s.keys("Escape"); s.shows("enter open"); s.lacks("escape files")
+    assert s.cursor() is None
+    s.keys("Down"); s.shows("›  b.txt")
+    s.keys("Enter"); s.shows("bbb", "escape files")
+    s.at("  ", "bbb")
+    s.keys("-l", "mine"); s.shows("minebbb", "(unsaved)")
+    s.keys("Escape"); s.shows("enter open")
+    s.keys("Up"); s.shows("›  a.txt")
+    s.keys("Enter"); s.shows("Save first", "minebbb"); s.lacks("aaa")
+    s.keys("C-s"); s.shows("wrote b.txt")
+    assert (work / "b.txt").read_text() == "minebbb"
+    print("ok another file waits until the text is saved")
+    s.keys("Enter"); s.shows("aaa"); s.lacks("minebbb")
+    s.at("  ", "aaa")
+    (work / "a.txt").unlink()
+    s.shows("fs_missing")
+    s.keys("-l", "z"); s.shows("zaaa")
+    s.keys("C-r"); s.lacks("aaa"); s.shows("enter open")
+    s.keys("Enter"); s.shows("minebbb", "escape files")
+    s.keys("C-q")
+    s.ended()
+    print("ok escape goes back to the list, and so does a file that is gone")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         tmp = str(Path(tmp).resolve())
@@ -193,7 +223,7 @@ if __name__ == "__main__":
         print("ok what a file is called, and what is in it, steers no terminal")
         print("ok files: open, change and save, and nobody's text is lost")
 
-        for part in tall,:
+        for part in tall, back:
             folder = Path(tmp) / part.__name__
             folder.mkdir()
             part(env, folder)
