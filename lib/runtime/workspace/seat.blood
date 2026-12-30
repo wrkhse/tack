@@ -42,15 +42,18 @@ fn Place.lock(
 /// The agent's tool call behind ours, in the agent's own ids. The caller says so: it explains a log
 /// line and grants nothing.
 @derive(std.Json)
-pub struct By { harness: str, session: str, id: str }
+pub struct By { pub harness: str, pub session: str, pub id: str }
 
 /// One tool call's authority: the place, narrowed to what the tool declared.
 pub struct Seat { pub call: Call, access: tack.Access }
 
 /// Where the caller can be sent messages. Claude Code has no way to take them.
 pub fn Seat.session(s: Seat) -> str {
-    let takes = ["opencode", "codex", "pi", FAR_CODEX].to_vec().contains(s.call.agent)
-    if takes && !s.call.session.is_empty() { "${s.call.agent}:${s.call.session}" } else { "" }
+    if s.call.agent == "claude" || s.call.session.is_empty() {
+        ""
+    } else {
+        "${s.call.agent}:${s.call.session}"
+    }
 }
 
 /// One call's workspace, narrowed to what its tool declared. Every reach is written down, refused or not, before the plugin

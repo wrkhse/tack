@@ -1,17 +1,19 @@
 /// Background work looks again and again, mostly for nothing. Its steps are written once they led to an event or a problem.
-namespace runtime
+namespace daemon_client
 
 /// How many steps are held. The oldest go first.
 const HELD: u64 = 100
 
 /// `saved` is whether a save came after the lines, so that only a problem still needs them.
-pub struct Held { lines: Vec<Line>, saved: bool, problem: str, session: Option<str> }
+pub struct Held { lines: Vec<runtime.Line>, saved: bool, problem: str, session: Option<str> }
 
 pub fn held() -> std.sync.Shared<std.sync.Mutex<Held>> {
     std.sync.Shared.new_mutex<Held>(Held { lines: [], saved: false, problem: "", session: .None })
 }
 
-pub layer Holding(all: view std.sync.Shared<std.sync.Mutex<Held>>): Trace needs { std.sys.Clock } {
+pub layer Holding(all: view std.sync.Shared<std.sync.Mutex<Held>>): runtime.Trace needs {
+    std.sys.Clock,
+} {
     fn ready() fails { tack.Refused } {}
     fn add(
         step: str,
@@ -22,12 +24,30 @@ pub layer Holding(all: view std.sync.Shared<std.sync.Mutex<Held>>): Trace needs 
         input: str,
         output: str,
     ) fails { tack.Refused } {
-        let new = line_of(step, about, code, began, bytes, input, output)
+        let new = runtime.line_of(step, about, code, began, bytes, input, output)
         std.sync.Shared.with_mutex(all) { h =>
             if h.saved { h.lines = []; h.saved = false }
             if h.lines.len() >= HELD { let _ = try h.lines.remove(0) }
             h.lines.push(new)
         }
+    }
+}
+
+/// An event is one trace from the poll that found it to the agent. `session` is the agent's name, a colon and its own ID.
+pub fn of_event(plugin: str, work: str, session: str, data: std.json.Value) -> runtime.Call {
+    let id = data.get("id") ?? .Null
+    let mark = (data.get("mark") ?? id).encode()
+    let (agent, own) = match try std.text.split_once(session, ":") {
+        .Ok(parts) => (parts.before.clone(), parts.after.clone()),
+        .Err(_) => ("", ""),
+    }
+    runtime.Call {
+        trace: runtime.made_of("$plugin/$work\n$mark"),
+        plugin: plugin.clone(),
+        name: "event $work ${runtime.cut(id.as_str() ?? id.encode(), 60)}",
+        folder: "",
+        agent,
+        session: own,
     }
 }
 
@@ -37,19 +57,19 @@ pub layer TracedJob(
     plugin: str,
     name: str,
     all: view std.sync.Shared<std.sync.Mutex<Held>>,
-): tack.Job needs { std.sys.Clock, std.sys.Fs, std.sys.Random, tack.Job } {
-    fn work() -> tack.Work fails { tack.Refused } {
-        let work = tack.Job.work()?
+): daemon.Job needs { std.sys.Clock, std.sys.Fs, std.sys.Random, daemon.Job } {
+    fn work() -> daemon.Work fails { tack.Refused } {
+        let work = daemon.Job.work()?
         std.sync.Shared.with_mutex(all) { h => h.session = .Some(work.session.clone()) }
         work
     }
-    fn receive() -> Option<str> fails { tack.Refused } { tack.Job.receive()? }
-    fn sleep(seconds: f64) fails { tack.Refused } { tack.Job.sleep(seconds)? }
+    fn receive() -> Option<str> fails { tack.Refused } { daemon.Job.receive()? }
+    fn sleep(seconds: f64) fails { tack.Refused } { daemon.Job.sleep(seconds)? }
     fn save(
         events: Vec<std.json.Value>,
         state: std.json.Value,
     ) -> Vec<std.json.Value> fails { tack.Refused } {
-        let new = tack.Job.save(events, state)?
+        let new = daemon.Job.save(events, state)?
         let (lines, session) = std.sync.Shared.with_mutex(all) { h =>
             h.saved = true
             h.problem = ""
@@ -62,22 +82,26 @@ pub layer TracedJob(
                 let line = if i == 0 {
                     l.clone()
                 } else {
-                    Line { input: "", output: "", ..l.clone() }
+                    runtime.Line { input: "", output: "", ..l.clone() }
                 }
-                append(home, call, line) ?? {}
+                runtime.append(home, call, line) ?? {}
             }
             // One for an agent ends when the agent has it.
             if session == .Some("") {
                 let said = "kept; it goes to no agent"
-                append(home, call, line_of("end", "", "", std.sys.Clock.now(), 0, "", said)) ?? {}
+                runtime.append(
+                    home,
+                    call,
+                    runtime.line_of("end", "", "", std.sys.Clock.now(), 0, "", said),
+                ) ?? {}
             }
         }
         new
     }
     fn problem(text: str) fails { tack.Refused } {
-        tack.Job.problem(text)?
+        daemon.Job.problem(text)?
         let (lines, before) = std.sync.Shared.with_mutex(all) { h =>
-            let lines: Vec<Line> = if !text.is_empty() || h.saved {
+            let lines: Vec<runtime.Line> = if !text.is_empty() || h.saved {
                 std.mem.take(mut h.lines)
             } else {
                 []
@@ -86,11 +110,11 @@ pub layer TracedJob(
         }
         // It is told again every second while it lasts.
         if text.is_empty() || lines.is_empty() && text == before { return }
-        let call = call_of(plugin, "work $name", "", .None)
-        provide { Tracing(home, call) } {
-            let began = begin("")
-            for l in lines { append(home, call, l) ?? {} }
-            Trace.add("end", "", "problem", began, text.len(), "", text) ?? {}
+        let call = runtime.call_of(plugin, "work $name", "", .None)
+        provide { runtime.Tracing(home, call) } {
+            let began = runtime.begin("")
+            for l in lines { runtime.append(home, call, l) ?? {} }
+            runtime.Trace.add("end", "", "problem", began, text.len(), "", text) ?? {}
         }
     }
 }

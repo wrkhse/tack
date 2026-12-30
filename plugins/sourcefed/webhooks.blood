@@ -12,12 +12,12 @@ const SIGNED_BY: [str; 3] = [
 
 /// Listen for webhooks, so that watches need not wait for their next poll. Point a tunnel at the port; unwatch webhooks ends it
 @derive(tack.WriteTool)
-pub fn webhooks(port: Option<str>) -> str needs { tack.Daemon } fails { tack.Refused } {
+pub fn webhooks(port: Option<str>) -> str needs { daemon.Works } fails { tack.Refused } {
     let at = std.num.parse_i64(port ?? "8788") ?? 0
     if at < 1024 || at > 65535 {
         fail tack.refuse("invalid_args", "a port is a number from 1024 to 65535")
     }
-    tack.Daemon.start(tack.Work {
+    daemon.Works.start(daemon.Work {
         name: WEBHOOKS,
         kind: WEBHOOKS,
         folder: ".",
@@ -29,8 +29,8 @@ pub fn webhooks(port: Option<str>) -> str needs { tack.Daemon } fails { tack.Ref
 /// The source named by the path says what a delivery is about, from its function `webhook`: `{ wake = fields }`,
 /// `{ reply = value }`, `{ refused = why }` or nothing.
 pub fn webhook(
-    request: tack.Request,
-) -> tack.Response needs { tack.Clock, tack.Daemon, tack.Outside, tack.Scripts, tack.Shared } {
+    request: daemon.Request,
+) -> daemon.Response needs { tack.Clock, daemon.Works, tack.Outside, tack.Scripts, tack.Shared } {
     let kind = request.path[1..].clone()
     let given = std.json.Value.parse(std.json.encode(request)) ?? .Null
     try {
@@ -46,21 +46,21 @@ pub fn webhook(
             fail tack.refuse("no_script", kind)
         }
         if (said.get("refused") ?? .Null).as_str() is .Some(why) {
-            return tack.Response { status: 401, text: why }
+            return daemon.Response { status: 401, text: why }
         }
         if said.get_view("reply") is .Some(reply) {
-            return tack.Response { status: 200, text: reply.encode() }
+            return daemon.Response { status: 200, text: reply.encode() }
         }
         let count: u64 = 0
-        for w in tack.Daemon.list()? {
+        for w in daemon.Works.list()? {
             if concerns(said.get("wake") ?? .Null, w.input) {
-                tack.Daemon.send(w.name, "")?
+                daemon.Works.send(w.name, "")?
                 count += 1
             }
         }
-        tack.Response { status: if count > 0 { 200 } else { 202 }, text: "$count woken" }
+        daemon.Response { status: if count > 0 { 200 } else { 202 }, text: "$count woken" }
     } catch {
-        tack.Refused { code, .. } => tack.Response {
+        tack.Refused { code, .. } => daemon.Response {
             status: if code == "no_script" || code == "invalid_args" { 404 } else { 500 },
             text: code,
         }

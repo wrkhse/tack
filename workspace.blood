@@ -3,9 +3,10 @@ Workspace {
     members: [
         "lib/sdk",
         "lib/runtime",
-        "lib/daemon/client",
-        "lib/daemon/server",
-        "lib/server",
+        "lib/plugins/daemon",
+        "lib/plugins/daemon/client",
+        "lib/plugins/daemon/server",
+        "lib/plugins/daemon/part",
         "lib/lua",
         "cli",
     ]

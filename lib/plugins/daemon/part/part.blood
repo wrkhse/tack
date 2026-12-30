@@ -1,0 +1,105 @@
+/// What the daemon adds to a plugin's program.
+namespace daemon_part
+
+/// What it takes to use a server, or to be one.
+bundle Reaching = {
+    daemon.Works,
+    daemon_client.Host,
+    http.HostLookup,
+    std.sys.Poll,
+    std.sys.Stdio
+}
+
+/// What a program has to give us.
+pub bundle Takes = {
+    daemon.Works,
+    daemon_client.Host,
+    daemon_client.Own,
+    std.sys.Dns,
+    std.sys.Poll,
+    std.sys.Stdio,
+    tack.Plugin
+}
+
+pub layer Part(home: str, plugin: str): runtime.Extra needs { Takes } {
+    fn commands() -> Vec<runtime.Added> {
+        [
+            runtime.Added {
+                name: "server",
+                about: "Move the plugin to a machine that stays on",
+            },
+        ]
+    }
+    fn run(
+        argv: Vec<str>,
+        watched: Vec<str>,
+    ) -> Option<u8> fails { tack.Refused, std.sys.IoError, std.Malformed } {
+        let first = argv.get_cloned(1) ?? ""
+        match argv.get_cloned(0) ?? "" {
+            "server" => {
+                return .Some(provide { http.DnsLookup } {
+                    server(home, plugin, argv[1..].to_vec())?
+                })
+            }
+            "install" => {
+                if !argv.any({ a =>
+                    a == "server"
+                        || [
+                            "--server",
+                            "--folder",
+                            "--listen",
+                        ].to_vec().any({ old => a.starts_with(old) })
+                }) {
+                    return .None
+                }
+                fail tack.refuse(
+                    "invalid_args",
+                    "install only connects an agent; to use a server or be one, see: $plugin server --help",
+                )
+            }
+            "daemon" => { return .Some(daemon_server.serve()) }
+            "listen" => provide { http.DnsLookup } { listen(home, plugin) },
+            "deliver" => {
+                provide { daemon_client.Worker("", first) } { daemon_client.alone("")? }
+                daemon_client.deliver(first)?
+            }
+            "work" => daemon_client.Own.work(first, argv.get_cloned(2) ?? "")?,
+            // Those here, also when the plugin moved: another machine's have the same numbers.
+            "letters" | "sent" => runtime.print(daemon_client.post(argv)?)?,
+            _ => { return .None }
+        }
+        .Some(0)
+    }
+    fn elsewhere(method: str, args: Vec<str>, input: str) -> Option<str> fails { tack.Refused } {
+        if !on(home, plugin) { return .None }
+        let asked = input.clone()
+        if method == "call" && (try std.json.decode<runtime.Order>(input)) is .Ok(order) {
+            // `codex queue` only works beside Codex.
+            if order.by is .Some(b) && b.harness == "codex" {
+                asked = std.json.encode(runtime.Order {
+                    by: .Some(runtime.By { harness: FAR_CODEX, ..b.clone() }),
+                    ..order.clone()
+                })
+            }
+        }
+        .Some(provide { http.DnsLookup } { have(home, plugin, method, args, asked)? })
+    }
+    fn beside(agent: str) -> Vec<str> {
+        if agent == "codex" && on(home, plugin) { ["listen"] } else { [] }
+    }
+    fn script(agent: str) -> str {
+        if daemon_client.Own.delivers() { script(agent, home, plugin) } else { "" }
+    }
+    fn files(agent: str) -> Vec<runtime.Written> { [] }
+    fn watched() -> Vec<str> {
+        ["$home/daemon.db", "$home/daemon.db-wal", where_file(home, plugin)]
+    }
+    fn installed() {
+        // Its work goes on with this version, and the daemon learns where that is.
+        if daemon_client.Own.delivers()
+            && !on(home, plugin)
+            && (std.sys.Fs.exists("$home/daemon.db") ?? false) {
+            wake(plugin)
+        }
+    }
+}

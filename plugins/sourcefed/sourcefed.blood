@@ -7,7 +7,7 @@ pub fn watch(
     name: str,
     source: Option<str>,
     input: Option<str>,
-) -> str needs { tack.Daemon, tack.Plugin, tack.Scripts } fails { tack.Refused } {
+) -> str needs { daemon.Works, tack.Plugin, tack.Scripts } fails { tack.Refused } {
     let kind = source ?? "lines"
     if name.is_empty() || name.contains("/") || kind.contains("/") || kind.starts_with(".") {
         fail tack.refuse("invalid_args", "names have no / in them")
@@ -28,7 +28,7 @@ pub fn watch(
         fail tack.refuse("invalid_args", "$kind: $wrong")
     }
     let session = tack.Plugin.session()
-    for w in tack.Daemon.list()? {
+    for w in daemon.Works.list()? {
         if w.name == name && !w.session.is_empty() && w.session != session {
             fail tack.refuse(
                 "taken",
@@ -36,7 +36,7 @@ pub fn watch(
             )
         }
     }
-    tack.Daemon.start(tack.Work {
+    daemon.Works.start(daemon.Work {
         name: name.clone(),
         kind: kind.clone(),
         folder,
@@ -96,7 +96,7 @@ pub fn try_source(source: str, input: str, state: Option<str>, now: Option<str>)
     fails { tack.Refused }
 {
     let found = code(source, tack.Plugin.folder())?
-    let trial = tack.Work {
+    let trial = daemon.Work {
         name: "try",
         kind: source.clone(),
         folder: "",
@@ -113,9 +113,9 @@ pub fn try_source(source: str, input: str, state: Option<str>, now: Option<str>)
 
 /// List what is watched, and what is wrong with it
 @derive(tack.ReadTool)
-pub fn watching() -> str needs { tack.Daemon } fails { tack.Refused } {
+pub fn watching() -> str needs { daemon.Works } fails { tack.Refused } {
     let rows: Vec<str> = []
-    for w in tack.Daemon.list()? {
+    for w in daemon.Works.list()? {
         rows.push(
             tack.clean(
                 "${w.name} (${w.kind})${if w.problem.is_empty() { "" } else { ": ${w.problem}" }}",
@@ -128,23 +128,23 @@ pub fn watching() -> str needs { tack.Daemon } fails { tack.Refused } {
 
 /// Stop watching; a later watch of that name, source and input goes on from the same place
 @derive(tack.WriteTool)
-pub fn unwatch(name: str) -> str needs { tack.Daemon } fails { tack.Refused } {
-    tack.Daemon.stop(name)?
+pub fn unwatch(name: str) -> str needs { daemon.Works } fails { tack.Refused } {
+    daemon.Works.stop(name)?
     "stopped $name"
 }
 
 /// Hand a watch a line, such as "17:Build failed"
 @derive(tack.WriteTool)
-pub fn send(name: str, line: str) -> str needs { tack.Daemon } fails { tack.Refused } {
-    tack.Daemon.send(name, line)?
+pub fn send(name: str, line: str) -> str needs { daemon.Works } fails { tack.Refused } {
+    daemon.Works.send(name, line)?
     "sent"
 }
 
 /// List the events so far, and what became of each
 @derive(tack.ReadTool)
-pub fn events() -> str needs { tack.Daemon } fails { tack.Refused } {
+pub fn events() -> str needs { daemon.Works } fails { tack.Refused } {
     let rows: Vec<str> = []
-    for e in tack.Daemon.events()? {
+    for e in daemon.Works.events()? {
         let why = if e.why.is_empty() { "" } else { ": ${e.why}" }
         rows.push(
             tack.clean(
@@ -163,7 +163,9 @@ fn said(data: std.json.Value, name: str) -> str {
 
 /// Each event goes to the session that watches, unless a plugin such as Chauffeur drops it. When one cannot be asked, the
 /// event goes with a warning.
-pub fn deliver(event: tack.Event) -> tack.Outcome needs { tack.Outside } fails { tack.Refused } {
+pub fn deliver(
+    event: daemon.Event,
+) -> daemon.Outcome needs { tack.Outside } fails { tack.Refused } {
     let text = "${event.work}: ${said(event.data, "summary")}"
     if (event.data.get("body") ?? .Null) is .Str { value } { text.push("\n\n$value") }
     let wrong: Vec<str> = []

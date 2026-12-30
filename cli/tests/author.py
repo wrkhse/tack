@@ -7,7 +7,8 @@ from pathlib import Path
 from subprocess import PIPE, Popen, run
 
 HERE = Path(__file__).resolve().parents[2]
-TACK = str(Path(sys.argv[1]).resolve() / "tack")
+OUT = Path(sys.argv[1]).resolve()
+TACK = str(OUT / "tack")
 RUN = "needs { tack.Workspace } fails { tack.Refused } {\n"
 PEEK = "    let _ = std.sys.Fs.exists(\"/etc/passwd\") ?? false\n"
 ATTEMPTS = {
@@ -18,7 +19,7 @@ ATTEMPTS = {
     "hides it in a layer": (RUN + "    provide { Peek } { let _ = peek() }\n", "does not declare capability `.Fs`"),
 }
 LAYER = "\npub service Peeks { fn peek() -> bool }\nlayer Peek: Peeks needs { std.sys.Fs } { fn peek() -> bool { std.sys.Fs.exists(\"/etc/passwd\") ?? false } }\nfn peek() -> bool needs { Peeks } { Peeks.peek() }\n"
-WORK = "\npub fn work() needs { tack.Job, std.sys.Fs } fails { tack.Refused } {\n    tack.Job.sleep(1.0)?\n" + PEEK + "}\n"
+WORK = "\npub fn work() needs { daemon.Job, std.sys.Fs } fails { tack.Refused } {\n    daemon.Job.sleep(1.0)?\n" + PEEK + "}\n"
 
 
 def tack(*args, cwd, **env): return run([TACK, *args], cwd=cwd, env=dict(os.environ, TACK_HOME=str(tmp / "home"), **env), capture_output=True, text=True)
@@ -92,7 +93,7 @@ with tempfile.TemporaryDirectory() as tmp:
     print("ok links in a repository's own build folder lead nowhere")
     refused(tack("new", "notes", cwd=tmp), "already there")
     for bad in "my-notes", "2do", "Notes": refused(tack("new", bad, cwd=tmp), "small letters")
-    for bad in "tackle", "std", "jsonrpc": refused(tack("new", bad, cwd=tmp), "taken")
+    for bad in "tackle", "std", "jsonrpc", "core", "logs", "daemon", "daemon_part": refused(tack("new", bad, cwd=tmp), "taken")
     (tmp / "empty").mkdir()
     refused(tack("build", "empty", cwd=tmp), "no function marked")
     refused(tack("build", "notes", cwd=tmp, PATH="/usr/bin:/bin"), "to install it")
@@ -167,6 +168,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert tack("build", "notes", cwd=tmp).returncode == 0
     idle = run([program, "hook", "pi", "idle"], input='{"folder":"/"}', cwd=tmp, env=env, capture_output=True, text=True)
     assert '"tell":"more"' in idle.stdout, idle
+    (tmp / "daemon").mkdir()
+    (tmp / "daemon/daemon.blood").write_text(first.replace("namespace notes", "namespace daemon"))
+    refused(tack("build", "daemon", cwd=tmp), "taken by a part of Tack")
     (notes / "notes.blood").write_text("namespace notes\n\n@derive(tack.ReadTool)\npub fn bare() -> str { \"\" }\n")
     refused(tack("build", "notes", cwd=tmp), "needs a doc comment")
     print("ok refusals say what to do")
@@ -185,6 +189,23 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "own.lua" in said("find", "data/own.lua") and b"text of private" not in program.read_bytes()
     for path in "../secret", str(tmp / "config/secret"), "data/../../secret", "data/private.txt": assert said("find", path) == "", path
     print("ok only Lua files go into the program, and a plugin finds scripts in its own folders only")
+
+    # What an optional part of Tack leaves in a program that has it.
+    def parts(at): return b"daemon.db" in at.read_bytes(), "server " in run([at, "--help"], env=env, capture_output=True, text=True).stdout
+    (notes / "notes.blood").write_text(first + '\n// daemon.Works.start(work)?\nconst SAID: str = "daemon.Works.start(work) and daemon.Job"\n\n/// Say it\n@derive(tack.ReadTool)\npub fn say() -> str { SAID }\n')
+    assert tack("build", "notes", cwd=tmp).returncode == 0 and "daemon.Works" in said("say")
+    for at in program, OUT / "files", OUT / "todos": assert parts(at) == (False, False), at
+    server = '\n/// Serve\n@derive(tack.ReadTool)\npub fn server() -> str { "mine" }\n'
+    (notes / "notes.blood").write_text(first + server)
+    assert tack("build", "notes", cwd=tmp).returncode == 0 and said("server") == "mine\n"
+    uses = '\n/// Whether it works\n@derive(tack.ReadTool)\npub fn busy() -> str needs { daemon.Works } fails { tack.Refused } { "${daemon.Works.list()?.len()}" }\n'
+    (notes / "notes.blood").write_text(first + uses + server)
+    refused(tack("build", "notes", cwd=tmp), "cannot be called server")
+    (notes / "notes.blood").write_text(first + uses)
+    got = tack("build", "notes", cwd=tmp)
+    assert got.returncode == 0 and parts(program) == parts(OUT / "sourcefed") == (True, True), got
+    (notes / "notes.blood").write_text(first)
+    print("ok only code that uses the daemon brings it in, not a comment or a text, and its command is a tool's name to take otherwise")
 
     source = (HERE / "plugins/files/files.blood").read_text()
     assert source.count(RUN) == 2

@@ -51,7 +51,7 @@ fn trace(
     let (now, old) = (std.sys.Clock.now(), std.sys.Clock.wall().ns - at * 1000000)
     let began = if old > 0 && old.to_u64() < now { now - old.to_u64() } else { now }
     provide {
-        runtime.Tracing(home, runtime.of_event(parts.before, parts.after, session, data))
+        runtime.Tracing(home, daemon_client.of_event(parts.before, parts.after, session, data))
     } {
         let (about, input, output) = match step {
             "start" => ("", data.encode(), ""),
@@ -118,14 +118,14 @@ fn works(
     mut db: bsqlite.Database,
     first: str,
     last: str,
-) -> Vec<tack.Work> needs { std.sys.Fs } fails { bsqlite.Error } {
+) -> Vec<daemon.Work> needs { std.sys.Fs } fails { bsqlite.Error } {
     let rows = db.query_params(
         "SELECT work, state, problem FROM works WHERE running AND key BETWEEN ? AND ? ORDER BY key",
         [text(first), text(last)],
     )?
-    let found: Vec<tack.Work> = []
+    let found: Vec<daemon.Work> = []
     for i in 0..rows.len() {
-        let work = std.json.decode<tack.Work>(cell(rows, i, 0)) ?? continue
+        let work = std.json.decode<daemon.Work>(cell(rows, i, 0)) ?? continue
         work.state = json(cell(rows, i, 1))
         work.problem = cell(rows, i, 2)
         found.push(work)
@@ -138,12 +138,12 @@ const EVENTS: str = "FROM events e CROSS JOIN works w ON w.key = e.key LEFT JOIN
 const LETTER: str = "SELECT d.event, e.at, d.session, e.key, d.text, d.quiet"
 const LETTERS: str = "FROM deliveries d CROSS JOIN events e ON e.id = d.event WHERE d.event > ? AND d.state = 'waiting' AND d.plugin = ? AND d.session BETWEEN ? AND ? ORDER BY d.event"
 
-fn event(rows: bsqlite.RowSet, i: u64) -> tack.Event {
+fn event(rows: bsqlite.RowSet, i: u64) -> daemon.Event {
     let name = match try std.text.split_once(cell(rows, i, 1), "/") {
         .Ok(parts) => parts.after.clone(),
         .Err(_) => ""
     }
-    tack.Event {
+    daemon.Event {
         id: number(rows, i, 0),
         work: name,
         folder: (json(cell(rows, i, 4)).get("folder") ?? .Null).as_str() ?? "",
@@ -170,7 +170,12 @@ fn page(
 }
 
 /// Carries out one order. An order about work in progress counts only from the program that has it now.
-fn obey(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Message) -> daemon.Reply
+fn obey(
+    home: str,
+    mut db: bsqlite.Database,
+    mut runs: Vec<Run>,
+    m: daemon_client.Message,
+) -> daemon_client.Reply
     needs { std.sys.Clock, std.sys.Fs, std.sys.Process }
     fails { bsqlite.Error, tack.Refused }
 {
@@ -250,7 +255,7 @@ fn obey(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Messa
             let window: [bsqlite.OwnedVal; 3] = [.Int(after + 1), text(first), text(last)]
             let limit = page(mut db, "e.data", EVENTS, window)?
             let rows = db.query_params("$EVENT $EVENTS $limit", window)?
-            let found: Vec<tack.Event> = []
+            let found: Vec<daemon.Event> = []
             for i in 0..rows.len() { found.push(event(rows, i)) }
             return .Events {
                 events: found,
@@ -266,9 +271,9 @@ fn obey(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Messa
             ]
             let limit = page(mut db, "d.text", LETTERS, window)?
             let rows = db.query_params("$LETTER $LETTERS $limit", window)?
-            let found: Vec<daemon.Letter> = []
+            let found: Vec<daemon_client.Letter> = []
             for i in 0..rows.len() {
-                found.push(daemon.Letter {
+                found.push(daemon_client.Letter {
                     id: number(rows, i, 0),
                     at: number(rows, i, 1),
                     session: cell(rows, i, 2),
@@ -462,7 +467,7 @@ fn tend(home: str, program: str, mut db: bsqlite.Database, mut runs: Vec<Run>) -
             if number(due, 0, 0) > std.sys.Clock.wall().ns / 1000000 { busy = true; continue }
         }
         busy = true
-        let from = daemon.stamp(cell(rows, i, 1))
+        let from = daemon_client.stamp(cell(rows, i, 1))
         if run_of(runs, key) is .Some(at) && !from.is_empty() && runs[at].from != from {
             end(mut runs, key)
         }
@@ -500,7 +505,7 @@ fn tend(home: str, program: str, mut db: bsqlite.Database, mut runs: Vec<Run>) -
         runs.push(Run { key, token, from, began: now, given: 0, order: "", child: move child })
     }
     // What lets other machines in. A daemon that has it never ends for want of work.
-    let from = daemon.stamp("$home/server.json")
+    let from = daemon_client.stamp("$home/server.json")
     if from.is_empty() { end(mut runs, DOOR); return busy }
     if run_of(runs, DOOR) is .Some(at) {
         let ended = runs[at].child.try_wait() ?? .None
@@ -546,15 +551,17 @@ fn attend(
     needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process }
     fails { bsqlite.Error, std.sys.IoError }
 {
-    let m = std.json.decode<daemon.Message>(asked.line) ?? {
+    let m = std.json.decode<daemon_client.Message>(asked.line) ?? {
         if all.at(asked.id) is .Some(i) { all.drop(i) }
         return ""
     }
-    if m.version > daemon.VERSION && m.program.is_empty() {
+    if m.version > daemon_client.VERSION && m.program.is_empty() {
         if all.at(asked.id) is .Some(i) { all.drop(i) }
         return ""
     }
-    if m.version > daemon.VERSION && !(current && m.program == program) { return m.program.clone() }
+    if m.version > daemon_client.VERSION && !(current && m.program == program) {
+        return m.program.clone()
+    }
     let more = match m.order {
         .Start { .. } => true,
         .Save { events, .. } => !events.is_empty(),
@@ -562,7 +569,7 @@ fn attend(
     }
     if more { due = 0 }
     let reply = try {
-        if m.version > daemon.VERSION {
+        if m.version > daemon_client.VERSION {
             fail tack.refuse(
                 "replaced",
                 "an earlier ${m.plugin} is in use again; restart this agent",
@@ -575,7 +582,7 @@ fn attend(
             all.answer(
                 asked.id,
                 std.json.encode(
-                    daemon.Reply.Refused(tack.refuse("save_failed", bsqlite.error_text(e))),
+                    daemon_client.Reply.Refused(tack.refuse("save_failed", bsqlite.error_text(e))),
                 ),
             )?
             fail e
@@ -612,13 +619,13 @@ fn forget(
 
 /// Runs until it is replaced or has had nothing to do for a while. The lock makes it the only one for this home. After a
 /// failed save it ends, since what it holds of the database may be wrong; the next order starts it afresh.
-pub fn serve() -> u8 needs { daemon.Host, std.sys.Poll, std.sys.Stdio } {
+pub fn serve() -> u8 needs { daemon_client.Host, std.sys.Poll, std.sys.Stdio } {
     let home = runtime.home()
     let program = runtime.lasting_path() ?? ""
     // The one that asked may be work of ours, which ends with us, so it cannot be left to start the next daemon.
     try {
         let next = serve_in(home, program)?
-        if !next.is_empty() { daemon.launch(home, next)? }
+        if !next.is_empty() { daemon_client.launch(home, next)? }
         0
     } catch {
         std.sys.IoError { path, .. } => {
@@ -633,7 +640,7 @@ pub fn serve() -> u8 needs { daemon.Host, std.sys.Poll, std.sys.Stdio } {
 fn serve_in(
     home: str,
     program: str,
-) -> str needs { daemon.Host, std.sys.Poll } fails { std.sys.IoError, bsqlite.Error } {
+) -> str needs { daemon_client.Host, std.sys.Poll } fails { std.sys.IoError, bsqlite.Error } {
     let lock = std.sys.Fs.open("$home/daemon.lock", .ReadWriteCreate)?
     defer std.sys.Fs.close_quiet(move lock)
     try {
@@ -648,8 +655,10 @@ fn serve_in(
     // Without this, macOS may still hold a save in the disk's own memory when the power goes.
     let _ = db.exec("PRAGMA fullfsync=ON")?
     for t in TABLES { let _ = db.exec(t)? }
-    if std.sys.Fs.exists(daemon.socket_of(home))? { std.sys.Fs.remove(daemon.socket_of(home))? }
-    let all = callers(daemon.socket_of(home))?
+    if std.sys.Fs.exists(daemon_client.socket_of(home))? {
+        std.sys.Fs.remove(daemon_client.socket_of(home))?
+    }
+    let all = callers(daemon_client.socket_of(home))?
     defer Callers.close(move all)
     let runs: Vec<Run> = Vec.new_linear<Run>()
     defer {
@@ -664,7 +673,7 @@ fn serve_in(
             busy = tend(home, program, mut db, mut runs)?
             due = std.sys.Clock.now() + 1000000000
         }
-        let from = daemon.stamp(program)
+        let from = daemon_client.stamp(program)
         if !from.is_empty() && from != first { return program.clone() }
         if std.sys.Clock.now() >= clean {
             clean = std.sys.Clock.now() + if forget(mut db)? { 1000000000 } else { 3600000000000 }
@@ -678,7 +687,7 @@ fn serve_in(
                 mut all,
                 asked,
                 program,
-                daemon.stamp(program) == first,
+                daemon_client.stamp(program) == first,
                 mut due,
             )?
             if !next.is_empty() { return next }

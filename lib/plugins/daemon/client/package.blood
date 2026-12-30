@@ -1,0 +1,10 @@
+Package {
+    name: "daemon_client"
+    version: "0.2.0"
+    deps: [
+        Dep { name: "tack" },
+        Dep { name: "daemon" },
+        Dep { name: "runtime", allow_ffi: true, caps: [.Clock, .Fs] },
+    ]
+    ffi: Ffi {}
+}

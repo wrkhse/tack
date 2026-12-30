@@ -1,13 +1,13 @@
 /// How programs talk to the daemon: one JSON line each way over a socket only its owner can open.
-namespace daemon
+namespace daemon_client
 
 /// Raise this with every change to the daemon: a program that brings a newer one replaces the older. Orders and tables
 /// are only ever added to, because older programs go on using them.
-pub const VERSION: u64 = 10
+pub const VERSION: u64 = 12
 
 @derive(std.Json)
 pub enum Order {
-    Start { work: tack.Work },
+    Start { work: daemon.Work },
     Stop,
     List,
     Send { line: str },
@@ -21,7 +21,7 @@ pub enum Order {
     // From the program that delivers, which is the work without a name.
     Next,
     /// `sent` is whether the agent has it already.
-    Settle { event: i64, outcome: tack.Outcome, sent: bool = false },
+    Settle { event: i64, outcome: daemon.Outcome, sent: bool = false },
     Later { event: i64, why: str },
     // From an agent's side.
     Letters { agent: str, after: i64 },
@@ -71,8 +71,8 @@ pub struct Message {
 @derive(std.Json)
 pub enum Reply {
     Done,
-    Works(Vec<tack.Work>),
-    Events { events: Vec<tack.Event>, next: Option<i64> },
+    Works(Vec<daemon.Work>),
+    Events { events: Vec<daemon.Event>, next: Option<i64> },
     Line(str),
     Letters(Vec<Letter>),
     Refused(tack.Refused)
@@ -249,7 +249,7 @@ fn ask(
 /// is let go when this program ends.
 pub fn alone(
     name: str,
-) needs { std.sys.Fs, tack.Job, tack.Plugin, std.sys.Env } fails { tack.Refused } {
+) needs { std.sys.Fs, daemon.Job, tack.Plugin, std.sys.Env } fails { tack.Refused } {
     let key = std.enc.hex_str_in(
         std.hash.blake3(std.bytes.of_str("${tack.Plugin.name()}/$name")),
         .Lower,
@@ -262,23 +262,23 @@ pub fn alone(
     } catch {
         std.sys.IoError { .. } => fail tack.refuse("fs_failed", "the work cannot be locked")
     }
-    tack.Job.sleep(0.0)?
+    daemon.Job.sleep(0.0)?
 }
 
 /// The daemon all plugins share.
-pub layer Shared: tack.Daemon needs { Host, tack.Plugin } {
-    fn start(work: tack.Work) fails { tack.Refused } {
+pub layer Shared: daemon.Works needs { Host, tack.Plugin } {
+    fn start(work: daemon.Work) fails { tack.Refused } {
         let _ = ask(work.name, "", .Start { work: work.clone() })?
     }
     fn stop(name: str) fails { tack.Refused } { let _ = ask(name, "", .Stop)? }
     fn send(name: str, line: str) fails { tack.Refused } {
         let _ = ask(name, "", .Send { line: line.clone() })?
     }
-    fn list() -> Vec<tack.Work> fails { tack.Refused } {
+    fn list() -> Vec<daemon.Work> fails { tack.Refused } {
         match ask("", "", .List)? { .Works(all) => all.clone(), _ => [] }
     }
-    fn events() -> Vec<tack.Event> fails { tack.Refused } {
-        let all: Vec<tack.Event> = []
+    fn events() -> Vec<daemon.Event> fails { tack.Refused } {
+        let all: Vec<daemon.Event> = []
         let after: Option<i64> = .Some(0)
         while after is .Some(id) {
             after = .None
@@ -291,14 +291,26 @@ pub layer Shared: tack.Daemon needs { Host, tack.Plugin } {
     }
 }
 
+/// The plugin's own functions for background work.
+pub service Own {
+    /// Whether it has a `deliver`, so that messages can wait for an agent.
+    fn delivers() -> bool
+    fn deliver(event: daemon.Event) -> daemon.Outcome fails { tack.Refused }
+    /// Does one piece of the work. `token` is the daemon's.
+    fn work(name: str, token: str) fails { tack.Refused }
+}
+
+/// The plugin's own function for the requests that come in.
+pub service Hears { fn webhook(request: daemon.Request) -> daemon.Response }
+
 /// Has the plugin deliver its events, one at a time, until none is due. One that fails is tried again later.
-pub fn deliver(token: str) needs { Host, tack.Plugin, runtime.Tools } fails { tack.Refused } {
+pub fn deliver(token: str) needs { Host, Own, tack.Plugin } fails { tack.Refused } {
     while ask("", token, .Next)? is .Events { events, .. } {
         let id = events[0].id
         // Codex takes messages from a command. In the others runs our own code, which comes for its letters.
         let thread = std.text.strip_prefix(events[0].session, "codex:") ?? ""
         let settled = try {
-            let outcome = runtime.Tools.deliver(events[0])?
+            let outcome = Own.deliver(events[0])?
             let sends = outcome is .Send { .. } && !thread.is_empty()
             if outcome is .Send { text, .. } && sends {
                 runtime.queue(runtime.home(), tack.Plugin.name(), thread, text)?
@@ -327,8 +339,8 @@ pub fn post(argv: Vec<str>) -> str needs { Host, tack.Plugin } fails { tack.Refu
 }
 
 /// The work a daemon started this program for.
-pub layer Worker(name: str, token: str): tack.Job needs { Host, tack.Plugin } {
-    fn work() -> tack.Work fails { tack.Refused } {
+pub layer Worker(name: str, token: str): daemon.Job needs { Host, tack.Plugin } {
+    fn work() -> daemon.Work fails { tack.Refused } {
         match ask(name, token, .Resume)? {
             .Works(all) => all[0].clone(),
             _ => fail tack.refuse("stopped", name)

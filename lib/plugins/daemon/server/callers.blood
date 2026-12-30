@@ -106,7 +106,7 @@ fn Callers.hear(
         }
     }
     c.calls[i].from = len
-    if got == 0 || end < len || len > daemon.MOST { c.drop(i) }
+    if got == 0 || end < len || len > daemon_client.MOST { c.drop(i) }
     .None
 }
 

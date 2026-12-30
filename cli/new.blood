@@ -2,14 +2,18 @@
 namespace tack_cli
 
 /// Packages that end up in a plugin's program beside its own.
-const PACKAGES: [str; 13] = [
+const PACKAGES: [str; 17] = [
+    "broker",
     "bsqlite",
-    "daemon",
-    "daemon_server",
+    "command",
+    "core",
     "http",
     "jsonrpc",
+    "lib",
+    "logs",
     "lua",
     "lua_scripts",
+    "mcp_server",
     "regex",
     "runtime",
     "schedule",
@@ -37,10 +41,35 @@ fn name_of(folder: str) -> str fails { tack.Refused } {
     name
 }
 
+/// The library beside this program, that plugins are made from.
+fn library() -> str needs { std.os.Libc, std.sys.Fs } fails { std.sys.IoError, tack.Refused } {
+    "${std.path.parent(std.sys.Fs.resolve(runtime.own_path()?)?) ?? "."}/lib"
+}
+
+/// The packages in `folder`, by the names of their folders.
+fn packages(folder: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names: Vec<str> = []
+    for entry in std.sys.Fs.list(folder)? {
+        if entry.kind is .Dir && std.sys.Fs.exists("$folder/${entry.name}/package.blood")? {
+            names.push(entry.name.clone())
+        }
+    }
+    names.sort()
+    names
+}
+
+/// The packages of an optional plugin are called NAME and NAME_FOLDER.
+fn free(name: str, optional: Vec<str>) fails { tack.Refused } {
+    if optional.any({ part => name == part || name.starts_with("${part}_") }) {
+        fail tack.refuse("bad_name", "$name is taken by a part of Tack")
+    }
+}
+
 fn new_plugin(
     folder: str,
-) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, tack.Refused } {
+) -> u8 needs { std.os.Libc, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, tack.Refused } {
     let name = name_of(folder)?
+    free(name, packages("${library()?}/plugins")?)?
     if std.sys.Fs.exists(folder)? { fail tack.refuse("exists", "$folder is already there") }
     std.sys.Fs.make_dir_all(folder)?
     put("$folder/$name.blood", """
@@ -60,4 +89,8 @@ test "names a plugin cannot have" {
         assert (try name_of(bad)) is .Err(_)
     }
     assert name_of("/a/notes_2")? == "notes_2"
+    for bad in ["daemon", "daemon_more"] {
+        assert (try free(bad, ["daemon"])) is .Err(_)
+    }
+    free("daemons", ["daemon"])?
 }

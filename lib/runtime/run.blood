@@ -3,7 +3,7 @@ namespace runtime
 
 /// One call as OpenCode's side sends it.
 @derive(std.Json)
-struct Order { tool: str, args: str, by: Option<By> }
+pub struct Order { pub tool: str, pub args: str, pub by: Option<By> }
 
 /// A home where nothing is and nothing can be saved.
 pub const NOWHERE: str = "/dev/null/tack"
@@ -64,11 +64,11 @@ pub fn folder() -> str needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } 
     }
 }
 
-pub struct Has { pub deliver: bool, pub answer: bool, pub hooks: Vec<str> }
+pub struct Has { pub answer: bool, pub hooks: Vec<str> }
 
 /// All that a plugin's program is given.
-bundle Machine = {
-    Remote,
+pub bundle Machine = {
+    Extra,
     Tools,
     std.os.Libc,
     std.sys.Clock,
@@ -86,7 +86,6 @@ pub service Tools {
     fn run(tool: str, asked: tack.Asked, at: Place, seat: Seat) -> str fails { tack.Refused }
     /// Which of these functions it has.
     fn has() -> Has
-    fn deliver(event: tack.Event) -> tack.Outcome fails { tack.Refused }
     fn answer(question: str, about: std.json.Value) -> std.json.Value fails { tack.Refused }
     fn hook(agent: str, when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused }
 }
@@ -128,7 +127,7 @@ fn once(
     args: str,
     by: Option<By>,
 ) -> Answer needs { Machine } fails { tack.Refused } {
-    if Remote.on() { return far(tool.name, args, by)? }
+    if elsewhere(tool.name, args, by)? is .Some(said) { return said }
     match try here() {
         .Ok((spec, at)) => {
             defer at.close()
@@ -142,15 +141,18 @@ fn once(
     }
 }
 
-fn far(tool: str, args: str, by: Option<By>) -> Answer needs { Remote } fails { tack.Refused } {
-    let caller = by.clone()
-    if by is .Some(b) && b.harness == "codex" {
-        caller = .Some(By { harness: FAR_CODEX, ..b.clone() })
-    }
-    let order = std.json.encode(Order { tool: tool.clone(), args: args.clone(), by: caller })
-    std.json.decode<Answer>(Remote.ask("call", [], order)?) ?? fail tack.refuse(
-        "unreachable",
-        "the server is of another version",
+fn elsewhere(
+    tool: str,
+    args: str,
+    by: Option<By>,
+) -> Option<Answer> needs { Extra } fails { tack.Refused } {
+    let order = std.json.encode(Order { tool: tool.clone(), args: args.clone(), by: by.clone() })
+    let .Some(said) = Extra.elsewhere("call", [], order)? else { return .None }
+    .Some(
+        std.json.decode<Answer>(said) ?? fail tack.refuse(
+            "unreachable",
+            "the answer came from another version",
+        ),
     )
 }
 
@@ -173,6 +175,7 @@ pub fn main(name: str) -> u8 needs { Machine } {
 fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoError, std.Malformed } {
     let argv = std.os.args()
     let what = argv.get_cloned(0) ?? ""
+    if Extra.run(argv.clone(), Extra.watched())? is .Some(code) { return code }
     // What only programs ask: the far end of a link, other plugins and the agents.
     if what == "reach" && argv.len() == 2 { return reach(argv[1])? }
     if what == "answer" && argv.len() == 2 {
@@ -186,13 +189,16 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         print(std.json.encode(answer))?
         return 0
     }
-    if what == "hook" && argv.len() > 1 && Remote.on() {
-        let seen = std.sys.Stdio.read_all_bytes(MAX_FRAME)?.to_str()?
-        let said = Remote.ask("hook", argv[1..].to_vec(), seen)?
-        if !said.is_empty() { print(said)? }
-        return 0
+    if what == "hook" && argv.len() > 1 {
+        let given: Option<str> = try { std.sys.Stdio.read_all_bytes(MAX_FRAME)?.to_str()? }
+        if given is .Some(seen)
+            && Extra.elsewhere("hook", argv[1..].to_vec(), seen)? is .Some(said) {
+            if !said.is_empty() { print(said)? }
+            return 0
+        }
+        // What cannot be read counts as nothing, which the hook refuses.
+        return hook(argv[1], argv.get_cloned(2) ?? "", given ?? "")?
     }
-    if what == "hook" && argv.len() > 1 { return hook(argv[1], argv.get_cloned(2) ?? "")? }
     let tools = described(name)?
     if what == "describe" { print(std.json.encode(tools))?; return 0 }
     if what == "call" {
@@ -206,7 +212,9 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         print(std.json.encode(once(name, tool, order.args, order.by)?))?
         return 0
     }
-    let line = cli.matches(commands(name, tools), argv) catch { said => return refused(said) }
+    let line = cli.matches(commands(name, tools, Extra.commands()), argv) catch {
+        said => return refused(said)
+    }
     let called = chosen(line)
     if tools.find({ t => t.name == called }) is .Some(tool) {
         let given = from_line(tool, line)?
@@ -217,13 +225,9 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         return 0
     }
     match cli.Command.decode<Own>(line, cli.ROOT_CMD) catch { said => return refused(said) } {
-        .Install { agent: "server", remove: true, .. } => shut(name)?,
-        .Install { agent: "server", listen, .. } => open_up(name, listen)?,
-        .Install { agent, remove: false, server, folder, .. } => {
+        .Install { agent, remove: false } => {
             let _ = installed(spot(agent, name)?)?
-            let there = checked(name, server, folder ?? "")?
             install(agent, name, tools)?
-            point(name, there)?
         }
         .Install { agent, .. } => {
             disconnect(agent, name)?
@@ -239,12 +243,14 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         .Mcp { agent } => {
             let (spec, at) = here()?
             defer at.close()
-            // It ends when we do, since we hold the other end of its input.
-            let helper: Option<std.sys.IoChild> = if Remote.on() && agent == .Some("codex") {
+            // They end when we do, since we hold the other end of their input.
+            let helpers: Vec<std.sys.IoChild> = Vec.new_linear()
+            defer Vec.drain_with(move helpers) { move c => std.sys.IoChild.abort(move c) }
+            for command in Extra.beside(agent ?? "") {
                 let cmd = std.sys.command(own_path()?)
-                cmd.args = ["listen"]
-                .Some(
-                    std.sys.spawn_io(cmd, .{
+                cmd.args = [command.clone()]
+                helpers.push_linear(
+                    move std.sys.spawn_io(cmd, .{
                         stdin: .Pipe,
                         stdout: .Null,
                         stderr: .Null,
@@ -252,19 +258,13 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
                         reset_sigpipe: true,
                     })?,
                 )
-            } else {
-                .None
             }
-            defer { if move helper is .Some(c) { std.sys.IoChild.abort(move c) } }
             try {
                 serve(name, tools, { tool, args, by =>
-                    if Remote.on() {
-                        match try far(tool.name, args, by) {
-                            .Ok(said) => said,
-                            .Err(r) => .Refused(r)
-                        }
-                    } else {
-                        answer(name, spec, at, tool, args, by)
+                    match try elsewhere(tool.name, args, by) {
+                        .Ok(.Some(said)) => said.clone(),
+                        .Ok(.None) => answer(name, spec, at, tool, args, by),
+                        .Err(r) => .Refused(r.clone()),
                     }
                 })?
             } catch {
@@ -279,7 +279,7 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
 
 /// Says what is wrong with the command line, or gives the help. Never exits with 2, which has Claude Code block a call: an
 /// older version's hook may still be installed.
-fn refused(move said: cli.Usage) -> u8 needs { std.sys.Stdio } {
+pub fn refused(move said: cli.Usage) -> u8 needs { std.sys.Stdio } {
     if cli.report(said) == 0 { 0 } else { 1 }
 }
 

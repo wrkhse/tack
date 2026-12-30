@@ -42,9 +42,9 @@ fn common(tool: str, input: std.json.Value) -> str {
     }
 }
 
-fn told() -> std.json.Value needs { std.sys.Stdio } fails { tack.Refused } {
+fn told(text: str) -> std.json.Value fails { tack.Refused } {
     try {
-        std.json.Value.parse(std.sys.Stdio.read_all_bytes(MAX_FRAME)?.to_str()?)?
+        std.json.Value.parse(text)?
     } catch {
         _ => fail bad("this is not from an agent, or is too large to read")
     }
@@ -112,11 +112,11 @@ pub fn fitting(harness: str, when: str, seen: tack.Hook, move said: tack.Verdict
 
 /// Answers in the agent's own way. When this fails, the agent goes on and shows why. But a call that cannot be read is
 /// refused, since no plugin could look at it. `event` is what the agent said when it started this program.
-fn hook(harness: str, event: str) -> u8
+fn hook(harness: str, event: str, text: str) -> u8
     needs { Tools, std.sys.Env, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, tack.Refused }
 {
-    let given = match try told() {
+    let given = match try told(text) {
         .Ok(v) => v,
         .Err(r) => {
             let why = std.json.encode("this call cannot be checked: ${r.message}")

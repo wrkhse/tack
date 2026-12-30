@@ -1,0 +1,201 @@
+/// Our side in the agents that run JavaScript: it brings the messages that wait here or on the server into their sessions.
+namespace daemon_part
+
+/// Stands around all that we add, so that its names meet nobody else's.
+fn script(agent: str, home: str, plugin: str) -> str {
+    let letters = std.json.encode("$home/letters")
+    let there = std.json.encode(where_file(home, plugin))
+    let own = match agent { "opencode" => OPENCODE, "pi" => PI, _ => { return "" } }
+    "\nimport * as daemonFiles from \"node:fs\";\nPARTS.push((() => {\nconst LETTERS = $letters;\nconst SERVER = $there;\n$COMMON$own})());\n"
+}
+
+const COMMON: str = r#"
+/** Where the plugin runs, when that is another machine. */
+const server = () => {
+  try {
+    return JSON.parse(daemonFiles.readFileSync(SERVER, "utf8"));
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+};
+
+async function far({ url, token, folder }, [method, ...args], input, { signal, timeout = LIMITS.timeout } = {}) {
+  const limit = AbortSignal.timeout(timeout);
+  const response = await fetch(`${url}/${PLUGIN}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { args, input, folder } }),
+    signal: signal ? AbortSignal.any([signal, limit]) : limit,
+  }).catch(() => {
+    throw new Error(`${PLUGIN} is on ${url}, which does not answer`);
+  });
+  if (!response.ok) throw new Error(`${url}: ${await response.text()}`);
+  const { result, error } = await response.json();
+  if (error) throw new Error(error.message);
+  return result;
+}
+
+/** `at` is the server when the plugin is on one: the person can move it while we go through several. */
+const orders = async (args, { cwd, at }) => (at ? JSON.parse(await far(at, args, "")) : start(args, "", { cwd }));
+
+/**
+ * The daemon writes to the folder LETTERS whenever a message is waiting. `bring` hands over what there is, and returns in
+ * how many ms to look again.
+ */
+function receive(bring) {
+  let queue = Promise.resolve();
+  let timer;
+  let due = Infinity;
+  let stopped = false;
+  // Never puts off a look that is already due sooner.
+  const again = (ms) => {
+    if (stopped || Date.now() + ms >= due) return;
+    clearTimeout(timer);
+    due = Date.now() + ms;
+    timer = setTimeout(() => {
+      due = Infinity;
+      check(true);
+    }, ms);
+  };
+  const check = (later) => {
+    queue = queue.then(() => (stopped ? Infinity : bring(later))).then(again, (error) => {
+      log(error.message);
+      again(10_000);
+    });
+  };
+  // Both, since the person can move the plugin while this session is open.
+  daemonFiles.mkdirSync(LETTERS, { recursive: true });
+  const watcher = daemonFiles.watch(LETTERS, (_, file) => (!file || file === PLUGIN) && check(false));
+  const over = new AbortController();
+  follow(over.signal, () => check(false));
+  check(false);
+  return () => {
+    stopped = true;
+    watcher.close();
+    over.abort();
+    clearTimeout(timer);
+  };
+}
+
+/** The same for a server, which says something every 5 s. After a break or a move, `heard` looks for what came in the meantime. */
+async function follow(signal, heard) {
+  let was;
+  while (!signal.aborted) {
+    const quiet = new AbortController();
+    let timer;
+    const alive = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => quiet.abort(), 15_000);
+    };
+    try {
+      const at = server();
+      if (was && !at) heard();
+      was = at;
+      if (!at) continue;
+      const { url, token } = at;
+      alive();
+      const headers = { authorization: `Bearer ${token}` };
+      const response = await fetch(`${url}/events`, { headers, signal: AbortSignal.any([signal, quiet.signal]) });
+      if (response.ok) heard();
+      let rest = "";
+      for await (const chunk of response.ok ? response.body.pipeThrough(new TextDecoderStream()) : []) {
+        alive();
+        if (server()?.url !== url) break;
+        const lines = (rest + chunk).split("\n");
+        rest = lines.pop();
+        if (lines.includes(`data: ${PLUGIN}`)) heard();
+      }
+    } catch {
+    } finally {
+      clearTimeout(timer);
+      await new Promise((done) => setTimeout(done, was ? 1_000 : 5_000).unref());
+    }
+  }
+}
+"#
+
+const OPENCODE: str = r#"
+const WEEK = 7 * 24 * 3600 * 1000;
+
+/**
+ * Puts waiting events into this project's sessions, and returns in how many ms to look again. The one open in the
+ * session's own folder goes first; the others step in `later`. The same id again adds nothing, so two of them, or trying
+ * again, do no harm.
+ */
+async function bring(ctx, cwd, later) {
+  let next = Infinity;
+  const held = new Set();
+  const hold = (session, ms) => {
+    held.add(session);
+    next = Math.min(next, ms);
+  };
+  const at = server() ?? null;
+  const sent = (id, ...why) => orders(["sent", String(id), ...why], { cwd, at });
+  let page;
+  for (let after = 0; ; after = page.at(-1).id) {
+    page = await orders(["letters", "opencode", String(after)], { cwd, at });
+    if (!page.length) return next;
+    for (const { id, at: made, session, work, text, quiet } of page) {
+      if (held.has(session)) continue;
+      const sessionID = session.slice("opencode:".length);
+      try {
+        const info = await ctx.session.get({ sessionID }).catch((error) => {
+          if (error?._tag !== "SessionNotFoundError") throw error;
+        });
+        if (!info && Date.now() - made > WEEK) await sent(id, "its session is gone");
+        if (info?.projectID !== ctx.location.project.id) continue;
+        if (info.location.directory !== cwd && !later) {
+          hold(session, 2_000);
+          continue;
+        }
+        const message = { id: `msg_${PLUGIN}_${made}_${id}`, sessionID, text, description: work, metadata: { [PLUGIN]: { id, work } } };
+        await ctx.session.synthetic({ ...message, resume: !quiet });
+        await sent(id);
+      } catch (error) {
+        log(error.message);
+        hold(session, 10_000);
+      }
+    }
+  }
+}
+
+return (ctx, cwd) => receive((later) => bring(ctx, cwd, later));
+"#
+
+const PI: str = r#"
+/** Puts waiting events into this session. One counts as sent once the session has it, so none is lost or comes twice. */
+async function bring(pi, ctx, handed) {
+  const session = "pi:" + ctx.sessionManager.getSessionId();
+  const there = new Set(ctx.sessionManager.getEntries().map((entry) => entry.customType === PLUGIN && entry.details?.event));
+  const where = { cwd: ctx.cwd, at: server() ?? null };
+  let next = Infinity;
+  let page;
+  for (let after = 0; ; after = page.at(-1).id) {
+    page = await orders(["letters", "pi", String(after)], where);
+    if (!page.length) return next;
+    for (const letter of page.filter((letter) => letter.session === session)) {
+      const event = `${letter.at}_${letter.id}`;
+      if (there.has(event)) {
+        await orders(["sent", String(letter.id)], where);
+        continue;
+      }
+      next = 1_000;
+      if (handed.has(event)) continue;
+      handed.add(event);
+      // Without a window Pi ends after its one prompt, and a turn of ours would be in the way of that.
+      const how = ctx.hasUI ? { triggerTurn: !letter.quiet, deliverAs: "steer" } : { deliverAs: "nextTurn" };
+      pi.sendMessage({ customType: PLUGIN, content: letter.text, display: true, details: { event } }, how);
+    }
+  }
+}
+
+return (pi) => {
+  let stop = () => {};
+  pi.on("session_start", (_, ctx) => {
+    stop();
+    const handed = new Set();
+    stop = receive(() => bring(pi, ctx, handed));
+  });
+  pi.on("session_shutdown", () => stop());
+};
+"#

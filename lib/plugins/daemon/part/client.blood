@@ -1,5 +1,5 @@
 /// How a plugin here uses itself on another machine. Its commands, its MCP server and its hooks ask through this one place.
-namespace server
+namespace daemon_part
 
 @derive(std.Json)
 struct Reply { result: Option<str>, error: Option<Wrong> }
@@ -11,49 +11,46 @@ const WEEK: i64 = 604800000
 const PATIENCE_MS: u64 = 80000
 const POLICY: http.StreamConfig = http.StreamConfig { allow_http: true, allow_private_ips: true }
 
-fn where_of(home: str, plugin: str) -> runtime.Where needs { std.sys.Fs } fails { tack.Refused } {
-    std.json.decode<runtime.Where>(
+fn where_of(home: str, plugin: str) -> Where needs { std.sys.Fs } fails { tack.Refused } {
+    std.json.decode<Where>(
         std.sys.Fs.read_text("$home/servers/$plugin.json") ?? "",
     ) ?? fail tack.refuse("unreachable", "$home/servers/$plugin.json cannot be read")
 }
 
 /// Never answers from this machine instead: the plugin would then have work in two places.
-fn unreachable(plugin: str, at: runtime.Where) -> tack.Refused {
+fn unreachable(plugin: str, at: Where) -> tack.Refused {
     tack.refuse("unreachable", "$plugin is on ${at.url}, which does not answer")
 }
 
-pub layer Client(home: str, plugin: str): runtime.Remote needs {
-    http.HostLookup,
-    std.sys.Clock,
-    std.sys.Fs,
-    std.sys.Net,
-    std.sys.Poll,
-    tack.Daemon,
-} {
-    fn on() -> bool { std.sys.Fs.exists("$home/servers/$plugin.json") ?? true }
-    fn ask(method: str, args: Vec<str>, input: str) -> str fails { tack.Refused } {
-        let at = where_of(home, plugin)?
-        tell(at, plugin, method, args, input, PATIENCE_MS)?
-    }
-    fn greet(at: runtime.Where) fails { tack.Refused } {
-        let said = tell(at, plugin, "describe", [], "", 5000)?
-        let _ = std.json.decode<Vec<tack.Tool>>(said) ?? fail unreachable(plugin, at)
-    }
-    fn here() -> Vec<str> fails { tack.Refused } {
-        // Asking would start the daemon.
-        if !(std.sys.Fs.exists("$home/daemon.db") ?? true) { return [] }
-        tack.Daemon.list()?.map({ w => w.name.clone() })
-    }
+fn on(home: str, plugin: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(where_file(home, plugin)) ?? true
 }
 
-fn tell(
-    at: runtime.Where,
+/// Has the program there run one of its orders, and returns what it said.
+fn have(home: str, plugin: str, method: str, args: Vec<str>, input: str) -> str
+    needs { http.HostLookup, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll }
+    fails { tack.Refused }
+{
+    tell(where_of(home, plugin)?, plugin, method, args, input, PATIENCE_MS)?
+}
+
+/// Fails unless a server there lets us use this plugin.
+fn greet(
     plugin: str,
-    method: str,
-    args: Vec<str>,
-    input: str,
-    patience: u64,
-) -> str
+    at: Where,
+) needs { http.HostLookup, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { tack.Refused } {
+    let said = tell(at, plugin, "describe", [], "", 5000)?
+    let _ = std.json.decode<Vec<tack.Tool>>(said) ?? fail unreachable(plugin, at)
+}
+
+/// The work that runs on this machine.
+fn here(home: str) -> Vec<str> needs { std.sys.Fs, daemon.Works } fails { tack.Refused } {
+    // Asking would start the daemon.
+    if !(std.sys.Fs.exists("$home/daemon.db") ?? true) { return [] }
+    daemon.Works.list()?.map({ w => w.name.clone() })
+}
+
+fn tell(at: Where, plugin: str, method: str, args: Vec<str>, input: str, patience: u64) -> str
     needs { http.HostLookup, std.sys.Clock, std.sys.Net, std.sys.Poll }
     fails { tack.Refused }
 {
@@ -131,7 +128,7 @@ fn watched() -> bool needs { std.os.Libc } {
 }
 
 /// One program at a time, so that two open sessions do not both hand over the same message.
-fn hand(home: str, plugin: str, at: runtime.Where)
+fn hand(home: str, plugin: str, at: Where)
     needs { http.HostLookup, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process }
     fails { tack.Refused, std.sys.IoError }
 {
@@ -144,7 +141,7 @@ fn hand(home: str, plugin: str, at: runtime.Where)
     let after: i64 = 0
     loop {
         let page = std.json.decode<Vec<Letter>>(
-            tell(at, plugin, "letters", [runtime.FAR_CODEX, "$after"], "", PATIENCE_MS)?,
+            tell(at, plugin, "letters", [FAR_CODEX, "$after"], "", PATIENCE_MS)?,
         ) ?? []
         if page.is_empty() {
             // By now the server heard of all of them.
@@ -153,7 +150,7 @@ fn hand(home: str, plugin: str, at: runtime.Where)
         }
         for l in page {
             after = l.id
-            let thread = std.text.strip_prefix(l.session, "${runtime.FAR_CODEX}:") ?? continue
+            let thread = std.text.strip_prefix(l.session, "${FAR_CODEX}:") ?? continue
             let mark = "${l.at}/${l.id}\n"
             let why = match try {
                 if !std.text.contains(taken, mark) {

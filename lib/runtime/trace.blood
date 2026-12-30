@@ -10,35 +10,40 @@ const KEPT: u64 = 65536
 
 /// A call or hook has a `start` and an `end`; every other step comes between them. `code` says why it was refused or failed.
 @derive(std.Json)
-struct Line {
-    at: i64,
-    trace: str,
-    plugin: str,
-    call: str,
-    folder: str = "",
-    agent: str = "",
-    session: str = "",
-    step: str,
-    about: str = "",
-    code: str = "",
-    ms: u64 = 0,
-    bytes: u64 = 0,
-    input: str = "",
-    output: str = "",
+pub struct Line {
+    pub at: i64,
+    pub trace: str,
+    pub plugin: str,
+    pub call: str,
+    pub folder: str = "",
+    pub agent: str = "",
+    pub session: str = "",
+    pub step: str,
+    pub about: str = "",
+    pub code: str = "",
+    pub ms: u64 = 0,
+    pub bytes: u64 = 0,
+    pub input: str = "",
+    pub output: str = "",
 }
 
 /// The call or hook that steps belong to.
 pub struct Call {
-    trace: str,
-    plugin: str,
-    name: str,
-    folder: str,
-    agent: str,
-    session: str,
+    pub trace: str,
+    pub plugin: str,
+    pub name: str,
+    pub folder: str,
+    pub agent: str,
+    pub session: str,
 }
 
 /// Programs that are started for the same call of an agent make the same trace of it. Without a call's ID it is one of its own.
-fn call_of(plugin: str, name: str, folder: str, by: Option<By>) -> Call needs { std.sys.Random } {
+pub fn call_of(
+    plugin: str,
+    name: str,
+    folder: str,
+    by: Option<By>,
+) -> Call needs { std.sys.Random } {
     let (agent, session, id) = match by {
         .Some(b) => (b.harness.clone(), b.session.clone(), b.id.clone()),
         .None => ("", "", ""),
@@ -57,26 +62,8 @@ fn call_of(plugin: str, name: str, folder: str, by: Option<By>) -> Call needs { 
     }
 }
 
-fn made_of(ids: str) -> str {
+pub fn made_of(ids: str) -> str {
     std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(ids)))[0..32].clone()
-}
-
-/// An event is one trace from the poll that found it to the agent. `session` is as in `tack.Work`.
-pub fn of_event(plugin: str, work: str, session: str, data: std.json.Value) -> Call {
-    let id = data.get("id") ?? .Null
-    let mark = (data.get("mark") ?? id).encode()
-    let (agent, own) = match try std.text.split_once(session, ":") {
-        .Ok(parts) => (parts.before.clone(), parts.after.clone()),
-        .Err(_) => ("", ""),
-    }
-    Call {
-        trace: made_of("$plugin/$work\n$mark"),
-        plugin: plugin.clone(),
-        name: "event $work ${cut(id.as_str() ?? id.encode(), 60)}",
-        folder: "",
-        agent,
-        session: own,
-    }
 }
 
 /// A question from another plugin belongs to the trace that plugin was in.
@@ -109,7 +96,7 @@ pub service Trace {
 /// Stands where a text was cut.
 const CUT: str = "… ("
 
-fn cut(text: str, most: u64) -> str {
+pub fn cut(text: str, most: u64) -> str {
     if text.len() <= most { return text.clone() }
     let start = text[0..text.floor_char_boundary(most)]
     "$start$CUT${text.len()} bytes)"
@@ -176,7 +163,7 @@ pub layer Tracing(home: str, call: Call): Trace needs { std.sys.Clock, std.sys.F
 }
 
 /// A step that belongs to no call yet.
-fn line_of(
+pub fn line_of(
     step: str,
     about: str,
     code: str,
@@ -200,7 +187,7 @@ fn line_of(
     }
 }
 
-fn append(
+pub fn append(
     home: str,
     call: Call,
     l: Line,

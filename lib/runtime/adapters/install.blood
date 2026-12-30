@@ -82,7 +82,7 @@ pub fn lasting_path() -> str needs { std.os.Libc, std.sys.Fs } fails { tack.Refu
 const HARNESSES: [str; 4] = ["opencode", "claude", "codex", "pi"]
 
 /// Where agents find a plugin's program, whichever version that is. The version before it stays beside it.
-fn kept(name: str) -> str needs { std.sys.Env, std.sys.Fs } { "${home()}/bin/$name" }
+pub fn kept(name: str) -> str needs { std.sys.Env, std.sys.Fs } { "${home()}/bin/$name" }
 
 /// Copies a program so that nobody ever sees half of it.
 pub fn put(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -93,7 +93,7 @@ pub fn put(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
 }
 
 /// Puts this program where agents find it. False when it is there already.
-fn settle(
+pub fn settle(
     name: str,
 ) -> bool needs { std.os.Libc, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, tack.Refused } {
     let (own, at) = (own_path()?, kept(name))
@@ -152,7 +152,7 @@ fn scripted(harness: str) -> bool { harness == "opencode" || harness == "pi" }
 
 /// Writes our one file: `inside` is a script for OpenCode and Pi, and the members of a JSON object for the others.
 fn connect(harness: str, name: str, inside: str)
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { Extra, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, tack.Refused }
 {
     let at = spot(harness, name)?
@@ -165,13 +165,16 @@ fn connect(harness: str, name: str, inside: str)
     else {
         "{\"name\":$id,\"version\":\"0.0.0\",\"description\":\"$MARK $harness\",$inside}\n"
     }))?
+    for f in Extra.files(harness) {
+        std.sys.Fs.write("${at.inner}/${f.name}", std.bytes.of_str(f.text))?
+    }
     print("wrote ${at.file}")?
     if harness == "codex" { enlist(at.folder, name)? }
 }
 
 /// Removes our file, and the folders it was in when nothing else is there.
 fn disconnect(harness: str, name: str)
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { Extra, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, tack.Refused }
 {
     let at = spot(harness, name)?
@@ -186,6 +189,7 @@ fn disconnect(harness: str, name: str)
         }
         std.sys.Fs.remove_tree("${at.folder}/.agents") ?? {}
     }
+    for f in Extra.files(harness) { std.sys.Fs.remove("${at.inner}/${f.name}") ?? {} }
     std.sys.Fs.remove(at.file)?
     print("removed ${at.file}")?
     for folder in [at.inner, at.folder] {
@@ -195,8 +199,8 @@ fn disconnect(harness: str, name: str)
     }
 }
 
-/// Whether any agent still has this plugin.
-fn connected(
+/// Whether any agent has this plugin.
+pub fn connected(
     name: str,
 ) -> bool needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed, tack.Refused } {
     for harness in HARNESSES { if installed(spot(harness, name)?)? { return true } }
@@ -222,23 +226,13 @@ fn install(
     }
     let has = Tools.has()
     if has.answer && connected(name)? { listed(home(), name, true)? }
-    // Its work goes on with this version, and the daemon learns where that is.
-    if has.deliver && !Remote.on() && std.sys.Fs.exists("${home()}/daemon.db")? {
-        wake_daemon(name)
-    }
+    Extra.installed()
     if !wrong.is_empty() { fail tack.refuse("install_failed", std.text.join(wrong, "\n")) }
     let rows: Vec<str> = []
     for t in tools {
         rows.push("${t.name} (${if t.access is .Read { "reads" } else { "writes" }})")
     }
     if !rows.is_empty() { print("$name: ${std.text.join(rows, ", ")}")? }
-}
-
-/// Any order starts the daemon, and tells it where this plugin's program is.
-fn wake_daemon(name: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    let cmd = std.sys.command(kept(name))
-    cmd.args = ["letters", "none", "0"]
-    let _: Option<std.sys.Output> = try std.sys.Process.run(cmd)
 }
 
 fn join(
@@ -250,8 +244,7 @@ fn join(
     let has = Tools.has()
     connect(harness, name, match harness {
         "opencode" | "pi" => {
-            let letters = std.json.encode(if has.deliver { "${home()}/letters" } else { "" })
-            "const PROGRAM = $program;\nconst AGENT = ${std.json.encode(harness)};\nconst LETTERS = $letters;\nconst SERVER = ${std.json.encode(where_file(name))};\nconst HOOKS = ${std.json.encode(has.hooks)};\n$COMMON${if harness == "pi" { PI } else { OPENCODE }}"
+            "const PROGRAM = $program;\nconst AGENT = ${std.json.encode(harness)};\nconst HOOKS = ${std.json.encode(has.hooks)};\n$COMMON${if harness == "pi" { PI } else { OPENCODE }}${Extra.script(harness)}"
         }
         "codex" => for_codex(name, path),
         _ => {

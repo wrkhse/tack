@@ -1,0 +1,226 @@
+/// The `server` command: a plugin can run on another machine. Then this program is only its front here, and asks the one there.
+namespace daemon_part
+
+/// What Codex on another machine is called where the plugin runs, since `codex queue` only works beside Codex.
+pub const FAR_CODEX: str = "remote-codex"
+
+/// `~/.tack/server.json`: where to listen, the token that lets a client in, and the plugins it may use.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Open { pub listen: str = "127.0.0.1:8790", pub token: str, pub plugins: Vec<str> = [] }
+
+/// `~/.tack/servers/PLUGIN.json`: the server's address, and a folder there to work in.
+@derive(std.Json)
+pub struct Where { pub url: str, pub token: str, pub folder: str = "" }
+
+fn where_file(home: str, name: str) -> str { "$home/servers/$name.json" }
+
+fn open_file(home: str) -> str { "$home/server.json" }
+
+/// Move the background work to a machine that stays on
+@derive(cli.Command)
+enum Server {
+    /// Let other machines use the plugin on this one
+    Open {
+        /// The address and port to listen at
+        listen: Option<str>,
+    },
+    /// No longer let them
+    Close,
+    /// Have every agent here use the plugin on this server, such as http://server:8790
+    Use {
+        @cli.Command(positional: true)
+        url: str,
+        /// The folder there to work in
+        folder: Option<str>,
+    },
+    /// Have them use it on this machine again
+    Leave,
+}
+
+fn server(
+    home: str,
+    name: str,
+    argv: Vec<str>,
+) -> u8 needs { Reaching } fails { std.sys.IoError, std.Malformed, tack.Refused } {
+    let line = cli.matches(cli.describe<Server>("$name server"), argv) catch {
+        said => return runtime.refused(said)
+    }
+    match cli.Command.decode<Server>(line, cli.ROOT_CMD) catch {
+        said => return runtime.refused(said)
+    } {
+        .Open { listen } => open_up(home, name, listen)?,
+        .Close => shut(home, name)?,
+        .Use { url, folder } => {
+            let there = checked(home, name, url, folder ?? "")?
+            point(home, name, .Some(there.clone()))?
+            runtime.print(if runtime.connected(name)? {
+                "every agent here now uses $name on ${there.url}"
+            } else {
+                "$name is on ${there.url} from now on; no agent here has it yet, and to connect one, run: $name install opencode, or claude, codex or pi"
+            })?
+        }
+        .Leave => {
+            if !on(home, name) {
+                runtime.print("$name is on this machine already")?
+            } else {
+                point(home, name, .None)?
+                runtime.print("every agent here now uses $name on this machine")?
+            }
+        }
+    }
+    0
+}
+
+pub fn opened(
+    home: str,
+) -> Option<Open> needs { std.sys.Fs } fails { std.sys.IoError, tack.Refused } {
+    let file = "$home/server.json"
+    if !std.sys.Fs.exists(file)? { return .None }
+    .Some(
+        std.json.decode<Open>(std.sys.Fs.read_text(file) ?? "") ?? fail tack.refuse(
+            "no_server",
+            "$file cannot be read",
+        ),
+    )
+}
+
+/// The server at `url`, once it is sure that the plugin can move there.
+fn checked(
+    home: str,
+    name: str,
+    url: str,
+    folder: str,
+) -> Where needs { Reaching } fails { std.sys.IoError, std.Malformed, tack.Refused } {
+    if opened(home)? is .Some(open) && open.plugins.contains(name) {
+        fail tack.refuse(
+            "invalid_args",
+            "other machines use $name here; to end that, run: $name server close",
+        )
+    }
+    let token = std.sys.Env.var("TACK_TOKEN") ?? {
+        std.sys.Stdio.eprintln("The token that $name gave on the server, then Ctrl-D:")
+        std.sys.Stdio.read_all_bytes(4096)?.to_str()?.trim().clone()
+    }
+    let there = Where {
+        url: std.text.strip_suffix(url, "/") ?? url.clone(),
+        token,
+        folder: folder.clone(),
+    }
+    greet(name, there)?
+    let left = here(home)?
+    if !left.is_empty() {
+        fail tack.refuse(
+            "invalid_args",
+            "$name still has work on this machine, which would go on unseen; stop it first: ${std.text.join(left, ", ")}",
+        )
+    }
+    there
+}
+
+/// Has every agent here use the plugin there from now on.
+fn point(
+    home: str,
+    name: str,
+    there: Option<Where>,
+) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let file = where_file(home, name)
+    let was = try std.json.decode<Where>(std.sys.Fs.read_text(file) ?? "")
+    let url = ""
+    if there is .Some(at) {
+        url = at.url.clone()
+        std.sys.Fs.make_dir_all("$home/servers")?
+        std.sys.Fs.write_atomic(file, std.bytes.of_str(std.json.encode(at)))?
+    } else if std.sys.Fs.exists(file)? {
+        std.sys.Fs.remove(file)?
+    }
+    if was is .Ok(old) && old.url != url {
+        runtime.print(
+            "$name moved for every agent here; what it watches on ${old.url} goes on there, and to see or stop that, run: $name server use ${old.url}",
+        )?
+    }
+}
+
+/// Lets other machines use this plugin. All plugins here share the address and the token.
+fn open_up(
+    home: str,
+    name: str,
+    listen: Option<str>,
+) needs { Reaching } fails { std.sys.IoError, tack.Refused } {
+    let before = opened(home)?
+    if on(home, name) {
+        fail tack.refuse(
+            "invalid_args",
+            "$name here is itself on a server; to end that, run: $name server leave",
+        )
+    }
+    let _ = here(home)?
+    let open = before.clone() ?? Open {
+        token: std.enc.hex_str_in(
+            std.sys.Random.bytes(24) ?? fail tack.refuse(
+                "no_server",
+                "the system gives no random numbers",
+            ),
+            .Lower,
+        ),
+    }
+    if listen is .Some(at) { open.listen = at.clone() }
+    if !open.plugins.contains(name) { open.plugins.push(name.clone()) }
+    let _ = runtime.settle(name)?
+    let ours = std.json.encode(open)
+    std.sys.Fs.write_atomic(open_file(home), std.bytes.of_str(ours))?
+    wake(name)
+    let at = Where {
+        url: "http://${open.listen.replace("0.0.0.0", "127.0.0.1")}",
+        token: open.token.clone(),
+    }
+    let end = std.sys.Clock.now() + 5000000000
+    while std.sys.Clock.now() < end {
+        if (try greet(name, at)) is .Ok(_) {
+            return runtime.print(
+                "$name answers at http://${open.listen}\nits token is ${open.token}\nto have it start with this machine, add this line with crontab -e:\n* * * * * TACK_HOME=${for_cron(home)} ${for_cron(runtime.kept(name))} letters none 0 >/dev/null",
+            )?
+        }
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+    // Unless the person changed it meanwhile.
+    if (std.sys.Fs.read_text(open_file(home)) ?? "") == ours {
+        match before {
+            .Some(was) => std.sys.Fs.write_atomic(
+                open_file(home),
+                std.bytes.of_str(std.json.encode(was)),
+            )?,
+            .None => std.sys.Fs.remove(open_file(home))?,
+        }
+    }
+    fail tack.refuse("no_server", "nothing answers at ${open.listen}; $home/daemon.log may say why")
+}
+
+/// One word of a line for cron, to which a % means a new line.
+fn for_cron(word: str) -> str { std.os.shell_quote(word).replace("%", "\\%") }
+
+/// Ends that. The server itself goes with the last plugin.
+fn shut(
+    home: str,
+    name: str,
+) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, tack.Refused } {
+    if opened(home)? is .Some(open) {
+        let left = open.plugins.filter({ p => p != name })
+        if left.is_empty() {
+            std.sys.Fs.remove(open_file(home))?
+        } else {
+            std.sys.Fs.write_atomic(
+                open_file(home),
+                std.bytes.of_str(std.json.encode(Open { plugins: left, ..open })),
+            )?
+        }
+    }
+    runtime.print("other machines can no longer use $name; what it watches here goes on")?
+}
+
+/// Any order starts the daemon, and tells it where this plugin's program is.
+fn wake(name: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let cmd = std.sys.command(runtime.kept(name))
+    cmd.args = ["letters", "none", "0"]
+    let _: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+}

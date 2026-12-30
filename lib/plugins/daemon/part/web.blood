@@ -1,0 +1,49 @@
+/// The requests that background work can take in, each answered by the plugin's own function.
+namespace daemon_part
+
+layer Hooks(wanted: Vec<str>): http.App needs { daemon_client.Hears } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Post, "/{source}", 0)?
+    }
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(answer) { return answer }
+        let headers: Map<str, str> = Map.new()
+        for name in wanted {
+            if req.header(name) is .Some(value) { headers.insert(name.clone(), value) }
+        }
+        let body = std.text.from_utf8_slice(req.body_bytes()) ?? {
+            return http.Response.text(400, "not text")
+        }
+        let path = std.text.from_utf8_slice(req.path()) ?? {
+            return http.Response.text(400, "not text")
+        }
+        let said = daemon_client.Hears.webhook(daemon.Request { path, headers, body })
+        http.Response.text(said.status, said.text)
+    }
+}
+
+pub layer Served: daemon.Web needs {
+    daemon.Job,
+    daemon_client.Hears,
+    std.sys.Clock,
+    std.sys.Net,
+    std.sys.Poll,
+} {
+    fn serve(port: u16, headers: Vec<str>) fails { tack.Refused } {
+        try {
+            provide { Hooks(headers) } {
+                http.serve_with(
+                    port,
+                    http.ServeOptions {
+                        config: http.Config { idle_ms: 5000 },
+                        max_conns: 256,
+                        tick_ms: .Some(1000),
+                    },
+                    { _ => if (try daemon.Job.sleep(0.0)) is .Ok(_) { .Continue } else { .Stop } },
+                )?
+            }
+        } catch {
+            _ => fail tack.refuse("no_port", "nothing can listen at port $port")
+        }
+    }
+}

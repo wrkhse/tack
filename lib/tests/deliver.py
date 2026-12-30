@@ -12,6 +12,28 @@ from subprocess import DEVNULL, PIPE, STDOUT, Popen, run
 parts = sys.argv[2:] or ["rules", "model", "traces", "stuck", "adapter", "kills", "agent"]
 OUT = Path(sys.argv[1]).resolve()
 MODEL = Path(__file__).resolve().parent / "fixtures/model.mjs"
+OPENCODE = """
+import { existsSync } from "node:fs";
+import plugin from "./index.mjs";
+const tools = {}, had = new Set();
+await plugin.setup({
+  location: { directory: process.cwd(), project: { id: "p" } },
+  tool: {
+    transform: async (change) => change({ namespace() {}, add: (tool) => (tools[tool.name] = tool) }),
+  },
+  session: {
+    get: async () => ({ projectID: "p", location: { directory: process.cwd() } }),
+    synthetic: async ({ id, text }) => {
+      // As OpenCode does with an id it already has.
+      if (!had.has(id)) console.log(text);
+      had.add(id);
+      while (existsSync("hold")) await new Promise((done) => setTimeout(done, 50));
+    },
+  },
+});
+const { execute } = tools.watch;
+if (process.argv[2]) console.log(await execute({ name: process.argv[2] }, { sessionID: "ses_one", id: "c" }));
+"""
 
 
 class Home:
@@ -58,6 +80,19 @@ class Home:
     def __exit__(self, *_):
         # A program that is ending may start the daemon once more.
         while self.kill(""): time.sleep(0.1)
+
+
+def refuses(home, *args, program="sourcefed", input="", **env):
+    p = run([home.dir / program, *args], env=home.env | env, cwd=home.dir / "work", input=input, capture_output=True, text=True, timeout=60)
+    assert p.returncode, (args, p.stdout)
+    return p.stderr
+
+
+def until(done, seconds, what):
+    end = time.time() + seconds
+    while not done():
+        assert time.time() < end, what
+        time.sleep(0.05)
 
 
 def rules(tmp):
