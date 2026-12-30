@@ -53,44 +53,69 @@ struct Screen {
     lost: bool = false,
 }
 
-fn follower() -> std.sys.IoChild
-    needs { std.os.Libc, std.sys.Env, std.sys.Process }
-    fails { std.sys.IoError, tack.Refused }
-{
+fn follower() -> std.sys.Command needs { std.os.Libc, std.sys.Env } fails { tack.Refused } {
     let cmd = std.sys.command(core.own_path()?)
     cmd.args = ["view", "--follow"]
     let place = core.on()
     if !place.is_empty() { cmd.args = ["--on", place, "view", "--follow"] }
-    std.sys.spawn_io(cmd, .{ stderr: .Null, ..std.sys.SpawnOptions.piped() })?
+    cmd
 }
 
 fn Screen.wish(mut s: Screen, wish: Wish) {
     s.wishes.push("${std.json.encode(wish)}\n")
 }
 
-/// Tells the other program each wish at once, and wakes the screen for each line it says, until no more wishes can come.
-/// The screen draws only when it is woken, so a look at the pipe costs next to nothing.
+/// Keeps the other program running until no more wishes can come. One that ends is started again after a while, and then
+/// hears what was wished meanwhile.
 fn talk(
-    child: std.sync.Shared<std.sync.Mutex<std.sys.IoChild>>,
+    program: std.sys.Command,
     wishes: std.sync.Channel<str>,
     heard: std.sync.Channel<Msg>,
     screen: terminal.Waker,
-) needs { terminal.TermWakeSys } {
+) needs { std.sys.Process, terminal.TermWakeSys } {
+    let kept: Vec<str> = []
+    loop {
+        match try std.sys.spawn_io(program, .{ stderr: .Null, ..std.sys.SpawnOptions.piped() }) {
+            .Ok(child) => {
+                let over = follow(mut child, kept, wishes, heard, screen)
+                std.sys.IoChild.abort(move child)
+                if over { return }
+            }
+            .Err(_) => {}
+        }
+        kept = []
+        let _ = heard.send(.Ended)
+        let _ = screen.wake()
+        for _ in 0..10 {
+            match wishes.recv_timeout(200000000) {
+                .Ok(wish) => kept.push(wish.clone()),
+                .Err(.Timeout) => {}
+                .Err(.Closed) => return,
+            }
+        }
+    }
+}
+
+/// Tells the other program each wish at once, and wakes the screen for each line it says. True when no more wishes can come.
+/// The screen draws only when it is woken, so a look at the pipe costs next to nothing.
+fn follow(
+    mut child: std.sys.IoChild,
+    kept: Vec<str>,
+    wishes: std.sync.Channel<str>,
+    heard: std.sync.Channel<Msg>,
+    screen: terminal.Waker,
+) -> bool needs { terminal.TermWakeSys } {
+    for wish in kept { child.write_all(std.bytes.of_str(wish)) ?? {} }
     let inbox = std.bytes.Bytes.new()
     loop {
         match wishes.recv_timeout(200000000) {
-            .Ok(wish) => std.sync.Shared.with_mutex(child) { c =>
-                c.write_all(std.bytes.of_str(wish)) ?? {}
-            },
+            .Ok(wish) => child.write_all(std.bytes.of_str(wish)) ?? {},
             .Err(.Timeout) => {}
-            .Err(.Closed) => return,
+            .Err(.Closed) => return true,
         }
-        let ended = std.sync.Shared.with_mutex(child) { c =>
-            let ended = false
-            while !ended && (try c.read_stdout_within(mut inbox, 0)) is .Ok(got) {
-                ended = got == 0
-            }
-            ended
+        let ended = false
+        while !ended && (try child.read_stdout_within(mut inbox, 0)) is .Ok(got) {
+            ended = got == 0
         }
         loop {
             let end = std.bytes.find_byte(inbox, 0, inbox.len(), 10)
@@ -99,7 +124,7 @@ fn talk(
             inbox.consume(end + 1)
             let _ = screen.wake()
         }
-        if ended { let _ = heard.send(.Ended); let _ = screen.wake(); return }
+        if ended { return false }
     }
 }
 
@@ -133,6 +158,14 @@ fn Screen.hear(mut s: Screen, line: str) {
         s.chosen = if rows.is_empty() { "" } else { rows[0].get("id") }
     }
     if heard.file is .Some(file) { s.opened(file) }
+}
+
+/// The other program has ended. The next one is told what is open here.
+fn Screen.ended(mut s: Screen, plugin: str) {
+    s.note = "$plugin has ended, and is started again"
+    s.lost = true
+    s.saving = .None
+    s.wish(Wish { folders: .Some(s.folders.clone()), file: .Some(s.file.clone()) })
 }
 
 /// Text that nobody is changing here follows the file.
@@ -482,7 +515,8 @@ pub fn drawn(plugin: str) -> Option<u8> needs { Terminal } {
     )
 }
 
-fn show(title: str) -> u8 needs { Terminal } fails { std.sys.IoError, tack.Refused } {
+fn show(title: str) -> u8 needs { Terminal } fails { tack.Refused } {
+    let program = follower()?
     let config = tui.RunConfig { title: title.clone() }
     let rt = tui.Runtime.new<Msg>(80, 24, ui.tokens.Theme.Dark, terminal.caps_from_env(), config)
     let wake = terminal.WakeChannel.open()
@@ -492,12 +526,10 @@ fn show(title: str) -> u8 needs { Terminal } fails { std.sys.IoError, tack.Refus
     defer std.sync.Channel.release(heard)
     let wishes = std.sync.Channel.new<str>(0)
     defer std.sync.Channel.release(wishes)
-    let child = std.sync.Shared.new_mutex<std.sys.IoChild>(follower()?)
-    defer std.sync.Shared.release_mutex_with(move child) { move c => std.sys.IoChild.abort(move c) }
     let waker = wake.waker()
     let state = Screen { text: tui.TextInputState.multiline() }
     scope {
-        let talking = fork { talk(child, wishes, heard, waker) }
+        let talking = fork { talk(program, wishes, heard, waker) }
         let status = tui.run(
             mut rt,
             mut state,
@@ -513,7 +545,7 @@ fn show(title: str) -> u8 needs { Terminal } fails { std.sys.IoError, tack.Refus
                 match msg {
                     .Choose { id } => s.choose(id)
                     .Heard { line } => s.hear(line)
-                    .Ended => { s.note = "this screen has ended; open it again" }
+                    .Ended => s.ended(title)
                 }
                 .Redraw
             },

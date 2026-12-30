@@ -2,7 +2,7 @@
 
     python3 lib/tests/screens.py <folder from build.sh>
 """
-import atexit, json, shlex, shutil, tempfile, time
+import atexit, json, os, shlex, shutil, signal, tempfile, time
 from pathlib import Path
 from subprocess import PIPE, Popen, run
 
@@ -159,6 +159,85 @@ def back(env, work):
     print("ok escape goes back to the list, and so does a file that is gone")
 
 
+def helpers(of):
+    """The programs that this process started and that still run."""
+    said = run(["ps", "-A", "-o", "pid=,ppid=,stat="], check=True, capture_output=True, text=True).stdout
+    rows = [line.split() for line in said.splitlines()]
+    return [int(pid) for pid, parent, stat in rows if int(parent) == of and not stat.startswith("Z")]
+
+
+def alive(pid): return run(["ps", "-p", str(pid)], capture_output=True).returncode == 0
+
+
+def again(env, work):
+    """The program that tells the screen what to show ends."""
+    (work / "notes").mkdir()
+    file = work / "notes/kept.txt"
+    file.write_text("kept")
+    # Beside the real one is a file that says how the next one goes: it can end at once, or leave a mark first.
+    bin = work.parent / "again-bin"
+    bin.mkdir()
+    program, broken, log = bin / "files", bin / "broken", bin / "log"
+    shutil.copy2(FILES, program)
+    s = Screen(env, work, str(program))
+    s.click("notes"); s.click("kept.txt"); s.shows("notes/kept.txt"); s.click("kept", -1); s.keys("End"); s.keys("-l", " mine")
+    s.shows("(unsaved)", "kept mine")
+    pane = int(s.do("display", "-p", "#{pane_pid}"))
+    [first] = helpers(pane)
+    # From here on a script starts it, which can fail. Linux would follow a renamed one to its new name.
+    shutil.copy2(program, bin / "real")
+    script = bin / "script"
+    script.write_text(f"#!/bin/sh\necho start >> {shlex.quote(str(log))}\n[ -e {shlex.quote(str(broken))} ] && exit 1\nexec {shlex.quote(str(bin / 'real'))} \"$@\"\n")
+    script.chmod(0o755)
+    broken.touch()
+    script.replace(program)
+    os.kill(first, signal.SIGKILL)
+    s.shows("files has ended, and is started again", "kept mine", "(unsaved)")
+    until(lambda: log.read_text() if log.exists() else "", lambda text: text.count("start") >= 2)
+    began, before = time.time(), log.read_text().count("start")
+    time.sleep(3)
+    assert log.read_text().count("start") - before <= time.time() - began + 1, "it is started without a pause"
+    s.keys("-l", "!"); s.shows("kept mine!")
+    broken.unlink()
+    s.lacks("has ended")
+    s.shows("▾ notes", "kept.txt", "kept mine!", "(unsaved)")
+    s.keys("C-s"); s.shows("wrote notes/kept.txt"); s.lacks("(unsaved)")
+    assert file.read_text() == "kept mine!"
+    file.write_text("theirs"); s.shows("theirs")
+    print("ok the program behind the screen is started again, and the text is kept")
+    [second] = helpers(pane)
+    s.keys("C-q")
+    s.ended()
+    until(lambda: alive(second), lambda on: not on)
+
+    # A save that is under way when it ends is not under way for ever.
+    broken.unlink(missing_ok=True)
+    s = Screen(env, work, str(program))
+    s.click("kept.txt") if "kept.txt" in s.shows("notes") else (s.click("notes"), s.click("kept.txt"))
+    s.click("theirs"); s.keys("-l", "a"); s.shows("(unsaved)")
+    pane = int(s.do("display", "-p", "#{pane_pid}"))
+    [now] = helpers(pane)
+    os.kill(now, signal.SIGSTOP)
+    s.keys("C-s"); s.keys("-l", "b"); s.shows("ab")
+    os.kill(now, signal.SIGKILL)
+    s.shows("has ended"); s.lacks("has ended")
+    s.keys("C-s"); s.shows("wrote notes/kept.txt"); s.lacks("(unsaved)")
+    assert "ab" in file.read_text()
+
+    # Leaving does not wait for the next start.
+    [now] = helpers(pane)
+    broken.touch()
+    os.kill(now, signal.SIGKILL)
+    s.shows("has ended")
+    began = time.time()
+    s.keys("C-q")
+    s.ended()
+    assert time.time() - began < 1.5, "leaving waits"
+    time.sleep(0.5)
+    assert not helpers(pane)
+    print("ok a save can be tried again, and leaving waits for nothing")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         tmp = str(Path(tmp).resolve())
@@ -242,7 +321,7 @@ if __name__ == "__main__":
         print("ok what a file is called, and what is in it, steers no terminal")
         print("ok files: open, change and save, and nobody's text is lost")
 
-        for part in tall, leaving, back:
+        for part in tall, leaving, back, again:
             folder = Path(tmp) / part.__name__
             folder.mkdir()
             part(env, folder)
