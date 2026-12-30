@@ -27,7 +27,7 @@ pub service Extra {
     fn script(agent: str) -> str { "" }
     /// Files beside that script, such as a panel.
     fn files(agent: str) -> Vec<Written> { [] }
-    /// Files that change when a screen may have changed, beyond those its plugin read.
+    /// Files that change when what a plugin shows may have changed, beyond those its plugin read.
     fn watched() -> Vec<str> { [] }
     /// After an install or an upgrade.
     fn installed() {}

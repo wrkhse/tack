@@ -284,7 +284,7 @@ pub fn install(
     if !rows.is_empty() { print("$name: ${std.text.join(rows, ", ")}")? }
 }
 
-/// One for another machine has the tools and the screen only: hooks and events belong to the one for this machine.
+/// One for another machine has the tools and what people look at only: hooks and events belong to the one for this machine.
 fn join(
     harness: str,
     name: str,

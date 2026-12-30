@@ -42,7 +42,9 @@ def arrows():
         assert not wrong, f"{at} names {wrong}"
     assert set(order) < set(packages), packages
     for at in *(HERE / "lib/core").rglob("*.blood"), *(HERE / "lib/modules").rglob("*.blood"):
-        assert not re.search(r"daemon|\blua", at.read_text(), re.I), f"{at} knows of an optional plugin"
+        assert not re.search(r"daemon|\blua|screen", at.read_text(), re.I), f"{at} knows of an optional plugin"
+    for at in HERE / "cli/build.blood", HERE / "cli/program.blood":
+        assert not re.search(r"daemon|\blua|screen", at.read_text(), re.I), f"{at} knows of an optional plugin"
 
 
 arrows()
