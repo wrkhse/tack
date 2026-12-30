@@ -99,11 +99,11 @@ fn Screen.rows(s: Screen) -> Vec<screen.Part> {
 }
 
 fn Screen.hear(mut s: Screen, line: str) {
-    let heard = std.json.decode<Heard>(line) ?? return
-        if heard.said is .Some(said) {
-            s.note = said.clone()
-            if s.saving.take() is .Some(text) { s.was = text }
-        }
+    let heard = std.json.decode<Heard>(line) ?? { return }
+    if heard.said is .Some(said) {
+        s.note = said.clone()
+        if s.saving.take() is .Some(text) { s.was = text }
+    }
     if heard.refused is .Some(why) { s.note = why.clone(); s.saving = .None }
     // What is on screen stays while the plugin cannot be asked.
     if !heard.problem.is_empty() { s.note = heard.problem.clone(); s.lost = true }
@@ -165,8 +165,8 @@ fn Screen.choose(mut s: Screen, id: str) {
 }
 
 fn Screen.save(mut s: Screen) {
-    let editor = s.find("Editor") ?? return
-        if !s.unsaved() || s.saving is .Some(_) { return }
+    let editor = s.find("Editor") ?? { return }
+    if !s.unsaved() || s.saving is .Some(_) { return }
     let text = s.text.text().clone()
     let args = std.json.object()
     args.push("path", std.json.Value.Str { value: s.shown.clone() })

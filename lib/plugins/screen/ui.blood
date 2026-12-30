@@ -135,7 +135,7 @@ pub fn heard(said: str) -> Vec<Part> {
 }
 
 fn add(spec: Spec, id: str, depth: u64, mut all: Vec<Part>) {
-    let e = spec.elements.get_cloned(id) ?? return
-        all.push(Part { kind: e.kind.clone(), props: e.props.clone(), depth })
+    let e = spec.elements.get_cloned(id) ?? { return }
+    all.push(Part { kind: e.kind.clone(), props: e.props.clone(), depth })
     for c in e.children { add(spec, c, depth + 1, mut all) }
 }
