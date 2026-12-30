@@ -1,6 +1,6 @@
 """Screens inside the real agents, each in a terminal of its own with a scratch home: what a person sees, types and clicks.
 
-    python3 lib/tests/panels.py <folder from build.sh> [opencode ...], with blood on PATH
+    python3 lib/tests/panels.py <folder from build.sh> [opencode | claude | pi ...]
 
 It needs tmux and the agents themselves. No account is used, and no model is asked.
 """
@@ -11,6 +11,7 @@ from subprocess import DEVNULL, PIPE, STDOUT, Popen, run
 names = sys.argv[2:] or ["opencode", "claude", "pi"]
 sys.argv = sys.argv[:2]
 from checks import FILES, TODOS, Home
+from places import machine
 from screens import Screen, until
 
 TACK = str(Path(FILES).parent / "tack")
@@ -18,13 +19,16 @@ FIXTURE = Path(__file__).resolve().parent / "fixtures/shelf"
 
 
 def settle(home, agent):
-    """A home with three plugins installed, and two folders to work in."""
+    """A home with three plugins installed, two folders to work in, and one on another machine."""
     for folder in "one/notes", "two", "config/opencode", "state", "cache", "data", "tmp", "claude", "pi": (home / folder).mkdir(parents=True)
-    env = dict(Home(home).env, HOME=str(home), SHELL="/bin/sh", TERM="xterm-256color", COLORTERM="truecolor", TMPDIR=str(home / "tmp"), CLAUDE_CONFIG_DIR=str(home / "claude"), PI_CODING_AGENT_DIR=str(home / "pi"),
+    env = dict(Home(home).env, HOME=str(home), SHELL="/bin/sh", TERM="xterm-256color", COLORTERM="truecolor", TMPDIR=str(home / "tmp"), PATH=f"{home}/bin:{os.environ['PATH']}", CLAUDE_CONFIG_DIR=str(home / "claude"), PI_CODING_AGENT_DIR=str(home / "pi"),
                **{f"XDG_{k.upper()}_HOME": str(home / k) for k in ("config", "state", "cache", "data")})
     shutil.copytree(FIXTURE, home / "shelf", ignore=shutil.ignore_patterns("build"))
     run([TACK, "build", str(home / "shelf")], env=dict(os.environ, TACK_HOME=str(home / "tack-build")), check=True, capture_output=True)
     for program in TODOS, FILES, str(home / "shelf/build/shelf"): run([program, "install", agent], env=env, cwd=home, check=True, capture_output=True)
+    site = machine(home, "me@studio.example.com")
+    (site / "TODO.md").write_text("- [ ] mend the roof\n")
+    run([TODOS, "install", agent, "--on", f"me@studio.example.com:{site}", "--as", "studio"], env=env, cwd=home, check=True, capture_output=True)
     (home / "one/TODO.md").write_text("- [ ] milk\n- [ ] bread\n- [x] eggs\n")
     (home / "one/shelf.txt").write_text("Dune\nEmma\n")
     (home / "one/notes/ideas.md").write_bytes(b"\tan idea\r\n")
@@ -98,6 +102,15 @@ def opencode(home, env):
             gone(s, "tossed Emma")
             print("ok opencode: a list by mouse, and nothing is lost without a yes")
 
+            slash("todos-studio")
+            s.shows("Todos on studio", "› mend the roof", "f finish")
+            s.keys("f")
+            s.shows("finished 1")
+            assert (home / "machines/me@studio.example.com/my site/TODO.md").read_text() == "- [x] mend the roof\n"
+            s.keys("Escape")
+            gone(s, "finished 1")
+            print("ok opencode: a screen of a folder on another machine")
+
             slash("files")
             s.shows("Choose a file", "▸ notes")
             s.click("▸ notes")
@@ -142,7 +155,7 @@ def claude(home, env):
 
     def slash(name):
         s.keys("-l", "/" + name)
-        s.shows("/" + name, name + ": its screen")
+        s.shows("/" + name, name.replace("-", "_") + ": its screen")
         s.keys("Enter")
 
     slash("shelf")
@@ -162,6 +175,15 @@ def claude(home, env):
     gone(s, "Books to read")
     until(lambda: following(home), lambda left: not left)
     print("ok claude: a list by key, and its program ends with the pane")
+
+    slash("todos-studio")
+    s.shows("Todos on studio", "› mend the roof", "f: finish")
+    s.keys("f")
+    s.shows("finished 1")
+    assert (home / "machines/me@studio.example.com/my site/TODO.md").read_text() == "- [x] mend the roof\n"
+    s.keys("Escape")
+    gone(s, "finished 1")
+    print("ok claude: a screen of a folder on another machine")
 
     slash("files")
     s.shows("Choose a file", "▸ notes")
@@ -201,7 +223,7 @@ def pi(home, env):
 
     def slash(name):
         s.keys("-l", "/" + name)
-        s.shows("/" + name, name + ": its screen")
+        s.shows("/" + name, name.replace("-", "_") + ": its screen")
         s.keys("Enter")
 
     slash("shelf")
@@ -220,6 +242,15 @@ def pi(home, env):
     s.keys("Escape")
     gone(s, "tossed Emma")
     print("ok pi: a line above the prompt, and a list by key and by mouse")
+
+    slash("todos-studio")
+    s.shows("Todos on studio", "› mend the roof", "f finish")
+    s.keys("f")
+    s.shows("finished 1")
+    assert (home / "machines/me@studio.example.com/my site/TODO.md").read_text() == "- [x] mend the roof\n"
+    s.keys("Escape")
+    gone(s, "finished 1")
+    print("ok pi: a screen of a folder on another machine")
 
     slash("files")
     s.shows("Choose a file", "▸ notes")

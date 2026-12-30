@@ -70,6 +70,8 @@ function screen(send, draw, put = (text) => text, undo = "Ctrl-R") {
     if (view) {
       const at = s.rows().findIndex(({ props }) => props.id === s.chosen);
       s.view = grown(view);
+      // Beside the one for this machine.
+      if (PLACE[1]) s.view.props.title += " on " + PLACE[1];
       if (!s.row()) s.chosen = s.rows()[Math.max(0, Math.min(at, s.rows().length - 1))]?.props.id;
     }
     if (file) opened(file);

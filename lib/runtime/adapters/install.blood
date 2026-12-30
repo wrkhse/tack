@@ -264,7 +264,7 @@ fn wake_daemon(name: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let _: Option<std.sys.Output> = try std.sys.Process.run(cmd)
 }
 
-/// One for another machine has the tools only: hooks and events belong to the one for this machine.
+/// One for another machine has the tools and the screen only: hooks and events belong to the one for this machine.
 fn join(
     harness: str,
     name: str,

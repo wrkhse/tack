@@ -74,6 +74,47 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: "Run the 
 - **A plugin's tool has a name of its own in each agent,** such as `mcp__files__write_file` in Codex and `files_write_file` in Pi. Look at how
   `tool` ends.
 
+## A screen
+
+A plugin with a `view` function has a screen. You say what is on it, and Tack draws it: in a terminal when a person runs `PLUGIN` alone, and
+in the agent as `/PLUGIN`. This is the one of `todos`, shortened:
+
+```blood
+pub fn view() -> screen.Ui needs { tack.Workspace } fails { tack.Refused } {
+    let rows = load()?.map({ text => screen.Ui"""
+    <Row id="$text" text="$text">
+        <Key press="f" title="finish" tool="finish_todo" text="$text"/>
+    </Row>
+    """ })
+
+    screen.Ui"<List title='Todos' empty='Nothing to do'>$rows</List>"
+}
+```
+
+| Piece                     | What it is                                                                                     |
+| ------------------------- | ---------------------------------------------------------------------------------------------- |
+| `List`                    | The whole screen: a `title`, and what to say when it is `empty`                                |
+| `Section`                 | A part of a list, with a `title` and a `note`                                                  |
+| `Row`                     | One line: `id`, `text`, and if you like an `icon`, a `note` and a `tone` (`error` or `muted`)  |
+| `Detail`                  | A `name` and a `value`, shown while its row is chosen                                          |
+| `Key`                     | A key to `press` that runs one of your tools. Its other attributes are the tool's arguments    |
+| `Files`, `Tree`, `Editor` | The other kind of screen: files beside a box to change one in. See [`files`](../plugins/files) |
+
+- **A key runs a tool, and then `view` is asked again.** It is also asked when a file that it read changes. You keep no state.
+- **`confirm` on a `Key` asks the person first.**
+- **What you put in with `$` stays text,** whatever is written in it.
+- **Nobody's text is lost.** Saving a file that has changed meanwhile is refused, and unsaved text is still there when the screen is opened again.
+
+| Where       | What a person sees                                                                     |
+| ----------- | -------------------------------------------------------------------------------------- |
+| A terminal  | The screen, by key and by mouse                                                        |
+| OpenCode    | What is not `muted` in the sidebar, and `/PLUGIN`. Each tab shows its own folder       |
+| Claude Code | `/PLUGIN` opens a pane                                                                 |
+| Pi          | What is not `muted` in a line above the prompt, with each `error` first, and `/PLUGIN` |
+| Codex       | Nothing, since a plugin cannot draw there                                              |
+
+`PLUGIN view` prints the screen as JSON, and `view --follow` prints it again on each change.
+
 ## Background work
 
 A plugin with a `work` function can go on when nobody calls it. `tack.Daemon.start` starts a piece of work, and the shared daemon runs the
@@ -129,7 +170,7 @@ files install opencode --on studio       # beside the one for this machine, as f
 ```
 
 - **The plugin has to be installed on that machine too,** and SSH has to connect without asking for anything.
-- **An install for another machine has only the tools.** Hooks and events belong to the one for this machine.
+- **An install for another machine has the tools and the screen,** such as `/files-studio`. Hooks and events belong to the one for this machine.
 - **The names are in `~/.tack/places.json`.** Edit it to change or remove one.
 
 `TACK_WORKSPACE` can name another folder, or any command that reaches one: `TACK_WORKSPACE='|ssh server files reach /srv/project'`.
