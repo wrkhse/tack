@@ -1,0 +1,50 @@
+namespace runtime
+
+test "a list names what is there, stays inside and follows no link" {
+    provide {
+        std.os.Libc,
+        std.sys.Clock.Live,
+        std.sys.SystemFs,
+        std.sys.SystemProcess,
+        std.sys.Random.Live,
+        Quiet,
+    } {
+        let folder = "/tmp/tack-list-${std.sys.Clock.now()}"
+        std.sys.Fs.make_dir_all("$folder/sub/deep")?
+        defer std.sys.Fs.remove_tree(folder) ?? {}
+        std.sys.Fs.write("$folder/b.txt", std.bytes.of_str("b"))?
+        std.sys.Fs.write("$folder/a.txt", std.bytes.of_str("a"))?
+        std.sys.Fs.symlink("/etc", "$folder/out")?
+        let root = std.os.DirFd.open_dir(folder)?
+        let far = obey(root, Head { op: "list" }, std.bytes.Bytes.new())
+        let at: Place = .Here { root: move root }
+        defer at.close()
+        let seat = Seat { call: call_of("p", "reader", ".", .None), access: .Read }
+        provide { At(at, seat) } {
+            // Twice, since reading a folder moves the place in its handle.
+            for _ in 0..2 {
+                let all = tack.Workspace.list("")?
+                assert std.text.join(
+                    all.map({ e => "${e.name} ${e.folder}" }),
+                    ", ",
+                )
+                    == "a.txt false, b.txt false, out false, sub true"
+                assert (far.to_str() ?? "").contains(std.json.encode(all))
+            }
+            assert tack.Workspace.list("sub")?[0].name == "deep"
+            for (path, code) in [
+                ("out", "fs_denied"),
+                ("a.txt", "fs_denied"),
+                ("..", "fs_denied"),
+                ("sub/..", "fs_denied"),
+                ("/etc", "fs_denied"),
+                ("none", "fs_missing"),
+            ] {
+                match try tack.Workspace.list(path) {
+                    .Ok(_) => assert path == "refused",
+                    .Err(r) => assert r.code == code,
+                }
+            }
+        }
+    }
+}

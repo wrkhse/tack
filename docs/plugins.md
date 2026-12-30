@@ -31,18 +31,18 @@ pub fn write_file(path: str, content: str) -> str needs { tack.Workspace } fails
 
 A function names what it uses after `needs`. There is nothing else to use: code that reaches past these does not compile.
 
-| Service          | What it gives                                                             |
-| ---------------- | ------------------------------------------------------------------------- |
-| `tack.Workspace` | The files of the project. Paths cannot leave it, and symlinks are refused |
-| `tack.Outside`   | Sites and programs that the person listed in `~/.tack/access/PLUGIN.json` |
-| `tack.Scripts`   | Lua files from the project, the person and the plugin                     |
-| `tack.Model`     | A yes-or-no answer from a model                                           |
-| `tack.Shared`    | Small values that all programs of the plugin share                        |
-| `tack.Clock`     | The time, and cron lines                                                  |
-| `tack.Plugin`    | The plugin's name, the folder and the agent's session                     |
-| `tack.Daemon`    | Starting, stopping and listing background work, and asking other plugins  |
-| `tack.Job`       | For background work itself: receive, save and sleep                       |
-| `tack.Web`       | For background work: answers webhooks                                     |
+| Service          | What it gives                                                                                   |
+| ---------------- | ----------------------------------------------------------------------------------------------- |
+| `tack.Workspace` | The files of the project: read, write and list. Paths cannot leave it, and symlinks are refused |
+| `tack.Outside`   | Sites and programs that the person listed in `~/.tack/access/PLUGIN.json`                       |
+| `tack.Scripts`   | Lua files from the project, the person and the plugin                                           |
+| `tack.Model`     | A yes-or-no answer from a model                                                                 |
+| `tack.Shared`    | Small values that all programs of the plugin share                                              |
+| `tack.Clock`     | The time, and cron lines                                                                        |
+| `tack.Plugin`    | The plugin's name, the folder and the agent's session                                           |
+| `tack.Daemon`    | Starting, stopping and listing background work, and asking other plugins                        |
+| `tack.Job`       | For background work itself: receive, save and sleep                                             |
+| `tack.Web`       | For background work: answers webhooks                                                           |
 
 The comments in [`lib/sdk/`](../lib/sdk) describe each one in full.
 
