@@ -1,5 +1,5 @@
 Workspace {
-    toolchain: "0.0.25"
+    toolchain: "0.0.27"
     members: [
         "lib/sdk",
         "lib/runtime",
@@ -10,7 +10,7 @@ Workspace {
         "cli",
     ]
     grants: [
-        Grant { via: ["http", "tls"], caps: [.Fs] },
-        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] },
+        Grant { source: .Blood, via: ["http", "tls"], caps: [.Fs] },
+        Grant { source: .Blood, via: ["http", "tls.io"], caps: [.Fs, .Net] },
     ]
 }

@@ -17,7 +17,7 @@ fn program(name: str, tools: Vec<Tool>, defined: Vec<Defined>, daemon: bool, shi
     let hears: Vec<str> = []
     for when in HOOKS {
         for d in defined {
-            if d.name != "$name.on_$when" || !d.sig.contains("fn on_") { continue }
+            if d.name != "$name.on_$when" || !d.sig.contains("fn $name.on_") { continue }
             hooks.push(std.json.encode(when))
             hears.push(
                 "        \"$when\" => $name.on_$when(seen)${if d.sig.contains(" fails ") { "?" } else { "" }},\n",
