@@ -4,16 +4,18 @@ namespace tack_cli
 const BLOOD: str = "0.0.25"
 
 /// What every plugin's command line already uses.
-const COMMANDS: [str; 17] = [
+const COMMANDS: [str; 19] = [
     "answer",
     "call",
     "daemon",
     "deliver",
     "describe",
+    "door",
     "help",
     "hook",
     "install",
     "letters",
+    "listen",
     "logs",
     "mcp",
     "reach",
@@ -181,25 +183,21 @@ fn build(given: str, release: bool) -> u8
         ("runtime", true),
         ("daemon/client", daemon),
         ("daemon/server", daemon),
+        ("server", daemon),
         ("lua", lua),
     ] {
         if wanted { let _ = copy("$library/$part", "$work/lib/${part.replace("/", "_")}", true)? }
     }
     let scripts = if lua { ", Dep { name: \"lua_scripts\" }" } else { "" }
     let held = if daemon {
-        ", Dep { name: \"daemon\", allow_ffi: true, caps: [.Clock, .Fs] }, Dep { name: \"daemon_server\", allow_ffi: true, caps: [.Clock, .Fs, .Stdio] }"
+        ", Dep { name: \"daemon\", allow_ffi: true, caps: [.Clock, .Fs] }, Dep { name: \"daemon_server\", allow_ffi: true, caps: [.Clock, .Fs, .Stdio] }, Dep { name: \"server\", allow_ffi: true, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }, Dep { name: \"http\", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }"
     } else {
         ""
     }
-    let web = if daemon && text.contains("tack.Web") {
-        ", Dep { name: \"http\", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }"
-    } else {
-        ""
-    }
-    let grants = if web.is_empty() {
-        ""
-    } else {
+    let grants = if daemon {
         ", grants: [Grant { via: [\"http\", \"tls\"], caps: [.Fs] }, Grant { via: [\"http\", \"tls.io\"], caps: [.Fs, .Net] }]"
+    } else {
+        ""
     }
     put(
         "$work/workspace.blood",
@@ -211,7 +209,7 @@ fn build(given: str, release: bool) -> u8
     )?
     put(
         "$work/${name}main/package.blood",
-        "Package { name: \"${name}main\", ffi: Ffi {}, deps: [Dep { name: \"tack\" }, Dep { name: \"$name\", caps: [] }, Dep { name: \"runtime\", allow_ffi: true, caps: [.Clock, .Fs] }$held$web] }\n",
+        "Package { name: \"${name}main\", ffi: Ffi {}, deps: [Dep { name: \"tack\" }, Dep { name: \"$name\", caps: [] }, Dep { name: \"runtime\", allow_ffi: true, caps: [.Clock, .Fs] }$held] }\n",
     )?
     put("$work/${name}main/main.blood", "namespace ${name}main\n")?
 

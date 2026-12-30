@@ -23,6 +23,12 @@
 - A workspace on another machine has to send or take at least 256 KB a minute, or finish within one. After a large
   upload it has a minute to start its answer.
 - After going back to an older version, an agent that was open may have to be restarted. Its watches go on meanwhile.
+- A plugin can only run on a server if it has background work.
+- Codex can get an event twice when the connection to the server breaks just as Codex takes it, and you move the plugin to another server
+  and back before it is restored.
+- For a plugin on a server, the command line and Codex go by the tools of the version here. Keep both the same.
+- A server that takes the connection but says nothing holds up a call for 80 seconds. One that cannot be reached, 10.
+- `logs` shows what happened on this machine. For a plugin on a server, run it there.
 - Events do not reach Claude Code. A watch made there or in a terminal keeps its events in the list, and says so when it starts. Nothing
   is shown when one comes; `sourcefed events` lists them.
 - **In Codex an event arrives as if the person had typed it,** since Codex has no other way in. It begins by saying that the person did not

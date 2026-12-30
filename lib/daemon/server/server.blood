@@ -6,6 +6,8 @@ namespace daemon_server
 const GAP: u64 = 5000000000
 /// How long a daemon with nothing to do stays.
 const IDLE: u64 = 60000000000
+/// The key of the program that lets other machines in. It has no /, so that no plugin's work is called this.
+const DOOR: str = "door"
 /// How long one caller may keep the others waiting, each way.
 const PATIENCE: u64 = 1000000000
 /// Events lose what they say after this many ms.
@@ -442,7 +444,7 @@ fn obey(home: str, mut db: bsqlite.Database, mut runs: Vec<Run>, m: daemon.Messa
 }
 
 /// Starts the program of each piece of work that has none, and one for each plugin with events to deliver.
-fn tend(mut db: bsqlite.Database, mut runs: Vec<Run>) -> bool
+fn tend(home: str, program: str, mut db: bsqlite.Database, mut runs: Vec<Run>) -> bool
     needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
     fails { bsqlite.Error }
 {
@@ -499,7 +501,34 @@ fn tend(mut db: bsqlite.Database, mut runs: Vec<Run>) -> bool
         }
         runs.push(Run { key, token, from, began: now, given: 0, order: "", child: move child })
     }
-    busy
+    // What lets other machines in. A daemon that has it never ends for want of work.
+    let from = daemon.stamp("$home/server.json")
+    if from.is_empty() { end(mut runs, DOOR); return busy }
+    if run_of(runs, DOOR) is .Some(at) {
+        let ended = runs[at].child.try_wait() ?? .None
+        if runs[at].from == from && (ended is .None || now - runs[at].began < GAP) { return true }
+        end(mut runs, DOOR)
+    }
+    let cmd = std.sys.command(program)
+    cmd.args = ["door"]
+    if (try std.sys.spawn_io(cmd, .{
+        stdin: .Pipe,
+        stdout: .Null,
+        stderr: .Inherit,
+        own_group: true,
+        reset_sigpipe: true,
+    })) is .Ok(child) {
+        runs.push(Run {
+            key: DOOR,
+            token: "",
+            from,
+            began: now,
+            given: 0,
+            order: "",
+            child: move child,
+        })
+    }
+    true
 }
 
 /// Answers one connection. Says which newer program should have this daemon's place, if any. `current` is whether `program`
@@ -632,7 +661,7 @@ fn serve_in(
     let (busy, due) = (true, 0u64)
     while busy || std.sys.Clock.now() - asked < IDLE {
         if std.sys.Clock.now() >= due {
-            busy = tend(mut db, mut runs)?
+            busy = tend(home, program, mut db, mut runs)?
             due = std.sys.Clock.now() + 1000000000
         }
         let from = daemon.stamp(program)

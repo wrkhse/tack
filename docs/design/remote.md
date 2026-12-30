@@ -1,6 +1,9 @@
 # Services on another machine
 
-A design, not built yet. **A plugin asks for everything through Tack's services, so another machine can answer any of them.** The plugin's
+**Replaced:** a whole plugin now runs on a server instead, as [Sourcefed's page](../../plugins/sourcefed/README.md#on-a-server) shows. This stays as
+a record.
+
+A design, not built. **A plugin asks for everything through Tack's services, so another machine can answer any of them.** The plugin's
 code does not change, and does not know.
 
 ## What it is for

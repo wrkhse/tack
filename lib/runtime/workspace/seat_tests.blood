@@ -14,7 +14,14 @@ layer Quiet: Trace {
 }
 
 test "a tool that declared read access cannot write" {
-    provide { std.os.Libc, std.sys.Clock.Live, std.sys.SystemFs, std.sys.SystemProcess, Quiet } {
+    provide {
+        std.os.Libc,
+        std.sys.Clock.Live,
+        std.sys.SystemFs,
+        std.sys.SystemProcess,
+        std.sys.Random.Live,
+        Quiet,
+    } {
         let at: Place = .Here { root: std.os.DirFd.open_dir(".")? }
         defer at.close()
         let seat = Seat { call: call_of("p", "reader", ".", .None), access: .Read }

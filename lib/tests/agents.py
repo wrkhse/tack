@@ -254,7 +254,7 @@ def hear(agent, tmp):
     assert [s["text"] for s in heard("prompt")] == ["go"] and [s["text"] for s in heard("message")] == ["done"] * 2, why
     assert [s["nudged"] for s in heard("idle")] == [False, True] and bodies.count("note-check: look once more") == 1, why
     if agent == "opencode":
-        assert heard("tools") and '"webfetch"' in json.dumps(heard("tools")[0]) and "webfetch" not in bodies, why
+        assert heard("tools") and '"websearch"' in json.dumps(heard("tools")[0]) and '"websearch"' not in bodies, why
         assert [m["limit"]["context"] for m in got["data"] if m["id"] in ("wanted", "unwanted")] == [23456], got
     log.unlink()
     failing = {"claude": [{"name": "ToolSearch", "input": {"query": "falter"}}, {"own": "falter", "input": {}}], "codex": [{"search": "falter"}, {"own": "falter", "input": {}}], "pi": [{"own": "falter", "input": {}}],

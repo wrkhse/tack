@@ -68,6 +68,7 @@ pub struct Has { pub deliver: bool, pub answer: bool, pub hooks: Vec<str> }
 
 /// All that a plugin's program is given.
 bundle Machine = {
+    Remote,
     Tools,
     std.os.Libc,
     std.sys.Clock,
@@ -127,6 +128,7 @@ fn once(
     args: str,
     by: Option<By>,
 ) -> Answer needs { Machine } fails { tack.Refused } {
+    if Remote.on() { return far(tool.name, args, by)? }
     match try here() {
         .Ok((spec, at)) => {
             defer at.close()
@@ -138,6 +140,18 @@ fn once(
             fail r
         }
     }
+}
+
+fn far(tool: str, args: str, by: Option<By>) -> Answer needs { Remote } fails { tack.Refused } {
+    let caller = by.clone()
+    if by is .Some(b) && b.harness == "codex" {
+        caller = .Some(By { harness: FAR_CODEX, ..b.clone() })
+    }
+    let order = std.json.encode(Order { tool: tool.clone(), args: args.clone(), by: caller })
+    std.json.decode<Answer>(Remote.ask("call", [], order)?) ?? fail tack.refuse(
+        "unreachable",
+        "the server is of another version",
+    )
 }
 
 pub fn main(name: str) -> u8 needs { Machine } {
@@ -172,6 +186,12 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         print(std.json.encode(answer))?
         return 0
     }
+    if what == "hook" && argv.len() > 1 && Remote.on() {
+        let seen = std.sys.Stdio.read_all_bytes(MAX_FRAME)?.to_str()?
+        let said = Remote.ask("hook", argv[1..].to_vec(), seen)?
+        if !said.is_empty() { print(said)? }
+        return 0
+    }
     if what == "hook" && argv.len() > 1 { return hook(argv[1], argv.get_cloned(2) ?? "")? }
     let tools = described(name)?
     if what == "describe" { print(std.json.encode(tools))?; return 0 }
@@ -197,7 +217,14 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         return 0
     }
     match cli.Command.decode<Own>(line, cli.ROOT_CMD) catch { said => return refused(said) } {
-        .Install { agent, remove: false } => install(agent, name, tools)?,
+        .Install { agent: "server", remove: true, .. } => shut(name)?,
+        .Install { agent: "server", listen, .. } => open_up(name, listen)?,
+        .Install { agent, remove: false, server, folder, .. } => {
+            let _ = installed(spot(agent, name)?)?
+            let there = checked(name, server, folder ?? "")?
+            install(agent, name, tools)?
+            point(name, there)?
+        }
         .Install { agent, .. } => {
             disconnect(agent, name)?
             if !connected(name)? {
@@ -209,11 +236,37 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         .Rollback => rollback(name)?,
         .Logs(w) => logs(home(), name, w)?,
         .Trust { remove } => { let _ = trust(home(), ".", !remove)? },
-        .Mcp => {
+        .Mcp { agent } => {
             let (spec, at) = here()?
             defer at.close()
+            // It ends when we do, since we hold the other end of its input.
+            let helper: Option<std.sys.IoChild> = if Remote.on() && agent == .Some("codex") {
+                let cmd = std.sys.command(own_path()?)
+                cmd.args = ["listen"]
+                .Some(
+                    std.sys.spawn_io(cmd, .{
+                        stdin: .Pipe,
+                        stdout: .Null,
+                        stderr: .Null,
+                        own_group: true,
+                        reset_sigpipe: true,
+                    })?,
+                )
+            } else {
+                .None
+            }
+            defer { if move helper is .Some(c) { std.sys.IoChild.abort(move c) } }
             try {
-                serve(name, tools, { tool, args, by => answer(name, spec, at, tool, args, by) })?
+                serve(name, tools, { tool, args, by =>
+                    if Remote.on() {
+                        match try far(tool.name, args, by) {
+                            .Ok(said) => said,
+                            .Err(r) => .Refused(r)
+                        }
+                    } else {
+                        answer(name, spec, at, tool, args, by)
+                    }
+                })?
             } catch {
                 std.io.TooLong { .. } => fail bad("a message is too long")
                 mcp.Error { message, .. } => fail tack.refuse("no_mcp", message)

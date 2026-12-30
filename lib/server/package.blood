@@ -1,0 +1,14 @@
+Package {
+    name: "server"
+    version: "0.2.0"
+    deps: [
+        Dep { name: "tack" },
+        Dep { name: "runtime", allow_ffi: true, caps: [.Clock, .Fs] },
+        Dep {
+            name: "http",
+            source: .Blood,
+            caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler],
+        },
+    ]
+    ffi: Ffi {}
+}

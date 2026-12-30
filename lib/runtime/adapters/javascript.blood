@@ -4,11 +4,38 @@ namespace runtime
 
 const COMMON: str = r#"
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, watch } from "node:fs";
+import { mkdirSync, readFileSync, watch } from "node:fs";
 
 const LIMITS = { timeout: 75_000, maxBuffer: 32 * 1024 * 1024 };
 
-async function start(args, input, options) {
+/** Where the plugin runs, when that is another machine. */
+const server = () => {
+  try {
+    return JSON.parse(readFileSync(SERVER, "utf8"));
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+};
+
+async function far({ url, token, folder }, [method, ...args], input, { signal, timeout = LIMITS.timeout } = {}) {
+  const limit = AbortSignal.timeout(timeout);
+  const response = await fetch(`${url}/${PLUGIN}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { args, input, folder } }),
+    signal: signal ? AbortSignal.any([signal, limit]) : limit,
+  }).catch(() => {
+    throw new Error(`${PLUGIN} is on ${url}, which does not answer`);
+  });
+  if (!response.ok) throw new Error(`${url}: ${await response.text()}`);
+  const { result, error } = await response.json();
+  if (error) throw new Error(error.message);
+  return result;
+}
+
+/** `at` is for who asks more than once: the person can move the plugin in between. */
+async function start(args, input, { at = server() ?? null, ...options } = {}) {
+  if (at) return JSON.parse(await far(at, args, input, options));
   const said = await new Promise((resolve, reject) => {
     const child = execFile(PROGRAM, args, { ...LIMITS, ...options }, (error, stdout, stderr) =>
       error ? reject(new Error(stderr.trim() || PLUGIN + ": " + error.message)) : resolve(stdout),
@@ -28,8 +55,8 @@ async function call(tool, input, by, options) {
 
 const log = (text) => console.error(`[${PLUGIN}] ${text}`);
 
-/** Without its tools, a plugin still has its hooks. */
-const describe = (options) => start(["describe"], "", options).catch((error) => (log(error.message), []));
+/** Without its tools, a plugin still has its hooks. This one's own tools, since a server may be out of reach just now. */
+const describe = (options) => start(["describe"], "", { ...options, at: null }).catch((error) => (log(error.message), []));
 
 /** What the plugin says to this. One that cannot be asked does not hold up the agent. */
 async function ask(when, seen, warn = log) {
@@ -63,14 +90,54 @@ function receive(bring) {
       again(10_000);
     });
   };
+  // Both, since the person can move the plugin while this session is open.
   mkdirSync(LETTERS, { recursive: true });
   const watcher = watch(LETTERS, (_, file) => (!file || file === PLUGIN) && check(false));
+  const over = new AbortController();
+  follow(over.signal, () => check(false));
   check(false);
   return () => {
     stopped = true;
     watcher.close();
+    over.abort();
     clearTimeout(timer);
   };
+}
+
+/** The same for a server, which says something every 5 s. After a break or a move, `heard` looks for what came in the meantime. */
+async function follow(signal, heard) {
+  let was;
+  while (!signal.aborted) {
+    const quiet = new AbortController();
+    let timer;
+    const alive = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => quiet.abort(), 15_000);
+    };
+    try {
+      const at = server();
+      if (was && !at) heard();
+      was = at;
+      if (!at) continue;
+      const { url, token } = at;
+      alive();
+      const headers = { authorization: `Bearer ${token}` };
+      const response = await fetch(`${url}/events`, { headers, signal: AbortSignal.any([signal, quiet.signal]) });
+      if (response.ok) heard();
+      let rest = "";
+      for await (const chunk of response.ok ? response.body.pipeThrough(new TextDecoderStream()) : []) {
+        alive();
+        if (server()?.url !== url) break;
+        const lines = (rest + chunk).split("\n");
+        rest = lines.pop();
+        if (lines.includes(`data: ${PLUGIN}`)) heard();
+      }
+    } catch {
+    } finally {
+      clearTimeout(timer);
+      await new Promise((done) => setTimeout(done, was ? 1_000 : 5_000).unref());
+    }
+  }
 }
 "#
 
@@ -89,25 +156,26 @@ async function bring(ctx, cwd, later) {
     held.add(session);
     next = Math.min(next, ms);
   };
-  const sent = (id, ...why) => start(["sent", String(id), ...why], "", { cwd });
+  const at = server() ?? null;
+  const sent = (id, ...why) => start(["sent", String(id), ...why], "", { cwd, at });
   let page;
   for (let after = 0; ; after = page.at(-1).id) {
-    page = await start(["letters", "opencode", String(after)], "", { cwd });
+    page = await start(["letters", "opencode", String(after)], "", { cwd, at });
     if (!page.length) return next;
-    for (const { id, at, session, work, text, quiet } of page) {
+    for (const { id, at: made, session, work, text, quiet } of page) {
       if (held.has(session)) continue;
       const sessionID = session.slice("opencode:".length);
       try {
         const info = await ctx.session.get({ sessionID }).catch((error) => {
           if (error?._tag !== "SessionNotFoundError") throw error;
         });
-        if (!info && Date.now() - at > WEEK) await sent(id, "its session is gone");
+        if (!info && Date.now() - made > WEEK) await sent(id, "its session is gone");
         if (info?.projectID !== ctx.location.project.id) continue;
         if (info.location.directory !== cwd && !later) {
           hold(session, 2_000);
           continue;
         }
-        const message = { id: `msg_${PLUGIN}_${at}_${id}`, sessionID, text, description: work, metadata: { [PLUGIN]: { id, work } } };
+        const message = { id: `msg_${PLUGIN}_${made}_${id}`, sessionID, text, description: work, metadata: { [PLUGIN]: { id, work } } };
         await ctx.session.synthetic({ ...message, resume: !quiet });
         await sent(id);
       } catch (error) {
@@ -245,15 +313,16 @@ const PI: str = r#"
 async function bring(pi, ctx, handed) {
   const session = "pi:" + ctx.sessionManager.getSessionId();
   const there = new Set(ctx.sessionManager.getEntries().map((entry) => entry.customType === PLUGIN && entry.details?.event));
+  const where = { cwd: ctx.cwd, at: server() ?? null };
   let next = Infinity;
   let page;
   for (let after = 0; ; after = page.at(-1).id) {
-    page = await start(["letters", "pi", String(after)], "", { cwd: ctx.cwd });
+    page = await start(["letters", "pi", String(after)], "", where);
     if (!page.length) return next;
     for (const letter of page.filter((letter) => letter.session === session)) {
       const event = `${letter.at}_${letter.id}`;
       if (there.has(event)) {
-        await start(["sent", String(letter.id)], "", { cwd: ctx.cwd });
+        await start(["sent", String(letter.id)], "", where);
         continue;
       }
       next = 1_000;

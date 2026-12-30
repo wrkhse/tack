@@ -38,6 +38,29 @@ Sourcefed reaches nothing until you say so in `~/.tack/access/sourcefed.json`. `
 - **`user` names a file too,** for a site that needs a name and a password.
 - **An edit counts at the next poll.**
 
+## On a server
+
+Watches stop while your laptop sleeps. Sourcefed can run on another machine instead, and its events still arrive in your sessions here:
+
+```bash
+# on the server; it prints a token, and a line for cron that keeps it running
+sourcefed install server --listen 100.64.0.7:8790
+
+# on your laptop; it asks for the token
+sourcefed install opencode --server http://100.64.0.7:8790
+```
+
+- **All of it runs there:** every watch and event, with the server's access file, tokens and Chauffeur rules. Install it without `--server` to
+  have it here again.
+- **One place for all agents.** Give `--server` again when you add another agent, or all of them come back to your laptop.
+- **Stop your watches here first.** Until then it refuses to move, or they would go on where you cannot see them.
+  Events still waiting here stay here. When you leave a server, its watches go on there, and the command says so.
+- **Start an open Codex again after the move.** OpenCode and Pi notice by themselves.
+- **`sourcefed install server --remove`** on the server ends its use from other machines.
+- **It never falls back to your laptop.** While the server cannot be reached, a command says so, and events wait there.
+- **Keep it inside a private network such as Tailscale, or an `ssh` tunnel.** The token is not encrypted on the way, and whoever has it can
+  use Sourcefed there.
+
 ## Webhooks
 
 They are optional, and only save waiting for the next poll:
