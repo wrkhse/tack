@@ -18,7 +18,7 @@ pub fn listed(
 }
 
 /// In every file we write, so that we never replace or remove someone else's.
-const MARK: str = "Written by tack install"
+pub const MARK: str = "Written by tack install"
 
 /// A name that is safe as a file name and inside another program's settings.
 pub fn plain(name: str) -> bool {
@@ -147,6 +147,15 @@ pub fn rollback(name: str)
     std.sys.Fs.with_lock("${home()}/bin/.lock", .Exclusive, { =>
         std.sys.Fs.exchange(at, "$at.before")?
     })?
+    // The version before cannot know what this one put beside its own file.
+    for on in every_place()? {
+        for h in HARNESSES {
+            let its = spot(h, id_of(name, on))?
+            if installed(its) ?? false {
+                sweep(its.folder, [its.file])
+            }
+        }
+    }
     let cmd = std.sys.command(at)
     cmd.args = ["upgrade"]
     let said = try {
@@ -164,6 +173,19 @@ pub fn rollback(name: str)
     print(
         "went back to the $name before this one; rollback again undoes that\n${said.stdout.trim()}",
     )?
+}
+
+/// Removes what we wrote in `folder`, whichever version did, except the files in `keep`, and the folders left empty.
+fn sweep(folder: str, keep: Vec<str>) needs { std.sys.Fs } {
+    for e in std.sys.Fs.list(folder) ?? [] {
+        let path = "$folder/${e.name}"
+        if e.kind is .Dir { sweep(path, keep) }
+        if !(e.kind is .File) || keep.contains(path) { continue }
+        if (std.sys.Fs.read_text(path) ?? "").contains(MARK) { std.sys.Fs.remove(path) ?? {} }
+    }
+    if (try std.sys.Fs.list(folder)) is .Ok(left) && left.is_empty() {
+        std.sys.Fs.remove(folder) ?? {}
+    }
 }
 
 fn scripted(harness: str) -> bool { harness == "opencode" || harness == "pi" }
@@ -184,11 +206,14 @@ fn connect(harness: str, name: str, head: str, inside: str)
     else {
         "{\"name\":$id,\"version\":\"0.0.0\",\"description\":\"$MARK $harness\",$inside}\n"
     }))?
+    let ours: Vec<str> = [at.file.clone()]
     for f in Extra.files(harness) {
         let to = "${at.folder}/${f.name}"
         std.sys.Fs.make_dir_all(std.path.parent(to) ?? at.folder)?
         std.sys.Fs.write(to, std.bytes.of_str(f.text.replace("__HEAD__", head)))?
+        ours.push(to)
     }
+    sweep(at.folder, ours)
     print("wrote ${at.file}")?
     if harness == "codex" { enlist(at.folder, name)? }
 }
@@ -210,21 +235,9 @@ pub fn disconnect(harness: str, name: str)
         }
         std.sys.Fs.remove_tree("${at.folder}/.agents") ?? {}
     }
-    let folders: Vec<str> = []
-    for f in Extra.files(harness) {
-        let to = "${at.folder}/${f.name}"
-        std.sys.Fs.remove(to) ?? {}
-        folders.push(std.path.parent(to) ?? at.folder.clone())
-    }
-    folders.push(at.inner)
-    folders.push(at.folder)
     std.sys.Fs.remove(at.file)?
+    sweep(at.folder, [])
     print("removed ${at.file}")?
-    for folder in folders {
-        if std.sys.Fs.exists(folder)? && std.sys.Fs.list(folder)?.is_empty() {
-            std.sys.Fs.remove(folder)?
-        }
-    }
 }
 
 /// Whether any agent has this plugin.
@@ -285,7 +298,7 @@ fn join(
     let args: Vec<str> = if here { [] } else { ["--on", on.clone()] }
     let before = std.json.encode(args)
     args.append_move(if harness == "codex" { ["mcp", "codex"] } else { ["mcp"] })
-    let head = "const PLUGIN = ${std.json.encode(id)};\nconst PROGRAM = $program;\nconst PLACE = $before;"
+    let head = "// $MARK $harness.\nconst PLUGIN = ${std.json.encode(id)};\nconst PROGRAM = $program;\nconst PLACE = $before;"
     connect(harness, id, head, match harness {
         "opencode" | "pi" => {
             "const PROGRAM = $program;\nconst PLACE = $before;\nconst AGENT = ${std.json.encode(harness)};\nconst HOOKS = ${std.json.encode(has.hooks)};\n$COMMON${if harness == "pi" { PI } else { OPENCODE }}${Extra.script(harness)}"

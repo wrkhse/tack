@@ -100,8 +100,13 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Machine(Path(tmp) / "h") as
     watched = "kept (lines)\nw (lines)"
     assert h("watching", program=KEPT) == watched
     goes_on(h, h)
+    panel = h.dir / "config/opencode/plugins/sourcefed/tui.tsx"
+    assert panel.exists()
     h("rollback", program=KEPT)
+    assert not panel.exists(), "it would start a screen that the version before does not have"
     assert h("watching", program=KEPT) == watched and "server --help" not in refuses(h, "install", "server", "--listen", "x", program=KEPT)
+    h("rollback", program=KEPT)
+    assert panel.exists(), "forward again brings no screen back"
     print(f"ok on one machine {count} events came once each, to a session that stayed open; the watches are kept, also after going back")
 
 for first in "here", "there":

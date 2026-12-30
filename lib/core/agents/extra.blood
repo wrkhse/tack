@@ -5,6 +5,7 @@ namespace core
 /// A command as the help shows it.
 pub struct Added { pub name: str, pub about: str }
 
+/// A file beside the script. `__HEAD__` in its text or MARK has to be there, or it is never taken away again.
 pub struct Written { pub name: str, pub text: str }
 
 pub service Extra {

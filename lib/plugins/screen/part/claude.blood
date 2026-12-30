@@ -1,8 +1,6 @@
 /// The screen in Claude Code: `/PLUGIN` opens a pane.
 namespace screen_part
 
-const MODULES: str = "{\"modules\":[\"./screen.js\"]}\n"
-
 const CLAUDE: str = r#"__HEAD__
 
 const colour = (tone) => (tone === "error" ? { color: "yellow" } : { dimColor: true });

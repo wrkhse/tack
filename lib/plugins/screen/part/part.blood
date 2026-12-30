@@ -46,7 +46,10 @@ pub layer Part(home: str, plugin: str): core.Extra needs { Takes } {
                 core.Written { name: "tui.tsx", text: "$OPENCODE$SCREEN$FOLLOW" },
             ],
             "claude" => [
-                core.Written { name: "hooks/hooks.json", text: MODULES },
+                core.Written {
+                    name: "hooks/hooks.json",
+                    text: "{\"description\":\"${core.MARK}\",\"modules\":[\"./screen.js\"]}\n",
+                },
                 core.Written { name: "hooks/screen.js", text: "$CLAUDE$SCREEN" },
             ],
             _ => [],
