@@ -6,14 +6,6 @@ fn trusted(home: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, 
     std.text.split(std.sys.Fs.read_text("$home/trusted")?, "\n")
 }
 
-fn trusts(
-    home: str,
-    workspace: str,
-) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    for known in trusted(home)? { if !known.is_empty() && known == workspace { return true } }
-    false
-}
-
 /// Trusts this folder's scripts, for every plugin, now and as they change, or stops trusting them.
 fn trust(
     home: str,
@@ -49,9 +41,9 @@ fn project(
         at = std.path.parent(at) ?? break
             found.push(at.clone())
     }
-    if std.sys.Fs.exists("$at/.git")? && trusts(home, at)? {
+    if std.sys.Fs.exists("$at/.git")? && trusted(home)?.contains(at) {
         found
-    } else if trusts(home, found[0])? {
+    } else if trusted(home)?.contains(found[0]) {
         [found[0].clone()]
     } else {
         []
