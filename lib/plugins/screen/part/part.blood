@@ -36,7 +36,7 @@ pub layer Part(home: str, plugin: str): runtime.Extra needs { Takes } {
         .None
     }
     fn beside(agent: str) -> Vec<str> { [] }
-    fn script(agent: str) -> str { "" }
+    fn script(agent: str) -> str { if agent == "pi" { "$PI$SCREEN$FOLLOW" } else { "" } }
     fn files(agent: str) -> Vec<runtime.Written> {
         match agent {
             "opencode" => [

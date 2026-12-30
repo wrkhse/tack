@@ -8,7 +8,7 @@ import base64, json, os, re, shutil, signal, sys, tempfile, time, urllib.request
 from pathlib import Path
 from subprocess import DEVNULL, PIPE, STDOUT, Popen, run
 
-names = sys.argv[2:] or ["opencode", "claude"]
+names = sys.argv[2:] or ["opencode", "claude", "pi"]
 sys.argv = sys.argv[:2]
 from checks import FILES, TODOS, Home
 from screens import Screen, until
@@ -190,6 +190,61 @@ def claude(home, env):
     s.do("kill-server")
     until(lambda: following(home), lambda left: not left)
     print("ok claude: files in a pane, and typed text outlives it")
+
+
+def pi(home, env):
+    s = Screen(dict(env, PI_OFFLINE="1"), home / "one", "pi", "--offline", "--no-session", size=(150, 40))
+    s.shows("Todos:", "milk", "bread")
+    assert "eggs" not in s.text(), "what is done is not above the prompt"
+    (home / "one/TODO.md").write_text("- [ ] milk\n- [ ] rice\n")
+    s.shows("Todos:", "rice")
+
+    def slash(name):
+        s.keys("-l", "/" + name)
+        s.shows("/" + name, name + ": its screen")
+        s.keys("Enter")
+
+    slash("shelf")
+    s.shows("Books to read", "› * Dune late", "Pages: 4")
+    s.keys("Down")
+    s.shows("› * Emma late")
+    s.keys("d")
+    s.shows("Toss Emma?", "y yes")
+    s.keys("n")
+    gone(s, "Toss Emma?")
+    s.click("* Dune", -1); s.shows("› * Dune late")
+    s.click("* Emma", -1); s.shows("› * Emma late")
+    s.click("d toss"); s.click("y yes")
+    s.shows("tossed Emma")
+    assert (home / "one/shelf.txt").read_text() == "Dune"
+    s.keys("Escape")
+    gone(s, "tossed Emma")
+    print("ok pi: a line above the prompt, and a list by key and by mouse")
+
+    slash("files")
+    s.shows("Choose a file", "▸ notes")
+    s.click("▸ notes")
+    s.click("ideas.md")
+    assert "(unsaved)" not in s.shows("notes/ideas.md", "an idea", "escape files")
+    s.click("an idea")
+    s.keys("End"); s.keys("-l", " of mine"); s.keys("Enter"); s.keys("Tab"); s.keys("-l", "more")
+    s.shows("(unsaved)", " of mine", "more")
+    s.keys("Escape"); s.shows("enter open")
+    s.keys("Escape"); gone(s, "(unsaved)")
+    slash("files")
+    s.shows("(unsaved)", " of mine")
+    s.keys("C-s")
+    s.shows("wrote notes/ideas.md")
+    assert "(unsaved)" not in s.text() and (home / "one/notes/ideas.md").read_bytes() == b"\tan idea of mine\r\n\tmore\r\n", (home / "one/notes/ideas.md").read_bytes()
+    s.click("an idea"); s.keys("-l", "x"); s.shows("(unsaved)")
+    (home / "one/notes/ideas.md").write_text("theirs")
+    s.shows("Changed outside")
+    s.keys("C-s"); s.shows("has other text by now")
+    s.keys("C-r"); s.shows("theirs")
+    assert (home / "one/notes/ideas.md").read_text() == "theirs" and "(unsaved)" not in s.text()
+    s.do("kill-server")
+    until(lambda: following(home), lambda left: not left)
+    print("ok pi: files, with their tabs, and typed text outlives the screen")
 
 
 for agent in names:
