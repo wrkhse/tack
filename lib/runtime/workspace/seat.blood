@@ -7,7 +7,7 @@ pub enum Place {
 }
 
 /// The workspace named by `spec`: a folder, or `|command` whose standard streams reach one elsewhere.
-fn place(spec: str) -> Place needs { std.os.Libc } fails { tack.Refused } {
+pub fn place(spec: str) -> Place needs { std.os.Libc } fails { tack.Refused } {
     if (try std.text.strip_prefix(spec, "|")) is .Ok(command) {
         return .There { link: std.sync.Shared.new_mutex<Link>(dial(command)) }
     }
@@ -18,7 +18,7 @@ fn place(spec: str) -> Place needs { std.os.Libc } fails { tack.Refused } {
     }
 }
 
-fn Place.close(move p: Place) needs { std.os.Libc, std.sys.Process } {
+pub fn Place.close(move p: Place) needs { std.os.Libc, std.sys.Process } {
     match move p {
         .Here { root } => std.os.DirFd.close_quiet(move root),
         .There { link } => std.sync.Shared.release_mutex_with(move link) { move l => l.close() },
@@ -26,7 +26,7 @@ fn Place.close(move p: Place) needs { std.os.Libc, std.sys.Process } {
 }
 
 /// One call at a time in a workspace, or two that read, change and write a file would lose one change.
-fn Place.lock(
+pub fn Place.lock(
     p: view Place,
     on: bool,
 ) needs { std.os.Libc, std.sys.Clock, std.sys.Process } fails { tack.Refused } {
@@ -42,10 +42,10 @@ fn Place.lock(
 /// The agent's tool call behind ours, in the agent's own ids. The caller says so: it explains a log
 /// line and grants nothing.
 @derive(std.Json)
-pub struct By { harness: str, session: str, id: str }
+pub struct By { pub harness: str, pub session: str, pub id: str }
 
 /// One tool call's authority: the place, narrowed to what the tool declared.
-pub struct Seat { pub call: Call, access: tack.Access }
+pub struct Seat { pub call: Call, pub access: tack.Access }
 
 /// Where the caller can be sent messages. Claude Code has no way to take them.
 pub fn Seat.session(s: Seat) -> str {

@@ -38,7 +38,7 @@ fn typed(all: Vec<str>) -> Typed fails { tack.Refused } {
 }
 
 /// The place that this command is about; "" is this machine.
-fn on() -> str needs { std.sys.Env } {
+pub fn on() -> str needs { std.sys.Env } {
     (typed(std.os.args()) ?? Typed { argv: [], on: "", name: "" }).on
 }
 

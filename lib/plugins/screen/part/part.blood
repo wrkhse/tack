@@ -1,0 +1,43 @@
+/// What a screen adds to a plugin's program.
+namespace screen_part
+
+/// What a program has to give us.
+pub bundle Takes = {
+    Drawn,
+    runtime.Machine,
+    std.os.ExitCleanup,
+    terminal.HostSys,
+    terminal.TermWakeCtlSys
+}
+
+pub layer Part(home: str, plugin: str): runtime.Extra needs { Takes } {
+    fn commands() -> Vec<runtime.Added> {
+        [
+            runtime.Added {
+                name: "view",
+                about: "Print the screen as JSON; with --follow, again on each change",
+            },
+        ]
+    }
+    fn run(
+        argv: Vec<str>,
+        watched: Vec<str>,
+    ) -> Option<u8> fails { tack.Refused, std.sys.IoError, std.Malformed } {
+        if argv.is_empty() && std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) {
+            return .Some(show(plugin)?)
+        }
+        match std.text.join(argv, " ") {
+            "view" => .Some(view(plugin, watched, false)?),
+            "view --follow" => .Some(view(plugin, watched, true)?),
+            _ => .None,
+        }
+    }
+    fn elsewhere(method: str, args: Vec<str>, input: str) -> Option<str> fails { tack.Refused } {
+        .None
+    }
+    fn beside(agent: str) -> Vec<str> { [] }
+    fn script(agent: str) -> str { "" }
+    fn files(agent: str) -> Vec<runtime.Written> { [] }
+    fn watched() -> Vec<str> { [] }
+    fn installed() {}
+}

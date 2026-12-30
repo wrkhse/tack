@@ -152,7 +152,7 @@ fn scripted(harness: str) -> bool { harness == "opencode" || harness == "pi" }
 
 /// Writes our one file: `inside` is a script for OpenCode and Pi, and the members of a JSON object for the others.
 fn connect(harness: str, name: str, inside: str)
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { Extra, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, tack.Refused }
 {
     let at = spot(harness, name)?
@@ -165,13 +165,16 @@ fn connect(harness: str, name: str, inside: str)
     else {
         "{\"name\":$id,\"version\":\"0.0.0\",\"description\":\"$MARK $harness\",$inside}\n"
     }))?
+    for f in Extra.files(harness) {
+        std.sys.Fs.write("${at.inner}/${f.name}", std.bytes.of_str(f.text))?
+    }
     print("wrote ${at.file}")?
     if harness == "codex" { enlist(at.folder, name)? }
 }
 
 /// Removes our file, and the folders it was in when nothing else is there.
 fn disconnect(harness: str, name: str)
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { Extra, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, tack.Refused }
 {
     let at = spot(harness, name)?
@@ -186,6 +189,7 @@ fn disconnect(harness: str, name: str)
         }
         std.sys.Fs.remove_tree("${at.folder}/.agents") ?? {}
     }
+    for f in Extra.files(harness) { std.sys.Fs.remove("${at.inner}/${f.name}") ?? {} }
     std.sys.Fs.remove(at.file)?
     print("removed ${at.file}")?
     for folder in [at.inner, at.folder] {
@@ -213,7 +217,7 @@ fn install(
     name: str,
     tools: Vec<tack.Tool>,
     wanted: str,
-) needs { Machine } fails { std.sys.IoError, std.Malformed, tack.Refused } {
+) needs { Machine, Extra } fails { std.sys.IoError, std.Malformed, tack.Refused } {
     let all = settle(name)? || harness.is_empty()
     let wrong: Vec<str> = []
     for on in every_place()? {
@@ -230,6 +234,7 @@ fn install(
     }
     let has = Tools.has()
     if has.answer && connected(name)? { listed(home(), name, true)? }
+    Extra.installed()
     // Its work goes on with this version, and the daemon learns where that is.
     if has.deliver && !Remote.on() && std.sys.Fs.exists("${home()}/daemon.db")? {
         wake_daemon(name)
@@ -254,7 +259,7 @@ fn join(
     harness: str,
     name: str,
     on: str,
-) needs { Machine } fails { std.sys.IoError, std.Malformed, tack.Refused } {
+) needs { Machine, Extra } fails { std.sys.IoError, std.Malformed, tack.Refused } {
     let path = kept(name)
     let program = std.json.encode(path)
     let here = on.is_empty()
@@ -266,7 +271,7 @@ fn join(
     connect(harness, id, match harness {
         "opencode" | "pi" => {
             let letters = std.json.encode(if has.deliver { "${home()}/letters" } else { "" })
-            "const PROGRAM = $program;\nconst PLACE = $before;\nconst AGENT = ${std.json.encode(harness)};\nconst LETTERS = $letters;\nconst SERVER = ${std.json.encode(if here { where_file(name) } else { "" })};\nconst HOOKS = ${std.json.encode(has.hooks)};\n$COMMON${if harness == "pi" { PI } else { OPENCODE }}"
+            "const PROGRAM = $program;\nconst PLACE = $before;\nconst AGENT = ${std.json.encode(harness)};\nconst LETTERS = $letters;\nconst SERVER = ${std.json.encode(if here { where_file(name) } else { "" })};\nconst HOOKS = ${std.json.encode(has.hooks)};\n$COMMON${if harness == "pi" { PI } else { OPENCODE }}${Extra.script(harness)}"
         }
         "codex" => for_codex(id, path, args, here),
         _ => {

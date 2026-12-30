@@ -7,6 +7,8 @@ Workspace {
         "lib/daemon/server",
         "lib/server",
         "lib/lua",
+        "lib/plugins/screen",
+        "lib/plugins/screen/part",
         "cli",
     ]
     grants: [

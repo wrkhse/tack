@@ -139,6 +139,9 @@ async function follow(signal, heard) {
     }
   }
 }
+
+/** What optional plugins of Tack add. Each gets what the agent gives us, and in OpenCode may return how to end it. */
+const PARTS = [];
 "#
 
 const OPENCODE: str = r#"
@@ -299,9 +302,11 @@ export default {
     if (["message", "idle", "ask"].some((when) => HOOKS.includes(when)))
       listen(ctx, cwd, over.signal, nudged, turns).catch((error) => over.signal.aborted || log(error.message));
     const stop = LETTERS ? receive((later) => bring(ctx, cwd, later)) : () => {};
+    const stops = PARTS.map((part) => part(ctx, cwd));
     return async () => {
       over.abort();
       stop();
+      for (const end of stops) end?.();
       await Promise.all(turns.values());
     };
   },
@@ -336,6 +341,7 @@ async function bring(pi, ctx, handed) {
 }
 
 export default async function (pi) {
+  for (const part of PARTS) part(pi);
   let stop = () => {};
   if (LETTERS) {
     pi.on("session_start", (_, ctx) => {

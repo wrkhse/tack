@@ -38,7 +38,12 @@ pub struct Call {
 }
 
 /// Programs that are started for the same call of an agent make the same trace of it. Without a call's ID it is one of its own.
-fn call_of(plugin: str, name: str, folder: str, by: Option<By>) -> Call needs { std.sys.Random } {
+pub fn call_of(
+    plugin: str,
+    name: str,
+    folder: str,
+    by: Option<By>,
+) -> Call needs { std.sys.Random } {
     let (agent, session, id) = match by {
         .Some(b) => (b.harness.clone(), b.session.clone(), b.id.clone()),
         .None => ("", "", ""),

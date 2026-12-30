@@ -1,0 +1,374 @@
+/// The screen a plugin describes, drawn in a plain terminal. What it shows comes from this same program with `view --follow`,
+/// as it does for the agents, so a slow machine never holds up a key.
+namespace screen_part
+
+enum Msg { Choose { id: str } }
+
+@derive(std.Json)
+struct File { path: str, text: Option<str> = .None, problem: str = "" }
+
+@derive(std.Json)
+struct Heard {
+    @std.Json(raw)
+    view: str = ""
+    file: Option<File> = .None
+    problem: str = ""
+    said: Option<str> = .None
+    refused: Option<str> = .None
+}
+
+struct Screen {
+    /// What the other program has said, and what it is still to be told.
+    inbox: std.bytes.Bytes,
+    outbox: std.bytes.Bytes,
+    all: Vec<screen.Part> = [],
+    chosen: str = "",
+    folders: Vec<str> = [],
+    /// The file that is asked for, and the one whose text is in the box.
+    file: str = "",
+    shown: str = "",
+    was: str = "",
+    text: tui.TextInputState,
+    typing: bool = false,
+    saving: Option<str> = .None,
+    asked: Option<screen.Part> = .None,
+    note: str = "",
+    lost: bool = false,
+}
+
+fn follower() -> std.sys.IoChild
+    needs { std.os.Libc, std.sys.Env, std.sys.Process }
+    fails { std.sys.IoError, tack.Refused }
+{
+    let cmd = std.sys.command(runtime.own_path()?)
+    cmd.args = ["view", "--follow"]
+    let place = runtime.on()
+    if !place.is_empty() { cmd.args = ["--on", place, "view", "--follow"] }
+    std.sys.spawn_io(cmd, .{ stderr: .Null, ..std.sys.SpawnOptions.piped() })?
+}
+
+fn Screen.wish(mut s: Screen, wish: Wish) {
+    s.outbox.push_str("${std.json.encode(wish)}\n")
+}
+
+/// Sends and takes what can go through now, without waiting.
+fn Screen.exchange(mut s: Screen, mut c: std.sys.IoChild) {
+    while s.outbox.len() > 0 {
+        let sent = c.write_some(s.outbox.view_range(0, s.outbox.len())) ?? break
+            s.outbox.consume(sent)
+    }
+    loop {
+        match try c.read_stdout_within(mut s.inbox, 0) {
+            .Ok(0) => { s.note = "this screen has ended; open it again"; break }
+            .Ok(_) => {}
+            .Err(_) => break,
+        }
+    }
+    s.hear()
+}
+
+fn Screen.unsaved(s: Screen) -> bool { !s.shown.is_empty() && s.text.text() != s.was }
+
+fn Screen.find(s: Screen, kind: str) -> Option<screen.Part> {
+    for p in s.all { if p.kind == kind { return .Some(p.clone()) } }
+    .None
+}
+
+fn Screen.rows(s: Screen) -> Vec<screen.Part> {
+    let rows: Vec<screen.Part> = []
+    for p in s.all { if p.kind == "Row" { rows.push(p.clone()) } }
+    rows
+}
+
+fn Screen.hear(mut s: Screen) {
+    loop {
+        let end = std.bytes.find_byte(s.inbox, 0, s.inbox.len(), 10)
+        if end >= s.inbox.len() { return }
+        let line = (s.inbox.to_str_range(0, end) ?? "").clone()
+        s.inbox.consume(end + 1)
+        let heard = std.json.decode<Heard>(line) ?? continue
+        if heard.said is .Some(said) {
+            s.note = said.clone()
+            if s.saving.take() is .Some(text) { s.was = text }
+        }
+        if heard.refused is .Some(why) { s.note = why.clone(); s.saving = .None }
+        // What is on screen stays while the plugin cannot be asked.
+        if !heard.problem.is_empty() { s.note = heard.problem.clone(); s.lost = true }
+        if heard.view.is_empty() { continue }
+        if s.lost { s.note = ""; s.lost = false }
+        s.all = screen.heard(heard.view)
+        let rows = s.rows()
+        if !rows.any({ r => r.get("id") == s.chosen }) {
+            s.chosen = if rows.is_empty() { "" } else { rows[0].get("id") }
+        }
+        if heard.file is .Some(file) { s.opened(file) }
+    }
+}
+
+/// Text that nobody is changing here follows the file.
+fn Screen.opened(mut s: Screen, file: File) {
+    if file.path != s.file { return }
+    let now = match file.text {
+        .Some(text) => text.clone(),
+        .None => {
+            s.note = file.problem.clone()
+            return
+        }
+    }
+    if s.shown == file.path && now == s.was { return }
+    if s.shown == file.path && now == s.text.text() { s.was = now; return }
+    if s.unsaved() { s.note = "Changed outside. Ctrl-R takes that version"; return }
+    s.shown = file.path.clone()
+    s.was = now.clone()
+    s.text.set_text(now)
+}
+
+fn Screen.open(mut s: Screen, row: screen.Part) {
+    let id = row.get("id")
+    match row.get("folder") {
+        "" => {
+            if s.find("Tree") is .None || id == s.file { return }
+            if s.unsaved() { s.note = "Save first, or Ctrl-R to undo"; return }
+            s.file = id.clone()
+            s.note = ""
+            s.wish(Wish { file: .Some(id) })
+        }
+        _ => {
+            if s.folders.contains(id) {
+                s.folders.retain({ f => f != id })
+            } else {
+                s.folders.push(id)
+            }
+            s.wish(Wish { folders: .Some(s.folders.clone()) })
+        }
+    }
+}
+
+fn Screen.choose(mut s: Screen, id: str) {
+    s.asked = .None
+    s.chosen = id.clone()
+    if s.rows().find({ r => r.get("id") == id }) is .Some(row) {
+        s.open(row.clone())
+    }
+}
+
+fn Screen.save(mut s: Screen) {
+    let editor = s.find("Editor") ?? return
+        if !s.unsaved() || s.saving is .Some(_) { return }
+    let text = s.text.text().clone()
+    let args = std.json.object()
+    args.push("path", std.json.Value.Str { value: s.shown.clone() })
+    args.push("content", std.json.Value.Str { value: text.clone() })
+    args.push("was", std.json.Value.Str { value: s.was.clone() })
+    s.saving = .Some(text)
+    s.wish(Wish { tool: editor.get("tool"), args: args.finish() })
+}
+
+/// The keys that count now: the screen's own, and those of the chosen row.
+fn Screen.keys(s: Screen) -> Vec<screen.Part> {
+    let all: Vec<screen.Part> = []
+    let row = ""
+    for p in s.all {
+        if p.kind == "Row" { row = p.get("id") }
+        if p.kind == "Key" && (p.depth == 1 || row == s.chosen) { all.push(p.clone()) }
+    }
+    all
+}
+
+fn Screen.step(mut s: Screen, down: bool) {
+    let rows = s.rows()
+    for i in 0..rows.len() {
+        if rows[i].get("id") != s.chosen { continue }
+        let to = if down { i + 1 } else if i > 0 { i - 1 } else { 0 }
+        if to < rows.len() { s.chosen = rows[to].get("id") }
+        return
+    }
+}
+
+fn Screen.run(mut s: Screen, key: screen.Part) {
+    s.note = "…"
+    s.wish(Wish { tool: key.get("tool"), args: key.props.clone() })
+}
+
+fn list(s: Screen, mut v: tui.View<Msg>) {
+    let th = v.theme()
+    let row = ""
+    let base: u64 = 0
+    for p in s.all {
+        match p.kind {
+            "Tree" => { base = p.depth + 1 }
+            "List" => {
+                v.text(p.get("title"), foreground: th.title.foreground, bold: true)
+                if s.rows().is_empty() { v.text(p.get("empty"), foreground: th.quiet.foreground) }
+            }
+            "Section" => {
+                v.text("")
+                v.text(
+                    "${p.get("title")} ${p.get("note")}",
+                    foreground: th.quiet.foreground,
+                    bold: true,
+                )
+            }
+            "Row" => {
+                row = p.get("id")
+                let color = match p.get("tone") {
+                    "error" => th.warn.foreground,
+                    "muted" => th.quiet.foreground,
+                    _ => th.text.foreground,
+                }
+                let sign = match p.get("folder") { "open" => "▾ ", "closed" => "▸ ", _ => "  " }
+                let icon = if p.get("icon").is_empty() { "" } else { "${p.get("icon")} " }
+                let deep = if base > 0 { "  ".repeat(p.depth - base) } else { "" }
+                let here = row == s.chosen
+                v.row_keyed(row, tui.Box {
+                    width: .Fill,
+                    background: if here { th.selected } else { th.base },
+                }) { mut v =>
+                    v.text(
+                        "${if here { "›" } else { " " }}$deep$sign$icon${p.get("text")}  ${p.get("note")}",
+                        foreground: color,
+                    )
+                }
+                v.on_click(.Choose { id: row.clone() })
+            }
+            "Detail" if row == s.chosen => v.text(
+                "     ${p.get("name")}: ${p.get("value")}",
+                foreground: th.quiet.foreground,
+            ),
+            _ => {}
+        }
+    }
+}
+
+fn draw(mut s: Screen, mut v: tui.View<Msg>) {
+    let th = v.theme()
+    let tree = s.find("Tree") is .Some(_)
+    let hint = ""
+    v.col(tui.Box { width: .Fill, height: .Fill, background: th.base }) { mut v =>
+        v.row(tui.Box { width: .Fill, height: .Fill }) { mut v =>
+            v.scroll("rows", tui.Scroll {
+                width: if tree { .fixed(30) } else { .Fill },
+                height: .Fill,
+                padding: .all(1),
+            }) { mut v => list(s, mut v) }
+            if !tree { return }
+            v.col(tui.Box { width: .Fill, height: .Fill, padding: .all(1), gap: 1 }) { mut v =>
+                if s.shown.is_empty() {
+                    v.text(s.all[0].get("empty"), foreground: th.quiet.foreground)
+                } else {
+                    v.text(
+                        "${s.shown}${if s.unsaved() { " (unsaved)" } else { "" }}",
+                        foreground: th.title.foreground,
+                        bold: true,
+                    )
+                    tui.text_input_themed(
+                        mut v,
+                        "editor",
+                        mut s.text,
+                        "Empty file",
+                        tui.TextInputOptions { height: .Fill, background: th.base },
+                    )
+                    s.typing = v.last_focused()
+                }
+            }
+        }
+        if tree { hint = "enter open   ctrl-s save   " }
+        for k in s.keys() { hint.push("${k.get("press")} ${k.get("title")}   ") }
+        tui.kit.status_bar(
+            mut v,
+            "foot",
+            s.note,
+            "${hint}${if tree { "ctrl-q" } else { "q" }} quit",
+        )
+    }
+}
+
+fn Screen.press(mut s: Screen, code: u32) {
+    if s.asked.take() is .Some(key) {
+        s.note = ""
+        if code == 'y' { s.run(key) }
+        return
+    }
+    if code == terminal.KEY_UP { s.step(false); return }
+    if code == terminal.KEY_DOWN { s.step(true); return }
+    if code == terminal.KEY_ENTER { s.choose(s.chosen.clone()); return }
+    for k in s.keys() {
+        let press = std.bytes.of_str(k.get("press"))
+        if press.len() != 1 || press[0].to_u32() != code { continue }
+        if k.get("confirm").is_empty() {
+            s.run(k)
+        } else {
+            s.note = "${k.get("confirm")} y / n"
+            s.asked = .Some(k.clone())
+        }
+        return
+    }
+}
+
+fn ctrl(key: u32, ev: terminal.Event) -> bool {
+    tui.matches_chord(tui.chord(key, terminal.MOD_CTRL), ev)
+}
+
+fn on_event(mut s: Screen, ev: terminal.Event, rx: [u8]) -> tui.Action {
+    if ctrl('q', ev) || ctrl('c', ev) { return .Quit }
+    if ctrl('s', ev) { s.save(); return .Redraw }
+    if ctrl('r', ev) {
+        // It asks for the file again, as it is now.
+        s.text.set_text(s.was.clone())
+        s.shown = ""
+        s.note = ""
+        s.wish(Wish { file: .Some(s.file.clone()) })
+        return .Redraw
+    }
+    match ev {
+        .Key { code, mods, kind, .. } => {
+            if s.typing {
+                if s.text.handle_key(tui.KeyEvent { code, mods, kind }) is .Submit {
+                    let _ = s.text.insert("\n")
+                }
+                return .Redraw
+            }
+            if kind != terminal.KEY_PRESS || mods != 0 { return .None }
+            if code == 'q' && s.asked is .None && s.find("Tree") is .None { return .Quit }
+            s.press(code)
+            .Redraw
+        }
+        .Paste { span } => {
+            if !s.typing { return .None }
+            let from = span.off.to_u64()
+            let _ = s.text.paste(rx[from..from + span.len.to_u64()].to_str() ?? "")
+            .Redraw
+        }
+        _ => .None
+    }
+}
+
+fn show(title: str) -> u8 needs { Takes } fails { std.sys.IoError, tack.Refused } {
+    let config = tui.RunConfig { title: title.clone(), tick_ms: 250 }
+    let rt = tui.Runtime.new<Msg>(80, 24, ui.tokens.Theme.Dark, terminal.caps_from_env(), config)
+    let wake = terminal.WakeChannel.open()
+    defer terminal.WakeChannel.close(move wake)
+    let inbox = std.sync.Channel.new<Msg>(16)
+    defer std.sync.Channel.release(inbox)
+    let child = std.sync.Shared.new_mutex<std.sys.IoChild>(follower()?)
+    defer std.sync.Shared.release_mutex_with(move child) { move c => std.sys.IoChild.abort(move c) }
+    let state = Screen {
+        inbox: std.bytes.Bytes.new(),
+        outbox: std.bytes.Bytes.new(),
+        text: tui.TextInputState.multiline(),
+    }
+    let status = tui.run(
+        mut rt,
+        mut state,
+        config,
+        wake,
+        inbox,
+        { mut s, mut v =>
+            std.sync.Shared.with_mutex(child) { c => s.exchange(mut c) }
+            draw(mut s, mut v)
+        },
+        { mut s, move msg => match msg { .Choose { id } => s.choose(id) }; .Redraw },
+        { mut s, ev, rx => on_event(mut s, ev, rx) },
+    )
+    if status == 0 { 0 } else { 1 }
+}

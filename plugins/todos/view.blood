@@ -1,0 +1,32 @@
+/// The screen.
+namespace todos
+
+pub fn view() -> screen.Ui needs { tack.Workspace } fails { tack.Refused } {
+    let rows: Vec<screen.Ui> = []
+    let number: u64 = 0
+
+    for line in std.text.split(load()?, "\n") {
+        if !is_todo(line) { continue }
+
+        number += 1
+        rows.push(row(number, line))
+    }
+
+    screen.Ui"""
+    <List title="Todos" empty="Nothing to do">$rows</List>
+    """
+}
+
+fn row(number: u64, line: str) -> screen.Ui {
+    let text = line.replace("- [ ] ", "").replace("- [x] ", "")
+
+    if line.starts_with("- [x] ") {
+        return screen.Ui"<Row id='$number' text='$text' tone='muted' note='done'/>"
+    }
+
+    screen.Ui"""
+    <Row id="$number" text="$text">
+        <Key press="f" title="finish" tool="finish_todo" number="$number"/>
+    </Row>
+    """
+}

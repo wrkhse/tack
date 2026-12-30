@@ -61,7 +61,7 @@ enum Own {
 }
 
 /// The whole command line. A tool's arguments go by name or in their order.
-fn commands(name: str, tools: Vec<tack.Tool>) -> cli.Spec {
+fn commands(name: str, tools: Vec<tack.Tool>, added: Vec<Added>) -> cli.Spec {
     let all = cli.describe<Own>(name)
     // `typed` takes them before this is asked; here they are for the help.
     for (word, help) in [
@@ -72,6 +72,7 @@ fn commands(name: str, tools: Vec<tack.Tool>) -> cli.Spec {
             help: help.clone(),
         })
     }
+    for a in added { let _ = cli.sub(mut all, cli.ROOT_CMD, a.name.clone(), a.about.clone()) }
     for t in tools {
         let at = cli.sub(mut all, cli.ROOT_CMD, t.name.replace("_", "-"), t.description.clone())
         let schema = std.json.Value.parse(t.schema) ?? .Null
@@ -123,10 +124,7 @@ fn from_line(tool: tack.Tool, line: cli.Matches) -> str fails { tack.Refused } {
 test "only the tool's own arguments, once each" {
     let tool = tack.tool("t", "", .Read, [tack.field<str>("path"), tack.field<Option<u64>>("head")])
     for argv in [["t", "a", "--head=3"].to_vec(), ["t", "--path", "a"].to_vec()] {
-        let line = cli.matches(
-            commands("x", [tool.clone()]),
-            argv,
-        )?
+        let line = cli.matches(commands("x", [tool.clone()], []), argv)?
         assert arguments(tool, from_line(tool, line)?)?.get("path")?.as_str() == .Some("a")
     }
     for wrong in [
@@ -146,10 +144,7 @@ test "only the tool's own arguments, once each" {
         ["t", "a", "x"].to_vec(),
     ] {
         let refused = try {
-            let line = cli.matches(
-                commands("x", [tool.clone()]),
-                wrong,
-            )?
+            let line = cli.matches(commands("x", [tool.clone()], []), wrong)?
             let _ = arguments(tool, from_line(tool, line)?)?
             false
         } catch {

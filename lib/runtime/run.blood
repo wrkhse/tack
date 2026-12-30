@@ -69,7 +69,7 @@ pub fn folder(name: str) -> str needs { std.sys.Env, std.sys.Fs } fails { tack.R
 pub struct Has { pub deliver: bool, pub answer: bool, pub hooks: Vec<str> }
 
 /// All that a plugin's program is given.
-bundle Machine = {
+pub bundle Machine = {
     Remote,
     Tools,
     std.os.Libc,
@@ -156,7 +156,7 @@ fn far(tool: str, args: str, by: Option<By>) -> Answer needs { Remote } fails { 
     )
 }
 
-pub fn main(name: str) -> u8 needs { Machine } {
+pub fn main(name: str) -> u8 needs { Machine, Extra } {
     try {
         start(name)?
     } catch {
@@ -173,7 +173,9 @@ pub fn main(name: str) -> u8 needs { Machine } {
     }
 }
 
-fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoError, std.Malformed } {
+fn start(
+    name: str,
+) -> u8 needs { Machine, Extra } fails { tack.Refused, std.sys.IoError, std.Malformed } {
     let Typed { argv, on, name: called } = typed(std.os.args())?
     let what = argv.get_cloned(0) ?? ""
     if !called.is_empty() { call_it(called, on)?; on = called }
@@ -198,6 +200,7 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         return 0
     }
     if what == "hook" && argv.len() > 1 { return hook(argv[1], argv.get_cloned(2) ?? "")? }
+    if Extra.run(argv.clone(), Extra.watched())? is .Some(code) { return code }
     let tools = described(name)?
     if what == "describe" { print(std.json.encode(tools))?; return 0 }
     if what == "call" {
@@ -211,7 +214,9 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         print(std.json.encode(once(name, tool, order.args, order.by)?))?
         return 0
     }
-    let line = cli.matches(commands(name, tools), argv) catch { said => return refused(said) }
+    let line = cli.matches(commands(name, tools, Extra.commands()), argv) catch {
+        said => return refused(said)
+    }
     let called = chosen(line)
     if tools.find({ t => t.name == called }) is .Some(tool) {
         let given = from_line(tool, line)?

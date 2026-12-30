@@ -37,7 +37,7 @@ const MARK: str = "# Written by tack build\n*\n"
 struct Defined { name: str, sig: str }
 
 @derive(std.Json)
-struct Map { sigs: Vec<Defined> }
+struct Map { sigs: Vec<Defined>, deps: Vec<Edge> }
 
 struct Tool { name: str, access: str }
 
@@ -188,6 +188,8 @@ fn build(given: str, release: bool) -> u8
     ] {
         if wanted { let _ = copy("$library/$part", "$work/lib/${part.replace("/", "_")}", true)? }
     }
+    let optional = offered(library, work)?
+    let offers = listing(optional, ", Dep { name: \"", "\" }")
     let scripts = if lua { ", Dep { name: \"lua_scripts\" }" } else { "" }
     let held = if daemon {
         ", Dep { name: \"daemon\", allow_ffi: true, caps: [.Clock, .Fs] }, Dep { name: \"daemon_server\", allow_ffi: true, caps: [.Clock, .Fs, .Random, .Stdio] }, Dep { name: \"server\", allow_ffi: true, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }, Dep { name: \"http\", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }"
@@ -205,7 +207,7 @@ fn build(given: str, release: bool) -> u8
     )?
     put(
         "$work/$name/package.blood",
-        "Package { name: \"$name\", caps: [], deps: [Dep { name: \"tack\" }$scripts] }\n",
+        "Package { name: \"$name\", caps: [], deps: [Dep { name: \"tack\" }$scripts$offers] }\n",
     )?
     put(
         "$work/${name}main/package.blood",
@@ -214,15 +216,26 @@ fn build(given: str, release: bool) -> u8
     put("$work/${name}main/main.blood", "namespace ${name}main\n")?
 
     let _ = blood(work, ["pkg", "lock"])?
-    let map: Option<str> = try blood(work, ["map", "--sig", "--all", "--json", "$name.*"])
+    let map: Option<str> = try blood(work, [
+        "map",
+        "--deps",
+        "--sig",
+        "--all",
+        "--json",
+        "--limit",
+        "1000000",
+        name.clone(),
+    ])
     // The same mistakes, said for people.
     if map is .None {
         let _ = blood(work, ["check"])?
     }
-    let defined = (std.json.decode<Map>(map ?? "") ?? fail tack.refuse(
+    let known = std.json.decode<Map>(map ?? "") ?? fail tack.refuse(
         "build_failed",
         "the compiler's list of functions cannot be read",
-    )).sigs
+    )
+    let defined = known.sigs
+    let joins = joined(library, work, name, optional, known.deps)?
     let tools: Vec<Tool> = []
     for d in defined {
         let when = std.text.strip_prefix(d.name, "$name.on_") ?? HOOKS[0]
@@ -237,7 +250,7 @@ fn build(given: str, release: bool) -> u8
                 d.sig,
                 "impl tack.${access}Tool for $name.",
             ) ?? continue
-            if COMMANDS.to_vec().contains(tool) {
+            if COMMANDS.to_vec().contains(tool) || joins.all.commands.contains(tool) {
                 fail tack.refuse(
                     "bad_name",
                     "a tool cannot be called $tool, which every plugin already has as a command",
@@ -252,7 +265,10 @@ fn build(given: str, release: bool) -> u8
         }) {
         fail no_tools(folder)
     }
-    put("$work/${name}main/main.blood", program(name, tools, defined, daemon, shipped(folder)?))?
+    put(
+        "$work/${name}main/main.blood",
+        program(name, tools, defined, daemon, shipped(folder)?, joins),
+    )?
 
     let args: Vec<str> = ["build", "${name}main.main", "--release", "-o", "$work/program"]
     if std.os.linux() {

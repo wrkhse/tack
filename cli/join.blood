@@ -1,0 +1,145 @@
+/// Joins the optional plugins in `lib/plugins` to a program. Nothing here knows which there are.
+namespace tack_cli
+
+@derive(std.Json)
+struct Edge { from: str, to: str }
+
+/// The `join.json` of an optional plugin.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct Join {
+    commands: Vec<str> = [],
+    gives: Vec<str> = [],
+    takes: Vec<str> = [],
+    deps: Vec<str> = [],
+    grants: Vec<str> = [],
+    first: Vec<str> = [],
+    layers: Vec<str> = [],
+}
+
+/// Those that a program uses, as one, and the code they bring.
+struct Joined { used: Vec<str>, all: Join, parts: str }
+
+fn listing(items: Vec<str>, before: str, after: str) -> str {
+    std.text.join(
+        items.map({ i => "$before$i$after" }),
+        "",
+    )
+}
+
+/// Puts what authors see of each beside the author's code, so that the compiler can say which it uses.
+fn offered(
+    library: str,
+    work: str,
+) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list("$library/plugins")? {
+        if e.kind is .Dir { names.push(e.name.clone()) }
+    }
+    names.sort()
+    for name in names {
+        let _ = copy("$library/plugins/$name", "$work/lib/$name", false)?
+    }
+    names
+}
+
+fn joined(library: str, work: str, name: str, optional: Vec<str>, deps: Vec<Edge>) -> Joined
+    needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, tack.Refused }
+{
+    let got = Joined { used: [], all: Join {}, parts: "" }
+    for part in optional {
+        if !deps.any({ e => e.from == name && e.to == "lib/$part" }) {
+            std.sys.Fs.remove_tree("$work/lib/$part")?
+            drop_line("$work/$name/package.blood", ", Dep { name: \"$part\" }")?
+            continue
+        }
+        let at = "$library/plugins/$part"
+        let _ = copy("$at/part", "$work/lib/${part}_part", true)?
+        let join = std.json.decode<Join>(
+            std.sys.Fs.read_text("$at/join.json")?,
+        ) ?? fail tack.refuse("build_failed", "$at/join.json cannot be read")
+        got.all.commands.append_cloned(join.commands)
+        got.all.gives.append_cloned(join.gives)
+        got.all.takes.append_cloned(join.takes)
+        got.all.deps.push("Dep { name: \"$part\" }")
+        got.all.deps.append_cloned(join.deps)
+        got.all.grants.append_cloned(join.grants)
+        got.all.first.append_cloned(join.first)
+        got.all.layers.append_cloned(join.layers)
+        if std.sys.Fs.exists("$at/program.txt")? {
+            got.parts.push(std.sys.Fs.read_text("$at/program.txt")?)
+        }
+        got.used.push(part.clone())
+    }
+    let main = "$work/${name}main/package.blood"
+    let text = std.sys.Fs.read_text(main)?
+    put(main, text.replace("] }\n", "${listing(got.all.deps, ", ", "")}] }\n"))?
+    let _ = blood(work, ["pkg", "lock"])?
+    got
+}
+
+fn drop_line(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    put(path, std.sys.Fs.read_text(path)?.replace(text, ""))?
+}
+
+/// Keeps the lines for the functions that there are.
+fn kept_lines(text: str, has: str -> bool) -> str {
+    let rows: Vec<str> = []
+    let open: Vec<bool> = []
+    for line in std.text.split(text, "\n") {
+        if (try std.text.strip_prefix(line, "#if ")) is .Ok(name) {
+            open.push(has(name))
+        } else if line == "#else" {
+            open.push(!(open.pop() ?? false))
+        } else if line == "#end" {
+            let _ = try open.pop()
+        } else if !open.contains(false) {
+            rows.push(line.clone())
+        }
+    }
+    std.text.join(rows, "\n")
+}
+
+/// The same code with each optional plugin's part.
+fn with_each(used: Vec<str>, name: str, code: str) -> str {
+    listing(used, "        provide { ", "_part.Part(home, \"$name\") } { $code }\n")
+}
+
+/// Asks each optional plugin in turn. The first that has an answer is enough for `run` and `elsewhere`.
+fn together(used: Vec<str>, name: str) -> str {
+    if used.is_empty() { return "" }
+    """
+
+layer Parts(home: str): runtime.Extra needs { ${std.text.join(used.map({ p => "${p}_part.Takes" }), ", ")} } {
+    fn commands() -> Vec<runtime.Added> {
+        let all: Vec<runtime.Added> = []
+${with_each(used, name, "all.append_cloned(runtime.Extra.commands())")}        all
+    }
+    fn run(argv: Vec<str>, watched: Vec<str>) -> Option<u8> fails { tack.Refused, std.sys.IoError, std.Malformed } {
+${with_each(used, name, "if runtime.Extra.run(argv.clone(), watched.clone())? is .Some(code) { return .Some(code) }")}        .None
+    }
+    fn elsewhere(method: str, args: Vec<str>, input: str) -> Option<str> fails { tack.Refused } {
+${with_each(used, name, "if runtime.Extra.elsewhere(method, args.clone(), input)? is .Some(said) { return .Some(said) }")}        .None
+    }
+    fn beside(agent: str) -> Vec<str> {
+        let all: Vec<str> = []
+${with_each(used, name, "all.append_cloned(runtime.Extra.beside(agent))")}        all
+    }
+    fn script(agent: str) -> str {
+        let all = ""
+${with_each(used, name, "all.push(runtime.Extra.script(agent))")}        all
+    }
+    fn files(agent: str) -> Vec<runtime.Written> {
+        let all: Vec<runtime.Written> = []
+${with_each(used, name, "all.append_cloned(runtime.Extra.files(agent))")}        all
+    }
+    fn watched() -> Vec<str> {
+        let all: Vec<str> = []
+${with_each(used, name, "all.append_cloned(runtime.Extra.watched())")}        all
+    }
+    fn installed() {
+${with_each(used, name, "runtime.Extra.installed()")}    }
+}
+"""
+}

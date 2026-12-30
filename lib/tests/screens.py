@@ -1,0 +1,115 @@
+"""Screens: what `view` prints and follows, and what a person sees and does in a terminal. It needs tmux.
+
+    python3 lib/tests/screens.py <folder from build.sh>
+"""
+import atexit, json, tempfile, time
+from pathlib import Path
+from subprocess import PIPE, Popen, run
+
+from checks import FILES, TODOS, Home
+
+
+def until(look, want, seconds=15):
+    """What `look` gives once `want` is so."""
+    end = time.time() + seconds
+    while not want(got := look()):
+        assert time.time() < end, got
+        time.sleep(0.1)
+    return got
+
+
+class Screen:
+    """A program in a terminal of its own, 90 by 24."""
+
+    def __init__(self, env, cwd, *command):
+        self.tmux = ["tmux", "-S", tempfile.mktemp(dir="/tmp"), "-f", "/dev/null"]
+        self.do("new-session", "-d", "-x", "90", "-y", "24", "-c", str(cwd), "env", *(f"{k}={v}" for k, v in env.items()), *command)
+        atexit.register(run, [*self.tmux, "kill-server"], capture_output=True)
+        self.do("set", "-g", "remain-on-exit", "on")
+
+    def do(self, *args): return run([*self.tmux, *args], check=True, capture_output=True, text=True).stdout
+    def text(self): return self.do("capture-pane", "-p")
+    def keys(self, *keys): self.do("send-keys", *keys)
+    def shows(self, *words): return until(self.text, lambda text: all(word in text for word in words))
+
+    def ended(self):
+        until(lambda: self.do("display", "-p", "#{pane_dead}"), lambda dead: dead.strip() == "1")
+        self.do("kill-server")
+
+    def click(self, word):
+        """Clicks on `word`, as a terminal tells a program about the mouse."""
+        lines = self.shows(word).split("\n")
+        y = next(i for i, line in enumerate(lines) if word in line)
+        at = f"{lines[y].index(word) + 1};{y + 1}"
+        self.do("send-keys", "-l", f"\x1b[<0;{at}M\x1b[<0;{at}m")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+        tmp = str(Path(tmp).resolve())
+        d, work = Home(tmp), Path(tmp) / "work"
+        (work / "notes").mkdir(parents=True)
+        env = {**d.env, "HOME": tmp, "TERM": "xterm-256color"}
+        todo = work / "TODO.md"
+        todo.write_text('- [x] Buy paint\n- [ ] Call <Key press="x"/> & co\n')
+
+        got = json.loads(run([TODOS, "view"], env=env, cwd=work, check=True, capture_output=True, text=True).stdout)
+        kinds = [(e["type"], e["props"].get("text")) for e in got["elements"].values()]
+        assert sorted(kinds, key=str) == sorted([("List", None), ("Row", "Buy paint"), ("Row", 'Call <Key press="x"/> & co'), ("Key", None)], key=str), got
+        assert not list(d.home.glob("traces/*")), "a look is not a call"
+        print("ok text that looks like a key stays text")
+
+        with Popen([TODOS, "view", "--follow"], env=env, cwd=work, stdin=PIPE, stdout=PIPE, text=True) as p:
+            assert "Buy paint" in p.stdout.readline()
+            todo.write_text("- [ ] one\n- [ ] two\n")
+            assert "two" in p.stdout.readline(), "a change is told"
+            p.stdin.write('{"tool": "finish_todo", "args": {"number": "2"}}\n'); p.stdin.flush()
+            said = [json.loads(p.stdout.readline()) for _ in range(2)]
+            assert {"said": "finished 2"} in said and any("view" in line for line in said), said
+            p.stdin.write('{"tool": "finish_todo", "args": {"number": "9"}}\n'); p.stdin.flush()
+            assert "no todo 9" in json.loads(p.stdout.readline())["refused"]
+            p.stdin.close()
+            assert p.wait(10) == 0
+        assert todo.read_text() == "- [ ] one\n- [x] two\n"
+        print("ok one program tells of each change, and runs a tool for each key")
+
+        s = Screen(env, work, TODOS)
+        s.shows("Todos", "› ", "one", "f finish", "q quit")
+        s.keys("f")
+        s.shows("finished 1")
+        assert todo.read_text() == "- [x] one\n- [x] two\n"
+        todo.write_text("- [ ] one\n- [ ] later\n")
+        s.shows("later")
+        s.click("later")
+        s.keys("f")
+        s.shows("finished 2")
+        assert todo.read_text() == "- [ ] one\n- [x] later\n"
+        s.keys("q")
+        s.ended()
+        print("ok a list in a terminal, by key and by mouse")
+
+        (work / "a.txt").write_text("first\n\tline\n")
+        (work / "notes/ideas.md").write_text("paint")
+        s = Screen(env, work, FILES)
+        assert "ideas.md" not in s.shows("a.txt", "▸ notes", "Choose a file")
+        s.click("notes")
+        s.click("ideas.md")
+        s.shows("notes/ideas.md", "paint")
+        s.click("paint")
+        s.keys("End"); s.keys("-l", " it"); s.shows("(unsaved)")
+        s.keys("C-s")
+        s.shows("wrote notes/ideas.md")
+        assert (work / "notes/ideas.md").read_text() == "paint it"
+        (work / "notes/ideas.md").write_text("an agent's")
+        s.shows("an agent's")
+        s.keys("-l", "mine "); s.shows("(unsaved)")
+        (work / "notes/ideas.md").write_text("theirs")
+        s.shows("Changed outside")
+        s.keys("C-s"); s.shows("has other text by now")
+        assert (work / "notes/ideas.md").read_text() == "theirs"
+        s.keys("C-r"); s.shows("theirs")
+        s.click("a.txt")
+        assert "(unsaved)" not in s.shows("first", "line")
+        s.keys("C-q")
+        s.ended()
+        print("ok files: open, change and save, and nobody's text is lost")

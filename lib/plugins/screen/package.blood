@@ -1,0 +1,6 @@
+Package {
+    name: "screen"
+    version: "0.2.0"
+    caps: []
+    deps: [Dep { name: "tack" }, Dep { name: "xml", source: .Blood }]
+}

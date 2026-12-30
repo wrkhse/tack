@@ -3,14 +3,21 @@ namespace tack_cli
 
 /// The program's own package. It holds the machine. The plugin's code runs only inside `dispatch` and `background`, which
 /// have nothing but services of Tack to give it, so a plugin that reaches for more does not compile.
-fn program(name: str, tools: Vec<Tool>, defined: Vec<Defined>, daemon: bool, shipped: str) -> str {
+fn program(
+    name: str,
+    tools: Vec<Tool>,
+    defined: Vec<Defined>,
+    daemon: bool,
+    shipped: str,
+    joins: Joined,
+) -> str {
     let names: Vec<str> = []
     let arms: Vec<str> = []
     for t in tools {
         names.push(std.json.encode(t.name))
         arms.push("        \"${t.name}\" => $name.${t.access}Tool_for_${t.name}(asked)?,")
     }
-    let given = "${if daemon { "tack.Daemon, " } else { "" }}tack.Clock, tack.Model, tack.Outside, tack.Plugin, tack.Scripts, tack.Shared"
+    let given = "${listing(joins.all.gives, "", ", ")}${if daemon { "tack.Daemon, " } else { "" }}tack.Clock, tack.Model, tack.Outside, tack.Plugin, tack.Scripts, tack.Shared"
     let deliver = daemon && defined.any({ d => d.name == "$name.deliver" })
     let answer = defined.any({ d => d.name == "$name.answer" })
     let hooks: Vec<str> = []
@@ -31,6 +38,11 @@ fn program(name: str, tools: Vec<Tool>, defined: Vec<Defined>, daemon: bool, shi
     } else {
         ", runtime.Remote.Nowhere"
     }
+    let own = kept_lines(joins.parts, { f =>
+        defined.any({ d => d.name == "$name.$f" })
+    }).replace("$$name", name).replace("$$given", given)
+    let extra = if joins.used.is_empty() { "runtime.Extra.Nothing" } else { "Parts(home)" }
+    let joining = "${listing(joins.all.layers, "", ", ")}$extra"
     let hidden = ""
     if daemon {
         let work = defined.any({ d => d.name == "$name.work" })
@@ -145,7 +157,8 @@ layer Plugin(home: str): runtime.Tools needs { std.os.Libc, std.sys.Clock, std.s
     }
 }
 
-pub fn main() -> u8 needs { std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.Unix } {
+$own${together(joins.used, name)}
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.Unix${listing(joins.all.takes, ", ", "")} } {
     let argv = std.os.args()
     let what = argv.get_cloned(0) ?? ""
     let home = match (provide { std.os.Libc } { try runtime.own_home() }) { .Ok(at) => at.clone(), .Err(r) => {
@@ -154,10 +167,10 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Fs,
         runtime.NOWHERE
     } }
     let shipped: Map<str, str> = Map.new()
-$shipped    provide { std.os.Libc, Me(""), runtime.Judging(home), runtime.Notes("$name", home), runtime.Reach("$name", home), runtime.Wall, runtime.Nearest("$name", home, shipped)$layers } { provide { Plugin(home) } {
+$shipped    provide { std.os.Libc, Me(""), runtime.Judging(home), runtime.Notes("$name", home), runtime.Reach("$name", home), runtime.Wall, runtime.Nearest("$name", home, shipped)$layers } { provide { Plugin(home) } { provide { $joining } {
 $hidden
         runtime.main("$name")
-    } }
+    } } }
 }
 """
 }

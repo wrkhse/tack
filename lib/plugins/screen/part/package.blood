@@ -1,0 +1,13 @@
+Package {
+    name: "screen_part"
+    version: "0.2.0"
+    deps: [
+        Dep { name: "tack" },
+        Dep { name: "screen" },
+        Dep { name: "runtime", allow_ffi: true, caps: [.Clock, .Fs] },
+        Dep { name: "tui", source: .Blood, caps: [.Env], allow_ffi: true },
+        Dep { name: "ui.tokens", source: .Blood },
+        Dep { name: "terminal", source: .Blood, caps: [.Env], allow_ffi: true },
+    ]
+    ffi: Ffi {}
+}
