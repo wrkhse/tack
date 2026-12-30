@@ -1,5 +1,5 @@
 /// JSON values as Lua's, and back.
-namespace lua_scripts
+namespace runtime_lua
 
 fn row(key: str, move value: lua.Value) -> lua.Entry {
     lua.Entry { key: lua.Value.from_str(key), value: move value }

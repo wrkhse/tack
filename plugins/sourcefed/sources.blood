@@ -1,19 +1,20 @@
-/// Runs the Lua file behind a watch, and what that file can call.
+/// Runs the script behind a watch, and what that file can call.
 namespace sourcefed
 
 /// A source with the files in `lib` before it, the plugin's own first so that yours can replace what they define. `mark`
 /// changes when any of them does.
-struct Code { path: str, texts: Vec<str>, mark: str }
+struct Code { script: runtime.Script, libs: Vec<runtime.Script>, mark: str }
 
-fn code(kind: str, folder: str) -> Code needs { tack.Scripts } fails { tack.Refused } {
-    let script = tack.Scripts.nearest("sources/$kind.lua", folder)?
-    let texts: Vec<str> = []
-    for l in tack.Scripts.all("lib", folder)? {
+fn code(kind: str, folder: str) -> Code needs { runtime.Scripts } fails { tack.Refused } {
+    let script = runtime.Scripts.nearest("sources/$kind", folder)?
+    let libs = runtime.Scripts.all("lib", folder)?
+    let mark = "${script.path}\n"
+    for l in libs {
         if !l.problem.is_empty() { fail tack.refuse("no_script", "${l.path}: ${l.problem}") }
-        texts.push(l.text.clone())
+        mark.push("${l.text}\n")
     }
-    texts.push(script.text.clone())
-    Code { path: script.path.clone(), mark: "${script.path}\n${std.text.join(texts, "\n")}", texts }
+    mark.push(script.text)
+    Code { script, libs, mark }
 }
 
 /// Fails when the script that is `running` no longer counts. Only a mistake in the same file leaves it running, with the
@@ -23,22 +24,28 @@ fn look(
     work: daemon.Work,
     running: str,
     problem: str,
-) needs { daemon.Job, tack.Scripts } fails { tack.Refused } {
-    let seen = code(work.kind, work.folder) ?? Code { path: "", texts: [], mark: "" }
-    if seen.mark == running { daemon.Job.problem(problem)?; return }
+) needs { daemon.Job, runtime.Scripts } fails { tack.Refused } {
+    let found = try code(work.kind, work.folder)
+    let mark = if found is .Ok(c) { c.mark.clone() } else { "" }
+    if mark == running { daemon.Job.problem(problem)?; return }
     daemon.Job.sleep(0.3)?
-    if (code(work.kind, work.folder) ?? Code { path: "", texts: [], mark: "" }).mark != seen.mark {
-        return
+    let again = try code(work.kind, work.folder)
+    if (if again is .Ok(c) { c.mark.clone() } else { "" }) != mark { return }
+    let seen = match found {
+        .Ok(c) => c.clone(),
+        .Err(_) => fail tack.refuse("changed", ""),
     }
-    if running.starts_with("${seen.path}\n") {
-        for t in seen.texts {
-            if (try lua_scripts.check(t)) is .Err(e) {
-                daemon.Job.problem("${seen.path}: ${e.message}")?
+    if running.starts_with("${seen.script.path}\n") {
+        let all = seen.libs.clone()
+        all.push(seen.script.clone())
+        for s in all {
+            if (try runtime.check(s)) is .Err(e) {
+                daemon.Job.problem("${seen.script.path}: ${e.message}")?
                 return
             }
         }
     }
-    fail tack.refuse("changed", seen.path)
+    fail tack.refuse("changed", seen.script.path)
 }
 
 /// How soon after a poll a line can bring the next, so that nobody can use up a site's limit by sending many.
@@ -51,7 +58,7 @@ fn wait(
     running: str,
     problem: str,
     wakes: Option<std.json.Value>,
-) needs { daemon.Job, tack.Scripts } fails { tack.Refused } {
+) needs { daemon.Job, runtime.Scripts } fails { tack.Refused } {
     let left = seconds
     while left > 0.0 {
         look(work, running, problem)?
@@ -92,11 +99,11 @@ fn events_in(got: std.json.Value) -> Vec<std.json.Value> {
 }
 
 fn run(work: daemon.Work, source: Code) -> std.json.Value
-    needs { tack.Clock, daemon.Job, tack.Outside, tack.Scripts, tack.Shared }
+    needs { tack.Clock, daemon.Job, tack.Outside, runtime.Scripts, tack.Shared }
     fails { tack.Refused }
 {
-    provide { lua_scripts.Scripts, ForSources(work) } {
-        lua_scripts.Lua.run(source.texts, "source", given(work, source.mark))?
+    provide { ForSources(work) } {
+        runtime.run(source.script, source.libs, "source", given(work, source.mark))?
     }
 }
 
@@ -109,7 +116,7 @@ pub fn work()
         daemon.Works,
         daemon.Job,
         tack.Outside,
-        tack.Scripts,
+        runtime.Scripts,
         tack.Shared,
         daemon.Web,
     }
@@ -131,11 +138,10 @@ pub fn work()
         }
         let went = try {
             // Watches of one source poll in turn, or many would ask a site at the same moment.
-            let got = if ask(
-                source,
-                "(function() return poll ~= nil end)",
-                .Null,
-            )?.as_bool() == .Some(true) {
+            let polls = provide { runtime.NoFunctions } {
+                runtime.has(source.script, source.libs, "poll")?
+            }
+            let got = if polls {
                 tack.Shared.turn(work.kind, { => try run(work, source) })?
             } else {
                 run(work, source)?
@@ -149,7 +155,7 @@ pub fn work()
                 got.clone(),
                 ((got.get("got") ?? .Null).get("why") ?? .Null).as_str() ?? ""
             ),
-            .Err(e) => (std.json.Value.Null, "${source.path}: ${e.message}"),
+            .Err(e) => (std.json.Value.Null, "${source.script.path}: ${e.message}"),
         }
         let next = got.get("got") ?? .Null
         if (next.get("done") ?? .Null).as_bool() == .Some(true) {
@@ -230,7 +236,7 @@ layer ForSources(work: daemon.Work): tack.Functions needs {
     tack.Clock,
     daemon.Job,
     tack.Outside,
-    tack.Scripts,
+    runtime.Scripts,
     tack.Shared,
 } {
     fn names() -> Vec<str> { names() }

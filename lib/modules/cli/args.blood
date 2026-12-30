@@ -15,11 +15,6 @@ enum Own {
     Upgrade,
     /// Go back to the version before
     Rollback,
-    /// Let this project's own scripts count
-    Trust {
-        /// No longer let them
-        remove: bool,
-    },
     /// Show what happened lately, or all of one trace
     Logs(logs.Wanted),
     /// Serve the tools over MCP

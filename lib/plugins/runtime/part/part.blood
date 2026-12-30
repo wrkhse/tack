@@ -1,0 +1,39 @@
+/// What the runtime adds to a plugin's program.
+namespace runtime_part
+
+/// What a program has to give us.
+pub bundle Takes = { std.sys.Fs, std.sys.Stdio }
+
+/// Let this project's own scripts count
+@derive(cli.Command)
+struct Trust {
+    /// No longer let them
+    remove: bool,
+}
+
+pub layer Part(home: str, plugin: str): core.Extra needs { Takes } {
+    fn commands() -> Vec<core.Added> {
+        [core.Added { name: "trust", about: "Let this project's own scripts count" }]
+    }
+    fn run(
+        argv: Vec<str>,
+        watched: Vec<str>,
+    ) -> Option<u8> fails { tack.Refused, std.sys.IoError, std.Malformed } {
+        if argv.get_cloned(0) != .Some("trust") { return .None }
+        let line = cli.matches(cli.describe<Trust>("$plugin trust"), argv[1..].to_vec()) catch {
+            said => return .Some(command.refused(said))
+        }
+        let asked = cli.Command.decode<Trust>(line, cli.ROOT_CMD) catch {
+            said => return .Some(command.refused(said))
+        }
+        .Some(trust(home, ".", !asked.remove)?)
+    }
+    fn elsewhere(method: str, args: Vec<str>, input: str) -> Option<str> fails { tack.Refused } {
+        .None
+    }
+    fn beside(agent: str) -> Vec<str> { [] }
+    fn script(agent: str) -> str { "" }
+    fn files(agent: str) -> Vec<core.Written> { [] }
+    fn watched() -> Vec<str> { [] }
+    fn installed() {}
+}

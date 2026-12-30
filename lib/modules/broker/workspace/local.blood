@@ -18,7 +18,7 @@ fn open_under(
 }
 
 /// The parts of a path that leads down and nowhere else.
-fn parts_of(path: str) -> Vec<str> fails { tack.Refused } {
+pub fn parts_of(path: str) -> Vec<str> fails { tack.Refused } {
     if path.is_empty() || path.len() > MAX_PATH || path.contains("\0") {
         fail tack.refuse("invalid_args", "bad path")
     }

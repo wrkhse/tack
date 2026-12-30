@@ -42,7 +42,7 @@ def arrows():
         assert not wrong, f"{at} names {wrong}"
     assert set(order) < set(packages), packages
     for at in *(HERE / "lib/core").rglob("*.blood"), *(HERE / "lib/modules").rglob("*.blood"):
-        assert not re.search("daemon", at.read_text(), re.I), f"{at} knows of an optional plugin"
+        assert not re.search(r"daemon|\blua", at.read_text(), re.I), f"{at} knows of an optional plugin"
 
 
 arrows()
@@ -195,20 +195,50 @@ with tempfile.TemporaryDirectory() as tmp:
     refused(tack("build", "notes", cwd=tmp), "needs a doc comment")
     print("ok refusals say what to do")
 
-    (notes / "notes.blood").write_text('namespace notes\n\n/// Find a script\n@derive(tack.ReadTool)\npub fn find(path: str) -> str needs { tack.Scripts } fails { tack.Refused } { tack.Scripts.nearest(path, "/")?.text }\n')
+    (notes / "notes.blood").write_text('namespace notes\n\n/// Find a script\n@derive(tack.ReadTool)\npub fn find(path: str) -> str needs { runtime.Scripts } fails { tack.Refused } { runtime.Scripts.nearest(path, "/")?.text }\n')
+    refused(tack("build", "notes", cwd=tmp), "has no script")
+    (notes / "tests").mkdir()
+    (notes / "tests/try.lua").write_text("-- only a test")
+    refused(tack("build", "notes", cwd=tmp), "has no script")
     for name in "own.lua", "private.txt":
         (notes / "data").mkdir(exist_ok=True)
         (notes / "data" / name).write_text(f"-- text of {name}\n")
     odd = notes / "data/${std.sys.Fs.read_text(notes.nowhere()) ?? 1}$path \" \\.lua"
     odd.write_text("-- odd")
     got = tack("build", "notes", cwd=tmp)
-    assert got.returncode == 0 and said("find", f"data/{odd.name}") == "-- odd\n", got
+    assert got.returncode == 0 and said("find", f"data/{odd.stem}") == "-- odd\n", got
     (tmp / "config/notes").mkdir(parents=True)
     (tmp / "config/secret").write_text("secret")
     env["XDG_CONFIG_HOME"] = str(tmp / "config")
-    assert "own.lua" in said("find", "data/own.lua") and b"text of private" not in program.read_bytes()
+    assert "own.lua" in said("find", "data/own") and b"text of private" not in program.read_bytes()
     for path in "../secret", str(tmp / "config/secret"), "data/../../secret", "data/private.txt": assert said("find", path) == "", path
-    print("ok only Lua files go into the program, and a plugin finds scripts in its own folders only")
+    assert b"only a test" not in program.read_bytes()
+    print("ok only scripts go into the program, and a plugin finds scripts in its own folders only")
+
+    # A language of its own, which nothing but its folder tells Tack about: a script says itself, louder.
+    own = tmp / "own"
+    own.mkdir()
+    shutil.copy2(TACK, own / "tack")
+    shutil.copytree(OUT / "lib", own / "lib")
+    loud = own / "lib/plugins/runtime/languages/loud"
+    loud.mkdir()
+    (loud / "package.blood").write_text('Package { name: "runtime_loud", version: "0.2.0", caps: [], deps: [Dep { name: "tack" }] }\n')
+    given = "texts: [str], function: str, given: std.json.Value"
+    ends = "-> std.json.Value needs { tack.Functions } fails { tack.Refused }"
+    (loud / "loud.blood").write_text(f'''namespace runtime_loud
+
+pub fn check(text: str) fails {{ tack.Refused }} {{ if text.is_empty() {{ fail tack.refuse("script_failed", "nothing to say") }} }}
+pub fn ask({given}, also: [str]) {ends} {{
+    std.json.Value.parse("{{\\"found\\":true,\\"said\\":${{std.json.encode(std.text.upper(texts[texts.len() - 1]))}}}}") ?? .Null
+}}
+pub fn run({given}) {ends} {{ ask(texts, function, given, [])? }}
+''')
+    (notes / "data/say.loud").write_text("hello")
+    (notes / "notes.blood").write_text('namespace notes\n\n/// Run a script\n@derive(tack.ReadTool)\npub fn say(path: str) -> str needs { runtime.Scripts } fails { tack.Refused } {\n    provide { runtime.NoFunctions } { runtime.ask(runtime.Scripts.nearest(path, "/")?, [], "main", .Null, [])?.said.encode() }\n}\n')
+    got = run([own / "tack", "build", "notes"], cwd=tmp, env=dict(os.environ, TACK_HOME=str(tmp / "home")), capture_output=True, text=True)
+    assert got.returncode == 0 and said("say", "data/say") == '"HELLO"\n', got
+    shutil.rmtree(notes / "data")
+    print("ok a new language is only a new folder")
 
     # What an optional part of Tack leaves in a program that has it.
     def parts(at): return b"daemon.db" in at.read_bytes(), "server " in run([at, "--help"], env=env, capture_output=True, text=True).stdout

@@ -28,23 +28,18 @@ pub fn webhooks(port: Option<str>) -> str needs { daemon.Works } fails { tack.Re
 
 /// The source named by the path says what a delivery is about, from its function `webhook`: `{ wake = fields }`,
 /// `{ reply = value }`, `{ refused = why }` or nothing.
-pub fn webhook(
-    request: daemon.Request,
-) -> daemon.Response needs { tack.Clock, daemon.Works, tack.Outside, tack.Scripts, tack.Shared } {
+pub fn webhook(request: daemon.Request) -> daemon.Response
+    needs { tack.Clock, daemon.Works, tack.Outside, runtime.Scripts, tack.Shared }
+{
     let kind = request.path[1..].clone()
     let given = std.json.Value.parse(std.json.encode(request)) ?? .Null
     try {
         let source = code(kind, ".")?
-        let said = provide { lua_scripts.Scripts, ForTrying("") } {
-            lua_scripts.Lua.ask(
-                source.texts,
-                "(webhook or function() return { missing = true } end)",
-                given,
-            )?
+        let reply = provide { ForTrying("") } {
+            runtime.ask(source.script, source.libs, "webhook", given, [])?
         }
-        if (said.get("missing") ?? .Null).as_bool() == .Some(true) {
-            fail tack.refuse("no_script", kind)
-        }
+        if !reply.found { fail tack.refuse("no_script", kind) }
+        let said = reply.said
         if (said.get("refused") ?? .Null).as_str() is .Some(why) {
             return daemon.Response { status: 401, text: why }
         }

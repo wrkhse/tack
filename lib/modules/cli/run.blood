@@ -128,7 +128,6 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         .Upgrade => core.install("", name, tools)?,
         .Rollback => core.rollback(name)?,
         .Logs(w) => logs.logs(core.home(), name, w)?,
-        .Trust { remove } => { let _ = broker.trust(core.home(), ".", !remove)? },
         .Mcp { agent } => {
             let (spec, at) = here()?
             defer at.close()

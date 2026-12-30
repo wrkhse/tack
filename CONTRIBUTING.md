@@ -12,15 +12,25 @@ It formats Markdown, JSON, YAML and JavaScript with [tidy](https://github.com/lu
 
 ## Where things are
 
-| Folder        | What it holds                                                                    |
-| ------------- | -------------------------------------------------------------------------------- |
-| `cli`         | The `tack` command                                                               |
-| `lib/sdk`     | What a plugin's author uses                                                      |
-| `lib/runtime` | The program around a plugin: commands, workspaces, and `adapters` for each agent |
-| `lib/daemon`  | Background work, and the shared daemon                                           |
-| `lib/server`  | A plugin on another machine: the server, and the client that asks it             |
-| `lib/lua`     | Running Lua                                                                      |
-| `plugins`     | Sourcefed, Chauffeur, Files and Todos                                            |
+| Folder                | What it holds                                                                        |
+| --------------------- | ------------------------------------------------------------------------------------ |
+| `cli`                 | The `tack` command                                                                   |
+| `lib/sdk`             | What a plugin's author uses                                                          |
+| `lib/core/agents`     | Files and hooks for each agent, installing, and `Extra`, where optional plugins join |
+| `lib/modules/logs`    | Records each step, and shows them                                                    |
+| `lib/modules/broker`  | Workspaces, sites, programs and models                                               |
+| `lib/modules/mcp`     | Serves the tools over MCP                                                            |
+| `lib/modules/cli`     | A plugin's own command line                                                          |
+| `lib/plugins/daemon`  | Optional: background work, the shared daemon, and a plugin on another machine        |
+| `lib/plugins/runtime` | Optional: running scripts, with a folder in `languages` for each language            |
+| `plugins`             | Sourcefed, Chauffeur, Files and Todos                                                |
+
+Each package uses only those below it: `cli`, `mcp`, `broker`, `logs`, `core`, `sdk`. Optional plugins can use all of these, but not each other,
+and nothing else names them. The `author` suite checks this.
+
+An optional plugin is a folder in `lib/plugins` and joins every program whose code names it. The folder itself has what authors see, `part` has what
+may touch the machine, and `join.json` says how to join, as `Join` in `cli/build.blood` describes. A language is a folder in
+`lib/plugins/runtime/languages`, named after the ending of its files. `runtime.blood` says what it must have.
 
 Each has its suites in `tests`.
 

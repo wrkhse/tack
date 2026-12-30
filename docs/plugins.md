@@ -35,16 +35,21 @@ A function names what it uses after `needs`. There is nothing else to use: code 
 | ---------------- | ------------------------------------------------------------------------- |
 | `tack.Workspace` | The files of the project. Paths cannot leave it, and symlinks are refused |
 | `tack.Outside`   | Sites and programs that the person listed in `~/.tack/access/PLUGIN.json` |
-| `tack.Scripts`   | Lua files from the project, the person and the plugin                     |
 | `tack.Model`     | A yes-or-no answer from a model                                           |
 | `tack.Shared`    | Small values that all programs of the plugin share                        |
 | `tack.Clock`     | The time, and cron lines                                                  |
 | `tack.Plugin`    | The plugin's name, the folder and the agent's session                     |
-| `tack.Daemon`    | Starting, stopping and listing background work, and asking other plugins  |
-| `tack.Job`       | For background work itself: receive, save and sleep                       |
-| `tack.Web`       | For background work: answers webhooks                                     |
 
-The comments in [`lib/sdk/`](../lib/sdk) describe each one in full.
+Two parts of Tack are optional. Using one in your code is enough: `tack build` then puts it in your program, and leaves it out of others.
+
+| Service           | What it gives                                                            |
+| ----------------- | ------------------------------------------------------------------------ |
+| `daemon.Works`    | Starting, stopping and listing background work, and asking other plugins |
+| `daemon.Job`      | For background work itself: receive, save and sleep                      |
+| `daemon.Web`      | For background work: answers webhooks                                    |
+| `runtime.Scripts` | Scripts from the project, the person and the plugin                      |
+
+The comments in [`lib/sdk`](../lib/sdk), [`lib/plugins/daemon`](../lib/plugins/daemon) and [`lib/plugins/runtime`](../lib/plugins/runtime) describe each one in full.
 
 ## Hooks
 
@@ -76,37 +81,41 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: "Run the 
 
 ## Background work
 
-A plugin with a `work` function can go on when nobody calls it. `tack.Daemon.start` starts a piece of work, and the shared daemon runs the
+A plugin with a `work` function can go on when nobody calls it. `daemon.Works.start` starts a piece of work, and the shared daemon runs the
 plugin's program for it until it is stopped.
 
-- **Events and state are saved together,** with `tack.Job.save`, or neither is. A program can die at any time and goes on from the last save.
+- **Events and state are saved together,** with `daemon.Job.save`, or neither is. A program can die at any time and goes on from the last save.
 - **`deliver` decides what becomes of each saved event:** a message for the agent's session, or nothing.
 - **`answer` lets other plugins ask yours.** Sourcefed asks every plugin that has it about each event.
-- **`webhook` answers requests** that come in through `tack.Web`.
+- **`webhook` answers requests** that come in through `daemon.Web`.
 
 [Sourcefed](../plugins/sourcefed) uses all of these.
 
 ## Scripts
 
-Lua files in your plugin's folders go into its program. `tack.Scripts` finds them by name, the nearest first:
+Lua files in your plugin's folders go into its program, except those in `tests`. `runtime.Scripts` finds them by name, without the `.lua`,
+and the nearest first:
 
 1. `.PLUGIN/` in the folder where the work was started, then in each parent up to the repository's root. The person has to run
    `PLUGIN trust` there first.
 2. `~/.config/PLUGIN/`
 3. The plugin's own.
 
-You choose which functions a script can call, with a layer of `tack.Functions`.
+`runtime.ask` calls one of a script's functions, and `runtime.run` one that goes on and keeps its state. You choose which functions a script
+can call, with a layer of `tack.Functions`. A plugin that uses the runtime needs at least one script of its own.
 
 ## What every plugin's program can do
 
-| Command                                          | What it does                                            |
-| ------------------------------------------------ | ------------------------------------------------------- |
-| `install claude\|opencode\|codex\|pi [--remove]` | Adds the plugin to an agent, or takes it away           |
-| `upgrade`                                        | Puts this version in place in every agent that has it   |
-| `rollback`                                       | Goes back to the version before                         |
-| `trust [--remove]`                               | Lets this project's own scripts count, for every plugin |
-| `logs [ID]`                                      | Shows what happened lately, or all of one call          |
-| `mcp`                                            | Serves the tools to any MCP client                      |
+| Command                                          | What it does                                          |
+| ------------------------------------------------ | ----------------------------------------------------- |
+| `install claude\|opencode\|codex\|pi [--remove]` | Adds the plugin to an agent, or takes it away         |
+| `upgrade`                                        | Puts this version in place in every agent that has it |
+| `rollback`                                       | Goes back to the version before                       |
+| `logs [ID]`                                      | Shows what happened lately, or all of one call        |
+| `mcp`                                            | Serves the tools to any MCP client                    |
+
+A plugin with scripts also has `trust [--remove]`, which lets this project's own scripts count, for every plugin. One with background work has
+`server`, which moves it to a machine that stays on.
 
 `install` keeps the program in `~/.tack/bin`, with the version before it beside it as `NAME.before`. If the version in place cannot run at all,
 run `~/.tack/bin/NAME.before rollback`.

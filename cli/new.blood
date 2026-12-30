@@ -2,7 +2,7 @@
 namespace tack_cli
 
 /// Packages that end up in a plugin's program beside its own.
-const PACKAGES: [str; 16] = [
+const PACKAGES: [str; 15] = [
     "broker",
     "bsqlite",
     "command",
@@ -12,7 +12,6 @@ const PACKAGES: [str; 16] = [
     "lib",
     "logs",
     "lua",
-    "lua_scripts",
     "mcp_server",
     "regex",
     "schedule",

@@ -18,7 +18,7 @@ fn program(
         names.push(std.json.encode(t.name))
         arms.push("        \"${t.name}\" => $name.${t.access}Tool_for_${t.name}(asked)?,")
     }
-    let given = "${joined.gives.map({ g => "$g, " }).fold("", { a, g => "$a$g" })}tack.Clock, tack.Model, tack.Outside, tack.Plugin, tack.Scripts, tack.Shared"
+    let given = "${joined.gives.map({ g => "$g, " }).fold("", { a, g => "$a$g" })}tack.Clock, tack.Model, tack.Outside, tack.Plugin, tack.Shared"
     let answer = defined.any({ d => d.name == "$name.answer" })
     let hooks: Vec<str> = []
     let hears: Vec<str> = []
@@ -33,10 +33,10 @@ fn program(
     }
     let nothing = "fail tack.refuse(\"no_tool\", \"$name has no such function\")"
     let takes = joined.takes.map({ t => ", $t" }).fold("", { a, t => "$a$t" })
-    let layers = joined.layers.map({ l => "$l, " }).fold("", { a, l => "$a$l" }).replace(
-        "$$name",
-        name,
-    )
+    // What a program.txt defines may use all that is given, so it comes after what gives it.
+    let ordered = joined.layers.filter({ l => l.contains(".") })
+    ordered.append_cloned(joined.layers.filter({ l => !l.contains(".") }))
+    let layers = ordered.map({ l => "$l, " }).fold("", { a, l => "$a$l" }).replace("$$name", name)
     let own = kept_lines(parts, { f =>
         defined.any({ d => d.name == "$name.$f" })
     }).replace("$$name", name).replace("$$given", given)
@@ -100,8 +100,7 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Proc
         if what != "hook" { std.sys.Stdio.eprintln("Error: ${"$"}${"{"}r.message}"); return 1 }
         core.NOWHERE
     } }
-    let shipped: Map<str, str> = Map.new()
-$shipped    provide { std.os.Libc, Me(""), broker.Judging(home), broker.Notes("$name", home), broker.Reach("$name", home), broker.Wall, broker.Nearest("$name", home, shipped) } { provide { $layers$extra, Plugin(home), Hears(home) } {
+$shipped    provide { std.os.Libc, Me(""), broker.Judging(home), broker.Notes("$name", home), broker.Reach("$name", home), broker.Wall } { provide { $layers$extra, Plugin(home), Hears(home) } {
 $first        command.main("$name")
     } }
 }

@@ -8,9 +8,9 @@ fn file(path: str) -> str { std.path.file_name(path) ?? path }
 fn counting(
     inner: str,
     folder: str,
-) -> Vec<tack.Script> needs { tack.Scripts } fails { tack.Refused } {
-    let all = tack.Scripts.all(inner, folder)?
-    let kept: Vec<tack.Script> = []
+) -> Vec<runtime.Script> needs { runtime.Scripts } fails { tack.Refused } {
+    let all = runtime.Scripts.all(inner, folder)?
+    let kept: Vec<runtime.Script> = []
     for rule in all {
         if rule.level > 0
             || inner == "lib"
@@ -26,7 +26,7 @@ fn counting(
 fn working(
     inner: str,
     folder: str,
-) -> Vec<tack.Script> needs { tack.Scripts, tack.Shared } fails { tack.Refused } {
+) -> Vec<runtime.Script> needs { runtime.Scripts, tack.Shared } fails { tack.Refused } {
     let rules = counting(inner, folder)?
     for yours in [true, false] {
         let note = if yours {
@@ -41,7 +41,7 @@ fn working(
             if rules[i].level == 0 || (rules[i].level == 1) != yours { continue }
             let old = known.get_cloned(rules[i].path)
             if rules[i].problem.is_empty() {
-                if (try lua_scripts.check(rules[i].text)) is .Err(r) {
+                if (try runtime.check(rules[i])) is .Err(r) {
                     rules[i].problem = r.message
                 }
             }
@@ -73,30 +73,26 @@ fn failed(path: str, why: str) -> tack.Refused {
 /// Runs one function of a rule, after the helpers of its own level and those below, so that a project's helpers cannot
 /// change what your rules do.
 fn ask(
-    rule: tack.Script,
-    libs: Vec<tack.Script>,
+    rule: runtime.Script,
+    libs: Vec<runtime.Script>,
     function: str,
     given: std.json.Value,
-) -> std.json.Value needs { tack.Model } fails { tack.Refused } {
-    let texts: Vec<str> = []
+    also: [str],
+) -> runtime.Reply needs { tack.Model } fails { tack.Refused } {
+    let reached: Vec<runtime.Script> = []
     for lib in libs {
         if lib.level > rule.level { continue }
         if !lib.problem.is_empty() { fail failed(lib.path, lib.problem) }
-        texts.push(lib.text.clone())
+        reached.push(lib.clone())
     }
     if !rule.problem.is_empty() { fail failed(rule.path, rule.problem) }
-    texts.push(rule.text.clone())
     try {
-        provide { lua_scripts.Scripts, ForRules } { lua_scripts.Lua.ask(texts, function, given)? }
+        provide { ForRules } { runtime.ask(rule, reached, function, given, also)? }
     }
     catch {
         tack.Refused { message, .. } => fail failed(rule.path, message)
     }
 }
-
-/// The functions a rule for tool calls may have. `said` is what it returned.
-const BEFORE: str = "(function(ctx, call) return { said = tool_before and tool_before(ctx, call) } end)"
-const AFTER: str = "(function(ctx, call) return { said = tool_after and tool_after(ctx, call), cooldown = cooldown } end)"
 
 /// All rules together get this many seconds. It leaves time for one last answer of the model, and for a rule that computes,
 /// before the agent stops waiting and lets the call go on.
@@ -122,7 +118,7 @@ fn seconds() -> i64 needs { tack.Clock } fails { tack.Refused } {
 
 pub fn on_before(
     seen: tack.Hook,
-) -> tack.Verdict needs { tack.Clock, tack.Model, tack.Scripts, tack.Shared } {
+) -> tack.Verdict needs { tack.Clock, tack.Model, runtime.Scripts, tack.Shared } {
     try {
         checked(seen, true)?
     } catch {
@@ -133,14 +129,14 @@ pub fn on_before(
 }
 
 pub fn on_after(seen: tack.Hook) -> tack.Verdict
-    needs { tack.Clock, tack.Model, tack.Scripts, tack.Shared }
+    needs { tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
     fails { tack.Refused }
 { checked(seen, false)? }
 
 /// Before a call, the first rule that says something refuses it, and so does one that fails. After it, all of them are told.
 /// None of a project's files is opened before the other rules are done, so that it cannot hold them up.
 fn checked(seen: tack.Hook, before: bool) -> tack.Verdict
-    needs { tack.Clock, tack.Model, tack.Scripts, tack.Shared }
+    needs { tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
     fails { tack.Refused }
 {
     let begun = seconds()?
@@ -159,10 +155,17 @@ fn checked(seen: tack.Hook, before: bool) -> tack.Verdict
                 begun + PATIENCE,
                 rule,
                 libs,
-                if before { BEFORE } else { AFTER },
+                if before { "tool_before" } else { "tool_after" },
                 given,
-            ) { .Ok(v) => (v.clone(), ""), .Err(r) => (std.json.Value.Null, r.message.clone()) }
-            let text = match said.get("said") ?? .Null {
+                ["cooldown"],
+            ) {
+                .Ok(v) => (v.clone(), ""),
+                .Err(r) => (
+                    runtime.Reply { found: false, said: .Null, also: .Null },
+                    r.message.clone(),
+                )
+            }
+            let text = match said.said {
                 .Str { value } => value.clone(),
                 .Null => "",
                 .Bool { value: false } => "",
@@ -177,7 +180,7 @@ fn checked(seen: tack.Hook, before: bool) -> tack.Verdict
                     || due(
                         "${seen.session} ${seen.helper} ${rule.path} $text",
                         begun,
-                        (said.get("cooldown") ?? .Null).as_i64() ?? 0,
+                        (said.also.get("cooldown") ?? .Null).as_i64() ?? 0,
                     ) {
                     told.push(text)
                 }
@@ -189,13 +192,14 @@ fn checked(seen: tack.Hook, before: bool) -> tack.Verdict
 
 fn in_time(
     end: i64,
-    rule: tack.Script,
-    libs: Vec<tack.Script>,
+    rule: runtime.Script,
+    libs: Vec<runtime.Script>,
     function: str,
     given: std.json.Value,
-) -> std.json.Value needs { tack.Clock, tack.Model } fails { tack.Refused } {
+    also: [str],
+) -> runtime.Reply needs { tack.Clock, tack.Model } fails { tack.Refused } {
     if seconds()? >= end { fail failed(rule.path, late().message) }
-    provide { Until(end) } { ask(rule, libs, function, given)? }
+    provide { Until(end) } { ask(rule, libs, function, given, also)? }
 }
 
 /// Whether to say it: not within the cooldown, which is a week at most. When that cannot be saved, it is said again.

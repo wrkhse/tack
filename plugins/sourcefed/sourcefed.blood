@@ -7,7 +7,7 @@ pub fn watch(
     name: str,
     source: Option<str>,
     input: Option<str>,
-) -> str needs { daemon.Works, tack.Plugin, tack.Scripts } fails { tack.Refused } {
+) -> str needs { daemon.Works, tack.Plugin, runtime.Scripts } fails { tack.Refused } {
     let kind = source ?? "lines"
     if name.is_empty() || name.contains("/") || kind.contains("/") || kind.starts_with(".") {
         fail tack.refuse("invalid_args", "names have no / in them")
@@ -43,15 +43,15 @@ pub fn watch(
         session: session.clone(),
         input: given,
     })?
-    "watching $name with ${script.path}${if session.is_empty() { "; its events are only kept, since nothing can be sent to where you are" } else { "" }}"
+    "watching $name with ${script.script.path}${if session.is_empty() { "; its events are only kept, since nothing can be sent to where you are" } else { "" }}"
 }
 
 /// List the sources there are, and what each takes as input
 @derive(tack.ReadTool)
-pub fn sources() -> str needs { tack.Plugin, tack.Scripts } fails { tack.Refused } {
+pub fn sources() -> str needs { tack.Plugin, runtime.Scripts } fails { tack.Refused } {
     let rows: Map<str, str> = Map.new()
-    for s in tack.Scripts.all("sources", tack.Plugin.folder())? {
-        let kind = (std.path.file_name(s.path) ?? "").replace(".lua", "")
+    for s in runtime.Scripts.all("sources", tack.Plugin.folder())? {
+        let kind = runtime.name_of(s)
         let about = std.text.split(s.text, "\n")[0]
         let takes = match try ask(code(kind, tack.Plugin.folder())?, "describe_fields", .Null) {
             .Ok(v) => v.as_str() ?? "",
@@ -66,25 +66,20 @@ pub fn sources() -> str needs { tack.Plugin, tack.Scripts } fails { tack.Refused
     std.text.join(rows.values(), "\n")
 }
 
-layer NoFunctions: tack.Functions {
-    fn names() -> Vec<str> { [] }
-    fn call(name: str, args: Vec<std.json.Value>) -> std.json.Value fails { tack.Refused } {
-        fail tack.refuse("invalid_args", name)
-    }
-}
-
 fn ask(
     source: Code,
     function: str,
     given: std.json.Value,
 ) -> std.json.Value fails { tack.Refused } {
     try {
-        provide { lua_scripts.Scripts, NoFunctions } {
-            lua_scripts.Lua.ask(source.texts, function, given)?
+        provide { runtime.NoFunctions } {
+            let reply = runtime.ask(source.script, source.libs, function, given, [])?
+            if !reply.found { fail tack.refuse("script_failed", "it has no function $function") }
+            reply.said
         }
     }
     catch {
-        tack.Refused { code, message } => fail tack.refuse(code, "${source.path}: $message")
+        tack.Refused { code, message } => fail tack.refuse(code, "${source.script.path}: $message")
     }
 }
 
@@ -92,7 +87,7 @@ fn ask(
 // It can send anything that the source can.
 @derive(tack.WriteTool)
 pub fn try_source(source: str, input: str, state: Option<str>, now: Option<str>) -> str
-    needs { tack.Clock, tack.Outside, tack.Plugin, tack.Scripts, tack.Shared }
+    needs { tack.Clock, tack.Outside, tack.Plugin, runtime.Scripts, tack.Shared }
     fails { tack.Refused }
 {
     let found = code(source, tack.Plugin.folder())?
@@ -106,8 +101,8 @@ pub fn try_source(source: str, input: str, state: Option<str>, now: Option<str>)
     if ask(found, "check_fields", trial.input)?.as_str() is .Some(wrong) {
         fail tack.refuse("invalid_args", "$source: $wrong")
     }
-    provide { lua_scripts.Scripts, ForTrying(now ?? "") } {
-        lua_scripts.Lua.run(found.texts, "source", given(trial, ""))?.encode()
+    provide { ForTrying(now ?? "") } {
+        runtime.run(found.script, found.libs, "source", given(trial, ""))?.encode()
     }
 }
 

@@ -20,20 +20,6 @@ pub service Model {
     fn judge(question: str, text: str) -> f64 fails { Refused }
 }
 
-/// `problem` says why a file could not be read. `level` is 0 for the plugin's own, 1 for the person's, and more
-/// for a project's, the nearest folder last.
-pub struct Script { pub path: str, pub text: str, pub problem: str = "", pub level: u64 = 0 }
-
-/// The files a plugin finds by name.
-pub service Scripts {
-    /// The one nearest to `folder`: in the plugin's folder there or in a parent, up to the repository's root when that is
-    /// trusted, then the person's own, then the plugin's.
-    fn nearest(path: str, folder: str) -> Script from {} fails { Refused }
-    /// Every Lua file in `inner` at all of these levels, from level 0 up, and by name within one. With
-    /// no folder, a project's are left alone.
-    fn all(inner: str, folder: str) -> Vec<Script> fails { Refused }
-}
-
 /// What a plugin gives its scripts to call, whatever language they are in.
 pub service Functions {
     fn names() -> Vec<str>
