@@ -154,7 +154,7 @@ fn hand(home: str, plugin: str, at: Where)
             let mark = "${l.at}/${l.id}\n"
             let why = match try {
                 if !std.text.contains(taken, mark) {
-                    runtime.queue(home, plugin, thread, l.text)?
+                    core.queue(home, plugin, thread, l.text)?
                     taken = "$taken$mark"
                 }
             } {

@@ -1,5 +1,5 @@
 /// The time, and the times of a schedule.
-namespace runtime
+namespace broker
 
 /// More missed times than this are counted as this many.
 const MAX_FIRINGS: u64 = 100000
@@ -21,8 +21,8 @@ fn firings(
     until: i64,
 ) -> std.json.Value needs { std.sys.Fs } fails { tack.Refused } {
     let zone = if named.is_empty() { own_zone() } else { named.clone() }
-    let times = schedule.CronSchedule.parse(cron) ?? fail no("invalid schedule $cron")
-    let tz = time.load_system(zone) ?? fail no("unknown time zone $zone")
+    let times = schedule.CronSchedule.parse(cron) ?? fail core.no("invalid schedule $cron")
+    let tz = time.load_system(zone) ?? fail core.no("unknown time zone $zone")
     let at = after
     let count: u64 = 0
     while count < MAX_FIRINGS {

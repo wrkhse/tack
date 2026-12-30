@@ -1,0 +1,199 @@
+/// The whole program around a plugin's tools: its commands, and the only code that can reach the machine.
+namespace command
+
+bundle Machine = { core.Machine, broker.Tools }
+
+/// One call as OpenCode's side sends it.
+@derive(std.Json)
+pub struct Order { pub tool: str, pub args: str, pub by: Option<logs.By> }
+
+/// The same for a program that makes one call. One without a workspace is written down too.
+fn once(
+    name: str,
+    tool: tack.Tool,
+    args: str,
+    by: Option<logs.By>,
+) -> broker.Answer needs { Machine } fails { tack.Refused } {
+    if elsewhere(tool.name, args, by)? is .Some(said) { return said }
+    match try here() {
+        .Ok((spec, at)) => {
+            defer at.close()
+            broker.answer(name, spec, at, tool, args, by)
+        }
+        .Err(r) => {
+            let call = logs.call_of(name, tool.name, std.sys.Env.var("TACK_WORKSPACE") ?? ".", by)
+            provide { logs.Tracing(core.home(), call) } {
+                logs.note("end", "", logs.begin(args), "", .Err(r.clone()))
+            }
+            fail r
+        }
+    }
+}
+
+fn elsewhere(
+    tool: str,
+    args: str,
+    by: Option<logs.By>,
+) -> Option<broker.Answer> needs { core.Extra } fails { tack.Refused } {
+    let order = std.json.encode(Order { tool: tool.clone(), args: args.clone(), by: by.clone() })
+    let .Some(said) = core.Extra.elsewhere("call", [], order)? else { return .None }
+    .Some(
+        std.json.decode<broker.Answer>(said) ?? fail tack.refuse(
+            "unreachable",
+            "the answer came from another version",
+        ),
+    )
+}
+
+pub fn main(name: str) -> u8 needs { Machine } {
+    try {
+        start(name)?
+    } catch {
+        tack.Refused { message, .. } => {
+            std.sys.Stdio.eprintln("Error: ${tack.clean(message, true)}")
+            1
+        }
+        std.sys.IoError { path, .. } => {
+            std.sys.Stdio.eprintln("Error: input or output failed ${tack.clean(path, true)}")
+            1
+        }
+        std.Malformed { .. } => { std.sys.Stdio.eprintln("Error: input is not UTF-8"); 1 }
+    }
+}
+
+fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoError, std.Malformed } {
+    let argv = std.os.args()
+    let what = argv.get_cloned(0) ?? ""
+    if core.Extra.run(argv.clone(), core.Extra.watched())? is .Some(code) { return code }
+    // What only programs ask: the far end of a link, other plugins and the agents.
+    if what == "reach" && argv.len() == 2 { return broker.reach(argv[1])? }
+    if what == "answer" && argv.len() == 2 {
+        let about = std.json.Value.parse(
+            std.sys.Stdio.read_all_bytes(core.MAX_FRAME)?.to_str()?,
+        ) ?? .Null
+        let answer = match try core.Plugin.answer(argv[1], about) {
+            .Ok(value) => tack.Answer { by: name.clone(), value, problem: "" },
+            .Err(r) => tack.Answer { by: name.clone(), value: .Null, problem: r.message.clone() },
+        }
+        core.print(std.json.encode(answer))?
+        return 0
+    }
+    if what == "hook" && argv.len() > 1 {
+        let given: Option<str> = try { std.sys.Stdio.read_all_bytes(core.MAX_FRAME)?.to_str()? }
+        if given is .Some(seen)
+            && core.Extra.elsewhere("hook", argv[1..].to_vec(), seen)? is .Some(said) {
+            if !said.is_empty() { core.print(said)? }
+            return 0
+        }
+        // What cannot be read counts as nothing, which the hook refuses.
+        return core.hook(argv[1], argv.get_cloned(2) ?? "", given ?? "")?
+    }
+    let tools = described(name)?
+    if what == "describe" { core.print(std.json.encode(tools))?; return 0 }
+    if what == "call" {
+        let order = std.json.decode<Order>(
+            std.sys.Stdio.read_all_bytes(core.MAX_FRAME)?.to_str()?,
+        ) ?? fail core.bad("this is not a call")
+        let tool = tools.find({ t => t.name == order.tool }) ?? fail tack.refuse(
+            "no_tool",
+            order.tool,
+        )
+        core.print(std.json.encode(once(name, tool, order.args, order.by)?))?
+        return 0
+    }
+    let line = cli.matches(commands(name, tools, core.Extra.commands()), argv) catch {
+        said => return refused(said)
+    }
+    let called = chosen(line)
+    if tools.find({ t => t.name == called }) is .Some(tool) {
+        let given = from_line(tool, line)?
+        match once(name, tool, given, .None)? {
+            .Text(text) => core.print(text)?,
+            .Refused(r) => fail r
+        }
+        return 0
+    }
+    match cli.Command.decode<Own>(line, cli.ROOT_CMD) catch { said => return refused(said) } {
+        .Install { agent, remove: false } => {
+            let _ = core.installed(core.spot(agent, name)?)?
+            core.install(agent, name, tools)?
+        }
+        .Install { agent, .. } => {
+            core.disconnect(agent, name)?
+            if !core.connected(name)? {
+                core.listed(core.home(), name, false)?
+                core.print("no agent has $name now; its program stays in ${core.kept(name)}")?
+            }
+        }
+        .Upgrade => core.install("", name, tools)?,
+        .Rollback => core.rollback(name)?,
+        .Logs(w) => logs.logs(core.home(), name, w)?,
+        .Trust { remove } => { let _ = broker.trust(core.home(), ".", !remove)? },
+        .Mcp { agent } => {
+            let (spec, at) = here()?
+            defer at.close()
+            // They end when we do, since we hold the other end of their input.
+            let helpers: Vec<std.sys.IoChild> = Vec.new_linear()
+            defer Vec.drain_with(move helpers) { move c => std.sys.IoChild.abort(move c) }
+            for command in core.Extra.beside(agent ?? "") {
+                let cmd = std.sys.command(core.own_path()?)
+                cmd.args = [command.clone()]
+                helpers.push_linear(
+                    move std.sys.spawn_io(cmd, .{
+                        stdin: .Pipe,
+                        stdout: .Null,
+                        stderr: .Null,
+                        own_group: true,
+                        reset_sigpipe: true,
+                    })?,
+                )
+            }
+            try {
+                mcp_server.serve(name, tools, { tool, args, by =>
+                    match try elsewhere(tool.name, args, by) {
+                        .Ok(.Some(said)) => said.clone(),
+                        .Ok(.None) => broker.answer(name, spec, at, tool, args, by),
+                        .Err(r) => .Refused(r.clone()),
+                    }
+                })?
+            } catch {
+                std.io.TooLong { .. } => fail core.bad("a message is too long")
+                mcp.Error { message, .. } => fail tack.refuse("no_mcp", message)
+                _ => ?
+            }
+        }
+    }
+    0
+}
+
+/// Says what is wrong with the command line, or gives the help. Never exits with 2, which has Claude Code block a call: an
+/// older version's hook may still be installed.
+pub fn refused(move said: cli.Usage) -> u8 needs { std.sys.Stdio } {
+    if cli.report(said) == 0 { 0 } else { 1 }
+}
+
+/// The workspace, and what names it.
+fn here() -> (str, broker.Place)
+    needs { std.os.Libc, std.sys.Env, std.sys.Fs }
+    fails { tack.Refused }
+{
+    let spec = core.folder()?
+    let at = broker.place(spec)?
+    (spec, move at)
+}
+
+/// What each tool says of itself. That needs no workspace, so any folder will do.
+fn described(name: str) -> Vec<tack.Tool>
+    needs { broker.Tools, std.os.Libc, std.sys.Clock, std.sys.Process, std.sys.Random }
+    fails { tack.Refused }
+{
+    let at = broker.place("/")?
+    defer at.close()
+    let tools: Vec<tack.Tool> = []
+    for n in broker.Tools.names() {
+        let seat = broker.Seat { call: logs.call_of(name, n, "/", .None), access: .Read }
+        let about = broker.Tools.run(n, .Describe, at, seat)?
+        tools.push(std.json.decode<tack.Tool>(about) ?? fail tack.refuse("no_tool", n))
+    }
+    tools
+}

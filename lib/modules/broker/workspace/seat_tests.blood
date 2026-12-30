@@ -1,6 +1,6 @@
-namespace runtime
+namespace broker
 
-layer Quiet: Trace {
+layer Quiet: logs.Trace {
     fn ready() fails { tack.Refused } {}
     fn add(
         step: str,
@@ -24,7 +24,7 @@ test "a tool that declared read access cannot write" {
     } {
         let at: Place = .Here { root: std.os.DirFd.open_dir(".")? }
         defer at.close()
-        let seat = Seat { call: call_of("p", "reader", ".", .None), access: .Read }
+        let seat = Seat { call: logs.call_of("p", "reader", ".", .None), access: .Read }
         let got = provide { At(at, seat) } { try tack.Workspace.write("seat_test_never.txt", "x") }
         let code = match got { .Ok(_) => "written", .Err(r) => r.code }
         assert code == "read_only"

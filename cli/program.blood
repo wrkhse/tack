@@ -41,7 +41,7 @@ fn program(
         defined.any({ d => d.name == "$name.$f" })
     }).replace("$$name", name).replace("$$given", given)
     let first = joined.first.map({ row => "        $row\n" }).fold("", { a, row => "$a$row" })
-    let extra = if used.is_empty() { "runtime.Extra.Nothing" } else { "Parts(home)" }
+    let extra = if used.is_empty() { "core.Extra.Nothing" } else { "Parts(home)" }
     let several = if used.is_empty() { "" } else { together(used, name) }
     """
 namespace ${name}main
@@ -65,26 +65,29 @@ ${std.text.join(hears, "")}        _ => $nothing,
 
 layer Me(session: str): tack.Plugin needs { std.sys.Env, std.sys.Fs } {
     fn name() -> str { "$name" }
-    fn folder() -> str { runtime.folder() ?? "." }
+    fn folder() -> str { core.folder() ?? "." }
     fn session() -> str { session.clone() }
 }
 
-layer Plugin(home: str): runtime.Tools needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, $given } {
+layer Plugin(home: str): broker.Tools needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, $given } {
     fn names() -> Vec<str> { [${std.text.join(names, ", ")}] }
-    fn run(tool: str, asked: tack.Asked, at: runtime.Place, seat: runtime.Seat) -> str fails { tack.Refused } {
-        provide { runtime.Tracing(home, seat.call) } { provide { runtime.At(at, seat), Me(seat.session()), runtime.TracedOutside(home), runtime.TracedModel } { dispatch(tool, asked)? } }
+    fn run(tool: str, asked: tack.Asked, at: broker.Place, seat: broker.Seat) -> str fails { tack.Refused } {
+        provide { logs.Tracing(home, seat.call) } { provide { broker.At(at, seat), Me(seat.session()), broker.TracedOutside(home), broker.TracedModel } { dispatch(tool, asked)? } }
     }
-    fn has() -> runtime.Has { runtime.Has { answer: $answer, hooks: [${std.text.join(hooks, ", ")}] } }
+}
+
+layer Hears(home: str): core.Plugin needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, $given } {
+    fn has() -> core.Has { core.Has { answer: $answer, hooks: [${std.text.join(hooks, ", ")}] } }
     fn answer(question: str, about: std.json.Value) -> std.json.Value fails { tack.Refused } {
-        provide { runtime.Tracing(home, runtime.asked("$name", question)) } { provide { runtime.TracedOutside(home), runtime.TracedModel } {
-            let began = runtime.begin(about.encode())
-            runtime.noted("end", "", began, "", try { answer(question, about)? }, { v => v.encode() })?
+        provide { logs.Tracing(home, logs.asked("$name", question)) } { provide { broker.TracedOutside(home), broker.TracedModel } {
+            let began = logs.begin(about.encode())
+            logs.noted("end", "", began, "", try { answer(question, about)? }, { v => v.encode() })?
         } }
     }
     fn hook(agent: str, when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
-        provide { runtime.Tracing(home, runtime.heard("$name", agent, when, seen)) } { provide { runtime.TracedOutside(home), runtime.TracedModel } {
-            let began = runtime.begin(std.json.encode(seen))
-            runtime.answered(began, try { runtime.fitting(agent, when, seen, hook(when, seen)?) })?
+        provide { logs.Tracing(home, logs.heard("$name", agent, when, seen)) } { provide { broker.TracedOutside(home), broker.TracedModel } {
+            let began = logs.begin(std.json.encode(seen))
+            logs.answered(began, try { core.fitting(agent, when, seen, hook(when, seen)?) })?
         } }
     }
 }
@@ -92,14 +95,14 @@ layer Plugin(home: str): runtime.Tools needs { std.os.Libc, std.sys.Clock, std.s
 pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio$takes } {
     let argv = std.os.args()
     let what = argv.get_cloned(0) ?? ""
-    let home = match (provide { std.os.Libc } { try runtime.own_home() }) { .Ok(at) => at.clone(), .Err(r) => {
+    let home = match (provide { std.os.Libc } { try core.own_home() }) { .Ok(at) => at.clone(), .Err(r) => {
         // Rules count all the same when nothing can be saved, or the agent would go on without them.
         if what != "hook" { std.sys.Stdio.eprintln("Error: ${"$"}${"{"}r.message}"); return 1 }
-        runtime.NOWHERE
+        core.NOWHERE
     } }
     let shipped: Map<str, str> = Map.new()
-$shipped    provide { std.os.Libc, Me(""), runtime.Judging(home), runtime.Notes("$name", home), runtime.Reach("$name", home), runtime.Wall, runtime.Nearest("$name", home, shipped) } { provide { $layers$extra, Plugin(home) } {
-$first        runtime.main("$name")
+$shipped    provide { std.os.Libc, Me(""), broker.Judging(home), broker.Notes("$name", home), broker.Reach("$name", home), broker.Wall, broker.Nearest("$name", home, shipped) } { provide { $layers$extra, Plugin(home), Hears(home) } {
+$first        command.main("$name")
     } }
 }
 """
@@ -117,35 +120,35 @@ fn together(used: Vec<str>, name: str) -> str {
     let takes = used.map({ p => "${p}_part.Takes" })
     """
 
-layer Parts(home: str): runtime.Extra needs { ${std.text.join(takes, ", ")} } {
-    fn commands() -> Vec<runtime.Added> {
-        let all: Vec<runtime.Added> = []
-${with_each(used, name, "all.append_cloned(runtime.Extra.commands())")}        all
+layer Parts(home: str): core.Extra needs { ${std.text.join(takes, ", ")} } {
+    fn commands() -> Vec<core.Added> {
+        let all: Vec<core.Added> = []
+${with_each(used, name, "all.append_cloned(core.Extra.commands())")}        all
     }
     fn run(argv: Vec<str>, watched: Vec<str>) -> Option<u8> fails { tack.Refused, std.sys.IoError, std.Malformed } {
-${with_each(used, name, "if runtime.Extra.run(argv.clone(), watched.clone())? is .Some(code) { return .Some(code) }")}        .None
+${with_each(used, name, "if core.Extra.run(argv.clone(), watched.clone())? is .Some(code) { return .Some(code) }")}        .None
     }
     fn elsewhere(method: str, args: Vec<str>, input: str) -> Option<str> fails { tack.Refused } {
-${with_each(used, name, "if runtime.Extra.elsewhere(method, args.clone(), input)? is .Some(said) { return .Some(said) }")}        .None
+${with_each(used, name, "if core.Extra.elsewhere(method, args.clone(), input)? is .Some(said) { return .Some(said) }")}        .None
     }
     fn beside(agent: str) -> Vec<str> {
         let all: Vec<str> = []
-${with_each(used, name, "all.append_cloned(runtime.Extra.beside(agent))")}        all
+${with_each(used, name, "all.append_cloned(core.Extra.beside(agent))")}        all
     }
     fn script(agent: str) -> str {
         let all = ""
-${with_each(used, name, "all.push(runtime.Extra.script(agent))")}        all
+${with_each(used, name, "all.push(core.Extra.script(agent))")}        all
     }
-    fn files(agent: str) -> Vec<runtime.Written> {
-        let all: Vec<runtime.Written> = []
-${with_each(used, name, "all.append_cloned(runtime.Extra.files(agent))")}        all
+    fn files(agent: str) -> Vec<core.Written> {
+        let all: Vec<core.Written> = []
+${with_each(used, name, "all.append_cloned(core.Extra.files(agent))")}        all
     }
     fn watched() -> Vec<str> {
         let all: Vec<str> = []
-${with_each(used, name, "all.append_cloned(runtime.Extra.watched())")}        all
+${with_each(used, name, "all.append_cloned(core.Extra.watched())")}        all
     }
     fn installed() {
-${with_each(used, name, "runtime.Extra.installed()")}    }
+${with_each(used, name, "core.Extra.installed()")}    }
 }
 """
 }

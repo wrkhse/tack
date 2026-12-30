@@ -1,12 +1,12 @@
 /// What a plugin did, one JSON line for each step, in a file for each day that all plugins share.
-namespace runtime
+namespace logs
 
 const DAY: i64 = 86400000000000
 const DAYS: i64 = 7
 /// What the older files may take together, and today's before it goes on without inputs and results.
 const ROOM: u64 = 500000000
 /// How much of an input or a result is kept.
-const KEPT: u64 = 65536
+pub const KEPT: u64 = 65536
 
 /// A call or hook has a `start` and an `end`; every other step comes between them. `code` says why it was refused or failed.
 @derive(std.Json)
@@ -26,6 +26,11 @@ pub struct Line {
     pub input: str = "",
     pub output: str = "",
 }
+
+/// The agent's tool call behind ours, in the agent's own ids. The caller says so: it explains a log
+/// line and grants nothing.
+@derive(std.Json)
+pub struct By { harness: str, session: str, id: str }
 
 /// The call or hook that steps belong to.
 pub struct Call {
@@ -66,6 +71,24 @@ pub fn made_of(ids: str) -> str {
     std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(ids)))[0..32].clone()
 }
 
+/// An event is one trace from the poll that found it to the agent. `session` is as in `tack.Work`.
+pub fn of_event(plugin: str, work: str, session: str, data: std.json.Value) -> Call {
+    let id = data.get("id") ?? .Null
+    let mark = (data.get("mark") ?? id).encode()
+    let (agent, own) = match try std.text.split_once(session, ":") {
+        .Ok(parts) => (parts.before.clone(), parts.after.clone()),
+        .Err(_) => ("", ""),
+    }
+    Call {
+        trace: made_of("$plugin/$work\n$mark"),
+        plugin: plugin.clone(),
+        name: "event $work ${core.cut(id.as_str() ?? id.encode(), 60)}",
+        folder: "",
+        agent,
+        session: own,
+    }
+}
+
 /// A question from another plugin belongs to the trace that plugin was in.
 pub fn asked(plugin: str, question: str) -> Call needs { std.sys.Env, std.sys.Random } {
     let call = call_of(plugin, "answer $question", "", .None)
@@ -91,15 +114,6 @@ pub service Trace {
         input: str,
         output: str,
     ) fails { tack.Refused }
-}
-
-/// Stands where a text was cut.
-const CUT: str = "… ("
-
-pub fn cut(text: str, most: u64) -> str {
-    if text.len() <= most { return text.clone() }
-    let start = text[0..text.floor_char_boundary(most)]
-    "$start$CUT${text.len()} bytes)"
 }
 
 /// The files, oldest first.
@@ -178,12 +192,12 @@ pub fn line_of(
         plugin: "",
         call: "",
         step: step.clone(),
-        about: cut(about, KEPT),
+        about: core.cut(about, KEPT),
         code: code.clone(),
         ms: (std.sys.Clock.now() - began) / 1000000,
         bytes,
-        input: cut(input, KEPT),
-        output: cut(output, KEPT),
+        input: core.cut(input, KEPT),
+        output: core.cut(output, KEPT),
     }
 }
 
@@ -214,7 +228,7 @@ pub fn append(
 }
 
 /// Writes a step that may go unwritten: a full disk must not stop the agent.
-fn note(
+pub fn note(
     step: str,
     about: str,
     began: u64,
@@ -273,45 +287,5 @@ pub fn noted<T: std.Clone>(
     match got {
         .Ok(v) => { note(step, about, began, input, .Ok(said(v))); v.clone() }
         .Err(r) => { note(step, about, began, input, .Err(r.clone())); fail r.clone() }
-    }
-}
-
-/// The services as they are, with a step for each use.
-pub layer TracedOutside(home: str): tack.Outside needs {
-    Trace,
-    std.sys.Clock,
-    std.sys.Env,
-    std.sys.Fs,
-    std.sys.Process,
-    tack.Outside,
-} {
-    fn http(url: str, options: std.json.Value) -> std.json.Value fails { tack.Refused } {
-        let began = std.sys.Clock.now()
-        let got = try tack.Outside.http(url, options)
-        noted("http", url, began, options.encode(), got, { v => v.encode() })?
-    }
-    fn mcp(program: str, tool: str, args: std.json.Value) -> str fails { tack.Refused } {
-        let began = std.sys.Clock.now()
-        let got = try tack.Outside.mcp(program, tool, args)
-        note("mcp", "$program $tool", began, args.encode(), got)
-        match got { .Ok(v) => v, .Err(r) => fail r }
-    }
-    fn ask(question: str, about: std.json.Value) -> Vec<tack.Answer> {
-        let began = std.sys.Clock.now()
-        let all = ask_all(home, Trace.id(), question, about)
-        note("ask", question, began, "", .Ok(std.json.encode(all)))
-        all
-    }
-    fn settings() -> std.json.Value fails { tack.Refused } { tack.Outside.settings()? }
-    fn signed(name: str, text: str, signature: str) -> bool {
-        tack.Outside.signed(name, text, signature)
-    }
-}
-
-pub layer TracedModel: tack.Model needs { Trace, std.sys.Clock, tack.Model } {
-    fn judge(question: str, text: str) -> f64 fails { tack.Refused } {
-        let began = std.sys.Clock.now()
-        let got = try tack.Model.judge(question, text)
-        noted("judge", question, began, text, got, { p => "$p" })?
     }
 }

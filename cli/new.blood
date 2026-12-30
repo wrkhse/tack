@@ -2,7 +2,7 @@
 namespace tack_cli
 
 /// Packages that end up in a plugin's program beside its own.
-const PACKAGES: [str; 17] = [
+const PACKAGES: [str; 16] = [
     "broker",
     "bsqlite",
     "command",
@@ -15,7 +15,6 @@ const PACKAGES: [str; 17] = [
     "lua_scripts",
     "mcp_server",
     "regex",
-    "runtime",
     "schedule",
     "std",
     "time",
@@ -25,7 +24,7 @@ const PACKAGES: [str; 17] = [
 /// A plugin is named after its folder, and Blood uses that name in code.
 fn name_of(folder: str) -> str fails { tack.Refused } {
     let name = std.path.file_name(folder) ?? ""
-    if !runtime.plain(name) || name.contains("-") || std.bytes.of_str(name)[0] < 'a' {
+    if !core.plain(name) || name.contains("-") || std.bytes.of_str(name)[0] < 'a' {
         fail tack.refuse(
             "bad_name",
             "'$name': name a plugin's folder with up to 64 small letters, digits and _, starting with a letter",
@@ -43,7 +42,7 @@ fn name_of(folder: str) -> str fails { tack.Refused } {
 
 /// The library beside this program, that plugins are made from.
 fn library() -> str needs { std.os.Libc, std.sys.Fs } fails { std.sys.IoError, tack.Refused } {
-    "${std.path.parent(std.sys.Fs.resolve(runtime.own_path()?)?) ?? "."}/lib"
+    "${std.path.parent(std.sys.Fs.resolve(core.own_path()?)?) ?? "."}/lib"
 }
 
 /// The packages in `folder`, by the names of their folders.
@@ -80,7 +79,7 @@ namespace $name
 @derive(tack.ReadTool)
 pub fn hello(name: str) -> str { "hello $$name" }
 """)?
-    runtime.print("wrote $folder/$name.blood\nnext: tack build $folder")?
+    core.print("wrote $folder/$name.blood\nnext: tack build $folder")?
     0
 }
 

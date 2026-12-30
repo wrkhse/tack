@@ -1,9 +1,7 @@
 /// A workspace on another machine: the same two calls as frames over a byte stream that something
 /// else secures, such as `ssh host files reach folder` or `docker exec -i`.
-namespace runtime
+namespace broker
 
-/// The longest message anything of ours takes.
-pub const MAX_FRAME: u64 = 16777216
 /// How long to wait for more of a message, in nanoseconds.
 pub const PATIENCE: u64 = 10000000000
 /// In each of these spans a message has to end, or `LEAST` more bytes of it have to come through.
@@ -82,14 +80,14 @@ fn talk(
         let end = std.bytes.find_byte(inbox, 0, inbox.len(), 10)
         while end >= inbox.len() {
             pace.keep(inbox.len())?
-            if inbox.len() > MAX_FRAME || c.read_stdout_within(mut inbox, wait)? == 0 {
+            if inbox.len() > core.MAX_FRAME || c.read_stdout_within(mut inbox, wait)? == 0 {
                 fail Lost {}
             }
             end = std.bytes.find_byte(inbox, 0, inbox.len(), 10)
         }
         let answer = std.json.decode<Head>(inbox.to_str_range(0, end)?)?
         inbox.consume(end + 1)
-        if answer.len > MAX_FRAME { fail Lost {} }
+        if answer.len > core.MAX_FRAME { fail Lost {} }
         while inbox.len() < answer.len {
             pace.keep(inbox.len())?
             if c.read_stdout_within(mut inbox, PATIENCE)? == 0 { fail Lost {} }
@@ -176,7 +174,11 @@ fn obey(
     let answer = Head {}
     let got = try {
         match head.op {
-            "read" => read_local(root.borrow_dir(), head.path, std.num.min(head.max, MAX_FRAME))?,
+            "read" => read_local(
+                root.borrow_dir(),
+                head.path,
+                std.num.min(head.max, core.MAX_FRAME),
+            )?,
             "write" => { write_local(root.borrow_dir(), head.path, body)?; std.bytes.Bytes.new() },
             "lock" => { lock_folder(root, true)?; std.bytes.Bytes.new() },
             "unlock" => { lock_folder(root, false)?; std.bytes.Bytes.new() },
@@ -201,8 +203,8 @@ fn next_line(
             return .Ok(line)
         }
         from = inbox.len()
-        if from >= MAX_FRAME { return .Err(2) }
-        if std.sys.Stdio.read_in_max(mut inbox, MAX_FRAME - from)? == 0 {
+        if from >= core.MAX_FRAME { return .Err(2) }
+        if std.sys.Stdio.read_in_max(mut inbox, core.MAX_FRAME - from)? == 0 {
             return .Err(if inbox.is_empty() { 0 } else { 2 })
         }
     }
@@ -218,9 +220,9 @@ pub fn reach(
     loop {
         let line = match next_line(mut inbox)? { .Ok(l) => l, .Err(code) => { return code } }
         let head = std.json.decode<Head>(line) ?? { return 2 }
-        if head.len > MAX_FRAME { return 2 }
+        if head.len > core.MAX_FRAME { return 2 }
         while inbox.len() < head.len {
-            if std.sys.Stdio.read_in_max(mut inbox, MAX_FRAME)? == 0 { return 2 }
+            if std.sys.Stdio.read_in_max(mut inbox, core.MAX_FRAME)? == 0 { return 2 }
         }
         let body = std.bytes.Bytes.new()
         body.push_bytes(inbox.view_range(0, head.len))

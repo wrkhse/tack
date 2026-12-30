@@ -1,5 +1,5 @@
 /// A workspace on this machine: a folder held open, and every path opened beneath that handle.
-namespace runtime
+namespace broker
 
 const MAX_PATH: u64 = 4096
 

@@ -1,6 +1,6 @@
 /// What optional plugins of Tack add to a program. The core asks at these moments, and never knows who answers. A program
 /// with several asks each in turn.
-namespace runtime
+namespace core
 
 /// A command as the help shows it.
 pub struct Added { pub name: str, pub about: str }

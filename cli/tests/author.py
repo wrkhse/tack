@@ -2,7 +2,7 @@
 
     python3 cli/tests/author.py <folder from build.sh>, with blood on PATH
 """
-import gzip, hashlib, os, shutil, sys, tarfile, tempfile
+import gzip, hashlib, os, re, shutil, sys, tarfile, tempfile
 from pathlib import Path
 from subprocess import PIPE, Popen, run
 
@@ -27,6 +27,26 @@ def tack(*args, cwd, **env): return run([TACK, *args], cwd=cwd, env=dict(os.envi
 
 def refused(got, why): assert got.returncode == 1 and why in got.stderr and not got.stdout, got
 
+
+def arrows():
+    """Each package of the core names only those below it, and no optional plugin names another. Blood refuses what is not named."""
+    order = "tack", "core", "logs", "broker", "mcp_server", "command"
+    packages = {}
+    for at in (HERE / "lib").rglob("package.blood"):
+        name, *deps = re.findall(r'name: "(\w+)"', at.read_text())
+        packages[name] = at.parent.relative_to(HERE / "lib"), deps
+    for name, (at, deps) in packages.items():
+        ours = [d for d in deps if d in packages]
+        if name in order: wrong = [d for d in ours if d not in order[:order.index(name)]]
+        else: wrong = [d for d in ours if d not in order and packages[d][0].parts[:2] != at.parts[:2]]
+        assert not wrong, f"{at} names {wrong}"
+    assert set(order) < set(packages), packages
+    for at in *(HERE / "lib/core").rglob("*.blood"), *(HERE / "lib/modules").rglob("*.blood"):
+        assert not re.search("daemon", at.read_text(), re.I), f"{at} knows of an optional plugin"
+
+
+arrows()
+print("ok the parts of Tack use each other in one direction, and the core knows no optional plugin")
 
 with tempfile.TemporaryDirectory() as tmp:
     tmp = Path(tmp).resolve()

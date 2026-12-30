@@ -21,10 +21,10 @@ pub bundle Takes = {
     tack.Plugin
 }
 
-pub layer Part(home: str, plugin: str): runtime.Extra needs { Takes } {
-    fn commands() -> Vec<runtime.Added> {
+pub layer Part(home: str, plugin: str): core.Extra needs { Takes } {
+    fn commands() -> Vec<core.Added> {
         [
-            runtime.Added {
+            core.Added {
                 name: "server",
                 about: "Move the plugin to a machine that stays on",
             },
@@ -65,7 +65,7 @@ pub layer Part(home: str, plugin: str): runtime.Extra needs { Takes } {
             }
             "work" => daemon_client.Own.work(first, argv.get_cloned(2) ?? "")?,
             // Those here, also when the plugin moved: another machine's have the same numbers.
-            "letters" | "sent" => runtime.print(daemon_client.post(argv)?)?,
+            "letters" | "sent" => core.print(daemon_client.post(argv)?)?,
             _ => { return .None }
         }
         .Some(0)
@@ -73,11 +73,11 @@ pub layer Part(home: str, plugin: str): runtime.Extra needs { Takes } {
     fn elsewhere(method: str, args: Vec<str>, input: str) -> Option<str> fails { tack.Refused } {
         if !on(home, plugin) { return .None }
         let asked = input.clone()
-        if method == "call" && (try std.json.decode<runtime.Order>(input)) is .Ok(order) {
+        if method == "call" && (try std.json.decode<command.Order>(input)) is .Ok(order) {
             // `codex queue` only works beside Codex.
             if order.by is .Some(b) && b.harness == "codex" {
-                asked = std.json.encode(runtime.Order {
-                    by: .Some(runtime.By { harness: FAR_CODEX, ..b.clone() }),
+                asked = std.json.encode(command.Order {
+                    by: .Some(logs.By { harness: FAR_CODEX, ..b.clone() }),
                     ..order.clone()
                 })
             }
@@ -90,7 +90,7 @@ pub layer Part(home: str, plugin: str): runtime.Extra needs { Takes } {
     fn script(agent: str) -> str {
         if daemon_client.Own.delivers() { script(agent, home, plugin) } else { "" }
     }
-    fn files(agent: str) -> Vec<runtime.Written> { [] }
+    fn files(agent: str) -> Vec<core.Written> { [] }
     fn watched() -> Vec<str> {
         ["$home/daemon.db", "$home/daemon.db-wal", where_file(home, plugin)]
     }

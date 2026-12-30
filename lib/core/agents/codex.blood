@@ -1,6 +1,6 @@
 /// Codex takes plugins from marketplaces, so each of ours is a small one with only itself in it. Codex keeps its own copy and
 /// its own settings, which we only change by asking it to.
-namespace runtime
+namespace core
 
 fn codex(args: Vec<str>, seconds: u64 = 60) needs { std.sys.Process } fails { tack.Refused } {
     let cmd = std.sys.command("codex")
@@ -24,7 +24,7 @@ fn codex(args: Vec<str>, seconds: u64 = 60) needs { std.sys.Process } fails { ta
 /// Some versions of Codex start and never say anything.
 fn awake() needs { std.sys.Process } fails { tack.Refused } { codex(["--version"], 15)? }
 
-/// How to start Codex later, from the daemon, which has nothing of the person's shell.
+/// How to start Codex later, from a program that has nothing of the person's shell.
 fn codex_env(home: str, plugin: str) -> str { "$home/codex-$plugin.json" }
 
 fn remember(plugin: str) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
@@ -71,7 +71,7 @@ pub fn queue(
 
 /// The members of our manifest that are only for Codex. It runs a hook's command in a shell, and passes an MCP program only
 /// the variables named here.
-fn for_codex(name: str, program: str) -> str needs { Tools } {
+fn for_codex(name: str, program: str) -> str needs { Plugin } {
     let command = std.json.encode("'${program.replace("'", "'\\''")}' hook codex ")
     let events = settings(
         "codex",
@@ -98,7 +98,7 @@ fn enlist(folder: str, name: str)
     std.sys.Fs.write(
         market(folder),
         std.bytes.of_str(
-            "{\"name\":\"tack-$name\",\"plugins\":[{\"name\":\"$name\",\"source\":{\"source\":\"local\",\"path\":\"./\"},\"policy\":{\"installation\":\"AVAILABLE\",\"authentication\":\"ON_INSTALL\"},\"category\":\"Developer Tools\"}]}\n",
+            "{\"name\":\"tack-$name\",\"plugins\":[{\"name\":\"$name\",\"source\":{\"source\":\"local\",\"path\":\"./\"},\"policy\":{\"installation\":\"AVAILABLE\",\"authentication\":\"ON_INSTALL\"},\"category\":\"Developer Plugin\"}]}\n",
         ),
     )?
     codex(["plugin", "marketplace", "add", folder.clone()])?

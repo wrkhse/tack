@@ -1,0 +1,112 @@
+/// Where a plugin's things are kept, and what every part says and reads the same way.
+namespace core
+
+/// Stands where a text was cut.
+pub const CUT: str = "… ("
+
+pub fn cut(text: str, most: u64) -> str {
+    if text.len() <= most { return text.clone() }
+    let start = text[0..text.floor_char_boundary(most)]
+    "$start$CUT${text.len()} bytes)"
+}
+
+/// A home where nothing is and nothing can be saved.
+pub const NOWHERE: str = "/dev/null/tack"
+
+/// A folder of the person's, named by `variable` or else in their home. One that depends on the folder we are in may be a
+/// stranger's.
+pub fn known(variable: str, inner: str) -> str needs { std.sys.Env } fails { tack.Refused } {
+    let at = std.sys.Env.var(variable) ?? ""
+    if at.is_empty() {
+        let user = std.sys.Env.var("HOME") ?? ""
+        at = if user.is_empty() { "" } else { "$user/$inner" }
+    }
+    if !at.starts_with("/") {
+        fail tack.refuse("no_home", "set HOME, or $variable, to a full path")
+    }
+    at
+}
+
+/// What programs keep between runs, in a folder made on first use that only its owner can open.
+pub fn home() -> str needs { std.sys.Env, std.sys.Fs } {
+    let home = known("TACK_HOME", ".tack") ?? NOWHERE
+    std.sys.Fs.create_dir_mode(home, 0o700) ?? {}
+    home
+}
+
+/// Whether a folder is ours or the system's, and closed to others. One that cannot be closed, as on a disk that is only for
+/// reading, will do when others cannot write there. Root may use anyone's.
+fn closed(at: str) -> bool needs { std.os.Libc } fails { std.os.Errno } {
+    let folder = std.os.DirFd.open_dir(at)?
+    defer std.os.DirFd.close_quiet(move folder)
+    let found = folder.borrow_dir().as_fd().fstat()?
+    let owner = std.sys.stat_uid(found)
+    let me = std.os.current_euid() ?? owner
+    if owner != 0 && owner != me && me != 0 { return false }
+    let mode = std.sys.stat_mode(found)
+    mode % 64 == 0
+        || (try std.os.fchmod(folder.borrow_dir().raw_fd(), 0o700)) is .Ok(_)
+        || mode & 0o022 == 0
+}
+
+/// The same, after making sure that there is one and that it is not open to others.
+pub fn own_home() -> str needs { std.os.Libc, std.sys.Env, std.sys.Fs } fails { tack.Refused } {
+    let _ = known("TACK_HOME", ".tack")?
+    let at = home()
+    if !(closed(at) ?? false) {
+        fail tack.refuse("no_home", "$at has to be a folder that only you can open")
+    }
+    at
+}
+
+/// The folder the person or agent is working in, as a name that stays the same.
+pub fn folder() -> str needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } {
+    let spec = std.sys.Env.var("TACK_WORKSPACE") ?? "."
+    if spec.starts_with("|") {
+        spec
+    } else {
+        std.sys.Fs.resolve(spec) ?? fail tack.refuse("no_workspace", spec)
+    }
+}
+
+pub struct Has { pub answer: bool, pub hooks: Vec<str> }
+
+/// What a plugin's program does when an agent or another plugin asks.
+pub service Plugin {
+    /// Which of these functions it has.
+    fn has() -> Has
+    fn answer(question: str, about: std.json.Value) -> std.json.Value fails { tack.Refused }
+    fn hook(agent: str, when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused }
+}
+
+/// All that a plugin's program is given, but for its tools.
+pub bundle Machine = {
+    Extra,
+    Plugin,
+    std.os.Libc,
+    std.sys.Clock,
+    std.sys.Env,
+    std.sys.Fs,
+    std.sys.Process,
+    std.sys.Random,
+    std.sys.Stdio
+}
+
+pub fn no(why: str) -> tack.Refused { tack.refuse("outside", why) }
+
+pub fn field(v: std.json.Value, key: str) -> str { (v.get(key) ?? .Null).as_str() ?? "" }
+
+pub fn bad(why: str) -> tack.Refused { tack.refuse("invalid_args", why) }
+
+/// The longest message anything of ours takes.
+pub const MAX_FRAME: u64 = 16777216
+
+/// A person's terminal gets no more than text. A file or another program gets it as it is.
+pub fn print(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(if std.sys.Stdio.is_tty(1) {
+        tack.clean(text, true)
+    } else {
+        text.clone()
+    })?
+    if !text.ends_with("\n") { std.sys.Stdio.write_out("\n")? }
+}

@@ -39,7 +39,7 @@ struct Tool { name: str, access: str }
 
 /// How an optional plugin of Tack joins a program, from the `join.json` in its folder. `commands` are the names it takes,
 /// `gives` the services that the author's code may use, `layers` what stands behind those, and `takes` the system's services
-/// that only `main` can hand on. Its package `NAME_part` has the layer `Part`, which is its `runtime.Extra`, and the bundle
+/// that only `main` can hand on. Its package `NAME_part` has the layer `Part`, which is its `core.Extra`, and the bundle
 /// `Takes`, which is what that needs. `first` is code for `main` itself, since Blood lets nothing else start threads.
 /// A `program.txt` is code for the program: there, `#if NAME`, `#else` and `#end` ask whether the author's code has that
 /// function.
@@ -77,7 +77,7 @@ fn declare(
     )?
     put(
         "$work/${name}main/package.blood",
-        "Package { name: \"${name}main\", ffi: Ffi {}, deps: [Dep { name: \"tack\" }, Dep { name: \"$name\", caps: [] }, Dep { name: \"runtime\", allow_ffi: true, caps: [.Clock, .Fs] }${std.text.join(deps.map({ d => ", $d" }), "")}] }\n",
+        "Package { name: \"${name}main\", ffi: Ffi {}, deps: [Dep { name: \"tack\" }, Dep { name: \"$name\", caps: [] }, Dep { name: \"core\", allow_ffi: true }, Dep { name: \"logs\", allow_ffi: true }, Dep { name: \"broker\", allow_ffi: true, caps: [.Clock, .Fs] }, Dep { name: \"command\", allow_ffi: true, caps: [.Clock, .Fs] }${std.text.join(deps.map({ d => ", $d" }), "")}] }\n",
     )?
 }
 
@@ -209,7 +209,7 @@ fn build(given: str, release: bool) -> u8
             "${tack.clean(folder, false)}: a release cannot be made in a folder with # * ? [ \\ or invisible characters in its path",
         )
     }
-    let work = "${runtime.own_home()?}/build/$name-${std.enc.hex_str_in(std.hash.blake3(std.bytes.of_str(folder)), .Lower)}"
+    let work = "${core.own_home()?}/build/$name-${std.enc.hex_str_in(std.hash.blake3(std.bytes.of_str(folder)), .Lower)}"
     let root = try {
         std.os.DirFd.open_dir(folder)?
     } catch {
@@ -217,7 +217,7 @@ fn build(given: str, release: bool) -> u8
     }
     defer std.os.DirFd.close_quiet(move root)
     // Two builds of one folder take turns.
-    runtime.lock_folder(root, true)?
+    broker.lock_folder(root, true)?
     if !std.sys.Fs.exists(out)? {
         std.sys.Fs.make_dir_all(out)?
         put("$out/.gitignore", MARK)?
@@ -237,7 +237,9 @@ fn build(given: str, release: bool) -> u8
     if text.is_empty() { fail no_tools(folder) }
     if std.sys.Fs.exists("$work/lib")? { std.sys.Fs.remove_tree("$work/lib")? }
     let lua = text.contains("lua_scripts.")
-    for part in ["sdk", "runtime"] { let _ = copy("$library/$part", "$work/lib/$part", true)? }
+    for part in ["sdk", "core", "modules"] {
+        let _ = copy("$library/$part", "$work/lib/$part", true)?
+    }
     if lua { let _ = copy("$library/lua", "$work/lib/lua", true)? }
     // The compiler says which optional plugins the code names. It needs no more of each than what authors see.
     let seen: Vec<str> = if lua { ["lua_scripts"] } else { [] }
@@ -339,12 +341,12 @@ fn build(given: str, release: bool) -> u8
         )
     }
     let _ = blood(work, args)?
-    runtime.put("$work/program", "$out/$name")?
+    core.put("$work/program", "$out/$name")?
     let rows: Vec<str> = ["built ${tack.clean(out, false)}/$name"]
     for t in tools {
         rows.push("  ${t.name} (${if t.access == "Read" { "reads" } else { "writes" }})")
     }
-    runtime.print(std.text.join(rows, "\n"))?
+    core.print(std.text.join(rows, "\n"))?
     if release { publishable(name, work, out)? }
     0
 }

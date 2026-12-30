@@ -1,5 +1,5 @@
 /// Where a plugin's scripts come from. Your own always count; a cloned project's do not until you say so.
-namespace runtime
+namespace broker
 
 fn trusted(home: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     if !std.sys.Fs.exists("$home/trusted")? { return [] }
@@ -30,7 +30,7 @@ pub fn trust(
     }
     if yes { kept.push(root.clone()) }
     std.sys.Fs.write("$home/trusted", std.bytes.of_str("${std.text.join(kept, "\n")}\n"))?
-    print(if yes {
+    core.print(if yes {
         "scripts in $root now apply there, and so will any that are in that folder later, whatever repository it holds then"
     } else {
         "$root is not trusted"
@@ -66,7 +66,7 @@ fn levels(
 ) -> Vec<str> needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } {
     let folders: Vec<str> = []
     for f in project(home, folder) ?? [] { folders.push("$f/.$plugin") }
-    folders.push("${known("XDG_CONFIG_HOME", ".config")?}/$plugin")
+    folders.push("${core.known("XDG_CONFIG_HOME", ".config")?}/$plugin")
     folders
 }
 

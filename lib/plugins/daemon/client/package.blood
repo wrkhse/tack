@@ -4,7 +4,8 @@ Package {
     deps: [
         Dep { name: "tack" },
         Dep { name: "daemon" },
-        Dep { name: "runtime", allow_ffi: true, caps: [.Clock, .Fs] },
+        Dep { name: "core", allow_ffi: true },
+        Dep { name: "logs", allow_ffi: true },
     ]
     ffi: Ffi {}
 }

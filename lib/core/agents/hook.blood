@@ -1,6 +1,6 @@
 /// An agent starts `PLUGIN hook AGENT` when something happens in it. OpenCode and Pi run our own code, which adds what it is.
 /// Claude Code says so in a format of its own, which Codex took over.
-namespace runtime
+namespace core
 
 const EVENTS: [(str, str); 7] = [
     ("before", "PreToolUse"),
@@ -19,11 +19,11 @@ fn missing(harness: str) -> Vec<str> {
 
 /// The settings that have Claude Code or Codex start this program for each event that it has a function for. The event's name
 /// goes between `run` and `rest`.
-fn settings(harness: str, run: str, rest: str) -> str needs { Tools } {
+fn settings(harness: str, run: str, rest: str) -> str needs { Plugin } {
     let events: Vec<str> = []
     for (when, name) in EVENTS {
         let row = "\"$name\":[{\"hooks\":[$run$name$rest]}]"
-        if Tools.has().hooks.contains(when)
+        if Plugin.has().hooks.contains(when)
             && !events.contains(row)
             && !(harness == "codex" && name == "PostToolUseFailure") {
             events.push(row)
@@ -112,8 +112,8 @@ pub fn fitting(harness: str, when: str, seen: tack.Hook, move said: tack.Verdict
 
 /// Answers in the agent's own way. When this fails, the agent goes on and shows why. But a call that cannot be read is
 /// refused, since no plugin could look at it. `event` is what the agent said when it started this program.
-fn hook(harness: str, event: str, text: str) -> u8
-    needs { Tools, std.sys.Env, std.sys.Stdio }
+pub fn hook(harness: str, event: str, text: str) -> u8
+    needs { Plugin, std.sys.Env, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, tack.Refused }
 {
     let given = match try told(text) {
@@ -135,7 +135,7 @@ fn hook(harness: str, event: str, text: str) -> u8
             "this is not from $harness",
         )
         seen.tool = common(seen.tool, seen.input)
-        print(std.json.encode(Tools.hook(harness, event, seen)?))?
+        print(std.json.encode(Plugin.hook(harness, event, seen)?))?
         return 0
     }
     let name = field(given, "hook_event_name")
@@ -162,12 +162,12 @@ fn hook(harness: str, event: str, text: str) -> u8
     let own: Vec<str> = []
     for (when, event) in EVENTS {
         if event != name
-            || !Tools.has().hooks.contains(when)
+            || !Plugin.has().hooks.contains(when)
             || when == "message" && seen.text.is_empty() {
             continue
         }
         // One that fails does not keep the next from its turn.
-        let said = match try Tools.hook(harness, when, seen) {
+        let said = match try Plugin.hook(harness, when, seen) {
             .Ok(v) => v,
             .Err(r) => tack.Verdict { problem: r.message.clone() }
         }

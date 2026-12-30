@@ -3,7 +3,8 @@ Package {
     version: "0.2.0"
     deps: [
         Dep { name: "tack" },
-        Dep { name: "runtime", allow_ffi: true, caps: [.Clock, .Fs] },
+        Dep { name: "core", allow_ffi: true },
+        Dep { name: "logs", allow_ffi: true },
         Dep { name: "daemon" },
         Dep { name: "daemon_client", allow_ffi: true, caps: [.Clock, .Fs] },
         Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] },

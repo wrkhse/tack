@@ -5,13 +5,13 @@ namespace daemon_client
 const HELD: u64 = 100
 
 /// `saved` is whether a save came after the lines, so that only a problem still needs them.
-pub struct Held { lines: Vec<runtime.Line>, saved: bool, problem: str, session: Option<str> }
+pub struct Held { lines: Vec<logs.Line>, saved: bool, problem: str, session: Option<str> }
 
 pub fn held() -> std.sync.Shared<std.sync.Mutex<Held>> {
     std.sync.Shared.new_mutex<Held>(Held { lines: [], saved: false, problem: "", session: .None })
 }
 
-pub layer Holding(all: view std.sync.Shared<std.sync.Mutex<Held>>): runtime.Trace needs {
+pub layer Holding(all: view std.sync.Shared<std.sync.Mutex<Held>>): logs.Trace needs {
     std.sys.Clock,
 } {
     fn ready() fails { tack.Refused } {}
@@ -24,7 +24,7 @@ pub layer Holding(all: view std.sync.Shared<std.sync.Mutex<Held>>): runtime.Trac
         input: str,
         output: str,
     ) fails { tack.Refused } {
-        let new = runtime.line_of(step, about, code, began, bytes, input, output)
+        let new = logs.line_of(step, about, code, began, bytes, input, output)
         std.sync.Shared.with_mutex(all) { h =>
             if h.saved { h.lines = []; h.saved = false }
             if h.lines.len() >= HELD { let _ = try h.lines.remove(0) }
@@ -34,17 +34,17 @@ pub layer Holding(all: view std.sync.Shared<std.sync.Mutex<Held>>): runtime.Trac
 }
 
 /// An event is one trace from the poll that found it to the agent. `session` is the agent's name, a colon and its own ID.
-pub fn of_event(plugin: str, work: str, session: str, data: std.json.Value) -> runtime.Call {
+pub fn of_event(plugin: str, work: str, session: str, data: std.json.Value) -> logs.Call {
     let id = data.get("id") ?? .Null
     let mark = (data.get("mark") ?? id).encode()
     let (agent, own) = match try std.text.split_once(session, ":") {
         .Ok(parts) => (parts.before.clone(), parts.after.clone()),
         .Err(_) => ("", ""),
     }
-    runtime.Call {
-        trace: runtime.made_of("$plugin/$work\n$mark"),
+    logs.Call {
+        trace: logs.made_of("$plugin/$work\n$mark"),
         plugin: plugin.clone(),
-        name: "event $work ${runtime.cut(id.as_str() ?? id.encode(), 60)}",
+        name: "event $work ${core.cut(id.as_str() ?? id.encode(), 60)}",
         folder: "",
         agent,
         session: own,
@@ -76,23 +76,23 @@ pub layer TracedJob(
             (if new.is_empty() { [] } else { std.mem.take(mut h.lines) }, h.session.clone())
         }
         for i in 0..new.len() {
-            let call = of_event(plugin, name, session ?? "", new[i])
+            let call = logs.of_event(plugin, name, session ?? "", new[i])
             for l in lines {
                 // Once is enough for what can be large.
                 let line = if i == 0 {
                     l.clone()
                 } else {
-                    runtime.Line { input: "", output: "", ..l.clone() }
+                    logs.Line { input: "", output: "", ..l.clone() }
                 }
-                runtime.append(home, call, line) ?? {}
+                logs.append(home, call, line) ?? {}
             }
             // One for an agent ends when the agent has it.
             if session == .Some("") {
                 let said = "kept; it goes to no agent"
-                runtime.append(
+                logs.append(
                     home,
                     call,
-                    runtime.line_of("end", "", "", std.sys.Clock.now(), 0, "", said),
+                    logs.line_of("end", "", "", std.sys.Clock.now(), 0, "", said),
                 ) ?? {}
             }
         }
@@ -101,7 +101,7 @@ pub layer TracedJob(
     fn problem(text: str) fails { tack.Refused } {
         daemon.Job.problem(text)?
         let (lines, before) = std.sync.Shared.with_mutex(all) { h =>
-            let lines: Vec<runtime.Line> = if !text.is_empty() || h.saved {
+            let lines: Vec<logs.Line> = if !text.is_empty() || h.saved {
                 std.mem.take(mut h.lines)
             } else {
                 []
@@ -110,11 +110,11 @@ pub layer TracedJob(
         }
         // It is told again every second while it lasts.
         if text.is_empty() || lines.is_empty() && text == before { return }
-        let call = runtime.call_of(plugin, "work $name", "", .None)
-        provide { runtime.Tracing(home, call) } {
-            let began = runtime.begin("")
-            for l in lines { runtime.append(home, call, l) ?? {} }
-            runtime.Trace.add("end", "", "problem", began, text.len(), "", text) ?? {}
+        let call = logs.call_of(plugin, "work $name", "", .None)
+        provide { logs.Tracing(home, call) } {
+            let began = logs.begin("")
+            for l in lines { logs.append(home, call, l) ?? {} }
+            logs.Trace.add("end", "", "problem", began, text.len(), "", text) ?? {}
         }
     }
 }

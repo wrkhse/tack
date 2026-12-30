@@ -1,6 +1,6 @@
 /// Our side in the agents that run JavaScript. It starts this program for each call and each hook, with JSON on its standard
 /// input.
-namespace runtime
+namespace core
 
 const COMMON: str = r#"
 import { execFile, execFileSync } from "node:child_process";

@@ -1,5 +1,5 @@
 /// Where a plugin's workspace is, and the one layer that takes its calls there.
-namespace runtime
+namespace broker
 
 pub enum Place {
     Here { root: std.os.DirFd },
@@ -7,7 +7,7 @@ pub enum Place {
 }
 
 /// The workspace named by `spec`: a folder, or `|command` whose standard streams reach one elsewhere.
-fn place(spec: str) -> Place needs { std.os.Libc } fails { tack.Refused } {
+pub fn place(spec: str) -> Place needs { std.os.Libc } fails { tack.Refused } {
     if (try std.text.strip_prefix(spec, "|")) is .Ok(command) {
         return .There { link: std.sync.Shared.new_mutex<Link>(dial(command)) }
     }
@@ -39,13 +39,8 @@ fn Place.lock(
     }
 }
 
-/// The agent's tool call behind ours, in the agent's own ids. The caller says so: it explains a log
-/// line and grants nothing.
-@derive(std.Json)
-pub struct By { pub harness: str, pub session: str, pub id: str }
-
 /// One tool call's authority: the place, narrowed to what the tool declared.
-pub struct Seat { pub call: Call, access: tack.Access }
+pub struct Seat { pub call: logs.Call, access: tack.Access }
 
 /// Where the caller can be sent messages. Claude Code has no way to take them.
 pub fn Seat.session(s: Seat) -> str {
@@ -63,7 +58,7 @@ pub layer At(at: view Place, seat: view Seat): tack.Workspace needs {
     std.sys.Clock,
     std.sys.Fs,
     std.sys.Process,
-    Trace,
+    logs.Trace,
 } {
     fn read(path: str, max: u64) -> std.bytes.Bytes fails { tack.Refused } {
         let began = std.sys.Clock.now()
@@ -76,11 +71,11 @@ pub layer At(at: view Place, seat: view Seat): tack.Workspace needs {
             }
         } catch {
             tack.Refused { code, message } => {
-                Trace.add("read", path, code, began, 0, "", "")?
+                logs.Trace.add("read", path, code, began, 0, "", "")?
                 fail tack.Refused { code, message }
             }
         }
-        Trace.add("read", path, "", began, got.len(), "", "")?
+        logs.Trace.add("read", path, "", began, got.len(), "", "")?
         got
     }
     fn write(path: str, content: [u8]) fails { tack.Refused } {
@@ -89,7 +84,7 @@ pub layer At(at: view Place, seat: view Seat): tack.Workspace needs {
             if !(seat.access is .Write) {
                 fail tack.refuse("read_only", "${seat.call.name} declared read access")
             }
-            Trace.ready()?
+            logs.Trace.ready()?
             match at {
                 .Here { root } => write_local(root.borrow_dir(), path, content)?,
                 .There { link } => match (std.sync.Shared.with_mutex(link) { l =>
@@ -98,10 +93,10 @@ pub layer At(at: view Place, seat: view Seat): tack.Workspace needs {
             }
         } catch {
             tack.Refused { code, message } => {
-                Trace.add("write", path, code, began, content.len(), "", "")?
+                logs.Trace.add("write", path, code, began, content.len(), "", "")?
                 fail tack.Refused { code, message }
             }
         }
-        Trace.add("write", path, "", began, content.len(), "", "")?
+        logs.Trace.add("write", path, "", began, content.len(), "", "")?
     }
 }

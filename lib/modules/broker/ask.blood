@@ -1,5 +1,5 @@
 /// Questions between plugins, and to a model. Each is a program started for the one answer.
-namespace runtime
+namespace broker
 
 /// How long another plugin may think, in nanoseconds: long enough for a few questions to a model.
 const THINKING: u64 = 60000000000
@@ -22,7 +22,7 @@ fn piped(
         loop {
             let now = std.sys.Clock.now()
             if now >= end { fail tack.refuse("too_slow", "it took too long") }
-            if said.len() > MAX_FRAME { fail tack.refuse("no_answer", "it said too much") }
+            if said.len() > core.MAX_FRAME { fail tack.refuse("no_answer", "it said too much") }
             if c.read_stdout_within(mut said, end - now)? == 0 && std.sys.Clock.now() < end {
                 return said.to_str()?
             }
@@ -31,21 +31,6 @@ fn piped(
         std.sys.IoError { .. } => fail tack.refuse("no_answer", "it cannot be started")
         std.Malformed { .. } => fail tack.refuse("no_answer", "it did not answer in text")
         _ => ?
-    }
-}
-
-/// Lets other plugins ask this one, or no longer.
-fn listed(
-    home: str,
-    name: str,
-    yes: bool,
-) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
-    std.sys.Fs.make_dir_all("$home/answers")?
-    if yes {
-        std.sys.Fs.write("$home/answers/$name", std.bytes.of_str(kept(name)))?
-    }
-    else if std.sys.Fs.exists("$home/answers/$name")? {
-        std.sys.Fs.remove("$home/answers/$name")?
     }
 }
 

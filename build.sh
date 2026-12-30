@@ -12,7 +12,7 @@ blood pkg fetch
 blood build tack_cli.main --release $target -o "$out/tack"
 rm -rf "$out/lib"
 mkdir "$out/lib"
-cp -R lib/sdk lib/runtime lib/plugins lib/lua "$out/lib"
+cp -R lib/sdk lib/core lib/modules lib/plugins lib/lua "$out/lib"
 for plugin in files todos sourcefed chauffeur; do
     "$out/tack" build "plugins/$plugin"
     cp "plugins/$plugin/build/$plugin" "$out/$plugin"

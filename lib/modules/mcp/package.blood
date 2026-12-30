@@ -1,0 +1,12 @@
+Package {
+    name: "mcp_server"
+    version: "0.2.0"
+    deps: [
+        Dep { name: "tack" },
+        Dep { name: "core", allow_ffi: true },
+        Dep { name: "logs", allow_ffi: true },
+        Dep { name: "broker", allow_ffi: true, caps: [.Clock, .Fs] },
+        Dep { name: "mcp", source: .Blood },
+    ]
+    ffi: Ffi {}
+}

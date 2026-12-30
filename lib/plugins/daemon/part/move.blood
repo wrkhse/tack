@@ -44,17 +44,17 @@ fn server(
     argv: Vec<str>,
 ) -> u8 needs { Reaching } fails { std.sys.IoError, std.Malformed, tack.Refused } {
     let line = cli.matches(cli.describe<Server>("$name server"), argv) catch {
-        said => return runtime.refused(said)
+        said => return command.refused(said)
     }
     match cli.Command.decode<Server>(line, cli.ROOT_CMD) catch {
-        said => return runtime.refused(said)
+        said => return command.refused(said)
     } {
         .Open { listen } => open_up(home, name, listen)?,
         .Close => shut(home, name)?,
         .Use { url, folder } => {
             let there = checked(home, name, url, folder ?? "")?
             point(home, name, .Some(there.clone()))?
-            runtime.print(if runtime.connected(name)? {
+            core.print(if core.connected(name)? {
                 "every agent here now uses $name on ${there.url}"
             } else {
                 "$name is on ${there.url} from now on; no agent here has it yet, and to connect one, run: $name install opencode, or claude, codex or pi"
@@ -62,10 +62,10 @@ fn server(
         }
         .Leave => {
             if !on(home, name) {
-                runtime.print("$name is on this machine already")?
+                core.print("$name is on this machine already")?
             } else {
                 point(home, name, .None)?
-                runtime.print("every agent here now uses $name on this machine")?
+                core.print("every agent here now uses $name on this machine")?
             }
         }
     }
@@ -135,7 +135,7 @@ fn point(
         std.sys.Fs.remove(file)?
     }
     if was is .Ok(old) && old.url != url {
-        runtime.print(
+        core.print(
             "$name moved for every agent here; what it watches on ${old.url} goes on there, and to see or stop that, run: $name server use ${old.url}",
         )?
     }
@@ -166,7 +166,7 @@ fn open_up(
     }
     if listen is .Some(at) { open.listen = at.clone() }
     if !open.plugins.contains(name) { open.plugins.push(name.clone()) }
-    let _ = runtime.settle(name)?
+    let _ = core.settle(name)?
     let ours = std.json.encode(open)
     std.sys.Fs.write_atomic(open_file(home), std.bytes.of_str(ours))?
     wake(name)
@@ -177,8 +177,8 @@ fn open_up(
     let end = std.sys.Clock.now() + 5000000000
     while std.sys.Clock.now() < end {
         if (try greet(name, at)) is .Ok(_) {
-            return runtime.print(
-                "$name answers at http://${open.listen}\nits token is ${open.token}\nto have it start with this machine, add this line with crontab -e:\n* * * * * TACK_HOME=${for_cron(home)} ${for_cron(runtime.kept(name))} letters none 0 >/dev/null",
+            return core.print(
+                "$name answers at http://${open.listen}\nits token is ${open.token}\nto have it start with this machine, add this line with crontab -e:\n* * * * * TACK_HOME=${for_cron(home)} ${for_cron(core.kept(name))} letters none 0 >/dev/null",
             )?
         }
         std.sys.Clock.sleep(std.time.millis(100))
@@ -215,12 +215,12 @@ fn shut(
             )?
         }
     }
-    runtime.print("other machines can no longer use $name; what it watches here goes on")?
+    core.print("other machines can no longer use $name; what it watches here goes on")?
 }
 
 /// Any order starts the daemon, and tells it where this plugin's program is.
 fn wake(name: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    let cmd = std.sys.command(runtime.kept(name))
+    let cmd = std.sys.command(core.kept(name))
     cmd.args = ["letters", "none", "0"]
     let _: Option<std.sys.Output> = try std.sys.Process.run(cmd)
 }

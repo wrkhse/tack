@@ -1,5 +1,5 @@
 /// `logs`: what happened, from the files of traces.
-namespace runtime
+namespace logs
 
 /// How much of the newest file a list looks at.
 const RECENT: u64 = 16777216
@@ -69,7 +69,7 @@ fn secrets(home: str) -> Vec<(str, str)> needs { std.sys.Fs } fails { std.sys.Io
 }
 
 /// JSON with one way to write each character, whatever the agent wrote. Any other text stays as it is.
-fn respelled(text: str) -> str {
+pub fn respelled(text: str) -> str {
     match try std.json.Value.parse(text) { .Ok(v) => v.encode(), .Err(_) => text.clone() }
 }
 
@@ -77,7 +77,7 @@ fn respelled(text: str) -> str {
 fn hidden(tokens: Vec<(str, str)>, text: str) -> str {
     let safe = respelled(text)
     for (token, name) in tokens { safe = safe.replace(token, "[$name]") }
-    let end = std.text.rfind(safe, CUT) ?? { return safe }
+    let end = std.text.rfind(safe, core.CUT) ?? { return safe }
     for (token, name) in tokens {
         let n = std.num.min(token.len() - 1, end)
         while n > 3 {
@@ -97,9 +97,9 @@ fn gist(input: str) -> str {
     if all is .Null { all = .Str { value: input.clone() } }
     let asked = all.get("input") ?? .Null
     if !(asked is .Object { .. }) { asked = all.clone() }
-    let best = field(all, "text")
+    let best = core.field(all, "text")
     for key in ["command", "filePath", "file_path", "path", "url", "name", "summary"] {
-        if best.is_empty() { best = field(asked, key) }
+        if best.is_empty() { best = core.field(asked, key) }
     }
     if best.is_empty() { best = asked.as_str() ?? asked.encode() }
     let short = std.text.from_utf8_lossy(std.bytes.of_str(best)[0..std.num.min(best.len(), 70)])
@@ -178,7 +178,7 @@ fn show(
     } else {
         told_step(l, w.full)
     }
-    print(tack.clean(said, true))?
+    core.print(tack.clean(said, true))?
 }
 
 /// The step in this line, when it is of this trace or, without an ID, of this plugin.
@@ -219,7 +219,7 @@ fn told_step(l: Line, full: bool) -> str needs { std.sys.Clock } {
 fn gist_of_end(output: str) -> str {
     let said = std.json.Value.parse(output) ?? .Null
     tack.clean(
-        match (field(said, "refuse"), field(said, "problem")) {
+        match (core.field(said, "refuse"), core.field(said, "problem")) {
             ("", "") => output,
             ("", problem) => problem,
             (refuse, _) => refuse,
@@ -261,7 +261,7 @@ pub fn logs(
         rows.sort_by({ a, b => a.line.at.cmp(b.line.at) })
         rows = rows[(if rows.len() > ROWS { rows.len() - ROWS } else { 0 })..].to_vec()
     }
-    if rows.is_empty() && !w.follow && !w.json { print("nothing was recorded")? }
+    if rows.is_empty() && !w.follow && !w.json { core.print("nothing was recorded")? }
     for r in rows { show(r, w, tokens)? }
     while w.follow {
         std.sys.Clock.sleep(std.time.millis(500))

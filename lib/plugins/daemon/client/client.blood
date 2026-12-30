@@ -184,7 +184,7 @@ fn ask(
     token: str,
     order: Order,
 ) -> Reply needs { Host, tack.Plugin } fails { tack.Refused } {
-    let home = runtime.home()
+    let home = core.home()
     if socket_of(home).len() > 103 {
         fail tack.refuse(
             "no_daemon",
@@ -202,7 +202,7 @@ fn ask(
         version: VERSION,
         id,
         plugin: tack.Plugin.name(),
-        program: runtime.lasting_path()?,
+        program: core.lasting_path()?,
         name: name.clone(),
         token: token.clone(),
         order: order.clone(),
@@ -226,7 +226,7 @@ fn ask(
         }
         if tries % 40 == 0 {
             try {
-                launch(home, runtime.lasting_path()?)?
+                launch(home, core.lasting_path()?)?
             } catch {
                 std.sys.IoError { .. } => fail tack.refuse(
                     "no_daemon",
@@ -255,7 +255,7 @@ pub fn alone(
         .Lower,
     )
     try {
-        let lock = std.sys.Fs.open("${runtime.home()}/work-$key.lock", .ReadWriteCreate)?
+        let lock = std.sys.Fs.open("${core.home()}/work-$key.lock", .ReadWriteCreate)?
         let held = try std.sys.Fs.lock(lock, .Exclusive)
         let _ = std.os.into_raw(move lock)
         held?
@@ -313,7 +313,7 @@ pub fn deliver(token: str) needs { Host, Own, tack.Plugin } fails { tack.Refused
             let outcome = Own.deliver(events[0])?
             let sends = outcome is .Send { .. } && !thread.is_empty()
             if outcome is .Send { text, .. } && sends {
-                runtime.queue(runtime.home(), tack.Plugin.name(), thread, text)?
+                core.queue(core.home(), tack.Plugin.name(), thread, text)?
             }
             let _ = ask("", token, .Settle { event: id, outcome, sent: sends })?
         }
