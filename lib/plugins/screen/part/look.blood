@@ -121,7 +121,7 @@ fn again(
 }
 
 /// A screen says all as text; the tool's schema says which it is. What the tool does not name is the screen's own.
-fn typed(tool: tack.Tool, given: std.json.Value) -> str {
+fn typed(tool: tack.Tool, given: std.json.Value) -> str fails { tack.Refused } {
     let parts: Vec<str> = []
     if ((std.json.Value.parse(tool.schema) ?? .Null).get("properties") ?? .Null) is .Object {
         keys,
@@ -130,6 +130,9 @@ fn typed(tool: tack.Tool, given: std.json.Value) -> str {
         for i in 0..keys.len() {
             let text = ((given.get(keys[i]) ?? continue).as_str() ?? continue).clone()
             let word = (values[i].get("type") ?? .Null).as_str() == .Some("string")
+            if !word && (try std.json.Value.parse(text)) is .Err(_) {
+                fail tack.refuse("invalid_args", "${keys[i]} is not the right kind")
+            }
             parts.push(
                 "${std.json.encode(keys[i])}:${if word { std.json.encode(text) } else { text }}",
             )
@@ -149,7 +152,7 @@ fn press(
     let tool = tools.find({ t => t.name == wish.tool }) ?? fail tack.refuse("no_tool", wish.tool)
     let order = Order {
         tool: tool.name.clone(),
-        args: typed(tool, wish.args),
+        args: typed(tool, wish.args)?,
         by: logs.By { harness: "screen", session: "", id: "" },
     }
     match std.json.decode<broker.Answer>(again("call", std.json.encode(order))?) ?? fail odd {

@@ -68,6 +68,8 @@ if __name__ == "__main__":
             assert {"said": "finished 2"} in said and any("view" in line for line in said), said
             p.stdin.write('{"tool": "finish_todo", "args": {"number": "9"}}\n'); p.stdin.flush()
             assert "no todo 9" in json.loads(p.stdout.readline())["refused"]
+            p.stdin.write('{"tool": "finish_todo", "args": {"number": "1,\\"number\\":1"}}\n'); p.stdin.flush()
+            assert "number is not the right kind" in json.loads(p.stdout.readline())["refused"], "a value adds an argument"
             p.stdin.close()
             assert p.wait(10) == 0
         assert todo.read_text() == "- [ ] one\n- [x] two\n"
