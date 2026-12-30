@@ -195,6 +195,11 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1
         here("call", input=json.dumps({"tool": "watch", "args": json.dumps({"name": name}), "by": {"harness": "codex", "session": thread, "id": "c"}}))
     assert json.loads(there("call", input=json.dumps({"tool": "watching", "args": "{}"}))) and str(there.dir / "work") in folders(there)
     assert "w (lines)" in there("watching") and not (here.dir / "home/daemon.db").exists(), "it also runs here"
+    with subprocess.Popen([here.dir / "home/bin/sourcefed", "view", "--follow"], env=here.env, cwd=here.dir / "work", stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as p:
+        rows = [e["props"]["id"] for e in json.loads(p.stdout.readline())["view"]["elements"].values() if e["type"] == "Row"]
+        assert "w" in rows, rows
+        there.watch("meanwhile"); assert '"meanwhile"' in p.stdout.readline(), "the screen does not follow the server"
+        there("unwatch", "meanwhile"); p.stdin.close()
 
     # As Codex starts it.
     server = json.loads((here.dir / "home/codex/sourcefed/.codex-plugin/plugin.json").read_text())["mcpServers"]["sourcefed"]

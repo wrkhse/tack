@@ -70,7 +70,9 @@ fn looked(
     look: Look,
 ) -> (str, bool) needs { Takes } fails { tack.Refused } {
     // Its own files are there too.
-    if core.Extra.elsewhere("view", [], "")? is .Some(there) { return ("{\"view\":$there}", false) }
+    if core.Extra.elsewhere("view", [], "")? is .Some(there) {
+        return ("{\"view\":${there.trim()}}", false)
+    }
     let seat = broker.Seat { call: logs.call_of(plugin, "view", spec, .None), access: .Read }
     at.lock(true)?
     defer at.lock(false) ?? {}
