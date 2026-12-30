@@ -110,7 +110,8 @@ pub fn view() -> screen.Ui needs { tack.Workspace } fails { tack.Refused } {
 - **A key runs a tool, and then `view` is asked again.** It is also asked when a file that it read changes. You keep no state.
 - **`confirm` on a `Key` asks the person first.**
 - **What you put in with `$` stays text,** whatever is written in it.
-- **Nobody's text is lost.** Saving a file that has changed meanwhile is refused, and unsaved text is still there when the screen is opened again.
+- **Nobody's text is lost.** Saving a file that has changed meanwhile is refused, and unsaved text is still there when the screen is opened again. In a
+  terminal, where leaving ends the program, it takes a second press to leave without saving.
 
 | Where       | What a person sees                                                                     |
 | ----------- | -------------------------------------------------------------------------------------- |

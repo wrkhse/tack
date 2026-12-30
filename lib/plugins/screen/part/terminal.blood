@@ -48,6 +48,8 @@ struct Screen {
     saving: Option<str> = .None,
     asked: Option<screen.Part> = .None,
     note: str = "",
+    /// Whether the last key was one to leave, with unsaved text.
+    leaving: bool = false,
     lost: bool = false,
 }
 
@@ -406,7 +408,17 @@ fn ctrl(key: u32, ev: terminal.Event) -> bool {
 }
 
 fn on_event(mut s: Screen, ev: terminal.Event, rx: [u8]) -> tui.Action {
-    if ctrl('q', ev) || ctrl('c', ev) { return .Quit }
+    if ctrl('q', ev) || ctrl('c', ev) {
+        if s.leaving || !s.unsaved() { return .Quit }
+        s.leaving = true
+        s.note = "Not saved. Press again to leave without it"
+        return .Redraw
+    }
+    if s.leaving
+        && (ev is .Key { kind, .. } && kind != terminal.KEY_RELEASE || ev is .Paste { .. }) {
+        s.leaving = false
+        s.note = ""
+    }
     if ctrl('s', ev) { s.save(); return .Redraw }
     if ctrl('r', ev) {
         // It asks for the file again, as it is now.

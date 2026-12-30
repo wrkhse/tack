@@ -110,6 +110,25 @@ def tall(env, work):
     print("ok the cursor starts at the top, goes where a click is, and stays in sight")
 
 
+def leaving(env, work):
+    file = work / "leave.txt"
+    file.write_text("kept")
+    for key in "C-q", "C-c":
+        s = Screen(env, work, FILES)
+        s.click("leave.txt"); s.click("kept"); s.keys("-l", "x"); s.shows("(unsaved)")
+        s.keys(key); s.shows("Not saved. Press again")
+        s.keys("Left"); s.lacks("Not saved")
+        s.keys(key); s.shows("Not saved. Press again")
+        s.keys(key)
+        s.ended()
+        s = Screen(env, work, FILES)
+        s.click("leave.txt"); s.shows("kept")
+        s.keys(key)
+        s.ended()
+    assert file.read_text() == "kept"
+    print("ok unsaved text is left only by pressing twice")
+
+
 def back(env, work):
     (work / "a.txt").write_text("aaa")
     (work / "b.txt").write_text("bbb")
@@ -223,7 +242,7 @@ if __name__ == "__main__":
         print("ok what a file is called, and what is in it, steers no terminal")
         print("ok files: open, change and save, and nobody's text is lost")
 
-        for part in tall, back:
+        for part in tall, leaving, back:
             folder = Path(tmp) / part.__name__
             folder.mkdir()
             part(env, folder)
