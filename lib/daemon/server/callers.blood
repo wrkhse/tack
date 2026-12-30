@@ -3,8 +3,8 @@ namespace daemon_server
 
 /// How long a caller may take to ask, and then to take its answer.
 const PATIENCE: u64 = 10000000000
-/// More than this many wait outside, or their sockets would be more than a process may have open.
-const AT_ONCE: u64 = 100
+/// More than this many wait outside, or their sockets could be more than a process may have open where few are allowed.
+const AT_ONCE: u64 = 32
 /// The poller's name for the socket itself. Callers count from 1.
 const SOCKET: std.sys.Token = std.sys.Token { raw: 0 }
 

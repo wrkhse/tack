@@ -550,6 +550,10 @@ fn attend(
         if all.at(asked.id) is .Some(i) { all.drop(i) }
         return ""
     }
+    if m.version > daemon.VERSION && m.program.is_empty() {
+        if all.at(asked.id) is .Some(i) { all.drop(i) }
+        return ""
+    }
     if m.version > daemon.VERSION && !(current && m.program == program) { return m.program.clone() }
     let more = match m.order {
         .Start { .. } => true,
