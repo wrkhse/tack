@@ -162,3 +162,30 @@ if __name__ == "__main__":
             print("ok the terminal screen draws nothing while nothing changes")
         s.keys("q")
         s.ended()
+
+        # A key's tool runs once: the program already running says what the tool is, then one new program calls it.
+        again = Path(tmp) / "again"
+        again.mkdir()
+        program, real, log = again / "todos", again / "real", again / "started"
+        shutil.copy2(TODOS, program)
+        program.chmod(0o755)
+        work = Path(tmp) / "again-work"
+        work.mkdir()
+        (work / "TODO.md").write_text("- [ ] one\n")
+        s = Screen(env, work, str(program))
+        s.shows("Todos", "one")
+        program.rename(real)
+        program.write_text("#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + shlex.quote(str(log)) + "\nexec " + shlex.quote(str(real)) + " \"$@\"\n")
+        program.chmod(0o755)
+        if log.exists():
+            log.unlink()
+        s.keys("f")
+        s.shows("finished 1")
+        end = time.time() + 5
+        while time.time() < end and not (log.exists() and "call" in log.read_text()):
+            time.sleep(0.05)
+        started = log.read_text().splitlines() if log.exists() else []
+        assert "call" in started and "describe" not in started, started
+        s.keys("q")
+        s.ended()
+        print("ok a key starts the program once")

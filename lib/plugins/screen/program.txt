@@ -8,7 +8,7 @@ layer Drawn(home: str): screen_part.Drawn needs { std.os.Libc, std.sys.Clock, st
         fail tack.refuse("no_view", "$name has no function called view")
     }
 #end
-    fn read(tool: str, given: std.json.Value, at: broker.Place, seat: broker.Seat, look: screen_part.Look) -> str fails { tack.Refused } {
-        provide { screen_part.Noting(look) } { provide { broker.At(at, seat), Me(""), broker.TracedOutside(home), broker.TracedModel } { dispatch(tool, .Run(given.clone()))? } }
+    fn read(tool: str, asked: tack.Asked, at: broker.Place, seat: broker.Seat, look: screen_part.Look) -> str fails { tack.Refused } {
+        provide { screen_part.Noting(look) } { provide { broker.At(at, seat), Me(""), broker.TracedOutside(home), broker.TracedModel } { dispatch(tool, asked)? } }
     }
 }

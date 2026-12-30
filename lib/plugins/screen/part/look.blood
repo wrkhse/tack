@@ -12,10 +12,10 @@ pub struct Look { now: std.sync.Shared<std.sync.Mutex<Now>> }
 /// The plugin's own part. A look is not a call, so it is in no trace.
 pub service Drawn {
     fn view(at: broker.Place, seat: broker.Seat, look: Look) -> str fails { tack.Refused }
-    /// What a tool that only reads says.
+    /// What a tool that only reads says, or any tool says of itself.
     fn read(
         tool: str,
-        given: std.json.Value,
+        asked: tack.Asked,
         at: broker.Place,
         seat: broker.Seat,
         look: Look,
@@ -83,7 +83,7 @@ fn looked(
     if file.is_empty() || tool.is_empty() { return ("{\"view\":$view}", true) }
     let given = std.json.object()
     given.push("path", std.json.Value.Str { value: file.clone() })
-    let (key, text) = match try Drawn.read(tool, given.finish(), at, seat, look) {
+    let (key, text) = match try Drawn.read(tool, .Run(given.finish()), at, seat, look) {
         .Ok(text) => ("text", text),
         .Err(r) => ("problem", tack.clean(r.message, false)),
     }
@@ -146,16 +146,20 @@ fn typed(tool: tack.Tool, given: std.json.Value) -> str fails { tack.Refused } {
 @derive(std.Json)
 struct Order { tool: str, args: str, by: logs.By }
 
-fn press(
-    wish: Wish,
-) -> str needs { std.os.Libc, std.sys.Env, std.sys.Process } fails { tack.Refused } {
+fn press(wish: Wish, at: broker.Place, look: Look) -> str needs { Takes } fails { tack.Refused } {
     let odd = tack.refuse("failed", "this program says something else than it should")
-    let tools = std.json.decode<Vec<tack.Tool>>(again("describe", "")?) ?? fail odd
-    let tool = tools.find({ t => t.name == wish.tool }) ?? fail tack.refuse("no_tool", wish.tool)
+    let by = logs.By { harness: "screen", session: "", id: "" }
+    let seat = broker.Seat {
+        call: logs.call_of("", wish.tool, "", .Some(by.clone())),
+        access: .Read,
+    }
+    // The program at hand can say what the tool is. The call starts it again, so its trace, lock and access are as a command's.
+    let about = Drawn.read(wish.tool, .Describe, at, seat, look)?
+    let tool = std.json.decode<tack.Tool>(about) ?? fail odd
     let order = Order {
         tool: tool.name.clone(),
         args: typed(tool, wish.args)?,
-        by: logs.By { harness: "screen", session: "", id: "" },
+        by,
     }
     match std.json.decode<broker.Answer>(again("call", std.json.encode(order))?) ?? fail odd {
         .Text(said) => said.clone(),
@@ -232,7 +236,7 @@ fn view(
             // Whoever asks for a file waits for it, also when it is the same.
             if asked.file is .Some(_) { last = "" }
             if asked.tool.is_empty() { continue }
-            let said = match try press(asked) {
+            let said = match try press(asked, at, look) {
                 .Ok(text) => "{\"said\":${std.json.encode(tack.clean(text, false))}}",
                 .Err(r) => "{\"refused\":${std.json.encode(tack.clean(r.message, false))}}",
             }
