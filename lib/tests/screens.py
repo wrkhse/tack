@@ -19,11 +19,11 @@ def until(look, want, seconds=15):
 
 
 class Screen:
-    """A program in a terminal of its own, 90 by 24."""
+    """A program in a terminal of its own."""
 
-    def __init__(self, env, cwd, *command):
+    def __init__(self, env, cwd, *command, size=(90, 24)):
         self.tmux = ["tmux", "-S", tempfile.mktemp(dir="/tmp"), "-f", "/dev/null"]
-        self.do("new-session", "-d", "-x", "90", "-y", "24", "-c", str(cwd), "env", *(f"{k}={v}" for k, v in env.items()), *command)
+        self.do("new-session", "-d", "-x", str(size[0]), "-y", str(size[1]), "-c", str(cwd), "env", *(f"{k}={v}" for k, v in env.items()), *command)
         atexit.register(run, [*self.tmux, "kill-server"], capture_output=True)
         self.do("set", "-g", "remain-on-exit", "on")
 
@@ -36,10 +36,10 @@ class Screen:
         until(lambda: self.do("display", "-p", "#{pane_dead}"), lambda dead: dead.strip() == "1")
         self.do("kill-server")
 
-    def click(self, word):
-        """Clicks on `word`, as a terminal tells a program about the mouse."""
+    def click(self, word, which=0):
+        """Clicks on `word`, as a terminal tells a program about the mouse. `which` is for a word that is there more than once."""
         lines = self.shows(word).split("\n")
-        y = next(i for i, line in enumerate(lines) if word in line)
+        y = [i for i, line in enumerate(lines) if word in line][which]
         at = f"{lines[y].index(word) + 1};{y + 1}"
         self.do("send-keys", "-l", f"\x1b[<0;{at}M\x1b[<0;{at}m")
 
@@ -90,6 +90,7 @@ if __name__ == "__main__":
 
         (work / "a.txt").write_text("first\n\tline\n")
         (work / "notes/ideas.md").write_text("paint")
+        (work / "dos.txt").write_bytes(b"left\r\nright\r\n")
         s = Screen(env, work, FILES)
         assert "ideas.md" not in s.shows("a.txt", "▸ notes", "Choose a file")
         s.click("notes")
@@ -110,6 +111,10 @@ if __name__ == "__main__":
         s.keys("C-r"); s.shows("theirs")
         s.click("a.txt")
         assert "(unsaved)" not in s.shows("first", "line")
+        s.click("dos.txt")
+        assert "(unsaved)" not in s.shows("left", "right")
+        s.click("left"); s.keys("-l", "x"); s.shows("(unsaved)"); s.keys("C-s"); s.shows("wrote dos.txt")
+        assert (work / "dos.txt").read_bytes().count(b"\r\n") == 2, (work / "dos.txt").read_bytes()
         s.keys("C-q")
         s.ended()
         print("ok files: open, change and save, and nobody's text is lost")

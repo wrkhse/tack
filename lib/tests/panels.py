@@ -1,0 +1,137 @@
+"""Screens inside the real agents, each in a terminal of its own with a scratch home: what a person sees, types and clicks.
+
+    python3 lib/tests/panels.py <folder from build.sh> [opencode ...], with blood on PATH
+
+It needs tmux and the agents themselves. No account is used, and no model is asked.
+"""
+import base64, json, os, re, shutil, signal, sys, tempfile, urllib.request
+from pathlib import Path
+from subprocess import DEVNULL, PIPE, STDOUT, Popen, run
+
+names = sys.argv[2:] or ["opencode"]
+sys.argv = sys.argv[:2]
+from checks import FILES, TODOS, Home
+from screens import Screen, until
+
+TACK = str(Path(FILES).parent / "tack")
+FIXTURE = Path(__file__).resolve().parent / "fixtures/shelf"
+
+
+def settle(home, agent):
+    """A home with three plugins installed, and two folders to work in."""
+    for folder in "one/notes", "two", "config/opencode", "state", "cache", "data", "tmp", "claude", "pi": (home / folder).mkdir(parents=True)
+    env = dict(Home(home).env, HOME=str(home), SHELL="/bin/sh", TERM="xterm-256color", COLORTERM="truecolor", TMPDIR=str(home / "tmp"), CLAUDE_CONFIG_DIR=str(home / "claude"), PI_CODING_AGENT_DIR=str(home / "pi"),
+               **{f"XDG_{k.upper()}_HOME": str(home / k) for k in ("config", "state", "cache", "data")})
+    shutil.copytree(FIXTURE, home / "shelf", ignore=shutil.ignore_patterns("build"))
+    run([TACK, "build", str(home / "shelf")], env=dict(os.environ, TACK_HOME=str(home / "tack-build")), check=True, capture_output=True)
+    for program in TODOS, FILES, str(home / "shelf/build/shelf"): run([program, "install", agent], env=env, cwd=home, check=True, capture_output=True)
+    (home / "one/TODO.md").write_text("- [ ] milk\n- [ ] bread\n- [x] eggs\n")
+    (home / "one/shelf.txt").write_text("Dune\nEmma\n")
+    (home / "one/notes/ideas.md").write_text("an idea\r\n")
+    (home / "two/TODO.md").write_text("- [ ] paint\n")
+    return env
+
+
+def following(home):
+    """The programs of this home that a panel has running."""
+    said = run(["ps", "ax", "-o", "command"], capture_output=True, text=True).stdout
+    return [line for line in said.split("\n") if str(home) in line and "view --follow" in line]
+
+
+def gone(s, word): until(s.text, lambda text: word not in text)
+
+
+def opencode(home, env):
+    # Another plugin, since only those can change tabs by name.
+    turn = home / "config/opencode/plugins/turn/tui.tsx"
+    turn.parent.mkdir(parents=True)
+    env = dict(env, OPENCODE_DB=str(home / "opencode.sqlite"), OPENCODE_PASSWORD="test")
+    (home / "config/opencode/opencode.json").write_text('{"update": "disable"}')
+    with Popen(["opencode", "serve", "--hostname", "127.0.0.1", "--port", "0"], env=env, cwd=home, stdin=DEVNULL, stdout=PIPE, stderr=STDOUT, start_new_session=True, text=True) as server:
+        try:
+            url = next(found[1] for line in server.stdout if (found := re.search(r"listening on (http:\S+)", line)))
+            def session(folder):
+                head = {"Authorization": "Basic " + base64.b64encode(b"opencode:test").decode(), "Content-Type": "application/json"}
+                body = json.dumps({"title": folder, "location": {"directory": str(home / folder)}}).encode()
+                with urllib.request.urlopen(urllib.request.Request(url + "/api/session", body, head), timeout=30) as got: return json.load(got)["data"]["id"]
+            one, two = session("one"), session("two")
+            commands = ", ".join(f'{{ id: "turn.{n}", title: "turn-{n}", palette: true, slash: {{ name: "turn-{n}" }}, run: () => void ctx.ui.tabs.focus("{i}") }}' for n, i in (("one", one), ("two", two)))
+            turn.write_text(f'export default {{ id: "turn.tui", setup(ctx) {{ ctx.keymap.layer(() => ({{ mode: "global", commands: [{commands}] }})); }} }};\n')
+            s = Screen(env, home / "one", "opencode", "--server", url, "--session", one, size=(150, 40))
+            def slash(name):
+                s.keys("-l", "/" + name)
+                s.shows("/" + name)
+                until(s.text, lambda text: text.count(name) > 1)
+                s.keys("Enter")
+
+            s.shows("• milk", "• bread")
+            assert "eggs" not in s.text(), "what is done is not in the sidebar"
+            slash("turn-two")
+            s.shows("• paint")
+            gone(s, "milk")
+            (home / "two/TODO.md").write_text("- [ ] paint\n- [ ] brushes\n")
+            s.shows("• brushes")
+            slash("todos")
+            s.shows("› paint", "f finish")
+            s.keys("f")
+            s.shows("finished 1")
+            assert (home / "two/TODO.md").read_text() == "- [x] paint\n- [ ] brushes\n" and "- [ ] milk" in (home / "one/TODO.md").read_text()
+            s.keys("Escape")
+            gone(s, "finished 1")
+            slash("turn-one")
+            s.shows("• milk")
+            print("ok opencode: each tab shows and changes its own folder")
+
+            slash("shelf")
+            s.shows("Books to read", "› * Dune late", "Pages: 4")
+            s.click("* Emma", -1)
+            s.shows("› * Emma late")
+            s.keys("d")
+            s.shows("Toss Emma?", "y yes")
+            s.keys("n")
+            gone(s, "Toss Emma?")
+            s.click("d toss")
+            s.click("y yes")
+            s.shows("tossed Emma", "› * Dune")
+            assert (home / "one/shelf.txt").read_text() == "Dune"
+            s.keys("Escape")
+            gone(s, "tossed Emma")
+            print("ok opencode: a list by mouse, and nothing is lost without a yes")
+
+            slash("files")
+            s.shows("Choose a file", "▸ notes")
+            s.click("▸ notes")
+            s.click("ideas.md")
+            assert "(unsaved)" not in s.shows("notes/ideas.md", "an idea")
+            s.click("an idea")
+            s.keys("End"); s.keys("-l", " of mine")
+            s.shows("(unsaved)", " of mine")
+            s.keys("Escape")
+            s.shows("enter open")
+            s.keys("C-p"); s.shows("Search commands"); s.keys("-l", "turn-two"); gone(s, "Switch model"); s.keys("Enter")
+            gone(s, "(unsaved)")
+            slash("turn-one")
+            slash("files")
+            s.shows("(unsaved)", " of mine")
+            s.keys("C-s")
+            s.shows("wrote notes/ideas.md")
+            assert "(unsaved)" not in s.text() and (home / "one/notes/ideas.md").read_bytes() == b"an idea\r\n of mine"
+            s.click("  ideas.md")
+            s.shows("ctrl-s save")
+            s.keys("-l", "x"); s.shows("(unsaved)")
+            (home / "one/notes/ideas.md").write_text("theirs")
+            s.shows("Changed outside")
+            s.keys("C-s"); s.shows("has other text by now")
+            s.keys("C-r"); s.shows("theirs")
+            assert (home / "one/notes/ideas.md").read_text() == "theirs" and "(unsaved)" not in s.text()
+            print("ok opencode: files in a panel, and typed text outlives another tab")
+        finally:
+            os.killpg(server.pid, signal.SIGKILL)
+    s.do("kill-server")
+    until(lambda: following(home), lambda left: not left)
+
+
+for agent in names:
+    with tempfile.TemporaryDirectory(dir="/tmp", ignore_cleanup_errors=True) as tmp:
+        home = Path(tmp).resolve()
+        globals()[agent](home, settle(home, agent))

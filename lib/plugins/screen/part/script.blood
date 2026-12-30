@@ -1,0 +1,171 @@
+/// What the agents' panels share. Each only draws; what a key or a click does is the same everywhere.
+namespace screen_part
+
+const SCREEN: str = r#"
+const of = (type) => (element) => element.type === type;
+const grown = ({ root, elements }) => {
+  const grow = (id) => ({ ...elements[id], children: elements[id].children.map(grow) });
+  return grow(root);
+};
+/** The rows and the names of sections, in the order they are drawn. */
+const lines = (element, depth = 0) =>
+  (element?.children ?? []).flatMap((e) => {
+    if (e.type === "Row") return [{ ...e, depth }, ...lines(e, depth + 1)];
+    if (e.type === "Section") return [e, ...lines(e, depth)];
+    return e.type === "Tree" ? lines(e, depth) : [];
+  });
+
+/**
+ * What is on a screen. `send` tells the program what is wished, and `draw` comes after each change. `put` fills the box
+ * with a file's text, and returns what the box made of it.
+ */
+function screen(send, draw, put = (text) => text) {
+  const s = { note: "", folders: [], file: "", shown: "", text: "" };
+  let was = "";
+  let filled = "";
+  let lost = false;
+  let saving;
+  const fill = (text) => {
+    was = text;
+    filled = s.text = put(text);
+  };
+  const saved = () => {
+    was = saving.content;
+    filled = saving.typed;
+  };
+  const opened = ({ path, text, problem }) => {
+    if (path !== s.file) return;
+    if (problem) return void (s.note = problem);
+    if (s.shown === path && text === was) return;
+    if (s.shown === path && text === saving?.content) return saved();
+    if (s.shown === path && text === s.text) return void (was = filled = text);
+    if (s.unsaved()) return void (s.note = "Changed outside. Ctrl-R takes that version");
+    s.shown = path;
+    fill(text);
+  };
+  const wish = (tool, args) => {
+    s.note = "…";
+    send({ tool, args });
+  };
+  s.part = (type) => s.view?.children.find(of(type))?.props;
+  s.lines = () => lines(s.view);
+  s.rows = () => s.lines().filter(of("Row"));
+  s.row = () => s.rows().find(({ props }) => props.id === s.chosen);
+  s.keys = () => [...(s.row()?.children ?? []), ...(s.view?.children ?? [])].filter(of("Key")).map(({ props }) => props);
+  s.unsaved = () => s.shown !== "" && s.text !== filled;
+  s.hear = ({ view, file, problem, said, refused }) => {
+    if (said !== undefined) {
+      s.note = said;
+      if (saving) saved();
+    }
+    if (refused) s.note = refused;
+    if (said !== undefined || refused) saving = undefined;
+    // What is on screen stays while the plugin cannot be asked.
+    if (problem) s.note = problem;
+    if (view && lost) s.note = "";
+    lost = Boolean(problem) || (lost && !view);
+    if (view) {
+      const at = s.rows().findIndex(({ props }) => props.id === s.chosen);
+      s.view = grown(view);
+      if (!s.row()) s.chosen = s.rows()[Math.max(0, Math.min(at, s.rows().length - 1))]?.props.id;
+    }
+    if (file) opened(file);
+    draw();
+  };
+  s.step = (by) => {
+    const at = s.rows().findIndex(({ props }) => props.id === s.chosen) + by;
+    s.asked = undefined;
+    s.chosen = s.rows()[Math.max(0, Math.min(at, s.rows().length - 1))]?.props.id;
+    draw();
+  };
+  /** Chooses a row, and in a tree also opens it. */
+  s.choose = (id) => {
+    s.asked = undefined;
+    s.chosen = id;
+    const folder = s.row()?.props.folder;
+    if (folder) {
+      s.folders = folder === "open" ? s.folders.filter((f) => f !== id) : [...s.folders, id];
+      send({ folders: s.folders });
+    } else if (s.part("Editor") && id !== s.file) {
+      if (s.unsaved()) s.note = "Save first, or Ctrl-R to undo";
+      else {
+        s.note = "";
+        send({ file: (s.file = id) });
+      }
+    }
+    draw();
+  };
+  s.press = (key) => {
+    s.asked = key.confirm ? key : undefined;
+    if (!s.asked) wish(key.tool, key);
+    draw();
+  };
+  s.answer = (yes) => {
+    const { tool, ...args } = s.asked;
+    s.asked = undefined;
+    if (yes) wish(tool, args);
+    draw();
+  };
+  s.type = (text) => {
+    if (text === s.text) return;
+    s.text = text;
+    draw();
+  };
+  s.save = () => {
+    if (!s.unsaved() || saving) return;
+    // A box may know one way to end a line only.
+    const ends = was.includes("\r\n") && !s.text.includes("\r");
+    saving = { typed: s.text, content: ends ? s.text.replaceAll("\n", "\r\n") : s.text };
+    wish(s.part("Editor").tool, { path: s.shown, content: saving.content, was });
+    draw();
+  };
+  /** Takes the file as it is now, for what was typed. */
+  s.undo = () => {
+    s.note = "";
+    s.shown = "";
+    send({ file: s.file });
+  };
+  return s;
+}
+"#
+
+const FOLLOW: str = r#"
+/** The program, for as long as someone looks: it says a line for each change, and takes a line for each wish. */
+function program(cwd, hear) {
+  const open = {};
+  let child;
+  let timer;
+  let over = false;
+  const send = (wish) => {
+    if (!wish.tool) Object.assign(open, wish);
+    child.stdin.write(JSON.stringify(wish) + "\n");
+  };
+  const again = (problem) => {
+    if (over) return;
+    hear({ problem });
+    clearTimeout(timer);
+    timer = setTimeout(begin, 2_000);
+  };
+  const begin = () => {
+    let rest = "";
+    child = spawn(PROGRAM, [...PLACE, "view", "--follow"], { cwd, stdio: ["pipe", "pipe", "ignore"] });
+    child.stdin.on("error", () => {});
+    child.stdout.setEncoding("utf8").on("data", (chunk) => {
+      const said = (rest + chunk).split("\n");
+      rest = said.pop();
+      for (const line of said) if (!over) hear(JSON.parse(line));
+    });
+    child.on("error", (error) => again(`${PLUGIN}: ${error.message}`));
+    child.on("close", () => again(`${PLUGIN} has ended, and is started again`));
+    // One that was started again learns what is open.
+    if (Object.keys(open).length) send(open);
+  };
+  begin();
+  const stop = () => {
+    over = true;
+    clearTimeout(timer);
+    child.stdin.end();
+  };
+  return { send, stop };
+}
+"#

@@ -151,7 +151,8 @@ fn rollback(name: str)
 fn scripted(harness: str) -> bool { harness == "opencode" || harness == "pi" }
 
 /// Writes our one file: `inside` is a script for OpenCode and Pi, and the members of a JSON object for the others.
-fn connect(harness: str, name: str, inside: str)
+/// `head` is what the files beside it are to know, where they say `__HEAD__`.
+fn connect(harness: str, name: str, head: str, inside: str)
     needs { Extra, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, tack.Refused }
 {
@@ -166,7 +167,10 @@ fn connect(harness: str, name: str, inside: str)
         "{\"name\":$id,\"version\":\"0.0.0\",\"description\":\"$MARK $harness\",$inside}\n"
     }))?
     for f in Extra.files(harness) {
-        std.sys.Fs.write("${at.inner}/${f.name}", std.bytes.of_str(f.text))?
+        std.sys.Fs.write(
+            "${at.inner}/${f.name}",
+            std.bytes.of_str(f.text.replace("__HEAD__", head)),
+        )?
     }
     print("wrote ${at.file}")?
     if harness == "codex" { enlist(at.folder, name)? }
@@ -268,7 +272,8 @@ fn join(
     let args: Vec<str> = if here { [] } else { ["--on", on.clone()] }
     let before = std.json.encode(args)
     args.append_move(if harness == "codex" { ["mcp", "codex"] } else { ["mcp"] })
-    connect(harness, id, match harness {
+    let head = "const PLUGIN = ${std.json.encode(id)};\nconst PROGRAM = $program;\nconst PLACE = $before;"
+    connect(harness, id, head, match harness {
         "opencode" | "pi" => {
             let letters = std.json.encode(if has.deliver { "${home()}/letters" } else { "" })
             "const PROGRAM = $program;\nconst PLACE = $before;\nconst AGENT = ${std.json.encode(harness)};\nconst LETTERS = $letters;\nconst SERVER = ${std.json.encode(if here { where_file(name) } else { "" })};\nconst HOOKS = ${std.json.encode(has.hooks)};\n$COMMON${if harness == "pi" { PI } else { OPENCODE }}${Extra.script(harness)}"

@@ -37,7 +37,14 @@ pub layer Part(home: str, plugin: str): runtime.Extra needs { Takes } {
     }
     fn beside(agent: str) -> Vec<str> { [] }
     fn script(agent: str) -> str { "" }
-    fn files(agent: str) -> Vec<runtime.Written> { [] }
+    fn files(agent: str) -> Vec<runtime.Written> {
+        match agent {
+            "opencode" => [
+                runtime.Written { name: "tui.tsx", text: "$OPENCODE$SCREEN$FOLLOW" },
+            ],
+            _ => [],
+        }
+    }
     fn watched() -> Vec<str> { [] }
     fn installed() {}
 }
