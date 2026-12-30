@@ -41,6 +41,7 @@ A function names what it uses after `needs`. There is nothing else to use: code 
 | `tack.Plugin`    | The plugin's name, the folder and the agent's session                     |
 
 Two parts of Tack are optional. Using one in your code is enough: `tack build` then puts it in your program, and leaves it out of others.
+Use in a `test` block alone does not add it, and the build then says `unbound_name`.
 
 | Service           | What it gives                                                            |
 | ----------------- | ------------------------------------------------------------------------ |
