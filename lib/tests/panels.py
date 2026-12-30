@@ -287,9 +287,22 @@ def pi(home, env):
     assert (home / "one/notes/ideas.md").read_text() == "theirs" and "(unsaved)" not in s.text()
     s.click("  odd "); s.shows("body")
     odd(s, home, lambda: s.keys("C-s"))
-    s.do("kill-server")
-    until(lambda: following(home), lambda left: not left)
     print("ok pi: files, with their tabs, and typed text outlives the screen")
+
+    s.click("  ideas.md"); s.click("theirs"); s.keys("End"); s.keys("-l", " and mine"); s.shows("(unsaved)")
+    s.keys("Escape"); s.shows("enter open")
+    s.keys("Escape"); gone(s, "(unsaved)")
+    for name, done in ("new", "New session started"), ("reload", "Reloaded"):
+        s.keys("-l", "/" + name); s.shows("/" + name)
+        s.keys("Enter"); s.shows(done, "Todos:")
+        slash("files")
+        s.shows("(unsaved)", "theirs and mine")
+        s.keys("Escape"); gone(s, "(unsaved)")
+    assert (home / "one/notes/ideas.md").read_text() == "theirs"
+    s.keys("C-d")
+    s.ended()
+    until(lambda: following(home), lambda left: not left)
+    print("ok pi: typed text outlives a new session and a reload, and no program outlives Pi")
 
 
 for agent in names:

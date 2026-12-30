@@ -53,8 +53,8 @@ function part(said, most) {
   return said.slice(from, from + most);
 }
 
-/** Files with unsaved text, by folder. They outlive their screen. */
-const unsaved = new Map();
+/** Files with unsaved text, by folder. They outlive their screen, and this module, which Pi loads anew for each session. */
+const unsaved = (globalThis[Symbol.for("tack.unsaved." + PLUGIN)] ??= new Map());
 
 function live(cwd) {
   const link = program(cwd, (said) => it.s.hear(said));
@@ -155,8 +155,9 @@ PARTS.push((pi) => {
     stop();
     stop = ctx.mode === "tui" ? above(ctx) : () => {};
   });
-  pi.on("session_shutdown", () => {
+  pi.on("session_shutdown", ({ reason }) => {
     stop();
+    if (reason !== "quit") return;
     for (const it of unsaved.values()) it.stop();
     unsaved.clear();
   });
