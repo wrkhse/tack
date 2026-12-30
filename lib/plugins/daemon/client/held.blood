@@ -76,7 +76,7 @@ pub layer TracedJob(
             (if new.is_empty() { [] } else { std.mem.take(mut h.lines) }, h.session.clone())
         }
         for i in 0..new.len() {
-            let call = logs.of_event(plugin, name, session ?? "", new[i])
+            let call = of_event(plugin, name, session ?? "", new[i])
             for l in lines {
                 // Once is enough for what can be large.
                 let line = if i == 0 {

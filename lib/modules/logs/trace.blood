@@ -71,24 +71,6 @@ pub fn made_of(ids: str) -> str {
     std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(ids)))[0..32].clone()
 }
 
-/// An event is one trace from the poll that found it to the agent. `session` is as in `tack.Work`.
-pub fn of_event(plugin: str, work: str, session: str, data: std.json.Value) -> Call {
-    let id = data.get("id") ?? .Null
-    let mark = (data.get("mark") ?? id).encode()
-    let (agent, own) = match try std.text.split_once(session, ":") {
-        .Ok(parts) => (parts.before.clone(), parts.after.clone()),
-        .Err(_) => ("", ""),
-    }
-    Call {
-        trace: made_of("$plugin/$work\n$mark"),
-        plugin: plugin.clone(),
-        name: "event $work ${core.cut(id.as_str() ?? id.encode(), 60)}",
-        folder: "",
-        agent,
-        session: own,
-    }
-}
-
 /// A question from another plugin belongs to the trace that plugin was in.
 pub fn asked(plugin: str, question: str) -> Call needs { std.sys.Env, std.sys.Random } {
     let call = call_of(plugin, "answer $question", "", .None)

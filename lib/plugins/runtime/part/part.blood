@@ -28,12 +28,4 @@ pub layer Part(home: str, plugin: str): core.Extra needs { Takes } {
         }
         .Some(trust(home, ".", !asked.remove)?)
     }
-    fn elsewhere(method: str, args: Vec<str>, input: str) -> Option<str> fails { tack.Refused } {
-        .None
-    }
-    fn beside(agent: str) -> Vec<str> { [] }
-    fn script(agent: str) -> str { "" }
-    fn files(agent: str) -> Vec<core.Written> { [] }
-    fn watched() -> Vec<str> { [] }
-    fn installed() {}
 }

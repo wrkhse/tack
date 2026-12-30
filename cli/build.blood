@@ -267,7 +267,6 @@ fn build(given: str, release: bool) -> u8
         let _ = copy("$library/$part", "$work/lib/$part", true)?
     }
     // The compiler says which optional plugins the code names. It needs no more of each than what authors see.
-    let seen: Vec<str> = []
     for part in optional {
         let _ = copy("$library/plugins/$part", "$work/lib/$part", false)?
     }
@@ -331,7 +330,6 @@ fn build(given: str, release: bool) -> u8
         if std.sys.Fs.exists("$at/program.txt")? {
             parts.push(std.sys.Fs.read_text("$at/program.txt")?)
         }
-        seen.push(part.clone())
     }
     let tools: Vec<Tool> = []
     for d in defined {
@@ -362,7 +360,7 @@ fn build(given: str, release: bool) -> u8
         }) {
         fail no_tools(folder)
     }
-    declare(work, name, seen, all.deps, all.grants)?
+    declare(work, name, used, all.deps, all.grants)?
     put("$work/${name}main/main.blood", program(name, tools, defined, all, used, parts, scripts))?
     let _ = blood(work, ["pkg", "lock"])?
 

@@ -90,7 +90,6 @@ pub layer Part(home: str, plugin: str): core.Extra needs { Takes } {
     fn script(agent: str) -> str {
         if daemon_client.Own.delivers() { script(agent, home, plugin) } else { "" }
     }
-    fn files(agent: str) -> Vec<core.Written> { [] }
     fn watched() -> Vec<str> {
         ["$home/daemon.db", "$home/daemon.db-wal", where_file(home, plugin)]
     }
