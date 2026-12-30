@@ -15,9 +15,19 @@ const lines = (element, depth = 0) =>
     return e.type === "Tree" ? lines(e, depth) : [];
   });
 
+/** An agent's box loses control characters, or refuses them, so there each is a sign that the text has not. */
+const signs = (text, also = "") =>
+  [...new Set(also + text)].filter((c) => also.includes(c) || (/\p{Cc}/u.test(c) && !"\t\r\n".includes(c))).map((c) => {
+    const at = c.charCodeAt(0);
+    return [c, [at < 32 ? 0x2400 + at : 0xf0000 + at, 0xf0100 + at, 0xf0200 + at].map((sign) => String.fromCodePoint(sign)).find((sign) => !text.includes(sign))];
+  });
+const signed = (text, all) => all.reduce((text, [c, sign]) => text.replaceAll(c, sign), text);
+const unsigned = (text, all) => all.reduce((text, [c, sign]) => text.replaceAll(sign, c), text);
+
 /**
- * What is on a screen. `send` tells the program what is wished, and `draw` comes after each change. `put` fills the box
- * with a file's text, and returns what the box made of it. `undo` is the key for that.
+ * What is on a screen. A file is `shown`, and has a `name` to draw. `send` tells the program what is wished, and
+ * `draw` comes after each change. `put` fills the box with a file's text, and returns what the box made of it. `undo`
+ * is the key for that.
  */
 function screen(send, draw, put = (text) => text, undo = "Ctrl-R") {
   const s = { note: "", folders: [], file: "", shown: "", text: "" };
@@ -33,7 +43,7 @@ function screen(send, draw, put = (text) => text, undo = "Ctrl-R") {
     was = saving.content;
     filled = saving.typed;
   };
-  const opened = ({ path, text, problem }) => {
+  const opened = ({ path, name, text, problem }) => {
     if (path !== s.file) return;
     if (problem) return void (s.note = problem);
     if (s.shown === path && text === was) return;
@@ -41,6 +51,7 @@ function screen(send, draw, put = (text) => text, undo = "Ctrl-R") {
     if (s.shown === path && text === s.text) return void (was = filled = text);
     if (s.unsaved()) return void (s.note = `Changed outside. ${undo} takes that version`);
     s.shown = path;
+    s.name = name;
     fill(text);
   };
   const wish = (tool, args) => {

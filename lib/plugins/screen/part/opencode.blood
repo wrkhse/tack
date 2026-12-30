@@ -161,7 +161,7 @@ function Files({ ctx, cwd, focused, focus, close }) {
         </scrollbox>
         <box flexDirection="column" flexGrow={1} minWidth={0} padding={1} gap={1}>
           <text fg={now().shown ? ctx.theme.text.base : ctx.theme.text.muted} attributes={now().shown ? 1 : 0}>
-            {now().shown ? now().shown + (now().unsaved() ? " (unsaved)" : "") : (now().view?.props.empty ?? "")}
+            {now().shown ? now().name + (now().unsaved() ? " (unsaved)" : "") : (now().view?.props.empty ?? "")}
           </text>
           <textarea
             ref={(box) => {

@@ -18,6 +18,11 @@ def until(look, want, seconds=15):
     return got
 
 
+# A name and a text that give the terminal a title, if they reach it as they are.
+ODD = "odd\n\x1b]2;STEERED\x07\x9b1m.txt"
+BODY = "body\x1b]2;STEERED\x07\x9b1m\n"
+
+
 class Screen:
     """A program in a terminal of its own."""
 
@@ -29,6 +34,7 @@ class Screen:
 
     def do(self, *args): return run([*self.tmux, *args], check=True, capture_output=True, text=True).stdout
     def text(self): return self.do("capture-pane", "-p")
+    def steered(self): return "STEERED" in self.do("display", "-p", "#{pane_title}")
     def keys(self, *keys): self.do("send-keys", *keys)
     def shows(self, *words): return until(self.text, lambda text: all(word in text for word in words))
 
@@ -117,6 +123,12 @@ if __name__ == "__main__":
         assert "(unsaved)" not in s.shows("left", "right")
         s.click("left"); s.keys("-l", "x"); s.shows("(unsaved)"); s.keys("C-s"); s.shows("wrote dos.txt")
         assert (work / "dos.txt").read_bytes().count(b"\r\n") == 2, (work / "dos.txt").read_bytes()
+        (work / ODD).write_text(BODY)
+        s.click("odd "); s.shows("body")
+        assert not s.steered()
+        s.click("body"); s.keys("-l", "x"); s.shows("(unsaved)"); s.keys("C-s"); s.shows("wrote odd ")
+        assert (work / ODD).read_text().replace("x", "", 1) == BODY and not s.steered(), (work / ODD).read_bytes()
         s.keys("C-q")
         s.ended()
+        print("ok what a file is called, and what is in it, steers no terminal")
         print("ok files: open, change and save, and nobody's text is lost")

@@ -257,7 +257,7 @@ fn draw(mut s: Screen, mut v: tui.View<Msg>) {
                     v.text(s.all[0].get("empty"), foreground: th.quiet.foreground)
                 } else {
                     v.text(
-                        "${s.shown}${if s.unsaved() { " (unsaved)" } else { "" }}",
+                        "${tack.clean(s.shown, false)}${if s.unsaved() { " (unsaved)" } else { "" }}",
                         foreground: th.title.foreground,
                         bold: true,
                     )

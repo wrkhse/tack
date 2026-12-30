@@ -12,7 +12,7 @@ names = sys.argv[2:] or ["opencode", "claude", "pi"]
 sys.argv = sys.argv[:2]
 from checks import FILES, TODOS, Home
 from places import machine
-from screens import Screen, until
+from screens import BODY, ODD, Screen, until
 
 TACK = str(Path(FILES).parent / "tack")
 FIXTURE = Path(__file__).resolve().parent / "fixtures/shelf"
@@ -32,6 +32,7 @@ def settle(home, agent):
     (home / "one/TODO.md").write_text("- [ ] milk\n- [ ] bread\n- [x] eggs\n")
     (home / "one/shelf.txt").write_text("Dune\nEmma\n")
     (home / "one/notes/ideas.md").write_bytes(b"\tan idea\r\n")
+    (home / "one" / ODD).write_text(BODY)
     (home / "two/TODO.md").write_text("- [ ] paint\n")
     return env
 
@@ -40,6 +41,13 @@ def following(home):
     """The programs of this home that a panel has running."""
     said = run(["ps", "ax", "-o", "command"], capture_output=True, text=True).stdout
     return [line for line in said.split("\n") if str(home) in line and "view --follow" in line]
+
+
+def odd(s, home, save):
+    """The box of a file with what would steer a terminal is open; what is typed there changes nothing else."""
+    s.click("body"); s.keys("-l", "x"); s.shows("(unsaved)"); save(); s.shows("wrote odd ")
+    text = (home / "one" / ODD).read_text()
+    assert text.replace("x", "", 1) == BODY and not s.steered(), text
 
 
 def gone(s, word): until(s.text, lambda text: word not in text)
@@ -137,6 +145,8 @@ def opencode(home, env):
             s.keys("C-s"); s.shows("has other text by now")
             s.keys("C-r"); s.shows("theirs")
             assert (home / "one/notes/ideas.md").read_text() == "theirs" and "(unsaved)" not in s.text()
+            s.click("  odd "); s.shows("body")
+            odd(s, home, lambda: s.keys("C-s"))
             print("ok opencode: files in a panel, and typed text outlives another tab")
         finally:
             os.killpg(server.pid, signal.SIGKILL)
@@ -207,8 +217,10 @@ def claude(home, env):
     s.click("s: save"); s.shows("has other text by now")
     s.click("r: undo"); s.shows("theirs")
     assert (home / "one/notes/ideas.md").read_text() == "theirs" and "(unsaved)" not in s.text()
+    s.click("  odd "); s.shows("body")
+    odd(s, home, lambda: s.click("s: save"))
     s.keys("Escape")
-    gone(s, "theirs")
+    gone(s, "body")
     s.do("kill-server")
     until(lambda: following(home), lambda left: not left)
     print("ok claude: files in a pane, and typed text outlives it")
@@ -273,6 +285,8 @@ def pi(home, env):
     s.keys("C-s"); s.shows("has other text by now")
     s.keys("C-r"); s.shows("theirs")
     assert (home / "one/notes/ideas.md").read_text() == "theirs" and "(unsaved)" not in s.text()
+    s.click("  odd "); s.shows("body")
+    odd(s, home, lambda: s.keys("C-s"))
     s.do("kill-server")
     until(lambda: following(home), lambda left: not left)
     print("ok pi: files, with their tabs, and typed text outlives the screen")

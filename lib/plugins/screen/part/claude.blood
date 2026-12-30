@@ -8,7 +8,7 @@ const colour = (tone) => (tone === "error" ? { color: "yellow" } : { dimColor: t
 const NAME = PLUGIN.replaceAll("_", "-");
 let s;
 let stop;
-let field = { times: 0, text: "" };
+let field = { times: 0, text: "", signs: [] };
 // Whether a person asked for the file that comes next, and so wants to type in it.
 let picked = false;
 
@@ -27,7 +27,7 @@ function begin($) {
       $.ui.invalidate("ui.render");
     };
     const mine = screen(send, draw, (text) => {
-      field = { times: field.times + 1, text };
+      field = { times: field.times + 1, text, signs: signs(text) };
       if (picked) void $.ui.focus({ requestId: PLUGIN, key: "text-" + field.times }).catch(() => {});
       picked = false;
       return text;
@@ -103,7 +103,6 @@ function list(ui) {
 function files(ui, e) {
   const { Box, Text, Button, Input } = ui;
   const wide = e.props.bodyColumns >= 70;
-  const tall = e.props.placement === "inline" ? 14 : Math.max(14, (e.viewport?.rows ?? 0) - 12);
   const rows = s.lines().filter(of("Row")).map(({ props, depth }, at) =>
     Button({
       key: "row-" + props.id,
@@ -117,11 +116,14 @@ function files(ui, e) {
       ...(at ? {} : { autoFocus: true }),
     }),
   );
+  // Without room beside the tree, the text is below it, and the buttons are still to be seen.
+  const tall = e.props.placement === "inline" ? 14 : Math.max(8, (e.viewport?.rows ?? 0) - 8 - (wide ? 0 : rows.length));
+  const type = (typed) => s.type(unsigned(typed, field.signs));
   const text = s.shown
     ? [
-        Text({ bold: true, children: [s.shown + (s.unsaved() ? " (unsaved)" : "")] }),
+        Text({ bold: true, children: [s.name + (s.unsaved() ? " (unsaved)" : "")] }),
         // It keeps what is typed until it is another field, so a slow drawing takes back no key.
-        Input({ key: "text-" + field.times, value: field.text, rows: tall, submitLabel: "save", onInput: (typed) => s.type(typed), onSubmit: (typed) => (s.type(typed), s.save()) }),
+        Input({ key: "text-" + field.times, value: signed(field.text, field.signs), rows: tall, submitLabel: "save", onInput: type, onSubmit: (typed) => (type(typed), s.save()) }),
         Box({ flexDirection: "row", columnGap: 2, children: [button(ui, "s", "save", () => s.save()), button(ui, "r", "undo", () => s.undo()), Text({ dimColor: true, wrap: "truncate", children: [s.note] })] }),
       ]
     : [Text({ dimColor: true, children: [s.note || (s.view.props.empty ?? "")] })];
@@ -139,7 +141,7 @@ export function register(on) {
   });
   on("command.run", { command: NAME }, async ($) => {
     // Unsaved text outlives its pane.
-    if (s) field = { times: field.times + 1, text: s.text };
+    if (s) field = { ...field, times: field.times + 1, text: s.text };
     else await begin($);
     if (!s.view) {
       const text = s.note;

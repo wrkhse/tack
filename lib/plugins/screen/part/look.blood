@@ -85,10 +85,10 @@ fn looked(
     given.push("path", std.json.Value.Str { value: file.clone() })
     let (key, text) = match try Drawn.read(tool, given.finish(), at, seat, look) {
         .Ok(text) => ("text", text),
-        .Err(r) => ("problem", r.message.clone()),
+        .Err(r) => ("problem", tack.clean(r.message, false)),
     }
     (
-        "{\"view\":$view,\"file\":{\"path\":${std.json.encode(file)},\"$key\":${std.json.encode(text)}}}",
+        "{\"view\":$view,\"file\":{\"path\":${std.json.encode(file)},\"name\":${std.json.encode(tack.clean(file, false))},\"$key\":${std.json.encode(text)}}}",
         true,
     )
 }
@@ -203,7 +203,10 @@ fn view(
             std.sync.Shared.with_mutex(look.now) { n => n.read = [] }
             let line = match try looked(plugin, spec, at, look) {
                 .Ok((line, here)) => { far = !here || spec.starts_with("|"); line.clone() },
-                .Err(r) => { far = true; "{\"problem\":${std.json.encode(r.message)}}" }
+                .Err(r) => {
+                    far = true
+                    "{\"problem\":${std.json.encode(tack.clean(r.message, false))}}"
+                }
             }
             // Made from other files than the last: those had no mark yet, so it looks once more.
             if std.sync.Shared.with_mutex(look.now, { n => n.read != read }) {
@@ -230,8 +233,8 @@ fn view(
             if asked.file is .Some(_) { last = "" }
             if asked.tool.is_empty() { continue }
             let said = match try press(asked) {
-                .Ok(text) => "{\"said\":${std.json.encode(text)}}",
-                .Err(r) => "{\"refused\":${std.json.encode(r.message)}}",
+                .Ok(text) => "{\"said\":${std.json.encode(tack.clean(text, false))}}",
+                .Err(r) => "{\"refused\":${std.json.encode(tack.clean(r.message, false))}}",
             }
             if !say(said) { return 0 }
         }

@@ -1,6 +1,9 @@
 /// The `screen.Ui"..."` template. It becomes a json-render spec, which each agent draws its own way.
 namespace screen
 
+/// The first of 32 characters that Unicode keeps out of texts.
+const UNSAID: u32 = 0xfdd0
+
 /// A piece of interface. Only a template makes one, so what people or sites wrote in it stays text.
 pub struct Ui { priv text: str }
 
@@ -9,8 +12,13 @@ pub trait Shown { fn show(v: Self, mut into: Ui) }
 
 impl Shown for str {
     fn show(v: Self, mut into: Ui) {
+        let told = ""
+        // XML has no way to write these, so each goes as a character that no text has.
+        for c in v.chars() {
+            told.push_char(if c < ' ' { std.text.Char(c + UNSAID) } else { c })
+        }
         let safe = std.bytes.Bytes.new()
-        xml.escape_attr(mut safe, v)
+        xml.escape_attr(mut safe, told)
         into.text.push(safe.to_str() ?? "")
     }
 }
@@ -41,6 +49,18 @@ pub struct Part { pub kind: str, pub props: std.json.Value, pub depth: u64 }
 
 pub fn Part.get(p: Part, key: str) -> str { (p.props.get(key) ?? .Null).as_str() ?? "" }
 
+/// What was put in, without what would steer a terminal where a person sees it. An id and what a key gives its tool stay
+/// as they are.
+fn given(kind: str, name: str, value: str) -> str {
+    let all = ""
+    for c in value.chars() {
+        let unsaid = c >= UNSAID && c < UNSAID + 32
+        all.push_char(if unsaid { std.text.Char(c - UNSAID) } else { c })
+    }
+    let seen = if kind == "Key" { name == "title" || name == "confirm" } else { name != "id" }
+    if seen { tack.clean(all, false) } else { all }
+}
+
 fn parts(ui: Ui) -> Vec<Part> fails { xml.Error, std.Malformed } {
     let scan = xml.Scanner.new()
     scan.push(ui.text)
@@ -52,15 +72,16 @@ fn parts(ui: Ui) -> Vec<Part> fails { xml.Error, std.Malformed } {
         let buf = scan.buffer()
         match token.kind {
             .StartTag | .EmptyTag => {
+                let kind = token.qualified(buf).to_str()?
                 let props = std.json.object()
                 let attrs = token.attrs(buf)
                 while attrs.next(buf) is .Some(a) {
-                    props.push(a.qualified(buf).to_str()?, std.json.Value.Str {
-                        value: a.value(buf),
-                    })
+                    let name = a.qualified(buf).to_str()?
+                    let value = given(kind, name, a.value(buf))
+                    props.push(name, std.json.Value.Str { value })
                 }
                 all.push(Part {
-                    kind: token.qualified(buf).to_str()?,
+                    kind,
                     props: props.finish(),
                     depth,
                 })
