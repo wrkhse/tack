@@ -189,7 +189,7 @@ def helpers(of):
 def alive(pid): return run(["ps", "-p", str(pid)], capture_output=True).returncode == 0
 
 
-def again(env, work):
+def restarted(env, work):
     """The program that tells the screen what to show ends."""
     (work / "notes").mkdir()
     file = work / "notes/kept.txt"
@@ -341,7 +341,7 @@ if __name__ == "__main__":
         print("ok what a file is called, and what is in it, steers no terminal")
         print("ok files: open, change and save, and nobody's text is lost")
 
-        for part in tall, leaving, back, asks, again:
+        for part in tall, leaving, back, asks, restarted:
             folder = Path(tmp) / part.__name__
             folder.mkdir()
             part(env, folder)
