@@ -167,7 +167,8 @@ function Files({ ctx, cwd, focused, focus, close }) {
             flexGrow={1}
             textColor={ctx.theme.text.base}
             focusedTextColor={ctx.theme.text.base}
-            onMouseDown={() => (focus?.(), type(true))}
+            // OpenCode 2.6 focuses the panel container on mouse down; keep the click here and give the box the keys.
+            onMouseDown={(event) => (event?.stopPropagation?.(), focused() || focus?.(), type(true), it.box.focus())}
             onContentChange={() => now().type(it.box.plainText)}
           />
         </box>
