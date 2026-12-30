@@ -1,5 +1,5 @@
 """Plugins in the real Claude Code, OpenCode, Codex and Pi: `install` of one with tools, of Chauffeur with its rules and of one that
-hears of everything, a tool call through each, and `--remove`.
+hears of everything, a tool call through each, one for a folder on another machine, and `--remove`.
 
     python3 lib/tests/agents.py <folder from build.sh> [opencode|claude|codex|pi ...], with blood on PATH
 
@@ -15,6 +15,7 @@ from subprocess import DEVNULL, PIPE, STDOUT, Popen, run
 names = sys.argv[2:] or ["claude", "opencode", "codex", "pi"]
 sys.argv = sys.argv[:2]
 from checks import FILES, Home
+from places import machine
 
 CHAUFFEUR, TACK = str(Path(FILES).parent / "chauffeur"), str(Path(FILES).parent / "tack")
 
@@ -48,7 +49,7 @@ def turn(agent, env, port, home, work, prompt, over):
     base = f"http://127.0.0.1:{port}"
     if agent == "claude":
         env = dict(env, ANTHROPIC_BASE_URL=base, ANTHROPIC_API_KEY="dummy", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_AUTOUPDATER="1")
-        command = ["claude", "-p", prompt, "--model", "claude-sonnet-4-5", "--allowedTools", "mcp__plugin_files_files__write_file,mcp__plugin_notecheck_notecheck__falter,Bash(touch *),Bash(echo *)"]
+        command = ["claude", "-p", prompt, "--model", "claude-sonnet-4-5", "--allowedTools", "mcp__plugin_files_files__write_file,mcp__plugin_files_studio_files_studio__write_file,mcp__plugin_notecheck_notecheck__falter,Bash(touch *),Bash(echo *)"]
         return run(command, env=env, cwd=work, stdin=DEVNULL, capture_output=True, text=True, timeout=120)
     if agent == "codex":
         # Hooks run here because install approved them; nothing in this command does.
@@ -286,6 +287,25 @@ def hear(agent, tmp):
     print(f"ok {agent}: a plugin heard of everything but {lacks} and changed what it may")
 
 
+def elsewhere(agent, tmp):
+    """Two installs of one plugin: a tool of the second reaches only the folder on the other machine."""
+    home, work, d, env = settle(tmp, Home)
+    site = machine(home, "me@studio")
+    env["PATH"] = f"{home}/bin:{env['PATH']}"
+    for more in [], ["--on", f"me@studio:{site}", "--as", "studio"]:
+        got = cli(FILES, env, "install", agent, *more)
+        assert got.returncode == 0, got
+    if agent == "codex":
+        with (home / "codex/config.toml").open("a") as f: f.write('\n[plugins."files_studio@tack-files_studio".mcp_servers.files_studio]\ndefault_tools_approval_mode = "approve"\n')
+    own = {"claude": '"files_studio__write_file"', "codex": '"write_file", "space": "files_studio"'}.get(agent, '"files_studio_write_file"')
+    script = json.loads(json.dumps(SCRIPT[agent]).replace('"own": "write_file"', f'"own": {own}').replace("tools.files.", "tools.files_studio."))
+    got, seen = play(agent, env, home, work, script)
+    assert (site / "from-agent.md").exists() and not (work / "from-agent.md").exists(), (got, seen)
+    assert cli(FILES, env, "install", agent, "--remove", "--on", "studio").returncode == 0
+    assert (home / FILE[agent]).exists(), "the one for this machine stays"
+    print(f"ok {agent}: a second install writes on another machine")
+
+
 for agent in names:
-    for gate in check, follow, hear:
+    for gate in check, follow, hear, elsewhere:
         with tempfile.TemporaryDirectory(dir="/tmp") as tmp: gate(agent, tmp)

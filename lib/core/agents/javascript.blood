@@ -9,7 +9,7 @@ const LIMITS = { timeout: 75_000, maxBuffer: 32 * 1024 * 1024 };
 
 async function start(args, input, options) {
   const said = await new Promise((resolve, reject) => {
-    const child = execFile(PROGRAM, args, { ...LIMITS, ...options }, (error, stdout, stderr) =>
+    const child = execFile(PROGRAM, [...PLACE, ...args], { ...LIMITS, ...options }, (error, stdout, stderr) =>
       error ? reject(new Error(stderr.trim() || PLUGIN + ": " + error.message)) : resolve(stdout),
     );
     child.stdin.on("error", () => {});

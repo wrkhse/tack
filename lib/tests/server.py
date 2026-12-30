@@ -25,6 +25,7 @@ await plugin({
   on: (name, act) => name === "session_start" && hears.push(act),
   getAllTools: () => [],
   registerTool: (tool) => (tools[tool.name] = tool),
+  registerCommand() {},
   sendMessage: (message) => {
     console.log(message.content);
     entries.push(message);
@@ -202,6 +203,10 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1
     # An agent that is started while the server is away has its tools once it is back.
     link.cut()
     shutil.copy(here.dir / "pi/extensions/sourcefed/index.js", here.dir / "pi.mjs"); (here.dir / "trypi.mjs").write_text(PI)
+    # Pi brings this one, and only its screens use it.
+    tui = here.dir / "node_modules/@earendil-works/pi-tui"; tui.mkdir(parents=True)
+    (tui / "package.json").write_text('{"type": "module", "exports": "./index.js"}')
+    (tui / "index.js").write_text("export const Editor = 0, matchesKey = 0, truncateToWidth = 0, visibleWidth = 0;")
     pi = (here.dir / "pi.txt").open("w+")
     agents += [subprocess.Popen(["node", here.dir / "trypi.mjs"], env=here.env, cwd=here.dir / "work", stdin=subprocess.PIPE, stdout=pi, stderr=subprocess.DEVNULL)]
     def shown(text): return (here.dir / "pi.txt").read_text().count(f"{text}\n")

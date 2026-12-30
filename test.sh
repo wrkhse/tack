@@ -8,7 +8,7 @@ shift
 cd "$(dirname "$0")"
 
 # The longest go first.
-[ $# -gt 0 ] || set -- deliver background server older author watch agents checks windows upgrade rules traces sources
+[ $# -gt 0 ] || set -- deliver background server older author panels watch agents checks windows screens upgrade rules traces sources places
 printf '%s\n' "$@" | xargs -P "${JOBS:-6}" -n 1 sh -c '
     began=$(date +%s)
     file=$(ls */tests/"$1".py plugins/*/tests/"$1".py 2>/dev/null)

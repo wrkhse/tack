@@ -3,7 +3,7 @@
 namespace daemon_part
 
 /// What a plugin's program may be asked from another machine. The rest is for the person at this one.
-const ORDERS: [str; 5] = ["describe", "call", "hook", "letters", "sent"]
+const ORDERS: [str; 6] = ["describe", "call", "view", "hook", "letters", "sent"]
 const MOST: u64 = 33554432
 const PATIENCE: u64 = 75000000000
 

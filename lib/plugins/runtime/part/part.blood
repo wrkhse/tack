@@ -2,7 +2,7 @@
 namespace runtime_part
 
 /// What a program has to give us.
-pub bundle Takes = { std.sys.Fs, std.sys.Stdio }
+pub bundle Takes = { std.sys.Env, std.sys.Fs, std.sys.Stdio }
 
 /// Let this project's own scripts count
 @derive(cli.Command)
@@ -20,6 +20,7 @@ pub layer Part(home: str, plugin: str): core.Extra needs { Takes } {
         watched: Vec<str>,
     ) -> Option<u8> fails { tack.Refused, std.sys.IoError, std.Malformed } {
         if argv.get_cloned(0) != .Some("trust") { return .None }
+        core.only_here("trust")?
         let line = cli.matches(cli.describe<Trust>("$plugin trust"), argv[1..].to_vec()) catch {
             said => return .Some(command.refused(said))
         }

@@ -15,7 +15,7 @@ fn once(
     by: Option<logs.By>,
 ) -> broker.Answer needs { Machine } fails { tack.Refused } {
     if elsewhere(tool.name, args, by)? is .Some(said) { return said }
-    match try here() {
+    match try here(name) {
         .Ok((spec, at)) => {
             defer at.close()
             broker.answer(name, spec, at, tool, args, by)
@@ -49,8 +49,9 @@ pub fn main(name: str) -> u8 needs { Machine } {
     try {
         start(name)?
     } catch {
-        tack.Refused { message, .. } => {
-            std.sys.Stdio.eprintln("Error: ${tack.clean(message, true)}")
+        tack.Refused { code, message } => {
+            let said = core.plainly(name, tack.Refused { code, message })
+            std.sys.Stdio.eprintln("Error: ${tack.clean(said, true)}")
             1
         }
         std.sys.IoError { path, .. } => {
@@ -62,8 +63,10 @@ pub fn main(name: str) -> u8 needs { Machine } {
 }
 
 fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoError, std.Malformed } {
-    let argv = std.os.args()
+    let core.Typed { argv, on, name: called } = core.typed(std.os.args())?
     let what = argv.get_cloned(0) ?? ""
+    if !called.is_empty() { core.call_it(called, on)?; on = called }
+    core.fits(name, on, what)?
     if core.Extra.run(argv.clone(), core.Extra.watched())? is .Some(code) { return code }
     // What only programs ask: the far end of a link, other plugins and the agents.
     if what == "reach" && argv.len() == 2 { return broker.reach(argv[1])? }
@@ -115,21 +118,21 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
     }
     match cli.Command.decode<Own>(line, cli.ROOT_CMD) catch { said => return refused(said) } {
         .Install { agent, remove: false } => {
-            let _ = core.installed(core.spot(agent, name)?)?
-            core.install(agent, name, tools)?
+            let _ = core.installed(core.spot(agent, core.id_of(name, on))?)?
+            core.install(agent, name, tools, on)?
         }
         .Install { agent, .. } => {
-            core.disconnect(agent, name)?
+            core.disconnect(agent, core.id_of(name, on))?
             if !core.connected(name)? {
                 core.listed(core.home(), name, false)?
                 core.print("no agent has $name now; its program stays in ${core.kept(name)}")?
             }
         }
-        .Upgrade => core.install("", name, tools)?,
+        .Upgrade => core.install("", name, tools, "")?,
         .Rollback => core.rollback(name)?,
         .Logs(w) => logs.logs(core.home(), name, w)?,
         .Mcp { agent } => {
-            let (spec, at) = here()?
+            let (spec, at) = here(name)?
             defer at.close()
             // They end when we do, since we hold the other end of their input.
             let helpers: Vec<std.sys.IoChild> = Vec.new_linear()
@@ -172,11 +175,10 @@ pub fn refused(move said: cli.Usage) -> u8 needs { std.sys.Stdio } {
 }
 
 /// The workspace, and what names it.
-fn here() -> (str, broker.Place)
-    needs { std.os.Libc, std.sys.Env, std.sys.Fs }
-    fails { tack.Refused }
-{
-    let spec = core.folder()?
+fn here(
+    name: str,
+) -> (str, broker.Place) needs { std.os.Libc, std.sys.Env, std.sys.Fs } fails { tack.Refused } {
+    let spec = core.folder(name)?
     let at = broker.place(spec)?
     (spec, move at)
 }

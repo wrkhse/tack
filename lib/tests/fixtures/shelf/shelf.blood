@@ -1,0 +1,39 @@
+/// A screen with all that a list can have.
+namespace shelf
+
+const FILE: str = "shelf.txt"
+
+fn load() -> Vec<str> needs { tack.Workspace } fails { tack.Refused } {
+    let text = tack.Workspace.read(FILE, 4096)?.to_str() ?? fail tack.refuse("fs_failed", FILE)
+    let all: Vec<str> = []
+    for line in std.text.split(text, "\n") { if !line.is_empty() { all.push(line.clone()) } }
+    all
+}
+
+/// Throw a book away
+@derive(tack.WriteTool)
+pub fn toss(book: str) -> str needs { tack.Workspace } fails { tack.Refused } {
+    let left = load()?
+    left.retain({ t => t != book })
+    tack.Workspace.write(FILE, std.text.join(left, "\n"))?
+    "tossed $book"
+}
+
+pub fn view() -> screen.Ui needs { tack.Workspace } fails { tack.Refused } {
+    let rows = load()?.map({ t => row(t) })
+
+    screen.Ui"""
+    <List title="Shelf" empty="No books">
+        <Section title="Books" note="to read">$rows</Section>
+    </List>
+    """
+}
+
+fn row(title: str) -> screen.Ui {
+    screen.Ui"""
+    <Row id="$title" text="$title" tone="error" icon="*" note="late">
+        <Detail name="Pages" value="${title.len()}"/>
+        <Key press="d" title="toss" tool="toss" book="$title" confirm="Toss $title?"/>
+    </Row>
+    """
+}

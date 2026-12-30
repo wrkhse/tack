@@ -1,12 +1,12 @@
 /// Our side in the agents that run JavaScript: it brings the messages that wait here or on the server into their sessions.
 namespace daemon_part
 
-/// Stands around all that we add, so that its names meet nobody else's.
+/// Stands around all that we add, so that its names meet nobody else's. Events belong to the install for this machine.
 fn script(agent: str, home: str, plugin: str) -> str {
     let letters = std.json.encode("$home/letters")
     let there = std.json.encode(where_file(home, plugin))
     let own = match agent { "opencode" => OPENCODE, "pi" => PI, _ => { return "" } }
-    "\nimport * as daemonFiles from \"node:fs\";\nPARTS.push((() => {\nconst LETTERS = $letters;\nconst SERVER = $there;\n$COMMON$own})());\n"
+    "\nimport * as daemonFiles from \"node:fs\";\nif (!PLACE.length) PARTS.push((() => {\nconst LETTERS = $letters;\nconst SERVER = $there;\n$COMMON$own})());\n"
 }
 
 const COMMON: str = r#"

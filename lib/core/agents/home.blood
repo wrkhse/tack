@@ -60,7 +60,9 @@ pub fn own_home() -> str needs { std.os.Libc, std.sys.Env, std.sys.Fs } fails { 
 }
 
 /// The folder the person or agent is working in, as a name that stays the same.
-pub fn folder() -> str needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } {
+pub fn folder(name: str) -> str needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } {
+    let place = on()
+    if !place.is_empty() { return spec_of(name, place)? }
     let spec = std.sys.Env.var("TACK_WORKSPACE") ?? "."
     if spec.starts_with("|") {
         spec

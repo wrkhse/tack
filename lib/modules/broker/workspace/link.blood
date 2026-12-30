@@ -1,4 +1,4 @@
-/// A workspace on another machine: the same two calls as frames over a byte stream that something
+/// A workspace on another machine: the same three calls as frames over a byte stream that something
 /// else secures, such as `ssh host files reach folder` or `docker exec -i`.
 namespace broker
 
@@ -149,6 +149,14 @@ fn Link.read(
     exchange(mut l, Head { op: "read", path: path.clone(), max }, "")?
 }
 
+fn Link.list(
+    mut l: Link,
+    path: str,
+) -> Vec<tack.Entry> needs { std.sys.Clock, std.sys.Process } fails { tack.Refused } {
+    let got = exchange(mut l, Head { op: "list", path: path.clone() }, "")?
+    std.json.decode<Vec<tack.Entry>>(got.to_str() ?? "") ?? fail tack.refuse("fs_failed", path)
+}
+
 fn Link.write(
     mut l: Link,
     path: str,
@@ -179,6 +187,12 @@ fn obey(
                 head.path,
                 std.num.min(head.max, core.MAX_FRAME),
             )?,
+            "list" => {
+                let all = list_local(root.borrow_dir(), head.path)?
+                let out = std.bytes.Bytes.new()
+                out.push_str(std.json.encode(all))
+                out
+            },
             "write" => { write_local(root.borrow_dir(), head.path, body)?; std.bytes.Bytes.new() },
             "lock" => { lock_folder(root, true)?; std.bytes.Bytes.new() },
             "unlock" => { lock_folder(root, false)?; std.bytes.Bytes.new() },

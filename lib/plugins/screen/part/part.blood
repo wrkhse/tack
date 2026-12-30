@@ -1,0 +1,55 @@
+/// What a screen adds to a plugin's program.
+namespace screen_part
+
+/// What a program has to give us.
+pub bundle Takes = {
+    Drawn,
+    core.Extra,
+    std.os.ExitCleanup,
+    std.os.Libc,
+    std.sys.Clock,
+    std.sys.Env,
+    std.sys.Fs,
+    std.sys.Process,
+    std.sys.Random,
+    std.sys.Stdio,
+    terminal.HostSys,
+    terminal.TermWakeCtlSys
+}
+
+pub layer Part(home: str, plugin: str): core.Extra needs { Takes } {
+    fn commands() -> Vec<core.Added> {
+        [
+            core.Added {
+                name: "view",
+                about: "Print the screen as JSON; with --follow, again on each change",
+            },
+        ]
+    }
+    fn run(
+        argv: Vec<str>,
+        watched: Vec<str>,
+    ) -> Option<u8> fails { tack.Refused, std.sys.IoError, std.Malformed } {
+        if argv.is_empty() && std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) {
+            return .Some(show(plugin)?)
+        }
+        match std.text.join(argv, " ") {
+            "view" => .Some(view(plugin, watched, false)?),
+            "view --follow" => .Some(view(plugin, watched, true)?),
+            _ => .None,
+        }
+    }
+    fn script(agent: str) -> str { if agent == "pi" { "$PI$SCREEN$FOLLOW" } else { "" } }
+    fn files(agent: str) -> Vec<core.Written> {
+        match agent {
+            "opencode" => [
+                core.Written { name: "tui.tsx", text: "$OPENCODE$SCREEN$FOLLOW" },
+            ],
+            "claude" => [
+                core.Written { name: "hooks/hooks.json", text: MODULES },
+                core.Written { name: "hooks/screen.js", text: "$CLAUDE$SCREEN" },
+            ],
+            _ => [],
+        }
+    }
+}

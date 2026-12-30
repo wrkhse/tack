@@ -40,7 +40,7 @@ fn Place.lock(
 }
 
 /// One tool call's authority: the place, narrowed to what the tool declared.
-pub struct Seat { pub call: logs.Call, access: tack.Access }
+pub struct Seat { pub call: logs.Call, pub access: tack.Access }
 
 /// Where the caller can be sent messages. Claude Code has no way to take them.
 pub fn Seat.session(s: Seat) -> str {
@@ -76,6 +76,24 @@ pub layer At(at: view Place, seat: view Seat): tack.Workspace needs {
             }
         }
         logs.Trace.add("read", path, "", began, got.len(), "", "")?
+        got
+    }
+    fn list(path: str) -> Vec<tack.Entry> fails { tack.Refused } {
+        let began = std.sys.Clock.now()
+        let got = try {
+            match at {
+                .Here { root } => list_local(root.borrow_dir(), path)?,
+                .There { link } => match (std.sync.Shared.with_mutex(link) { l =>
+                    try l.list(path)
+                }) { .Ok(all) => all, .Err(r) => fail r },
+            }
+        } catch {
+            tack.Refused { code, message } => {
+                logs.Trace.add("list", path, code, began, 0, "", "")?
+                fail tack.Refused { code, message }
+            }
+        }
+        logs.Trace.add("list", path, "", began, got.len(), "", "")?
         got
     }
     fn write(path: str, content: [u8]) fails { tack.Refused } {

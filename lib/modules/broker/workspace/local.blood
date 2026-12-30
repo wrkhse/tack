@@ -71,6 +71,51 @@ fn read_local(
     }
 }
 
+/// More than this in one folder is refused, so that a list always fits in one message.
+const MAX_ENTRIES: u64 = 10000
+
+fn list_local(
+    root: std.os.BorrowedDirFd,
+    path: str,
+) -> Vec<tack.Entry> needs { std.os.Libc } fails { tack.Refused } {
+    let parts: Vec<str> = if path.is_empty() { [] } else { parts_of(path)? }
+    let found: Vec<std.sys.DirEntry> = []
+    try {
+        // Reading a folder moves its handle's place, so each list has its own.
+        let dir = root.open_dir_at_nofollow(".")?
+        defer std.os.DirFd.close_quiet(move dir)
+        for p in parts {
+            std.os.DirFd.close_quiet(std.mem.replace(mut dir, dir.open_dir_at_nofollow(p)?))
+        }
+        dir.list_dir_into(mut found)?
+    } catch {
+        std.os.Errno { code } => {
+            let denied = code == std.os.ELOOP
+                || code == std.os.EACCES
+                || code == std.os.EPERM
+                || code == std.os.ENOTDIR
+            fail tack.refuse(
+                if denied {
+                    "fs_denied"
+                } else if code == std.os.ENOENT {
+                    "fs_missing"
+                } else {
+                    "fs_failed"
+                },
+                path,
+            )
+        }
+    }
+    if found.len() > MAX_ENTRIES { fail tack.refuse("fs_too_many", path) }
+    let all: Vec<tack.Entry> = []
+    for e in found {
+        if e.name == "." || e.name == ".." { continue }
+        all.push(tack.Entry { name: e.name.clone(), folder: e.kind is .Dir })
+    }
+    all.sort_by_key({ e => e.name.clone() })
+    all
+}
+
 fn write_local(
     root: std.os.BorrowedDirFd,
     path: str,

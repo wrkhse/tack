@@ -21,6 +21,15 @@ pub bundle Takes = {
     tack.Plugin
 }
 
+/// Whether the plugin is on a server. That has its own folders, so `--on` has no meaning then.
+fn moved(home: str, plugin: str) -> bool needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } {
+    let there = on(home, plugin)
+    if there && !core.on().is_empty() {
+        fail core.bad("$plugin runs on a server, which has its own folders; leave out --on")
+    }
+    there
+}
+
 pub layer Part(home: str, plugin: str): core.Extra needs { Takes } {
     fn commands() -> Vec<core.Added> {
         [
@@ -34,9 +43,11 @@ pub layer Part(home: str, plugin: str): core.Extra needs { Takes } {
         argv: Vec<str>,
         watched: Vec<str>,
     ) -> Option<u8> fails { tack.Refused, std.sys.IoError, std.Malformed } {
+        let _ = moved(home, plugin)?
         let first = argv.get_cloned(1) ?? ""
         match argv.get_cloned(0) ?? "" {
             "server" => {
+                core.only_here("server")?
                 return .Some(provide { http.DnsLookup } {
                     server(home, plugin, argv[1..].to_vec())?
                 })
@@ -71,7 +82,7 @@ pub layer Part(home: str, plugin: str): core.Extra needs { Takes } {
         .Some(0)
     }
     fn elsewhere(method: str, args: Vec<str>, input: str) -> Option<str> fails { tack.Refused } {
-        if !on(home, plugin) { return .None }
+        if !moved(home, plugin)? { return .None }
         let asked = input.clone()
         if method == "call" && (try std.json.decode<command.Order>(input)) is .Ok(order) {
             // `codex queue` only works beside Codex.

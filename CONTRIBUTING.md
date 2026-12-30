@@ -23,6 +23,7 @@ It formats Markdown, JSON, YAML and JavaScript with [tidy](https://github.com/lu
 | `lib/modules/cli`     | A plugin's own command line                                                          |
 | `lib/plugins/daemon`  | Optional: background work, the shared daemon, and a plugin on another machine        |
 | `lib/plugins/runtime` | Optional: running scripts, with a folder in `languages` for each language            |
+| `lib/plugins/screen`  | Optional: draws a plugin's `view`, in a terminal and inside the agents               |
 | `plugins`             | Sourcefed, Chauffeur, Files and Todos                                                |
 
 Each package uses only those below it: `cli`, `mcp`, `broker`, `logs`, `core`, `sdk`. Optional plugins can use all of these, but not each other,
@@ -56,6 +57,9 @@ Each has its suites in `tests`.
 | `server`     | A plugin on another machine, and broken connections to it                |
 | `upgrade`    | Upgrading and going back                                                 |
 | `agents`     | The real Claude Code, OpenCode, Codex and Pi, which have to be installed |
+| `screens`    | A plugin's screen in a terminal. Needs tmux                              |
+| `panels`     | The same inside the real OpenCode, Claude Code and Pi. Needs tmux        |
+| `places`     | Folders on other machines, with `--on` and `--as`                        |
 | `owner`      | Another user's files. Needs root, so run it in a Linux container         |
 
 `live` is run in its own way. [emulate](https://github.com/vercel-labs/emulate) plays GitHub and Slack, and [Tear](https://github.com/anomalyco/tear) picks what
@@ -68,7 +72,7 @@ bun run test
 ```
 
 The suites use scratch folders and stand-ins for models and sites, so they need no accounts. Nothing runs them for you on GitHub, so run
-those your change touches before you merge, and `agents` and `deliver` when you change something an agent sees. After changing the commit hook, run `bash .github/scripts/test-pre-commit.sh`. In Docker, Codex needs `--security-opt seccomp=unconfined`,
+those your change touches before you merge, and `agents`, `panels` and `deliver` when you change something an agent sees. After changing the commit hook, run `bash .github/scripts/test-pre-commit.sh`. In Docker, Codex needs `--security-opt seccomp=unconfined`,
 and `deliver` needs `--init`, or programs that ended pile up and slow it down.
 
 Moving to a newer Blood means changing its version in `workspace.blood` and `cli/build.blood`.

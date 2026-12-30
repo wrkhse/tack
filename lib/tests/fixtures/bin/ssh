@@ -1,0 +1,9 @@
+#!/bin/sh
+# Stands in for ssh: each machine is a home in ../machines, and one that is not there does not answer.
+machines=$(cd "$(dirname "$0")/.." && pwd)/machines
+while [ "$1" != -- ]; do shift; done
+[ -d "$machines/$2" ] || { echo "ssh: connect to host $2: refused" >&2; exit 255; }
+cd "$machines/$2"
+unset TACK_HOME
+export HOME="$machines/$2"
+exec /bin/sh -c "$3"
