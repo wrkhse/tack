@@ -174,11 +174,12 @@ if __name__ == "__main__":
         (work / "TODO.md").write_text("- [ ] one\n")
         s = Screen(env, work, str(program))
         s.shows("Todos", "one")
-        program.rename(real)
-        program.write_text("#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + shlex.quote(str(log)) + "\nexec " + shlex.quote(str(real)) + " \"$@\"\n")
-        program.chmod(0o755)
-        if log.exists():
-            log.unlink()
+        # The script takes the place of the program that runs. Linux would follow a renamed one to its new name.
+        shutil.copy2(program, real)
+        script = again / "script"
+        script.write_text("#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + shlex.quote(str(log)) + "\nexec " + shlex.quote(str(real)) + " \"$@\"\n")
+        script.chmod(0o755)
+        script.replace(program)
         s.keys("f")
         s.shows("finished 1")
         end = time.time() + 5
