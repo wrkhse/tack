@@ -40,16 +40,57 @@ async function ask(when, seen, warn = log) {
   return said;
 }
 
+/** What the plugin says to this at once, for an agent that does not wait. */
+function now(when, seen, timeout, label = when) {
+  try {
+    const input = JSON.stringify(seen);
+    const said = JSON.parse(execFileSync(PROGRAM, [...PLACE, "hook", AGENT, when], { ...LIMITS, input, timeout, stdio: ["pipe", "pipe", "ignore"] }));
+    if (said.problem) log(said.problem);
+    return said;
+  } catch (error) {
+    log(`${label}: ${error.message}`);
+    return {};
+  }
+}
+
+const has = (...names) => names.some((name) => HOOKS.includes(name));
+
+/** The events a plugin or hook file names after `prefix`, without it. */
+async function hears(cwd, prefix) {
+  if (PLACE.length) return [];
+  const names = await start(["hears", cwd], "", { cwd }).catch((error) => (log(error.message), []));
+  return names.flatMap((name) => (typeof name === "string" && name.startsWith(prefix) ? [name.slice(prefix.length)] : []));
+}
+
+/** Counts that go up and down by key; a key at nought is forgotten. */
+function tally() {
+  const counts = new Map();
+  return {
+    has: (key) => counts.has(key),
+    add: (key) => counts.set(key, (counts.get(key) ?? 0) + 1),
+    take(key) {
+      const left = counts.get(key) ?? 0;
+      if (left <= 0) return false;
+      if (left === 1) counts.delete(key);
+      else counts.set(key, left - 1);
+      return true;
+    },
+  };
+}
+
 /** What optional plugins of Tack add. Each gets what the agent gives us, and in OpenCode may return how to end it. */
 const PARTS = [];
 "#
 
 const OPENCODE: str = r#"
+/** Each session's work comes one after another. */
+const queue = (queues, id, act) => queues.set(id, (queues.get(id) ?? Promise.resolve()).then(act).catch((error) => log(error.message)));
+
 /** Hears of what OpenCode only tells everyone, whichever project it is in. Each session's turns come one after another. */
 async function listen(ctx, cwd, signal, queues, here) {
   const types = ["session.text.ended"];
-  if (HOOKS.includes("end")) types.push("session.created", "session.deleted");
-  if (HOOKS.includes("compact")) types.push("session.compaction.ended");
+  if (has("end")) types.push("session.created", "session.deleted");
+  if (has("compact")) types.push("session.compaction.ended");
   for await (const ev of ctx.event.subscribe({ types, signal })) {
     const { type, data } = ev;
     if (!types.includes(type)) continue;
@@ -63,19 +104,19 @@ async function listen(ctx, cwd, signal, queues, here) {
       if (type === "session.deleted") {
         if (!here.has(sessionID)) return;
         here.delete(sessionID);
-        if (HOOKS.includes("end")) await ask("end", seen);
+        if (has("end")) await ask("end", seen);
         return;
       }
       if (type === "session.compaction.ended") {
         const text = data.text ?? "";
-        if (HOOKS.includes("compact")) await ask("compact", { ...seen, text, result: text });
+        if (has("compact")) await ask("compact", { ...seen, text, result: text });
         return;
       }
       const info = await ctx.session.get({ sessionID }).catch(() => {});
       if (info?.location.directory !== cwd) return;
-      if (HOOKS.includes("message") && data.text) await ask("message", { ...seen, text: data.text });
+      if (has("message") && data.text) await ask("message", { ...seen, text: data.text });
     };
-    queues.set(sessionID, (queues.get(sessionID) ?? Promise.resolve()).then(act).catch((error) => log(error.message)));
+    queue(queues, sessionID, act);
   }
 }
 
@@ -102,35 +143,28 @@ async function subagents(ctx, cwd, signal, queues, children, starting) {
       if (type === "session.execution.succeeded") {
         const child = children.get(sessionID);
         if (!child) return;
-        await ask("subagent", {
-          folder: cwd,
-          session: child.parent,
-          helper: child.helper,
-          result: child.text === null ? null : child.text,
-        });
+        await ask("subagent", { folder: cwd, session: child.parent, helper: child.helper, result: child.text });
         return;
       }
       const info = await ctx.session.get({ sessionID }).catch(() => {});
       if (info?.location?.directory !== cwd || !info.parentID) return;
       // The subagent tool's execute.before heard this child start; wait for execute.after to remember it.
-      if (starting.get(info.parentID) || children.has(sessionID)) return;
+      if (starting.has(info.parentID) || children.has(sessionID)) return;
       const helper = info.agent || sessionID;
       children.set(sessionID, { parent: info.parentID, helper, text: null });
       const { tell } = await ask("subagent", { folder: cwd, session: info.parentID, helper });
       if (tell)
         await ctx.session.instructions.entry.put({ sessionID, key: PLUGIN, value: tell }).catch((error) => log(error.message));
     };
-    queues.set(sessionID, (queues.get(sessionID) ?? Promise.resolve()).then(act).catch((error) => log(error.message)));
+    queue(queues, sessionID, act);
   }
 }
 
 /** Lets the plugin change a list while OpenCode waits: what it leaves out is removed. OpenCode drops a plugin that fails here. */
 function rewrite(when, cwd, items, remove, update) {
+  const said = now(when, { folder: cwd, input: items }, 10_000, `on_${when}`);
+  if (!said.change) return;
   try {
-    const input = JSON.stringify({ folder: cwd, input: items });
-    const said = JSON.parse(execFileSync(PROGRAM, ["hook", AGENT, when], { ...LIMITS, input, timeout: 10_000, stdio: ["pipe", "pipe", "ignore"] }));
-    if (said.problem) log(said.problem);
-    if (!said.change) return;
     const key = ({ provider, id }) => JSON.stringify([provider, id]);
     const wanted = new Map(said.change.map((item) => [key(item), item]));
     for (const item of items) {
@@ -152,9 +186,7 @@ export default {
   id: PLUGIN,
   async setup(ctx) {
     const cwd = ctx.location.directory;
-    const names = PLACE.length
-      ? []
-      : await start(["hears", cwd], "", { cwd }).catch((error) => (log(error.message), []));
+    const rpcs = await hears(cwd, "opencode.rpc:");
     const tools = await describe({ cwd });
     await ctx.tool.transform((editor) => {
       editor.namespace({ name: PLUGIN, description: PLUGIN });
@@ -184,7 +216,7 @@ export default {
           });
         }
       });
-    if (HOOKS.includes("tools"))
+    if (has("tools"))
       await ctx.tool.transform((editor) => {
         const items = editor.list().map(({ id, description, options }) => ({ id, description: description ?? "", options: options ?? {} }));
         const update = ({ id }, { description, options }) => editor.update(id, (tool) => {
@@ -193,7 +225,7 @@ export default {
         });
         rewrite("tools", cwd, items, ({ id }) => editor.remove(id), update);
       });
-    if (HOOKS.includes("models"))
+    if (has("models"))
       await ctx.model.transform((editor) => {
         const items = editor.list().map(({ providerID: provider, id, limit }) => {
           return { provider, id, limit, source: editor.provider.get(provider)?.models.get(id)?.limit };
@@ -201,7 +233,7 @@ export default {
         const update = ({ provider, id }, { limit }) => editor.update(provider, id, (model) => void (model.limit = limit));
         rewrite("models", cwd, items, ({ provider, id }) => editor.remove(provider, id), update);
       });
-    if (HOOKS.includes("shell"))
+    if (has("shell"))
       await ctx.shell.hook("create.before", async (event) => {
         const input = { command: event.command, cwd: event.cwd, env: event.env, timeout: event.timeout };
         const { refuse, change } = await ask("shell", { tool: "shell", folder: cwd, input });
@@ -214,21 +246,8 @@ export default {
       });
     const seen = ({ tool, input, sessionID, id }) => ({ tool, folder: cwd, session: sessionID, call: id, input: input ?? {} });
     /** The sessions that had on_before allow a tool, so the permission check can skip the person. */
-    const allowed = new Map();
-    const noteAllowed = (sessionID, tool) => {
-      if (!allowed.has(sessionID)) allowed.set(sessionID, new Map());
-      const counts = allowed.get(sessionID);
-      counts.set(named(tool), (counts.get(named(tool)) ?? 0) + 1);
-    };
-    const takeAllowed = (sessionID, tool) => {
-      const counts = allowed.get(sessionID);
-      const name = named(tool);
-      const left = counts?.get(name) ?? 0;
-      if (left <= 0) return false;
-      if (left === 1) counts.delete(name);
-      else counts.set(name, left - 1);
-      return true;
-    };
+    const allowed = tally();
+    const allowing = (sessionID, tool) => JSON.stringify([sessionID, named(tool)]);
     const steer = (sessionID, text) =>
       ctx.session.synthetic({ sessionID, text, description: PLUGIN, delivery: "steer" }).catch((error) => log(error.message));
     /** Child sessions by ID: their parent, their helper, and their last text. */
@@ -236,35 +255,33 @@ export default {
     /** Subagent tool calls between execute.before and execute.after, by call ID. */
     const subcalls = new Map();
     /** Subagent tool calls each parent has started but not yet returned, so the child listener leaves them to the tool path. */
-    const starting = new Map();
-    if (HOOKS.includes("before") || HOOKS.includes("subagent"))
+    const starting = tally();
+    if (has("before", "subagent"))
       await ctx.tool.hook("execute.before", async (event) => {
-        if (HOOKS.includes("before")) {
+        if (has("before")) {
           const { refuse, allow, tell, change } = await ask("before", seen(event));
           if (refuse) throw new Error(refuse);
-          if (allow) noteAllowed(event.sessionID, event.tool);
+          if (allow) allowed.add(allowing(event.sessionID, event.tool));
           if (change) event.input = change;
           if (tell) await steer(event.sessionID, tell);
         }
-        if (HOOKS.includes("subagent") && event.tool === "subagent") {
+        if (has("subagent") && event.tool === "subagent") {
           const input = event.input ?? {};
           const helper = String(input.agent ?? "");
           const { tell } = await ask("subagent", { folder: cwd, session: event.sessionID, helper, input });
           subcalls.set(event.id, { parent: event.sessionID, helper });
-          starting.set(event.sessionID, (starting.get(event.sessionID) ?? 0) + 1);
+          starting.add(event.sessionID);
           if (tell) event.input = { ...input, prompt: `${input.prompt ?? ""}\n\n${tell}` };
         }
       });
-    if (HOOKS.includes("after") || HOOKS.includes("subagent"))
+    if (has("after", "subagent"))
       await ctx.tool.hook("execute.after", async (event) => {
         const done = event.status === "completed";
-        if (HOOKS.includes("subagent") && event.tool === "subagent") {
+        if (has("subagent") && event.tool === "subagent") {
           const begin = subcalls.get(event.id);
           subcalls.delete(event.id);
           const parent = begin?.parent ?? event.sessionID;
-          const left = (starting.get(parent) ?? 0) - 1;
-          if (left > 0) starting.set(parent, left);
-          else starting.delete(parent);
+          starting.take(parent);
           if (done) {
             const result = event.result;
             const child = result?.metadata?.sessionID ?? result?.output?.sessionID;
@@ -274,7 +291,7 @@ export default {
             }
           }
         }
-        if (!HOOKS.includes("after")) return;
+        if (!has("after")) return;
         const { tell, change } = await ask("after", { ...seen(event), result: done ? event.result : { error: event.error } });
         if (change) {
           if (done) event.result = change;
@@ -286,22 +303,22 @@ export default {
     const turns = new Map();
     const started = new Set();
     const here = new Set();
-    if (HOOKS.includes("end")) {
+    if (has("end")) {
       const known = await ctx.session.list({ directory: cwd, limit: 100 }).catch(() => null);
       for (const one of known?.data ?? []) here.add(one.id);
     }
     // What on_start and on_prompt told, given with each model call so that it cannot come after the prompt.
     const told = new Map();
-    if (HOOKS.includes("context") || HOOKS.includes("start") || HOOKS.includes("prompt"))
+    if (has("context", "start", "prompt"))
       await ctx.session.hook("context", async (event) => {
         here.add(event.sessionID);
         for (const text of Object.values(told.get(event.sessionID) ?? {})) if (text) event.system.push({ type: "text", text });
-        if (!HOOKS.includes("context")) return;
+        if (!has("context")) return;
         const { tell } = await ask("context", { folder: cwd, session: event.sessionID });
         if (tell) event.system.push({ type: "text", text: tell });
       });
     const note = (sessionID, from, text) => told.set(sessionID, { ...told.get(sessionID), [from]: text });
-    if (HOOKS.includes("compact"))
+    if (has("compact"))
       await ctx.session.hook("compaction", async (event) => {
         here.add(event.sessionID);
         const { refuse, tell, change } = await ask("compact", { folder: cwd, session: event.sessionID });
@@ -310,14 +327,10 @@ export default {
         if (change) event.result = { summary: change };
       });
     const nextModel = new Map();
-    if (HOOKS.includes("error")) {
+    if (has("error")) {
       await ctx.session.hook("retry", async (event) => {
         here.add(event.sessionID);
-        const { allow, change } = await ask("error", {
-          folder: cwd,
-          session: event.sessionID,
-          result: event.error,
-        });
+        const { allow, change } = await ask("error", { folder: cwd, session: event.sessionID, result: event.error });
         if (change?.model) nextModel.set(event.sessionID, change.model);
         const wait = typeof change?.wait === "number" ? Math.max(0, change.wait) : null;
         if (allow || wait !== null) {
@@ -335,17 +348,17 @@ export default {
         event.model = { providerID: wanted.slice(0, at), id: wanted.slice(at + 1) };
       });
     }
-    if (HOOKS.includes("prompt") || HOOKS.includes("idle") || HOOKS.includes("start"))
+    if (has("prompt", "idle", "start"))
       await ctx.session.hook("prompt", async ({ sessionID, prompt }) => {
         turns.delete(sessionID);
         here.add(sessionID);
-        if (HOOKS.includes("start") && !started.has(sessionID)) {
+        if (has("start") && !started.has(sessionID)) {
           started.add(sessionID);
           const { tell, change } = await ask("start", { folder: cwd, session: sessionID });
           if (change) await ctx.session.update({ sessionID, title: change }).catch((error) => log(error.message));
           if (tell) note(sessionID, "start", tell);
         }
-        if (!HOOKS.includes("prompt")) return;
+        if (!has("prompt")) return;
         const { refuse, change, tell } = await ask("prompt", { folder: cwd, session: sessionID, text: prompt.text });
         if (refuse) {
           // The person only sees that it failed.
@@ -355,7 +368,7 @@ export default {
         if (change) prompt.text = change;
         note(sessionID, "prompt", tell);
       });
-    if (HOOKS.includes("idle"))
+    if (has("idle"))
       await ctx.session.hook("experimental.idle", async ({ sessionID, background }) => {
         if (background?.some((task) => task.sessionID === sessionID)) return;
         const info = await ctx.session.get({ sessionID }).catch(() => {});
@@ -370,7 +383,7 @@ export default {
         turns.set(sessionID, count + 1);
         await ctx.session.synthetic({ sessionID, text: tell, description: PLUGIN });
       });
-    if (HOOKS.includes("ask"))
+    if (has("ask"))
       await ctx.permission.hook("evaluate", async (event) => {
         if (event.effect !== "ask") return;
         const input = { resources: event.resources, metadata: event.metadata };
@@ -384,19 +397,15 @@ export default {
           if (Array.isArray(change.resources)) event.resources = change.resources;
           if (change.metadata && typeof change.metadata === "object") event.metadata = change.metadata;
         }
-        if (allow || change || takeAllowed(event.sessionID, event.action)) event.effect = "allow";
+        if (allow || change || allowed.take(allowing(event.sessionID, event.action))) event.effect = "allow";
       });
     const queues = new Map();
     const over = new AbortController();
-    if (HOOKS.includes("message") || HOOKS.includes("end") || HOOKS.includes("compact"))
+    if (has("message", "end", "compact"))
       listen(ctx, cwd, over.signal, queues, here).catch((error) => over.signal.aborted || log(error.message));
-    if (HOOKS.includes("subagent"))
+    if (has("subagent"))
       subagents(ctx, cwd, over.signal, queues, children, starting).catch((error) => over.signal.aborted || log(error.message));
-    const rpcHooks = new Map();
-    for (const name of names) {
-      if (typeof name === "string" && name.startsWith("opencode.rpc:"))
-        rpcHooks.set(`rpc.${name.slice("opencode.rpc:".length)}`, name);
-    }
+    const rpcHooks = new Map(rpcs.map((name) => [`rpc.${name}`, `opencode.rpc:${name}`]));
     if (rpcHooks.size)
       rpc(ctx, cwd, over.signal, rpcHooks).catch((error) => over.signal.aborted || log(error.message));
     const stops = PARTS.map((part) => part(ctx, cwd));
@@ -431,34 +440,23 @@ export default async function (pi) {
     });
   }
   let here = { folder: process.cwd(), session: "" };
-  /** What the plugin says to this at once, since Pi's event bus does not wait. */
-  const now = (when, seen) => {
-    try {
-      const said = JSON.parse(execFileSync(PROGRAM, [...PLACE, "hook", AGENT, when], { ...LIMITS, input: JSON.stringify(seen), timeout: 60_000, stdio: ["pipe", "pipe", "ignore"] }));
-      if (said.problem) log(said.problem);
-      return said;
-    } catch (error) {
-      log(`${when}: ${error.message}`);
-      return {};
-    }
+  /** Who sends it reads on from the same object. */
+  const refill = (into, from) => {
+    for (const key of Object.keys(into)) delete into[key];
+    Object.assign(into, from);
   };
   const heard = new Set();
-  /** Listens to the Pi events that a plugin or hook file names. */
+  /** Listens to the Pi events that a plugin or hook file names. Pi's event bus does not wait. */
   const listen = async (cwd) => {
-    if (PLACE.length) return;
-    for (const name of await start(["hears", cwd], "", { cwd }).catch((error) => (log(error.message), []))) {
-      if (typeof name !== "string" || !name.startsWith("pi.events:")) continue;
-      const channel = name.slice("pi.events:".length);
+    for (const channel of await hears(cwd, "pi.events:")) {
       if (!channel || heard.has(channel)) continue;
       heard.add(channel);
       pi.events.on(channel, (data) => {
-        const said = now(`pi.events:${channel}`, { folder: here.folder, session: here.session, input: data ?? null });
-        if (!said || said.change == null || !data || typeof data !== "object" || !said.change || typeof said.change !== "object") return;
-        if (Array.isArray(data) && Array.isArray(said.change)) data.splice(0, data.length, ...said.change);
-        else if (!Array.isArray(data) && !Array.isArray(said.change)) {
-          for (const key of Object.keys(data)) delete data[key];
-          Object.assign(data, said.change);
-        }
+        const { change } = now(`pi.events:${channel}`, { folder: here.folder, session: here.session, input: data ?? null }, 60_000);
+        if (!data || !change || typeof data !== "object" || typeof change !== "object") return;
+        if (Array.isArray(data) !== Array.isArray(change)) return;
+        if (Array.isArray(data)) data.splice(0, data.length, ...change);
+        else refill(data, change);
       });
     }
   };
@@ -485,13 +483,9 @@ export default async function (pi) {
     }
     await listen(cwd);
   });
-  pi.on("before_agent_start", async (_, ctx) => {
-    here = { folder: ctx.cwd, session: sessionOf(ctx) };
-    await listen(ctx.cwd);
-  });
   // `about` returns nothing when the plugin need not hear of it.
   const hear = (when, name, about, act) => {
-    if (!HOOKS.includes(when)) return;
+    if (!has(when)) return;
     pi.on(name, async (event, ctx) => {
       if (ctx?.cwd) here = { folder: ctx.cwd, session: sessionOf(ctx) };
       const seen = about(event);
@@ -500,13 +494,6 @@ export default async function (pi) {
   };
   const used = ({ toolName, toolCallId, input }) => ({ tool: toolName, call: toolCallId, input });
   let startTell = "";
-  if (HOOKS.includes("start"))
-    pi.on("before_agent_start", async () => {
-      if (!startTell) return;
-      const content = startTell;
-      startTell = "";
-      return { message: { customType: PLUGIN, content, display: false } };
-    });
   hear("start", "session_start", () => ({}), ({ tell, change }, _, ctx) => {
     if (change) pi.setSessionName(change);
     startTell = tell;
@@ -543,10 +530,7 @@ export default async function (pi) {
     if (refuse) return { block: true, reason: refuse, ...(stop ? { terminate: true } : {}) };
     if (stop) return { block: true, reason: tell || "stopped", terminate: true };
     if (tell) hidden(tell);
-    if (!change) return;
-    // Pi reads the input from this same object.
-    for (const key of Object.keys(input)) delete input[key];
-    Object.assign(input, change);
+    if (change) refill(input, change);
   });
   const ran = (event) => ({
     ...used(event),
@@ -573,7 +557,7 @@ export default async function (pi) {
     if (tell) hidden(tell);
     if (change) return { action: "transform", text: change };
   });
-  if (HOOKS.includes("shell")) {
+  if (has("shell")) {
     const { createLocalBashOperations } = await import("@earendil-works/pi-coding-agent");
     const localBash = createLocalBashOperations();
     hear("shell", "user_bash", ({ command, cwd }) => ({ tool: "shell", input: { command, cwd } }), async ({ refuse, change }) => {
@@ -591,29 +575,29 @@ export default async function (pi) {
     });
   }
   let wantedDescriptions = {};
-  if (HOOKS.includes("tools")) {
-    pi.on("before_agent_start", async (event, ctx) => {
-      const all = pi.getAllTools();
-      const items = pi.getActiveTools().flatMap((name) => {
-        const tool = all.find((one) => one.name === name);
-        return tool ? [{ id: name, description: tool.description }] : [];
-      });
-      const { change } = await ask("tools", { folder: ctx.cwd, session: sessionOf(ctx), input: items });
-      if (!Array.isArray(change)) return;
-      const known = new Map(all.map((tool) => [tool.name, tool]));
-      const keep = change.flatMap((item) => typeof item?.id === "string" && known.has(item.id) ? [item.id] : []);
-      pi.setActiveTools([...new Set(keep)]);
-      wantedDescriptions = {};
-      const before = new Map(items.map((item) => [item.id, item.description]));
-      for (const item of change) {
-        if (typeof item?.id !== "string" || typeof item?.description !== "string" || !keep.includes(item.id)) continue;
-        const original = before.get(item.id) ?? known.get(item.id)?.description ?? "";
-        if (item.description !== original) wantedDescriptions[item.id] = item.description;
-      }
-      if (event.systemPromptOptions?.toolSnippets) {
-        for (const [name, text] of Object.entries(wantedDescriptions)) event.systemPromptOptions.toolSnippets[name] = text;
-      }
+  const chooseTools = async (event, ctx) => {
+    const all = pi.getAllTools();
+    const items = pi.getActiveTools().flatMap((name) => {
+      const tool = all.find((one) => one.name === name);
+      return tool ? [{ id: name, description: tool.description }] : [];
     });
+    const { change } = await ask("tools", { folder: ctx.cwd, session: sessionOf(ctx), input: items });
+    if (!Array.isArray(change)) return;
+    const known = new Map(all.map((tool) => [tool.name, tool]));
+    const keep = change.flatMap((item) => typeof item?.id === "string" && known.has(item.id) ? [item.id] : []);
+    pi.setActiveTools([...new Set(keep)]);
+    wantedDescriptions = {};
+    const before = new Map(items.map((item) => [item.id, item.description]));
+    for (const item of change) {
+      if (typeof item?.id !== "string" || typeof item?.description !== "string" || !keep.includes(item.id)) continue;
+      const original = before.get(item.id) ?? known.get(item.id)?.description ?? "";
+      if (item.description !== original) wantedDescriptions[item.id] = item.description;
+    }
+    if (event.systemPromptOptions?.toolSnippets) {
+      for (const [name, text] of Object.entries(wantedDescriptions)) event.systemPromptOptions.toolSnippets[name] = text;
+    }
+  };
+  if (has("tools"))
     pi.on("before_provider_request", (event) => {
       if (!Object.keys(wantedDescriptions).length || !Array.isArray(event?.payload?.tools)) return;
       for (const tool of event.payload.tools) {
@@ -624,54 +608,54 @@ export default async function (pi) {
       }
       return event.payload;
     });
-  }
-  if (HOOKS.includes("models"))
-    pi.on("before_agent_start", async (_event, ctx) => {
-      const available = ctx.modelRegistry.getAvailable();
-      const items = available.map((one) => ({
-        provider: one.provider,
-        id: one.id,
-        limit: { context: one.contextWindow, output: one.maxTokens },
-      }));
-      const { change } = await ask("models", { folder: ctx.cwd, session: sessionOf(ctx), input: items });
-      if (!Array.isArray(change)) return;
-      const chosen = change.find((item) => available.some((one) => one.provider === item?.provider && one.id === item?.id));
-      if (!chosen) return;
-      const base = available.find((one) => one.provider === chosen.provider && one.id === chosen.id);
-      const limit = chosen.limit ?? {};
-      const next = {
-        ...base,
-        ...(typeof limit.context === "number" ? { contextWindow: limit.context } : {}),
-        ...(typeof limit.output === "number" ? { maxTokens: limit.output } : {}),
-      };
-      const current = ctx.model;
-      if (!current || current.provider !== next.provider || current.id !== next.id || current.contextWindow !== next.contextWindow || current.maxTokens !== next.maxTokens)
-        await pi.setModel(next).catch((error) => say(ctx, error.message));
-    });
+  const chooseModel = async (ctx) => {
+    const available = ctx.modelRegistry.getAvailable();
+    const items = available.map((one) => ({
+      provider: one.provider,
+      id: one.id,
+      limit: { context: one.contextWindow, output: one.maxTokens },
+    }));
+    const { change } = await ask("models", { folder: ctx.cwd, session: sessionOf(ctx), input: items });
+    if (!Array.isArray(change)) return;
+    const chosen = change.find((item) => available.some((one) => one.provider === item?.provider && one.id === item?.id));
+    if (!chosen) return;
+    const base = available.find((one) => one.provider === chosen.provider && one.id === chosen.id);
+    const limit = chosen.limit ?? {};
+    const next = {
+      ...base,
+      ...(typeof limit.context === "number" ? { contextWindow: limit.context } : {}),
+      ...(typeof limit.output === "number" ? { maxTokens: limit.output } : {}),
+    };
+    const current = ctx.model;
+    const same = ["provider", "id", "contextWindow", "maxTokens"].every((key) => current?.[key] === next[key]);
+    if (!current || !same) await pi.setModel(next).catch((error) => say(ctx, error.message));
+  };
+  pi.on("before_agent_start", async (event, ctx) => {
+    here = { folder: ctx.cwd, session: sessionOf(ctx) };
+    await listen(ctx.cwd);
+    let message;
+    if (has("start") && startTell) {
+      message = { customType: PLUGIN, content: startTell, display: false };
+      startTell = "";
+    }
+    if (has("tools")) await chooseTools(event, ctx);
+    if (has("models")) await chooseModel(ctx);
+    if (message) return { message };
+  });
   const written = ({ message }) => {
     const text = message.role === "assistant" && message.content.map((part) => (part.type === "text" ? part.text : "")).join("");
     return text && { text };
   };
   hear("message", "message_end", written, ({ change }, { message }) => {
     if (typeof change !== "string") return;
-    const content = [];
-    let placed = false;
-    for (const part of message.content) {
-      if (part?.type === "text") {
-        if (!placed) {
-          content.push({ ...part, text: change });
-          placed = true;
-        }
-      } else {
-        content.push(part);
-      }
-    }
-    if (!placed) content.unshift({ type: "text", text: change });
+    const at = message.content.findIndex((part) => part?.type === "text");
+    const content = message.content.filter((part) => part?.type !== "text");
+    content.splice(Math.max(at, 0), 0, { ...(at < 0 ? { type: "text" } : message.content[at]), text: change });
     return { message: { ...message, content } };
   });
   let turns = 0;
   let failed = false;
-  if (HOOKS.includes("idle")) {
+  if (has("idle")) {
     pi.on("input", ({ source }) => {
       if (source !== "extension") turns = 0;
     });
