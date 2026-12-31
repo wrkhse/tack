@@ -10,7 +10,7 @@ export default {
   steps: [],
   then: {
     delivery: "steer",
-    text: "Chauffeur: This branch is due for its one review; the output names its commit after `review-due:`. Unless it already had it, follow `.chauffeur/reviews.md` in that worktree before you open the pull request.",
+    text: "Chauffeur: This branch is due for its one review; the output names its commit after `review-due:`. Unless it already had it, follow `.chauffeur/reviews.md` in that worktree before you merge it into main.",
   },
   admit(facts) {
     return DUE.test(facts.result);

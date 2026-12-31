@@ -1,6 +1,6 @@
 # Feature reviews
 
-A feature gets one review: when its branch is finished and every suite has passed on macOS and Linux, before the pull request. The first push
+A feature gets one review: when its branch is finished and every suite has passed on macOS and Linux, before it is merged. The first push
 of a branch says so with a `review-due` line, and Chauffeur reminds the agent that pushed. That agent launches one subagent with
 `openai/gpt-6.3-astra#medium` and what is below, so the findings come back to it. There is no second round.
 
@@ -22,5 +22,6 @@ of a branch says so with a `review-due` line, and Chauffeur reminds the agent th
 > is, and proof: a failing test, a command with its output, or the exact steps through the code. Leave out what you cannot prove. No praise.
 > Finding nothing is a good answer.
 
-The agent checks each finding, then fixes it with a test or writes down why not, and runs the suites it touched again. The pull request lists
-the findings and what became of them.
+The agent checks each finding, then fixes it with a test or writes down why not, and runs the suites it touched again. Then it
+merges the branch into main with `git merge --no-ff` and pushes main, without a pull request. The merge message lists the findings and what
+became of them, and which suites were not run.
