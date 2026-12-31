@@ -730,7 +730,13 @@ def subagents(agent, tmp):
         assert (seen["session"], seen["helper"], seen["result"]) == ("sub-1", "helper-1", "helper result"), (agent, seen)
         print(f"ok {agent}: on_subagent starts with context and hears the finish")
         return
-    (home / "script.json").write_text("[]")
+    child_prompt = "child work #quiet"
+    tell = "notecheck: helper context"
+    (home / "script.json").write_text(json.dumps([
+        {"when": "spawn a helper", "name": "subagent",
+         "input": {"agent": "general", "description": "child task", "prompt": child_prompt}},
+        {"when": "You are a subagent spawned by another session.", "reply": "helper reply"},
+    ]))
     requests = home / "requests.jsonl"
     modelProc = Popen(["node", MODEL, home / "script.json", str(requests)], stdout=PIPE)
     port = first_line(modelProc, r"(\d+)\n")
@@ -759,18 +765,28 @@ def subagents(agent, tmp):
 
         parent = ask("/api/session", {"location": {"directory": str(work)}})
         parentID = parent.get("data", parent)["id"]
-        ask(f"/api/session/{parentID}/prompt", {"text": "#quiet go"})
-        assert wait(lambda: len(heard("prompt")) == 1 and requests.exists() and requests.read_text()), "the plugin loaded"
-        child = ask("/api/session", {"parentID": parentID})
-        childID = child.get("data", child)["id"]
-        assert wait(lambda: len(heard("subagent")) == 1), ("no start", log.read_text() if log.exists() else "")
-        ask(f"/api/session/{childID}/prompt", {"text": "child go"})
-        assert wait(lambda: len(heard("subagent")) >= 2), ("no finish", log.read_text() if log.exists() else "")
-        started, ended = heard("subagent")[:2]
-        assert (started["session"], started["helper"], started["result"]) == (parentID, childID, None), (started, parentID, childID)
-        assert (ended["session"], ended["helper"], ended["result"]) == (parentID, childID, "done"), (ended, parentID, childID)
-        assert wait(lambda: "notecheck: helper context" in requests.read_text(), 5), "the child's context holds what on_subagent said"
-        print("ok opencode: on_subagent sees a child session start with context and finish with its reply")
+        ask(f"/api/session/{parentID}/prompt", {"text": "#quiet spawn a helper"})
+        assert wait(lambda: len(heard("subagent")) >= 2 and requests.exists()), ("no start and finish", log.read_text() if log.exists() else "")
+        assert wait(lambda: "You are a subagent spawned by another session." in requests.read_text()), "no child model request"
+        rows = heard("subagent")
+        starts = [r for r in rows if r["result"] is None]
+        ends = [r for r in rows if r["result"] is not None]
+        assert len(starts) == 1 and len(ends) == 1, rows
+        started, ended = starts[0], ends[0]
+        tool_input = {"agent": "general", "description": "child task", "prompt": child_prompt}
+        assert (started["session"], started["helper"], started["result"], started["input"]) == (parentID, "general", None, tool_input), (started, parentID)
+        assert (ended["session"], ended["helper"], ended["result"]) == (parentID, "general", "helper reply"), (ended, parentID)
+        seen = [json.loads(line) for line in requests.read_text().splitlines() if line.strip()]
+        child_seen = [r for r in seen if "You are a subagent spawned by another session." in json.dumps(r["body"], sort_keys=True)]
+        assert child_seen, ("no child request", [r.get("request") for r in seen])
+        first = child_seen[0]["body"]
+        texts = []
+        for message in first.get("messages", []):
+            content = message.get("content")
+            if isinstance(content, str): texts.append(content)
+            elif isinstance(content, list): texts.extend(p.get("text", "") for p in content if isinstance(p, dict) and p.get("type") == "text")
+        assert any(f"{child_prompt}\n\n{tell}" in text for text in texts), ("the child's first request lacks the tell", first)
+        print("ok opencode: on_subagent hears the subagent tool start with context in its first request and the finish with its reply")
     finally:
         os.killpg(server.pid, signal.SIGKILL)
         server.wait()
