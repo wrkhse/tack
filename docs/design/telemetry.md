@@ -1,6 +1,6 @@
 # Traces
 
-It is for one question: **what went wrong, and where?** Steps 1 to 3 of [Building it](#building-it) are built; the rest is a design.
+It is for one question: **what went wrong, and where?** All steps of [Building it](#building-it) are built.
 
 ## What you see
 
@@ -46,8 +46,8 @@ Everything a plugin does goes through a service of Tack's, so Tack records it an
 - each step of an event, from the source to the agent
 
 An author who wants to add a line uses Blood's own `std.Log.info("...")`, or `print` in Lua. It is a `said` step of the call or hook it is
-in, with its level as `about` and its text, with any fields, as `output`, so that it is never sent. In background work it is dropped for now,
-since what a poll did is held until it finds something, and a layer of `std.Log`, which threads share, cannot use that hold.
+in, with its level as `about` and its text, with any fields, as `output`, so that it is never sent. In background work it waits with the
+poll's other steps, so it is written under the event the poll finds, or not at all.
 
 ## How pieces find each other
 
@@ -111,6 +111,7 @@ A hook has to be quick, so **it only writes to the file and never waits for a ne
 what is new. Any plugin's program can be that one: the first to find that nobody is sending starts it, and it ends when there is nothing
 left for a minute.
 
+- A new place starts with the oldest day still kept, and goes through each day in order.
 - It remembers how far each place has got. When one is down, it tries again later and the others go on.
 - What was not sent before its day is deleted is lost. `logs` says when a place is behind, and why.
 
