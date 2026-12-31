@@ -79,6 +79,14 @@ async function listen(ctx, cwd, signal, queues, here) {
   }
 }
 
+/** Hears of the RPC events other OpenCode plugins publish, as `opencode.rpc:ID.EVENT`. */
+async function rpc(ctx, cwd, signal, hooks) {
+  for await (const ev of ctx.event.subscribe({ types: [...hooks.keys()], signal })) {
+    const hook = hooks.get(ev.type);
+    if (hook) await ask(hook, { folder: cwd, input: ev.data ?? null });
+  }
+}
+
 /** Hears of child sessions: a subagent starts with context and finishes with its last reply. */
 async function subagents(ctx, cwd, signal, queues) {
   const types = ["session.created", "session.text.ended", "session.execution.succeeded"];
@@ -144,6 +152,9 @@ export default {
   id: PLUGIN,
   async setup(ctx) {
     const cwd = ctx.location.directory;
+    const names = PLACE.length
+      ? []
+      : await start(["hears", cwd], "", { cwd }).catch((error) => (log(error.message), []));
     const tools = await describe({ cwd });
     await ctx.tool.transform((editor) => {
       editor.namespace({ name: PLUGIN, description: PLUGIN });
@@ -348,6 +359,13 @@ export default {
       listen(ctx, cwd, over.signal, queues, here).catch((error) => over.signal.aborted || log(error.message));
     if (HOOKS.includes("subagent"))
       subagents(ctx, cwd, over.signal, queues).catch((error) => over.signal.aborted || log(error.message));
+    const rpcHooks = new Map();
+    for (const name of names) {
+      if (typeof name === "string" && name.startsWith("opencode.rpc:"))
+        rpcHooks.set(`rpc.${name.slice("opencode.rpc:".length)}`, name);
+    }
+    if (rpcHooks.size)
+      rpc(ctx, cwd, over.signal, rpcHooks).catch((error) => over.signal.aborted || log(error.message));
     const stops = PARTS.map((part) => part(ctx, cwd));
     return async () => {
       over.abort();
@@ -379,7 +397,41 @@ export default async function (pi) {
       },
     });
   }
-  pi.on("session_start", async (_, { cwd }) => {
+  let here = { folder: process.cwd(), session: "" };
+  /** What the plugin says to this at once, since Pi's event bus does not wait. */
+  const now = (when, seen) => {
+    try {
+      const said = JSON.parse(execFileSync(PROGRAM, [...PLACE, "hook", AGENT, when], { ...LIMITS, input: JSON.stringify(seen), timeout: 60_000, stdio: ["pipe", "pipe", "ignore"] }));
+      if (said.problem) log(said.problem);
+      return said;
+    } catch (error) {
+      log(`${when}: ${error.message}`);
+      return {};
+    }
+  };
+  const heard = new Set();
+  /** Listens to the Pi events that a plugin or hook file names. */
+  const listen = async (cwd) => {
+    if (PLACE.length) return;
+    for (const name of await start(["hears", cwd], "", { cwd }).catch((error) => (log(error.message), []))) {
+      if (typeof name !== "string" || !name.startsWith("pi.events:")) continue;
+      const channel = name.slice("pi.events:".length);
+      if (!channel || heard.has(channel)) continue;
+      heard.add(channel);
+      pi.events.on(channel, (data) => {
+        const said = now(`pi.events:${channel}`, { folder: here.folder, session: here.session, input: data ?? null });
+        if (!said || said.change == null || !data || typeof data !== "object" || !said.change || typeof said.change !== "object") return;
+        if (Array.isArray(data) && Array.isArray(said.change)) data.splice(0, data.length, ...said.change);
+        else if (!Array.isArray(data) && !Array.isArray(said.change)) {
+          for (const key of Object.keys(data)) delete data[key];
+          Object.assign(data, said.change);
+        }
+      });
+    }
+  };
+  pi.on("session_start", async (_, ctx) => {
+    const { cwd } = ctx;
+    here = { folder: cwd, session: sessionOf(ctx) };
     for (const { name, description, schema } of await describe({ cwd })) {
       const full = `${PLUGIN}_${name}`;
       // Pi does not start when two tools have one name.
@@ -398,11 +450,17 @@ export default async function (pi) {
         },
       });
     }
+    await listen(cwd);
+  });
+  pi.on("before_agent_start", async (_, ctx) => {
+    here = { folder: ctx.cwd, session: sessionOf(ctx) };
+    await listen(ctx.cwd);
   });
   // `about` returns nothing when the plugin need not hear of it.
   const hear = (when, name, about, act) => {
     if (!HOOKS.includes(when)) return;
     pi.on(name, async (event, ctx) => {
+      if (ctx?.cwd) here = { folder: ctx.cwd, session: sessionOf(ctx) };
       const seen = about(event);
       if (seen) return act(await ask(when, { folder: ctx.cwd, session: sessionOf(ctx), ...seen }, (text) => say(ctx, text)), event, ctx);
     });

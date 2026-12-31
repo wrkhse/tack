@@ -78,6 +78,7 @@ pub service Plugin {
     /// Which of these functions it has.
     fn has() -> Has
     fn answer(name: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused }
+    fn hears(folder: str) -> Vec<str> fails { tack.Refused }
     fn hook(agent: str, when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused }
     fn command(name: str) -> str fails { tack.Refused }
 }

@@ -951,6 +951,74 @@ def life(agent, tmp):
     print(f"ok {agent}: the newer hooks work")
 
 
+def extensions(agent, tmp):
+    """Other extensions' events reach the person's hook files and plugin answers."""
+    if agent not in ("pi", "opencode"): return
+    home, work, d, env = settle(tmp, Home)
+    shutil.copytree(Path(__file__).parent / "fixtures/notecheck", home / "notecheck", ignore=shutil.ignore_patterns("build"))
+    assert (got := cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(home / "notecheck"))).returncode == 0, got
+    assert cli(str(home / "notecheck/build/notecheck"), env, "install", agent).returncode == 0
+    log = d.home / "shared/notecheck-log.json"
+
+    def heard(when):
+        if not log.exists(): return []
+        return [r["seen"] for r in map(json.loads, json.loads(log.read_text()).splitlines()) if r["when"] == when]
+
+    hooks = home / "config/tack/hooks"
+    hooks.mkdir(parents=True)
+    if agent == "pi":
+        (hooks / "pi.events:notecheck.event.lua").write_text(
+            'function answer(ctx, seen)\n'
+            '  if seen.input.text == "from sender" then return { change = { text = "changed by lua" } } end\n'
+            'end\n')
+        (hooks / "pi.events:notecheck.json.json").write_text(json.dumps(
+            [{"when": {"input": "from sender"}, "then": {"tell": "json heard"}}]))
+        sender = home / "pi/extensions/sender.js"
+        sender.write_text(
+            'import { writeFileSync } from "node:fs";\n'
+            'export default (pi) => {\n'
+            '  pi.on("before_agent_start", async () => {\n'
+            '    const event = { text: "from sender" };\n'
+            '    pi.events.emit("notecheck.event", event);\n'
+            '    const plugin = { text: "from sender" };\n'
+            '    pi.events.emit("notecheck.plugin", plugin);\n'
+            '    const json = { text: "from sender" };\n'
+            '    pi.events.emit("notecheck.json", json);\n'
+            '    writeFileSync(process.env.HOME + "/sender.json", JSON.stringify({ event: event.text, plugin: plugin.text, json: json.text }));\n'
+            '  });\n'
+            '};\n')
+        got, seen = play(agent, env, home, work, [], "#quiet go")
+        assert got.returncode == 0 and "done" in got.stdout, (got, seen)
+        sent = json.loads((home / "sender.json").read_text())
+        assert sent == {"event": "changed by lua", "plugin": "changed by plugin", "json": "from sender"}, (sent, got)
+        rows = heard("pi.events:notecheck.event")
+        assert rows and rows[-1]["input"] == {"text": "from sender"} and rows[-1]["folder"] == str(work), rows
+        assert heard("pi.events:notecheck.plugin") and heard("pi.events:notecheck.json"), (log.read_text(), got)
+        traces = [json.loads(l) for f in (d.home / "traces").glob("*.jsonl") for l in f.read_text().splitlines()]
+        assert any(l.get("call") == "answer pi.events:notecheck.json" for l in traces), ("the JSON file answered", traces[-5:])
+        print("ok pi: pi.events reached a Lua file, a JSON file and a plugin answer, and a change reached the sender")
+        return
+    sender = home / "config/opencode/plugins/sender/index.js"
+    sender.parent.mkdir(parents=True)
+    sender.write_text(
+        'export default {\n'
+        '  id: "sender",\n'
+        '  async setup(ctx) {\n'
+        '    const rpc = await ctx.rpc.register({\n'
+        '      id: "sender",\n'
+        '      methods: {},\n'
+        '      events: { ping: { schema: { type: "object", properties: { text: { type: "string" } } } } },\n'
+        '    }, {});\n'
+        '    await ctx.session.hook("prompt", async () => rpc.events.emit("ping", { text: "from sender" }));\n'
+        '  },\n'
+        '};\n')
+    got, seen = play(agent, env, home, work, [], "#quiet go", over=lambda: len(heard("opencode.rpc:sender.ping")) > 0)
+    rows = heard("opencode.rpc:sender.ping")
+    assert rows and rows[-1]["input"] == {"text": "from sender"} and rows[-1]["folder"] == str(work), (
+        got, rows, log.read_text() if log.exists() else "")
+    print("ok opencode: an rpc event from another plugin reached the plugin answer")
+
+
 for agent in names:
-    for gate in check, follow, hear, widen, patient, shells, toolmodels, commands, subagents, elsewhere, life:
+    for gate in check, follow, hear, widen, patient, shells, toolmodels, commands, subagents, elsewhere, life, extensions:
         with tempfile.TemporaryDirectory(dir="/tmp") as tmp: gate(agent, tmp)

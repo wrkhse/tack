@@ -27,6 +27,8 @@ pub service Scripts {
     /// The files named for `hook` in `~/.config/tack/hooks` and, from `folder` up to its repository's root when
     /// that is trusted, in `.tack/hooks`. A project's file with the same name does not take the place of the person's.
     fn hooks(hook: str, folder: str) -> Vec<Script> fails { tack.Refused }
+    /// The names of hook files in the same folders, without their endings.
+    fn hook_names(folder: str) -> Vec<str> fails { tack.Refused }
 }
 
 /// What a script answered. `found` is false when it has no such function. `also` has the plain values asked for.

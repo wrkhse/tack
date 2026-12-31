@@ -140,6 +140,7 @@ fn retrying(harness: str, change: std.json.Value) -> bool {
 
 /// What the plugin says, with only a change that this agent can make. Any other would be ignored or break the result.
 pub fn fitting(harness: str, when: str, seen: tack.Hook, move said: tack.Verdict) -> tack.Verdict {
+    if when.contains(":") { return said }
     let less = if when == "context"
         && (harness == "claude" || harness == "codex")
         && !said.tell.is_empty() {

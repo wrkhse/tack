@@ -274,3 +274,25 @@ pub fn on_shell(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { t
     }
     tack.Verdict {}
 }
+
+pub fn hears() -> Vec<str> {
+    [
+        "pi.events:notecheck.event",
+        "pi.events:notecheck.plugin",
+        "pi.events:notecheck.json",
+        "opencode.rpc:sender.ping",
+    ]
+}
+
+pub fn answer(
+    name: str,
+    seen: tack.Hook,
+) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note(name, seen)?
+    if name == "pi.events:notecheck.plugin" {
+        return tack.Verdict {
+            change: std.json.Value.parse("{\"text\":\"changed by plugin\"}") ?? .Null,
+        }
+    }
+    tack.Verdict {}
+}

@@ -21,6 +21,12 @@ fn program(
     }
     let given = "${joined.gives.map({ g => "$g, " }).fold("", { a, g => "$a$g" })}tack.Clock, tack.Model, tack.Outside, tack.Plugin, tack.Shared"
     let answer = defined.any({ d => d.name == "$name.answer" })
+    let hears_call = "[]"
+    for d in defined {
+        if d.name == "$name.hears" && d.sig.contains("fn $name.hears") {
+            hears_call = "$name.hears()${if d.sig.contains(" fails ") { "?" } else { "" }}"
+        }
+    }
     let hooks: Vec<str> = []
     let hears: Vec<str> = []
     for when in HOOKS {
@@ -68,6 +74,7 @@ $several
 fn answer(name: str, seen: tack.Hook) -> tack.Verdict needs { $given } fails { tack.Refused } { ${if answer { "$name.answer(name, seen)?" } else { nothing }} }
 
 fn hook(when: str, seen: tack.Hook, trace: str) -> tack.Verdict needs { $given, tack.HookFiles } fails { tack.Refused } {
+    if when.contains(":") { return tack.Outside.hook(when, seen) }
     let own: tack.Verdict = match when {
 ${std.text.join(hears, "")}        _ => $nothing,
     }
@@ -108,6 +115,13 @@ ${std.text.join(arms_of, "")}            _ => fail tack.refuse("no_command", nam
             let began = logs.begin(std.json.encode(seen))
             logs.answered(began, try { answer(name, seen)? })?
         } }
+    }
+    fn hears(folder: str) -> Vec<str> fails { tack.Refused } {
+        let all: Vec<str> = $hears_call
+        for n in runtime.Scripts.hook_names(folder)? {
+            if !all.contains(n.clone()) { all.push(n.clone()) }
+        }
+        all
     }
     fn hook(agent: str, when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
         provide { logs.Tracing(home, logs.heard("$name", agent, when, seen)) } { provide { broker.TracedOutside(home), broker.TracedModel } {
