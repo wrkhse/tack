@@ -251,6 +251,19 @@ run `~/.tack/bin/NAME.before rollback`.
 write nothing for it. `tack logs` does the same for all plugins. The files are in `~/.tack/traces`, for 7 days. Tokens are hidden in what `logs`
 shows, but other secrets are not, so look before you share it.
 
+**To add a line of your own,** use Blood's `std.Log` in a tool, hook, `answer` or `deliver`, with `needs { std.Log }`:
+
+```blood
+pub fn hello() -> str needs { std.Log } {
+    std.Log.warn("hello was called", [.Int("times", 1)])
+    "hi"
+}
+```
+
+`logs ID` shows it under its call as `warn  hello was called times=1`. `print` in a Lua script or hook file does the same, as `info`. Such a line
+is never sent anywhere. A function that calls `runtime.ask` or `runtime.run` needs `std.Log` too, and in `work` the lines are dropped for
+now.
+
 **In Codex,** `install` also approves the plugin's own hooks, because Codex skips the others without a word. `/hooks` in Codex shows them.
 `codex exec` cannot ask anyone, so a tool that writes has to be allowed in Codex's settings first.
 
