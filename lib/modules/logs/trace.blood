@@ -284,27 +284,7 @@ pub layer Said(home: str, call: Call): std.Log needs { std.sys.Clock, std.sys.Fs
         msg: str,
         fields: [std.log.Field],
     ) {
-        let text = msg.clone()
-        for f in fields {
-            text.push(match f {
-                .Str(k, v) => " $k=$v",
-                .Int(k, v) => " $k=$v",
-                .Uint(k, v) => " $k=$v",
-                .Float(k, v) => " $k=$v",
-                .Bool(k, v) => " $k=$v",
-            })
-        }
-        let about = match level {
-            .Trace | .Debug => "debug",
-            .Info => "info",
-            .Warn => "warn",
-            .Error => "error"
-        }
-        append(
-            home,
-            call,
-            line_of("said", about, "", std.sys.Clock.now(), text.len(), "", text),
-        ) ?? {}
+        provide { Tracing(home, call) } { say(level, msg, fields) }
     }
     fn begin_span(
         level: std.log.Level,
@@ -318,6 +298,27 @@ pub layer Said(home: str, call: Call): std.Log needs { std.sys.Clock, std.sys.Fs
     fn end_span(move open: std.log.SpanOpen, status: std.log.SpanStatus, fields: [std.log.Field]) {
         let _ = std.log.SpanOpen.into_parts(move open)
     }
+}
+
+/// Writes an author's line as a `said` step.
+pub fn say(level: std.log.Level, msg: str, fields: [std.log.Field]) needs { Trace, std.sys.Clock } {
+    let text = msg.clone()
+    for f in fields {
+        text.push(match f {
+            .Str(k, v) => " $k=$v",
+            .Int(k, v) => " $k=$v",
+            .Uint(k, v) => " $k=$v",
+            .Float(k, v) => " $k=$v",
+            .Bool(k, v) => " $k=$v",
+        })
+    }
+    let about = match level {
+        .Trace | .Debug => "debug",
+        .Info => "info",
+        .Warn => "warn",
+        .Error => "error"
+    }
+    Trace.add("said", about, "", std.sys.Clock.now(), text.len(), "", text) ?? {}
 }
 
 /// The first line of a call or hook. Returns when it began.

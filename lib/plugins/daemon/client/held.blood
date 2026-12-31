@@ -33,6 +33,34 @@ pub layer Holding(all: view std.sync.Shared<std.sync.Mutex<Held>>): logs.Trace n
     }
 }
 
+/// An author's own lines in background work, held with its steps.
+pub layer Hearing(move all: std.sync.Shared<std.sync.Mutex<Held>>): std.Log needs {
+    std.sys.Clock,
+} {
+    fn enabled(level: std.log.Level, target: str) -> bool { true }
+    fn emit(
+        level: std.log.Level,
+        target: str,
+        ctx: Option<std.log.SpanContext>,
+        msg: str,
+        fields: [std.log.Field],
+    ) {
+        provide { Holding(all) } { logs.say(level, msg, fields) }
+    }
+    fn begin_span(
+        level: std.log.Level,
+        target: str,
+        parent: Option<std.log.SpanContext>,
+        name: str,
+        fields: [std.log.Field],
+    ) -> Option<std.log.SpanOpen> {
+        .None
+    }
+    fn end_span(move open: std.log.SpanOpen, status: std.log.SpanStatus, fields: [std.log.Field]) {
+        let _ = std.log.SpanOpen.into_parts(move open)
+    }
+}
+
 /// An event is one trace from the poll that found it to the agent. `session` is the agent's name, a colon and its own ID.
 pub fn of_event(plugin: str, work: str, session: str, data: std.json.Value) -> logs.Call {
     let id = data.get("id") ?? .Null

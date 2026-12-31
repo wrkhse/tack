@@ -203,7 +203,7 @@ class Site(BaseHTTPRequestHandler):
 SOURCE = """function source(ctx, state)
   local got = ctx.http("URL/page", {})
   if got.text == "bad" then error("the page is bad") end
-  if got.text ~= "old" then ctx.emit({ id = got.text, summary = "page " .. got.text }) end
+  if got.text ~= "old" then print("found " .. got.text) ctx.emit({ id = got.text, summary = "page " .. got.text }) end
   return { wait = 1 }
 end"""
 
@@ -239,10 +239,11 @@ def traces(tmp):
         ident, = {l["trace"] for l in of}
         whole = [json.loads(l) for l in h("logs", ident, "--json").splitlines()]
         got = [(l["plugin"], l["step"], l["code"]) for l in whole]
-        assert sorted(got) == sorted([("sourcefed", "start", ""), ("sourcefed", "http", ""), ("chauffeur", "start", ""), ("chauffeur", "judge", ""), ("chauffeur", "end", ""),
+        assert sorted(got) == sorted([("sourcefed", "start", ""), ("sourcefed", "http", ""), ("sourcefed", "said", ""), ("chauffeur", "start", ""), ("chauffeur", "judge", ""), ("chauffeur", "end", ""),
                                       ("sourcefed", "ask", ""), ("sourcefed", "waiting", ""), ("sourcefed", "end", "")]), got
         assert got[0][1] == "start" and got[-1][1] == "end" and got.index(("chauffeur", "judge", "")) < got.index(("sourcefed", "waiting", "")), got
         assert (whole[0]["agent"], whole[0]["session"]) == ("opencode", "ses_one") and '"text":"17"' in next(l for l in whole if l["step"] == "http")["output"], whole
+        assert "  info  found 17" in h("logs", ident), "the source's print is under its event"
         row, = [l for l in h("logs").splitlines() if "event w 17" in l]
         assert " ok " in row and row.endswith("page 17"), row
 
@@ -259,7 +260,7 @@ def traces(tmp):
         assert [l["step"] for l in bad] == ["start", "http", "end"] and "the page is bad" in bad[-1]["output"], bad
 
         # Two events from one slow and large answer, which nobody waits for.
-        (source / "two.lua").write_text((source / "page.lua").read_text().replace("summary = \"page \" .. got.text })", "summary = \"one\" }) ctx.emit({ id = \"b\", summary = \"two\" })").replace("id = got.text", 'id = "a"')
+        (source / "two.lua").write_text((source / "page.lua").read_text().replace('print("found " .. got.text) ', "").replace("summary = \"page \" .. got.text })", "summary = \"one\" }) ctx.emit({ id = \"b\", summary = \"two\" })").replace("id = got.text", 'id = "a"')
                                           .replace("  local", '  if not state.seen then ctx.http("URL", {}) state.seen = true return { wait = 0.1 } end\n  ctx.http("URL", {})\n  local'.replace("URL", f"http://127.0.0.1:{site.server_port}/first"), 1))
         Site.say, Site.wait = "z" * 70_000, 0.3
         h("watch", "--name", "k", "--source", "two")
@@ -276,7 +277,7 @@ def traces(tmp):
         while not (got := [l for l in steps() if l["call"] == "work r"]): time.sleep(0.2)
         assert [l["step"] for l in got] == ["start", "http", "end"] and got[-1]["output"] == "rate limited", got
     for s in site, judge: s.shutdown()
-    print("ok an event is one trace, from the request that found it to the agent, with what another plugin and its model said; quiet polls leave nothing")
+    print("ok an event is one trace, from the request that found it to the agent, with what the source printed and what another plugin and its model said; quiet polls leave nothing")
 
 
 def stuck(tmp):
