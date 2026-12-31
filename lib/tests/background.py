@@ -2,7 +2,7 @@
 
     python3 lib/tests/background.py <folder from build.sh>, with blood on PATH
 """
-import collections, fcntl, json, os, random, re, shutil, signal, socket, sqlite3, sys, tempfile, threading, time
+import collections, errno, fcntl, json, os, random, re, shutil, signal, socket, sqlite3, sys, tempfile, threading, time
 from pathlib import Path
 from subprocess import PIPE, Popen, run
 
@@ -118,6 +118,13 @@ def few(tmp):
     print("ok 70 silent callers do not end a daemon that may open 64 files")
 
 
+def let_go(s):
+    """Whether the daemon closed this caller. macOS may say so with ENOTCONN."""
+    s.settimeout(1)
+    try: return s.recv(1) == b""
+    except OSError as e: return isinstance(e, ConnectionResetError) or e.errno == errno.ENOTCONN
+
+
 def stalls(tmp):
     with Home(tmp) as h:
         h("watch", "w")
@@ -139,7 +146,7 @@ def stalls(tmp):
         time.sleep(0.1); quick("requests that never end")
         time.sleep(10.5)
         done.set(); dribbling.join()
-        for s in slow: s.settimeout(1); assert s.recv(1) == b"", "one that never asks is let go"; s.close()
+        for s in slow: assert let_go(s), "one that never asks is let go"; s.close()
         big = "y" * 1_000_000
         for i in range(20): feed(h, "w", f"{i}:{big}")
         h.until(lambda s: s.count("\n") == 19, "events", seconds=60)
@@ -159,13 +166,15 @@ def stalls(tmp):
         with callers(1)[0] as endless:
             endless.settimeout(5)
             try: endless.sendall(b"x" * 5_000_000); left = endless.recv(1)
-            except (BrokenPipeError, ConnectionResetError): left = b""
+            except OSError as e:
+                if not isinstance(e, (BrokenPipeError, ConnectionResetError)) and e.errno != errno.ENOTCONN: raise
+                left = b""
             assert left == b"" and time.time() - began < 9, "a request without an end is let go before its time is up"
         for s in deaf: s.close()
         quick("callers that left")
         nameless = callers(40)
         for s in nameless: s.sendall(ask("List", version=999))
-        for s in nameless: s.settimeout(1); assert s.recv(1) == b"", "a newer program without a name is let go"; s.close()
+        for s in nameless: assert let_go(s), "a newer program without a name is let go"; s.close()
         quick("newer programs without a name")
         print("ok 20 slow and 20 deaf callers hold nobody up; 20 MB of events come in pages")
         got = feed(h, "w", "z" * 5_000_000, ok=False)
