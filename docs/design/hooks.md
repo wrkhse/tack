@@ -1,6 +1,6 @@
 # Hooks
 
-What a plugin can hear and change in an agent. The goal: cover everything OpenCode, Pi, Claude Code and Codex let a plugin do. The widest agent sets what a hook can do, and in a more closed agent the same hook does less, or nothing. This is a design; nothing in it is built yet.
+What a plugin can hear and change in an agent. The goal: cover everything OpenCode, Pi, Claude Code and Codex let a plugin do. The widest agent sets what a hook can do, and in a more closed agent the same hook does less, or nothing. This is a design; step 3 is built, and the rest is not yet.
 
 Checked against OpenCode 2.7.0, Pi 1.12.0, Claude Code 2.1.358 and Codex 0.180.0, from their source or docs, on 31 December 2026.
 
@@ -45,7 +45,9 @@ Every hook has a name, and anything can declare one:
 | a plugin                       | `sourcefed.event`, `chauffeur.judged`           |
 | another extension in the agent | `pi.events:subagent.start`, `opencode.rpc:NAME` |
 
-A plugin declares one by calling it; what comes back is the strictest answer, with each `change` applied in turn. This is `Outside.ask` and `answer` made general: Sourcefed's question about each event becomes the hook `sourcefed.event`, and Chauffeur answers it the same way it answers `agent.before`.
+A plugin declares one by calling `tack.Outside.hook(name, seen)`; what comes back is a `tack.Verdict`: the strictest answer, with each `change` applied in turn. A plugin answers any named hook with `pub fn answer(name: str, seen: tack.Hook) -> tack.Verdict`, and an answer that is not `tack.Verdict`-shaped is reported in `problem`. This is `Outside.ask` and `answer` made general: Sourcefed's question about each event is the hook `sourcefed.event`, and Chauffeur answers it the same way it answers `agent.before`.
+
+Agent hooks have the names `agent.before`, `agent.after`, `agent.prompt`, `agent.message`, `agent.idle` and `agent.ask`.
 
 ### Your own files
 
@@ -54,13 +56,15 @@ You can answer any named hook without writing a plugin: put a file named after t
 1. `.tack/hooks/` in the project, after `tack trust`, and
 2. `~/.config/tack/hooks/`.
 
-| File                                 | What it is                                                                                                   |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `agent.before.lua`                   | A Lua function, with the same limits as plugin scripts today                                                 |
-| `agent.before.js`, `agent.before.py` | The same in JavaScript or Python, once #250 adds them                                                        |
-| `agent.before.json`                  | A list of `{ "when": {...}, "then": { "refuse" \| "tell" \| "allow": "..." } }`, for rules that need no code |
+| File                                 | What it is                                                                                                         |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `agent.before.lua`                   | `function answer(ctx, seen)`, returning a table shaped like `tack.Verdict`, with the same limits as plugin scripts |
+| `agent.before.js`, `agent.before.py` | The same in JavaScript or Python, once #250 adds them                                                              |
+| `agent.before.json`                  | A list of `{ "when": {...}, "then": { "refuse" \| "tell" \| "allow": "..." } }`, for rules that need no code       |
 
-The same rules as plugin scripts apply: a file takes effect at once, a broken one is ignored and reported, and a project can add answers but cannot override yours.
+In JSON, `when` can match `tool` exactly, `input` or `text` as a substring of the hook's input, result or text, and `pattern` as a case-insensitive regular expression over the same. `then` takes one or more of `refuse`, `tell` and `allow`, each with its reason.
+
+The same rules as plugin scripts apply: a file takes effect at once, a broken one is ignored and reported in `tack logs`, and every answer from a file shows there like an answer from a plugin. A project can add answers, but its file with the same name as one of yours does not replace yours. `tack trust` trusts a project's scripts and hook files together.
 
 ## Other extensions
 
