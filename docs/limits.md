@@ -34,6 +34,9 @@
   or retry, when Pi's own retry is on, but cannot retry or wait itself. OpenCode's model switch works only to a model of the
   same provider.
 - Pi has no subagents of its own, so `on_subagent` does not run there.
+- In OpenCode, `on_subagent` hears the `subagent` tool's start before the child exists, and puts `tell` in its prompt; a
+  child session started any other way is heard only after it exists, and its `tell` is put in its session instructions.
+  OpenCode gives `helper` as the agent ID for the tool's children, or the child's session ID when its agent is unknown.
 - `on_shell` in Pi sees only the person's `!command`, not tools or commands the model runs; Claude Code and Codex do not have it.
 - `on_models` in Pi can only choose a model it has credentials for, or change its limits; it cannot add one. Claude Code's
   `PreModelSwitch` does not run for automatic fallback or for restoring a model when a session resumes.

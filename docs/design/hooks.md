@@ -30,7 +30,7 @@ Checked against OpenCode 2.7.0, Pi 1.12.0, Claude Code 2.1.358 and Codex 0.180.0
 | `on_context`  | Add to the system prompt or the messages before each model call                 | ● `context`, `experimental.step` | ● `before_agent_start`, `context`      | ◐ at session start and with a prompt only | ◐ same                             |
 | `on_compact`  | Before and after compaction: cancel it, write the summary, or give instructions | ●                                | ◐ cancels or replaces, no instructions | ◐ cancels or gives instructions           | ◐ stops before, no summary after   |
 | `on_error`    | A model call failed: retry, wait, or switch model                               | ● `retry`                        | ◐ listen, then `setModel`              | ◐ listen only (`StopFailure`)             | ◐ listen only (`PostModelRequest`) |
-| `on_subagent` | A subagent starts (add context) or finishes                                     | ◐ through child sessions         | —                                      | ●                                         | ●                                  |
+| `on_subagent` | A subagent starts (add context) or finishes                                     | ● via the `subagent` tool        | —                                      | ●                                         | ●                                  |
 | `on_shell`    | Change the environment, folder or time limit of a shell                         | ● `shell.create.before`          | ◐ `!cmd` only                          | —                                         | —                                  |
 | Commands      | A plugin adds slash commands                                                    | ●                                | ●                                      | ● plugin `commands/`                      | —                                  |
 
@@ -115,3 +115,4 @@ The Chauffeur and Sourcefed features themselves are built in their own repositor
 - **A refusal wins.** When one answer allows and another refuses, the call is refused, and the agent hears the refusal's reason.
 - **A hook does what it can, and says so.** In Claude Code and Codex, `on_context` adds its text at session start and with each prompt, and the plugin's logs say that it did less there.
 - **`tack:ask` waits** until an extension wants to use it.
+- **`on_subagent` names the subagent by its agent ID** where the agent gives one: OpenCode's `subagent` tool's `agent`, Claude Code and Codex's `agent_id`. A child session known only by its session ID uses that, as OpenCode's fallback for children not started by the tool.

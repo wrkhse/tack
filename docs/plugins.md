@@ -94,6 +94,12 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: "Run the 
   instructions for the summary, and `change` (a string) is a summary to use instead. After, `seen.text` is the summary, empty in Codex.
 - **`on_error` runs when a model call fails,** with the error in `seen.result`. `allow` retries it, and `change` takes `wait`
   seconds before the retry and a `model` to switch to, each optional.
+- **In OpenCode, `on_subagent` hears the `subagent` tool before the child starts.** `seen.input` is the tool input
+  (`agent`, `description`, `prompt`), `seen.helper` is the agent ID, and `tell` is appended to `prompt` after a blank line, so
+  the child has it on its first model call. When the child goes idle, `on_subagent` runs again with its last text in
+  `seen.result` and the same `helper`; a child that goes idle again is heard again. A child not started by the tool is still
+  heard through its child session, with its session ID as `helper` when its agent is unknown. Claude Code and Codex give
+  `agent_id` as `helper`.
 - **A hook has 60 seconds;** in OpenCode `on_tools` and `on_models` have 10, since OpenCode holds up everything while they run. Then
   the agent goes on without it.
 - **A plugin's tool has a name of its own in each agent,** such as `mcp__files__write_file` in Codex and `files_write_file` in Pi. Look at how
