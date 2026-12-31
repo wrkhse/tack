@@ -21,7 +21,8 @@
 - Pi has no permissions, so `on_ask` does not run and `on_before` `allow` does nothing.
 - Codex cannot name a session from `on_start`. OpenCode has no session-start event before the first prompt, so `on_start` runs with
   the first prompt there.
-- Claude Code gives `on_end` about 1.5 seconds. Codex's `SessionEnd` has 1 second by default and at most 3.
+- Claude Code gives `on_end` about 1.5 seconds. Codex's `SessionEnd` has 1 second by default and at most 3. OpenCode has no
+  session end event, so `on_end` runs when its session is deleted.
 - `on_context` adds its text before every model call only in OpenCode and Pi. In Claude Code and Codex it adds it at session start
   and with each prompt, and the plugin's logs say that it did less.
 - `on_compact`: Claude Code can cancel or give instructions for the summary, but cannot replace it, and cuts instructions at
