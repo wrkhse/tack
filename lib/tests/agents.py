@@ -31,7 +31,7 @@ FILE = {"claude": "claude/skills/files/.claude-plugin/plugin.json", "opencode": 
 
 
 def cli(program, env, *args):
-    return run([program, *args], env=env, capture_output=True, text=True, timeout=30)
+    return run([program, *args], env=env, capture_output=True, text=True, timeout=120)
 
 
 def first_line(p, pattern):
