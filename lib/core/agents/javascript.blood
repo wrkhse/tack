@@ -58,6 +58,43 @@ async function listen(ctx, cwd, signal, queues) {
   }
 }
 
+/** Hears of child sessions: a subagent starts with context and finishes with its last reply. */
+async function subagents(ctx, cwd, signal, queues) {
+  const types = ["session.created", "session.text.ended", "session.execution.succeeded"];
+  const children = new Map();
+  for await (const { type, data } of ctx.event.subscribe({ types, signal })) {
+    if (!types.includes(type)) continue;
+    const { sessionID } = data;
+    const act = async () => {
+      const info = await ctx.session.get({ sessionID }).catch(() => {});
+      if (info?.location?.directory !== cwd) return;
+      if (type === "session.created") {
+        if (!info.parentID) return;
+        children.set(sessionID, { parent: info.parentID, text: null });
+        const { tell } = await ask("subagent", { folder: cwd, session: info.parentID, helper: sessionID });
+        if (tell)
+          await ctx.session.instructions.entry.put({ sessionID, key: PLUGIN, value: tell }).catch((error) => log(error.message));
+        return;
+      }
+      const child = children.get(sessionID);
+      if (type === "session.text.ended") {
+        if (child) child.text = data.text ?? child.text;
+        return;
+      }
+      if (type === "session.execution.succeeded" && child) {
+        children.delete(sessionID);
+        await ask("subagent", {
+          folder: cwd,
+          session: child.parent,
+          helper: sessionID,
+          result: child.text === null ? null : child.text,
+        });
+      }
+    };
+    queues.set(sessionID, (queues.get(sessionID) ?? Promise.resolve()).then(act).catch((error) => log(error.message)));
+  }
+}
+
 /** Lets the plugin change a list while OpenCode waits: what it leaves out is removed. OpenCode drops a plugin that fails here. */
 function rewrite(when, cwd, items, remove, update) {
   try {
@@ -202,6 +239,8 @@ export default {
     const over = new AbortController();
     if (HOOKS.includes("message"))
       listen(ctx, cwd, over.signal, queues).catch((error) => over.signal.aborted || log(error.message));
+    if (HOOKS.includes("subagent"))
+      subagents(ctx, cwd, over.signal, queues).catch((error) => over.signal.aborted || log(error.message));
     const stops = PARTS.map((part) => part(ctx, cwd));
     return async () => {
       over.abort();

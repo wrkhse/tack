@@ -2,7 +2,7 @@
 /// Claude Code says so in a format of its own, which Codex took over.
 namespace core
 
-const EVENTS: [(str, str); 8] = [
+const EVENTS: [(str, str); 10] = [
     ("before", "PreToolUse"),
     ("after", "PostToolUse"),
     ("after", "PostToolUseFailure"),
@@ -11,6 +11,8 @@ const EVENTS: [(str, str); 8] = [
     ("idle", "Stop"),
     ("idle", "SubagentStop"),
     ("ask", "PermissionRequest"),
+    ("subagent", "SubagentStart"),
+    ("subagent", "SubagentStop"),
 ]
 
 /// How many turns in a row `on_idle` may give before Tack stops it.
@@ -18,7 +20,11 @@ const MAX_TURNS: i64 = 20
 
 /// The hooks an agent does not have.
 fn missing(harness: str) -> Vec<str> {
-    match harness { "opencode" => [], "pi" => ["ask", "tools", "models"], _ => ["tools", "models"] }
+    match harness {
+        "opencode" => [],
+        "pi" => ["ask", "tools", "models", "subagent"],
+        _ => ["tools", "models"]
+    }
 }
 
 /// The settings that have Claude Code or Codex start this program for each event that it has a function for. The event's name
@@ -201,7 +207,13 @@ pub fn hook(harness: str, event: str, text: str) -> u8
         } else {
             cwd
         },
-        result: given.get("tool_response") ?? given.get("error") ?? .Null,
+        result: if name == "SubagentStart" {
+            .Null
+        } else if name == "SubagentStop" {
+            given.get("last_assistant_message") ?? .Null
+        } else {
+            given.get("tool_response") ?? given.get("error") ?? .Null
+        },
         text: "${field(given, "prompt")}${field(given, "last_assistant_message")}",
         nudged: (given.get("stop_hook_active") ?? .Null).as_bool() == .Some(true),
     }
@@ -255,7 +267,9 @@ pub fn hook(harness: str, event: str, text: str) -> u8
         let refuse = if said.refuse.is_empty() { "" } else { std.json.encode(said.refuse) }
         let change = if said.change is .Null { "" } else { said.change.encode() }
         let codex = harness == "codex"
-        if said.stop && !(harness == "codex" && when == "before") { stopped = true }
+        if said.stop && !(harness == "codex" && when == "before") && when != "subagent" {
+            stopped = true
+        }
         match when {
             "before" => {
                 if !refuse.is_empty() {
@@ -291,6 +305,9 @@ pub fn hook(harness: str, event: str, text: str) -> u8
             "idle" if !tell.is_empty() => if codex {
                 parts.push("\"decision\":\"block\",\"reason\":$tell")
             } else {
+                own.push("\"additionalContext\":$tell")
+            },
+            "subagent" => if name == "SubagentStart" && !tell.is_empty() {
                 own.push("\"additionalContext\":$tell")
             },
             "ask" => {

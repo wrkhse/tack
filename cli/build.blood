@@ -19,7 +19,17 @@ const COMMANDS: [str; 11] = [
 ]
 
 /// What a plugin can hear of an agent, each in a function `on_NAME`.
-const HOOKS: [str; 8] = ["before", "after", "prompt", "message", "idle", "ask", "tools", "models"]
+const HOOKS: [str; 9] = [
+    "before",
+    "after",
+    "prompt",
+    "message",
+    "idle",
+    "ask",
+    "tools",
+    "models",
+    "subagent",
+]
 
 /// In every folder we write in, so that we never touch someone else's. A repository can bring a folder with this in it, so
 /// only the finished program goes there. All the work is done in the person's own home.

@@ -226,7 +226,7 @@ def hear(agent, tmp):
     shutil.copytree(Path(__file__).parent / "fixtures/notecheck", home / "notecheck", ignore=shutil.ignore_patterns("build"))
     assert (got := cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(home / "notecheck"))).returncode == 0, got
     got = cli(str(home / "notecheck/build/notecheck"), env, "install", agent)
-    lacks = {"claude": ["tools", "models"], "codex": ["tools", "models"], "opencode": [], "pi": ["ask", "tools", "models"]}[agent]
+    lacks = {"claude": ["tools", "models"], "codex": ["tools", "models"], "opencode": [], "pi": ["ask", "tools", "models", "subagent"]}[agent]
     assert got.returncode == 0 and re.findall(r"nothing for on_(\w+)", got.stdout) == lacks, got
     log = d.home / "shared/notecheck-log.json"
     def heard(when): return [r["seen"] for r in map(json.loads, json.loads(log.read_text()).splitlines()) if r["when"] == when] if log.exists() else []
@@ -411,6 +411,82 @@ def patient(agent, tmp):
     print(f"ok {agent}: a stuck hook is given up after a minute, and the turn goes on")
 
 
+def subagents(agent, tmp):
+    """on_subagent hears a subagent start, with context for it, and finish, with what it returned."""
+    if agent == "pi": return
+    home, work, d, env = settle(tmp, Home)
+    shutil.copytree(Path(__file__).parent / "fixtures/notecheck", home / "notecheck", ignore=shutil.ignore_patterns("build"))
+    assert (got := cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(home / "notecheck"))).returncode == 0, got
+    assert cli(str(home / "notecheck/build/notecheck"), env, "install", agent).returncode == 0
+    log = d.home / "shared/notecheck-log.json"
+
+    def heard(when):
+        if not log.exists(): return []
+        return [r["seen"] for r in map(json.loads, json.loads(log.read_text()).splitlines()) if r["when"] == when]
+
+    if agent in ("claude", "codex"):
+        settings = home / ("claude/skills/notecheck/.claude-plugin/plugin.json" if agent == "claude" else "tack/codex/notecheck/.codex-plugin/plugin.json")
+        assert "SubagentStart" in settings.read_text() and "SubagentStop" in settings.read_text(), settings.read_text()
+        start = {"hook_event_name": "SubagentStart", "session_id": "sub-1", "agent_id": "helper-1", "cwd": str(work), "agent_type": "general"}
+        got = run([str(d.home / "bin/notecheck"), "hook", agent, "SubagentStart"], input=json.dumps(start), env=env, cwd=work, capture_output=True, text=True, timeout=30)
+        assert got.returncode == 0 and "notecheck: helper context" in got.stdout, (agent, got)
+        seen = heard("subagent")[-1]
+        assert (seen["session"], seen["helper"], seen["result"]) == ("sub-1", "helper-1", None), (agent, seen)
+        stop = {"hook_event_name": "SubagentStop", "session_id": "sub-1", "agent_id": "helper-1", "cwd": str(work), "agent_type": "general", "last_assistant_message": "helper result", "stop_hook_active": False}
+        got = run([str(d.home / "bin/notecheck"), "hook", agent, "SubagentStop"], input=json.dumps(stop), env=env, cwd=work, capture_output=True, text=True, timeout=30)
+        assert got.returncode == 0, (agent, got)
+        seen = heard("subagent")[-1]
+        assert (seen["session"], seen["helper"], seen["result"]) == ("sub-1", "helper-1", "helper result"), (agent, seen)
+        print(f"ok {agent}: on_subagent starts with context and hears the finish")
+        return
+    (home / "script.json").write_text("[]")
+    requests = home / "requests.jsonl"
+    modelProc = Popen(["node", MODEL, home / "script.json", str(requests)], stdout=PIPE)
+    port = first_line(modelProc, r"(\d+)\n")
+    model = {"capabilities": {"tools": True, "input": ["text"], "output": ["text"]}, "limit": {"context": 32768, "output": 4096}}
+    (home / "config/opencode/opencode.json").write_text(json.dumps({
+        "model": "fake/scripted", "update": "disable", "compaction": {"auto": False}, "permissions": [],
+        "providers": {"fake": {"name": "Fake", "package": "@opencode/ai/providers/openai-compatible",
+                               "settings": {"baseURL": f"http://127.0.0.1:{port}/v1", "apiKey": "test"}, "models": {"scripted": model}}}}))
+    env = dict(env, OPENCODE_DB=str(home / "opencode.sqlite"), OPENCODE_PASSWORD="test")
+    server = Popen(["opencode", "serve", "--hostname", "127.0.0.1", "--port", "0"], env=env, cwd=home, stdin=DEVNULL, stdout=PIPE, stderr=STDOUT, start_new_session=True)
+    try:
+        url = first_line(server, r"listening on (http:\S+)\n")
+        time.sleep(1)
+        head = {"Authorization": "Basic " + base64.b64encode(b"opencode:test").decode(), "Content-Type": "application/json"}
+
+        def ask(path, body=None):
+            with urllib.request.urlopen(urllib.request.Request(url + path, body and json.dumps(body).encode(), head), timeout=30) as got:
+                return json.loads(got.read() or "null")
+
+        def wait(what, seconds=20):
+            end = time.time() + seconds
+            while time.time() < end:
+                if what(): return True
+                time.sleep(0.1)
+            return False
+
+        parent = ask("/api/session", {"location": {"directory": str(work)}})
+        parentID = parent.get("data", parent)["id"]
+        ask(f"/api/session/{parentID}/prompt", {"text": "#quiet go"})
+        assert wait(lambda: len(heard("prompt")) == 1 and requests.exists() and requests.read_text()), "the plugin loaded"
+        child = ask("/api/session", {"parentID": parentID})
+        childID = child.get("data", child)["id"]
+        assert wait(lambda: len(heard("subagent")) == 1), ("no start", log.read_text() if log.exists() else "")
+        ask(f"/api/session/{childID}/prompt", {"text": "child go"})
+        assert wait(lambda: len(heard("subagent")) >= 2), ("no finish", log.read_text() if log.exists() else "")
+        started, ended = heard("subagent")[:2]
+        assert (started["session"], started["helper"], started["result"]) == (parentID, childID, None), (started, parentID, childID)
+        assert (ended["session"], ended["helper"], ended["result"]) == (parentID, childID, "done"), (ended, parentID, childID)
+        assert wait(lambda: "notecheck: helper context" in requests.read_text(), 5), "the child's context holds what on_subagent said"
+        print("ok opencode: on_subagent sees a child session start with context and finish with its reply")
+    finally:
+        os.killpg(server.pid, signal.SIGKILL)
+        server.wait()
+        modelProc.kill()
+        modelProc.wait()
+
+
 def elsewhere(agent, tmp):
     """Two installs of one plugin: a tool of the second reaches only the folder on the other machine."""
     home, work, d, env = settle(tmp, Home)
@@ -431,5 +507,5 @@ def elsewhere(agent, tmp):
 
 
 for agent in names:
-    for gate in check, follow, hear, widen, patient, elsewhere:
+    for gate in check, follow, hear, widen, patient, subagents, elsewhere:
         with tempfile.TemporaryDirectory(dir="/tmp") as tmp: gate(agent, tmp)

@@ -151,3 +151,9 @@ pub fn on_models(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { 
     note("models", seen)?
     tack.Verdict { change: without(seen.input, "\"unwanted\"", "32768", "23456") }
 }
+
+pub fn on_subagent(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("subagent", seen)?
+    if seen.result == .Null { return tack.Verdict { tell: "notecheck: helper context" } }
+    tack.Verdict {}
+}
