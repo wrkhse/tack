@@ -34,8 +34,9 @@ layer OwnWork(home: str): daemon_client.Own needs { daemon_client.Host, std.sys.
 #if work
             let held = daemon_client.held()
             defer std.sync.Shared.release_mutex_with(move held) { move _ => {} }
+            let heard = held.share()
             provide { daemon_client.Holding(held) } {
-                provide { broker.TracedOutside(home), broker.TracedModel, daemon_client.TracedJob(home, "$name", name, held) } {
+                provide { broker.TracedOutside(home), broker.TracedModel, daemon_client.TracedJob(home, "$name", name, held), daemon_client.Hearing(move heard) } {
 #if webhook
                     provide { Heard } { provide { daemon_part.Served } { background()? } }
 #else

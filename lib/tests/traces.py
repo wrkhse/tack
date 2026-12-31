@@ -341,6 +341,29 @@ def down(h):
     print("ok a place that was down gets all it missed, and logs said why it was behind")
 
 
+def late(h):
+    """A place added later gets the days still kept, oldest first, and each line once."""
+    day = lambda n: h.at / "traces" / (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=n)).strftime("%Y-%m-%d.jsonl")
+    end = next(l for l in h.lines() if l["step"] == "end" and l["plugin"] == "chauffeur")
+    old = lambda name, n: json.dumps(dict(end, call=name, trace=f"{n:032x}"), separators=(",", ":")) + "\n"
+    day(30).write_text(old("too old", 1))
+    day(1).write_text(old("yesterday one", 2) + old("yesterday two", 3))
+    place = Place()
+    try:
+        settings(h, {"to": "otlp", "url": f"http://127.0.0.1:{place.port}"})
+        h.hook("echo today")
+        until(lambda: "before shell" in [s["name"] for s in place.spans()][-1:] and len(place.spans()) > 3, "today's arrives")
+        time.sleep(2)
+        names = [s["name"] for s in place.spans()]
+        assert names[:2] == ["yesterday one", "yesterday two"] and "too old" not in names, names[:5]
+        kept = [l for f in h.files() if f != day(30) for l in map(json.loads, f.read_text().splitlines()) if l["step"] != "start"]
+        assert len(names) == len(kept), (len(names), len(kept))
+    finally: place.close()
+    ended(h)
+    day(1).unlink(); day(30).unlink()
+    print("ok a place added later gets the days still kept, oldest first, each line once")
+
+
 def quick(h):
     """A hook is at most 2 ms slower with sending configured, and with the place down. The three take turns, so a busy machine slows all alike."""
     place = Place()
@@ -361,4 +384,4 @@ def quick(h):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         h = Home(tmp)
-        for part in together, shows, hides, failed, stopped, follows, ages, kept, unwritable, hooks, own, sends, down, quick: part(h)
+        for part in together, shows, hides, failed, stopped, follows, ages, kept, unwritable, hooks, own, sends, down, late, quick: part(h)
