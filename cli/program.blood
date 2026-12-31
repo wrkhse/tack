@@ -55,12 +55,19 @@ ${std.text.join(arms, "\n")}
 
 $own
 $several
-fn answer(question: str, about: std.json.Value) -> std.json.Value needs { $given } fails { tack.Refused } { ${if answer { "$name.answer(question, about)?" } else { nothing }} }
+fn answer(name: str, seen: tack.Hook) -> tack.Verdict needs { $given } fails { tack.Refused } { ${if answer { "$name.answer(name, seen)?" } else { nothing }} }
 
-fn hook(when: str, seen: tack.Hook) -> tack.Verdict needs { $given } fails { tack.Refused } {
-    match when {
+fn hook(when: str, seen: tack.Hook, trace: str) -> tack.Verdict needs { $given, tack.HookFiles } fails { tack.Refused } {
+    let own: tack.Verdict = match when {
 ${std.text.join(hears, "")}        _ => $nothing,
     }
+    let answers: Vec<tack.Answer> = [tack.Answer {
+        by: "$name",
+        value: std.json.Value.parse(std.json.encode(own)) ?? .Null,
+        problem: "",
+    }]
+    answers.append_cloned(tack.HookFiles.answers("agent.$$when", seen, trace))
+    broker.merge_answers("agent.$$when", seen, answers, false)
 }
 
 layer Me(session: str): tack.Plugin needs { std.sys.Env, std.sys.Fs } {
@@ -69,25 +76,25 @@ layer Me(session: str): tack.Plugin needs { std.sys.Env, std.sys.Fs } {
     fn session() -> str { session.clone() }
 }
 
-layer Plugin(home: str): broker.Tools needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, $given } {
+layer Plugin(home: str): broker.Tools needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, tack.HookFiles, $given } {
     fn names() -> Vec<str> { [${std.text.join(names, ", ")}] }
     fn run(tool: str, asked: tack.Asked, at: broker.Place, seat: broker.Seat) -> str fails { tack.Refused } {
         provide { logs.Tracing(home, seat.call) } { provide { broker.At(at, seat), Me(seat.session()), broker.TracedOutside(home), broker.TracedModel } { dispatch(tool, asked)? } }
     }
 }
 
-layer Hears(home: str): core.Plugin needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, $given } {
+layer Hears(home: str): core.Plugin needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, tack.HookFiles, $given } {
     fn has() -> core.Has { core.Has { answer: $answer, hooks: [${std.text.join(hooks, ", ")}] } }
-    fn answer(question: str, about: std.json.Value) -> std.json.Value fails { tack.Refused } {
-        provide { logs.Tracing(home, logs.asked("$name", question)) } { provide { broker.TracedOutside(home), broker.TracedModel } {
-            let began = logs.begin(about.encode())
-            logs.noted("end", "", began, "", try { answer(question, about)? }, { v => v.encode() })?
+    fn answer(name: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
+        provide { logs.Tracing(home, logs.asked("$name", name)) } { provide { broker.TracedOutside(home), broker.TracedModel } {
+            let began = logs.begin(std.json.encode(seen))
+            logs.answered(began, try { answer(name, seen)? })?
         } }
     }
     fn hook(agent: str, when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
         provide { logs.Tracing(home, logs.heard("$name", agent, when, seen)) } { provide { broker.TracedOutside(home), broker.TracedModel } {
             let began = logs.begin(std.json.encode(seen))
-            logs.answered(began, try { core.fitting(agent, when, seen, hook(when, seen)?) })?
+            logs.answered(began, try { core.fitting(agent, when, seen, hook(when, seen, logs.Trace.id())?) })?
         } }
     }
 }
@@ -100,7 +107,7 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Proc
         if what != "hook" { std.sys.Stdio.eprintln("Error: ${"$"}${"{"}r.message}"); return 1 }
         core.NOWHERE
     } }
-$shipped    provide { std.os.Libc, Me(""), broker.Judging(home), broker.Notes("$name", home), broker.Reach("$name", home), broker.Wall, core.Extra.Nothing } { provide { $layers${extra}Plugin(home), Hears(home) } {
+$shipped    provide { std.os.Libc, Me(""), broker.Judging(home), broker.Notes("$name", home), broker.Wall, core.Extra.Nothing } { provide { $layers${extra}Plugin(home), Hears(home), broker.Reach("$name", home) } {
 $first        command.main("$name")
     } }
 }

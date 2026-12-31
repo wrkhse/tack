@@ -13,7 +13,7 @@ fn background() needs { daemon.Job, $given } fails { tack.Refused } { $name.work
 fn deliver(event: daemon.Event) -> daemon.Outcome needs { $given } fails { tack.Refused } { $name.deliver(event)? }
 #end
 
-layer OwnWork(home: str): daemon_client.Own needs { daemon_client.Host, std.sys.Poll, $given } {
+layer OwnWork(home: str): daemon_client.Own needs { daemon_client.Host, std.sys.Poll, tack.HookFiles, $given } {
 #if deliver
     fn delivers() -> bool { true }
     fn deliver(event: daemon.Event) -> daemon.Outcome fails { tack.Refused } {

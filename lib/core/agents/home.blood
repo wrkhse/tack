@@ -77,7 +77,7 @@ pub struct Has { pub answer: bool, pub hooks: Vec<str> }
 pub service Plugin {
     /// Which of these functions it has.
     fn has() -> Has
-    fn answer(question: str, about: std.json.Value) -> std.json.Value fails { tack.Refused }
+    fn answer(name: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused }
     fn hook(agent: str, when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused }
 }
 

@@ -4,5 +4,8 @@
   "deps": [
     "Dep { name: \"runtime_part\", allow_ffi: true, caps: [.Clock, .Fs] }"
   ],
-  "layers": ["runtime_part.Nearest(\"$name\", home, shipped)"]
+  "layers": [
+    "runtime_part.Nearest(\"$name\", home, shipped)",
+    "runtime_part.HookFiles(home)"
+  ]
 }

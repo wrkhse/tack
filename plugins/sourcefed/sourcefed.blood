@@ -163,22 +163,14 @@ pub fn deliver(
 ) -> daemon.Outcome needs { tack.Outside } fails { tack.Refused } {
     let text = "${event.work}: ${said(event.data, "summary")}"
     if (event.data.get("body") ?? .Null) is .Str { value } { text.push("\n\n$value") }
-    let wrong: Vec<str> = []
-    for a in tack.Outside.ask(
-        "sourcefed.event",
-        std.json.Value.parse(std.json.encode(event)) ?? .Null,
-    ) {
-        if (a.value.get("drop") ?? .Null) is .Str { value } {
-            return .Drop { why: "${a.by}: $value" }
-        }
-        let problem = if (a.value.get("problem") ?? .Null) is .Str { value } {
-            value.clone()
-        } else {
-            a.problem.clone()
-        }
-        if !problem.is_empty() { wrong.push("${a.by}: $problem") }
-    }
-    let why = std.text.join(wrong, "; ")
+    let verdict = tack.Outside.hook("sourcefed.event", tack.Hook {
+        folder: event.folder.clone(),
+        session: event.session.clone(),
+        text: said(event.data, "summary"),
+        input: event.data.clone(),
+    })
+    if !verdict.refuse.is_empty() { return .Drop { why: verdict.refuse } }
+    let why = verdict.problem
     if !why.is_empty() { text.push("\n\n(Not checked fully. $why)") }
     .Send { text, quiet: (event.data.get("quiet") ?? .Null) is .Bool { value: true }, why }
 }

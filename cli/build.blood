@@ -295,7 +295,7 @@ fn build(given: str, release: bool) -> u8
     )
     let defined = known.sigs
     let used = optional.filter({ part =>
-        known.deps.any({ e => e.from == name && e.to == "lib/$part" })
+        part == "runtime" || known.deps.any({ e => e.from == name && e.to == "lib/$part" })
     })
     let all = Join {}
     let (parts, scripts) = ("", "")
@@ -304,8 +304,14 @@ fn build(given: str, release: bool) -> u8
         if !used.contains(part) { continue }
         let at = "$library/plugins/$part"
         if std.sys.Fs.exists("$at/languages")? {
-            let (rows, languages) = shipped(folder, packages("$at/languages")?)?
-            if languages.is_empty() {
+            let (rows, mine) = shipped(folder, packages("$at/languages")?)?
+            let authored = known.deps.any({ e => e.from == name && e.to == "lib/$part" })
+            let languages = if part == "runtime" {
+                packages("$at/languages")?
+            } else {
+                mine.clone()
+            }
+            if (part != "runtime" || authored) && mine.is_empty() {
                 fail tack.refuse(
                     "no_script",
                     "$name uses $part but has no script in a folder of its own",

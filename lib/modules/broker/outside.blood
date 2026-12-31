@@ -150,6 +150,7 @@ pub layer Reach(plugin: str, home: str): tack.Outside needs {
     std.sys.Env,
     std.sys.Fs,
     std.sys.Process,
+    tack.HookFiles,
 } {
     fn http(url: str, options: std.json.Value) -> std.json.Value fails { tack.Refused } {
         request(home, access(plugin, home)?, url, options)?
@@ -161,8 +162,11 @@ pub layer Reach(plugin: str, home: str): tack.Outside needs {
         if argv.is_empty() { fail core.no("$program has no command") }
         mcp_text(argv, tool, args)?
     }
-    fn ask(question: str, about: std.json.Value) -> Vec<tack.Answer> {
-        ask_all(home, "", question, about)
+    fn hook(name: str, seen: tack.Hook) -> tack.Verdict {
+        let about = std.json.Value.parse(std.json.encode(seen)) ?? .Null
+        let all = ask_all(home, "", name, about)
+        all.append_cloned(tack.HookFiles.answers(name, seen, ""))
+        merge_answers(name, seen, all, true)
     }
     fn settings() -> std.json.Value fails { tack.Refused } { access(plugin, home)?.settings }
     fn signed(name: str, text: str, signature: str) -> bool {

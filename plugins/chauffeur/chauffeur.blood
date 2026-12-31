@@ -30,21 +30,21 @@ pub fn try_event(summary: str, body: Option<str>) -> str
     fails { tack.Refused }
 {
     let data = "{\"id\":\"try\",\"summary\":${std.json.encode(summary)},\"body\":${std.json.encode(body ?? "")}}"
-    judged(std.json.Value.parse(data) ?? .Null, tack.Plugin.folder())?.encode()
+    std.json.encode(judged(std.json.Value.parse(data) ?? .Null, tack.Plugin.folder())?)
 }
 
-/// Sourcefed asks this about each event.
-pub fn answer(question: str, about: std.json.Value) -> std.json.Value
+/// Sourcefed calls this for each event.
+pub fn answer(name: str, seen: tack.Hook) -> tack.Verdict
     needs { tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
     fails { tack.Refused }
 {
-    if question != "sourcefed.event" { return .Null }
-    judged(about.get("data") ?? .Null, (about.get("folder") ?? .Null).as_str() ?? ".")?
+    if name != "sourcefed.event" { return tack.Verdict {} }
+    judged(seen.input, if seen.folder.is_empty() { "." } else { seen.folder.clone() })?
 }
 
-/// `drop` with the first reason a rule gives, or else `problem` when a rule failed. A rule that fails drops nothing. A
-/// project's come last, as in `checked`.
-fn judged(event: std.json.Value, folder: str) -> std.json.Value
+/// A refusal with the first reason a rule gives, or else `problem` when a rule failed. A rule that fails drops nothing.
+/// A project's come last, as in `checked`.
+fn judged(event: std.json.Value, folder: str) -> tack.Verdict
     needs { tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
     fails { tack.Refused }
 {
@@ -58,7 +58,7 @@ fn judged(event: std.json.Value, folder: str) -> std.json.Value
                 .Ok(reply) => {
                     if !reply.found { wrong.push("${rule.path} has no function event"); continue }
                     match reply.said {
-                        .Str { value } => { return one("drop", "$value (${rule.path})") },
+                        .Str { value } => return tack.Verdict { refuse: "$value (${rule.path})" },
                         .Null => {},
                         .Bool { value: false } => {},
                         _ => wrong.push("${rule.path} returned something other than text"),
@@ -68,11 +68,7 @@ fn judged(event: std.json.Value, folder: str) -> std.json.Value
             }
         }
     }
-    if wrong.is_empty() { .Null } else { one("problem", std.text.join(wrong, "; ")) }
-}
-
-fn one(key: str, value: str) -> std.json.Value {
-    std.json.Value.parse("{\"$key\":${std.json.encode(value)}}") ?? .Null
+    tack.Verdict { problem: std.text.join(wrong, "; ") }
 }
 
 /// What every rule gets on `ctx`.

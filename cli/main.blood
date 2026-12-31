@@ -21,6 +21,11 @@ enum Tack {
     },
     /// Show what happened lately, or all of one trace
     Logs(logs.Wanted),
+    /// Let this project's own scripts and hooks count
+    Trust {
+        /// No longer let them
+        remove: bool,
+    },
 }
 
 pub fn main() -> u8
@@ -35,6 +40,7 @@ pub fn main() -> u8
                     .Build { folder } => build(folder, false)?,
                     .Release { folder } => build(folder, true)?,
                     .Logs(w) => { logs.logs(core.home(), "", w)?; 0 }
+                    .Trust { remove } => core.trust(core.own_home()?, ".", !remove)?
                 }
             }
         } catch {

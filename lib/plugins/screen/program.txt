@@ -1,4 +1,4 @@
-layer Drawn(home: str): screen_part.Drawn needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, $given } {
+layer Drawn(home: str): screen_part.Drawn needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, tack.HookFiles, $given } {
 #if view
     fn view(at: broker.Place, seat: broker.Seat, look: screen_part.Look) -> str fails { tack.Refused } {
         provide { screen_part.Noting(look) } { provide { broker.At(at, seat), Me(""), screen_part.Opened(look), broker.TracedOutside(home), broker.TracedModel } { screen.said($name.view()?)? } }

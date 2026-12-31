@@ -1,0 +1,129 @@
+/// Answers from JSON hook files: a list of rules, each with `when` and `then`.
+namespace runtime_json
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct When {
+    tool: Option<str> = .None,
+    input: Option<str> = .None,
+    text: Option<str> = .None,
+    pattern: Option<str> = .None,
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct Then {
+    refuse: Option<str> = .None,
+    tell: Option<str> = .None,
+    allow: Option<str> = .None,
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct Rule { when: When, then: Then }
+
+fn rules(text: str) -> Vec<Rule> fails { tack.Refused } {
+    try {
+        std.json.decode<Vec<Rule>>(text)?
+    } catch {
+        std.json.Bad { at, field, expected, .. } => {
+            let place = if field is .Some(name) { "byte $at, in \"$name\"" } else { "byte $at" }
+            fail tack.refuse("script_failed", "it is wrong at $place: it needs $expected there")
+        }
+    }
+}
+
+fn checked(text: str) -> Vec<Rule> fails { tack.Refused } {
+    let all = rules(text)?
+    for rule in all {
+        if rule.then.refuse == .None && rule.then.tell == .None && rule.then.allow == .None {
+            fail tack.refuse("script_failed", "then needs refuse, tell or allow")
+        }
+        if rule.when.pattern is .Some(pattern) {
+            let _ = regex.compile_pcre_with(pattern, regex.PcreOptions {
+                case_insensitive: true,
+            }) ?? fail tack.refuse("script_failed", "invalid regular expression $pattern")
+        }
+    }
+    all
+}
+
+pub fn check(text: str) fails { tack.Refused } {
+    let _ = checked(text)?
+}
+
+fn haystack(seen: std.json.Value) -> str {
+    let parts: Vec<str> = []
+    let input = seen.get("input") ?? .Null
+    if !(input is .Null) { parts.push(input.encode()) }
+    let result = seen.get("result") ?? .Null
+    if !(result is .Null) { parts.push(result.encode()) }
+    let text = (seen.get("text") ?? .Null).as_str() ?? ""
+    if !text.is_empty() { parts.push(text.clone()) }
+    std.text.join(parts, "\n")
+}
+
+fn when_matches(w: When, seen: std.json.Value, hay: str) -> bool fails { tack.Refused } {
+    let tool = (seen.get("tool") ?? .Null).as_str() ?? ""
+    if w.tool is .Some(want) && want != tool { return false }
+    if w.input is .Some(want) && !hay.contains(want) { return false }
+    if w.text is .Some(want) && !hay.contains(want) { return false }
+    if w.pattern is .Some(pattern) {
+        let m = regex.compile_pcre_with(pattern, regex.PcreOptions {
+            case_insensitive: true,
+        }) ?? fail tack.refuse("script_failed", "invalid regular expression $pattern")
+        if !(m.try_is_match(std.bytes.of_str(hay)) ?? false) { return false }
+    }
+    true
+}
+
+fn verdict(rows: Vec<str>) -> std.json.Value {
+    if rows.is_empty() { return .Null }
+    std.json.Value.parse("{${std.text.join(rows, ",")}}") ?? .Null
+}
+
+fn answer(text: str, seen: std.json.Value) -> std.json.Value fails { tack.Refused } {
+    let hay = haystack(seen)
+    let refusals: Vec<str> = []
+    let tells: Vec<str> = []
+    let allows: Vec<str> = []
+    for rule in checked(text)? {
+        if !when_matches(rule.when, seen, hay)? { continue }
+        if rule.then.refuse is .Some(said) { refusals.push(said.clone()) }
+        if rule.then.tell is .Some(said) { tells.push(said.clone()) }
+        if rule.then.allow is .Some(said) { allows.push(said.clone()) }
+    }
+    let rows: Vec<str> = []
+    if !refusals.is_empty() {
+        rows.push("\"refuse\":${std.json.encode(std.text.join(refusals, "; "))}")
+    }
+    if !tells.is_empty() {
+        rows.push("\"tell\":${std.json.encode(std.text.join(tells, "\n\n"))}")
+    }
+    if !allows.is_empty() { rows.push("\"allow\":${std.json.encode(allows[0].clone())}") }
+    verdict(rows)
+}
+
+pub fn ask(
+    texts: [str],
+    function: str,
+    given: std.json.Value,
+    also: [str],
+) -> std.json.Value needs { tack.Functions } fails { tack.Refused } {
+    let rows: Vec<str> = []
+    if function == "answer" {
+        let said = answer(texts[texts.len() - 1], given)?
+        rows.push("\"found\":true,\"said\":${said.encode()}")
+    } else {
+        rows.push("\"found\":false")
+    }
+    std.json.Value.parse("{${std.text.join(rows, ",")},\"also\":{}}") ?? .Null
+}
+
+pub fn run(
+    texts: [str],
+    function: str,
+    given: std.json.Value,
+) -> std.json.Value needs { tack.Functions } fails { tack.Refused } {
+    fail tack.refuse("script_failed", "a JSON hook file does not run")
+}
