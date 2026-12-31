@@ -72,6 +72,7 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: "Run the 
 | `on_tools`   | The agent makes its list of tools  | Change the list                                                                        | Claude Code, Codex, Pi       |
 | `on_models`  | The agent makes its list of models | Change the list                                                                        | Claude Code, Codex, Pi       |
 | `on_start`   | A session starts                   | Add context at the start, or name the session where the agent allows it                |                              |
+| `on_end`     | A session ends                     | Listen only                                                                            |                              |
 
 - **An agent starts the plugin only for the hooks it has.** `install` says which of them the agent lacks.
 - **When a hook fails, the agent goes on** and the reason is shown or logged. A plugin that has to refuse then does so itself.

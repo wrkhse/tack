@@ -43,13 +43,25 @@ const PARTS = [];
 
 const OPENCODE: str = r#"
 /** Hears of what OpenCode only tells everyone, whichever project it is in. Each session's turns come one after another. */
-async function listen(ctx, cwd, signal, queues) {
+async function listen(ctx, cwd, signal, queues, here) {
   const types = ["session.text.ended"];
-  for await (const { type, data } of ctx.event.subscribe({ types, signal })) {
+  if (HOOKS.includes("end")) types.push("session.created", "session.deleted");
+  for await (const ev of ctx.event.subscribe({ types, signal })) {
+    const { type, data } = ev;
     if (!types.includes(type)) continue;
     const { sessionID } = data;
+    if (type === "session.created") {
+      if (ev.location?.directory === cwd) here.add(sessionID);
+      continue;
+    }
     const seen = { folder: cwd, session: sessionID };
     const act = async () => {
+      if (type === "session.deleted") {
+        if (!here.has(sessionID)) return;
+        here.delete(sessionID);
+        if (HOOKS.includes("end")) await ask("end", seen);
+        return;
+      }
       const info = await ctx.session.get({ sessionID }).catch(() => {});
       if (info?.location.directory !== cwd) return;
       if (HOOKS.includes("message") && data.text) await ask("message", { ...seen, text: data.text });
@@ -155,9 +167,15 @@ export default {
     // How many turns on_idle gave in a row since a person last spoke.
     const turns = new Map();
     const started = new Set();
+    const here = new Set();
+    if (HOOKS.includes("end")) {
+      const known = await ctx.session.list({ directory: cwd, limit: 100 }).catch(() => null);
+      for (const one of known?.data ?? []) here.add(one.id);
+    }
     if (HOOKS.includes("prompt") || HOOKS.includes("idle") || HOOKS.includes("start"))
       await ctx.session.hook("prompt", async ({ sessionID, prompt }) => {
         turns.delete(sessionID);
+        here.add(sessionID);
         if (HOOKS.includes("start") && !started.has(sessionID)) {
           started.add(sessionID);
           const { tell, change } = await ask("start", { folder: cwd, session: sessionID });
@@ -207,8 +225,8 @@ export default {
       });
     const queues = new Map();
     const over = new AbortController();
-    if (HOOKS.includes("message"))
-      listen(ctx, cwd, over.signal, queues).catch((error) => over.signal.aborted || log(error.message));
+    if (HOOKS.includes("message") || HOOKS.includes("end"))
+      listen(ctx, cwd, over.signal, queues, here).catch((error) => over.signal.aborted || log(error.message));
     const stops = PARTS.map((part) => part(ctx, cwd));
     return async () => {
       over.abort();
@@ -267,6 +285,7 @@ export default async function (pi) {
     if (change) pi.setSessionName(change);
     startTell = tell;
   });
+  hear("end", "session_shutdown", () => ({}), () => {});
   hear("before", "tool_call", used, async ({ refuse, tell, stop, change }, { input }) => {
     if (refuse) return { block: true, reason: refuse, ...(stop ? { terminate: true } : {}) };
     if (stop) return { block: true, reason: tell || "stopped", terminate: true };

@@ -72,17 +72,21 @@ def turn(agent, env, port, home, work, prompt, over):
         url = first_line(server, r"listening on (http:\S+)\n")
         if not over: return run(["opencode", "run", "--server", url, "-m", "fake/scripted", prompt], env=env, cwd=work, stdin=DEVNULL, capture_output=True, text=True, timeout=120)
         # `opencode run` answers questions itself, and does not wait for a turn that a plugin gives.
-        def ask(path, body=None):
+        def ask(path, body=None, method=None):
             head = {"Authorization": "Basic " + base64.b64encode(b"opencode:test").decode(), "Content-Type": "application/json"}
-            with urllib.request.urlopen(urllib.request.Request(url + path, body and json.dumps(body).encode(), head), timeout=30) as got: return json.loads(got.read() or "null")
+            req = urllib.request.Request(url + path, None if body is None else json.dumps(body).encode(), head, method=method)
+            with urllib.request.urlopen(req, timeout=30) as got: return json.loads(got.read() or "null")
         session = ask("/api/session", {"location": {"directory": str(work)}})
-        ask(f"/api/session/{session.get('data', session)['id']}/prompt", {"text": prompt})
+        sid = session.get("data", session)["id"]
+        ask(f"/api/session/{sid}/prompt", {"text": prompt})
         for _ in range(300):
             if over(): break
             time.sleep(0.1)
         got = ask("/api/model?" + urllib.parse.urlencode({"location[directory]": str(work)}))
         if isinstance(got, dict):
-            got["_session"] = ask(f"/api/session/{session.get('data', session)['id']}")
+            got["_session"] = ask(f"/api/session/{sid}")
+            ask(f"/api/session/{sid}", None, "DELETE")
+            time.sleep(0.4)
         return got
     finally:
         os.killpg(server.pid, signal.SIGKILL)
@@ -468,6 +472,9 @@ def life(agent, tmp):
     else:
         traces = [json.loads(l) for f in (d.home / "traces").glob("*.jsonl") for l in f.read_text().splitlines()]
         assert any("on_start: codex cannot make this change" in l["output"] for l in traces if l["step"] == "end"), "codex says on_start title did less"
+    # on_end hears the session finish, and changes nothing.
+    end = heard("end")
+    assert end and end[0]["folder"] == str(work) and end[0]["session"], (agent, "on_end", got)
     log.unlink(missing_ok=True)
     print(f"ok {agent}: the newer hooks work")
 

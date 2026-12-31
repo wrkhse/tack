@@ -11,6 +11,7 @@
 ///     on_tools     The agent makes its list of tools, which is `input`. `change` replaces the list. Only in OpenCode.
 ///     on_models    The same with its models.
 ///     on_start     A session starts. `tell` adds context at the start, and `change` names the session where the agent allows it.
+///     on_end       A session ends. Listen only.
 namespace tack
 
 /// `tool` is in small letters, and `shell` in every agent. A plugin's tool ends in its own name, after what the agent adds. `input` and `result` are as the agent has them. `helper` names the

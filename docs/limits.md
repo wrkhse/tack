@@ -21,6 +21,7 @@
 - Pi has no permissions, so `on_ask` does not run and `on_before` `allow` does nothing.
 - Codex cannot name a session from `on_start`. OpenCode has no session-start event before the first prompt, so `on_start` runs with
   the first prompt there.
+- Claude Code gives `on_end` about 1.5 seconds. Codex's `SessionEnd` has 1 second by default and at most 3.
 - Released programs are not signed by Apple. One downloaded in a browser is stopped by macOS; one fetched with `curl` or `gh` runs. They
   need macOS 15 or later.
 - `tack release` is for plugins. `tack` itself still has to be built from this repository, with `build.sh`.

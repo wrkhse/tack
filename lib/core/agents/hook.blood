@@ -2,7 +2,7 @@
 /// Claude Code says so in a format of its own, which Codex took over.
 namespace core
 
-const EVENTS: [(str, str); 9] = [
+const EVENTS: [(str, str); 10] = [
     ("before", "PreToolUse"),
     ("after", "PostToolUse"),
     ("after", "PostToolUseFailure"),
@@ -12,6 +12,7 @@ const EVENTS: [(str, str); 9] = [
     ("idle", "SubagentStop"),
     ("ask", "PermissionRequest"),
     ("start", "SessionStart"),
+    ("end", "SessionEnd"),
 ]
 
 /// How many turns in a row `on_idle` may give before Tack stops it.
@@ -292,6 +293,7 @@ pub fn hook(harness: str, event: str, text: str) -> u8
                 }
             }
             "message" => {}
+            "end" => {}
             "idle" if !tell.is_empty() => if codex {
                 parts.push("\"decision\":\"block\",\"reason\":$tell")
             } else {
