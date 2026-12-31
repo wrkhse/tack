@@ -12,6 +12,8 @@
 ///     on_models    The same with its models.
 ///     on_start     A session starts. `tell` adds context at the start, and `change` names the session where the agent allows it.
 ///     on_end       A session ends. Listen only.
+///     on_context   Before each model call. `tell` adds context for that call; in Claude Code and Codex it is added at session
+///                  start and with each prompt instead.
 namespace tack
 
 /// `tool` is in small letters, and `shell` in every agent. A plugin's tool ends in its own name, after what the agent adds. `input` and `result` are as the agent has them. `helper` names the

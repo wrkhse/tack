@@ -172,6 +172,12 @@ export default {
       const known = await ctx.session.list({ directory: cwd, limit: 100 }).catch(() => null);
       for (const one of known?.data ?? []) here.add(one.id);
     }
+    if (HOOKS.includes("context"))
+      await ctx.session.hook("context", async (event) => {
+        here.add(event.sessionID);
+        const { tell } = await ask("context", { folder: cwd, session: event.sessionID });
+        if (tell) event.system.push({ type: "text", text: tell });
+      });
     if (HOOKS.includes("prompt") || HOOKS.includes("idle") || HOOKS.includes("start"))
       await ctx.session.hook("prompt", async ({ sessionID, prompt }) => {
         turns.delete(sessionID);
@@ -286,6 +292,10 @@ export default async function (pi) {
     startTell = tell;
   });
   hear("end", "session_shutdown", () => ({}), () => {});
+  hear("context", "context", () => ({}), async ({ tell }, event) => {
+    if (!tell) return;
+    return { messages: [...event.messages, { role: "user", content: [{ type: "text", text: tell }], timestamp: Date.now() }] };
+  });
   hear("before", "tool_call", used, async ({ refuse, tell, stop, change }, { input }) => {
     if (refuse) return { block: true, reason: refuse, ...(stop ? { terminate: true } : {}) };
     if (stop) return { block: true, reason: tell || "stopped", terminate: true };

@@ -124,6 +124,11 @@ pub fn on_end(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tac
     tack.Verdict {}
 }
 
+pub fn on_context(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("context", seen)?
+    tack.Verdict { tell: "notecheck: context for each call" }
+}
+
 pub fn on_ask(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
     note("ask", seen)?
     let text = seen.input.encode()

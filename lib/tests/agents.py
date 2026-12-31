@@ -475,6 +475,17 @@ def life(agent, tmp):
     # on_end hears the session finish, and changes nothing.
     end = heard("end")
     assert end and end[0]["folder"] == str(work) and end[0]["session"], (agent, "on_end", got)
+
+    # on_context tells the model before each call; Claude Code and Codex add it at start and with each prompt only.
+    log.unlink(missing_ok=True)
+    (work / "ctx").unlink(missing_ok=True)
+    got, seen = play(agent, env, home, work, [step(agent, "touch ctx")], "#quiet go")
+    context = heard("context")
+    assert (work / "ctx").exists() and context and all(s["folder"] == str(work) and s["session"] for s in context), (agent, "on_context", got, context)
+    assert seen and all("notecheck: context for each call" in json.dumps(r["body"]) for r in seen), (agent, "on_context body", got, seen)
+    if agent in ("claude", "codex"):
+        traces = [json.loads(l) for f in (d.home / "traces").glob("*.jsonl") for l in f.read_text().splitlines()]
+        assert any(l["call"].startswith("context") and "did less" in l["output"] for l in traces if l["step"] == "end"), (agent, "on_context log says it did less")
     log.unlink(missing_ok=True)
     print(f"ok {agent}: the newer hooks work")
 

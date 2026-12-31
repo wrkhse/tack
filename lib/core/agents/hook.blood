@@ -2,7 +2,7 @@
 /// Claude Code says so in a format of its own, which Codex took over.
 namespace core
 
-const EVENTS: [(str, str); 10] = [
+const EVENTS: [(str, str); 12] = [
     ("before", "PreToolUse"),
     ("after", "PostToolUse"),
     ("after", "PostToolUseFailure"),
@@ -13,6 +13,8 @@ const EVENTS: [(str, str); 10] = [
     ("ask", "PermissionRequest"),
     ("start", "SessionStart"),
     ("end", "SessionEnd"),
+    ("context", "SessionStart"),
+    ("context", "UserPromptSubmit"),
 ]
 
 /// How many turns in a row `on_idle` may give before Tack stops it.
@@ -102,7 +104,19 @@ fn worded(harness: str, result: std.json.Value, text: std.json.Value) -> std.jso
 
 /// What the plugin says, with only a change that this agent can make. Any other would be ignored or break the result.
 pub fn fitting(harness: str, when: str, seen: tack.Hook, move said: tack.Verdict) -> tack.Verdict {
-    if said.change is .Null { return said }
+    let less = if when == "context"
+        && (harness == "claude" || harness == "codex")
+        && !said.tell.is_empty() {
+        "on_context: $harness adds this only at session start and with each prompt, so it did less there"
+    } else {
+        ""
+    }
+    if said.change is .Null {
+        if !less.is_empty() {
+            said.problem = "${if said.problem.is_empty() { "" } else { "${said.problem}; " }}$less"
+        }
+        return said
+    }
     let fits = match when {
         "before" => said.change is .Object { .. },
         "after" if harness == "codex" => true,
@@ -135,6 +149,9 @@ pub fn fitting(harness: str, when: str, seen: tack.Hook, move said: tack.Verdict
         let what = if seen.tool.is_empty() { "" } else { " of ${seen.tool}" }
         said.change = .Null
         said.problem = "${if said.problem.is_empty() { "" } else { "${said.problem}; " }}on_$when: $harness cannot make this change$what, so it stays as it was"
+    }
+    if !less.is_empty() {
+        said.problem = "${if said.problem.is_empty() { "" } else { "${said.problem}; " }}$less"
     }
     said
 }
@@ -294,6 +311,9 @@ pub fn hook(harness: str, event: str, text: str) -> u8
             }
             "message" => {}
             "end" => {}
+            "context" => {
+                if !tell.is_empty() { context.push(said.tell.clone()) }
+            }
             "idle" if !tell.is_empty() => if codex {
                 parts.push("\"decision\":\"block\",\"reason\":$tell")
             } else {
