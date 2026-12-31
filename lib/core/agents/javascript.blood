@@ -283,8 +283,6 @@ export default {
 "#
 
 const PI: str = r#"
-import { createLocalBashOperations } from "@earendil-works/pi-coding-agent";
-
 export default async function (pi) {
   for (const part of PARTS) part(pi);
   const sessionOf = (ctx) => ctx.sessionManager.getSessionId();
@@ -368,20 +366,23 @@ export default async function (pi) {
     if (tell) hidden(tell);
     if (change) return { action: "transform", text: change };
   });
-  const localBash = createLocalBashOperations();
-  hear("shell", "user_bash", ({ command, cwd }) => ({ tool: "shell", input: { command, cwd } }), async ({ refuse, change }) => {
-    if (refuse) throw new Error(refuse);
-    if (!change) return;
-    return {
-      operations: {
-        exec: (command, cwd, options) => {
-          const env = change.env && typeof change.env === "object" ? { ...options.env, ...change.env } : options.env;
-          const timeout = typeof change.timeout === "number" ? change.timeout : options.timeout;
-          return localBash.exec(typeof change.command === "string" ? change.command : command, typeof change.cwd === "string" ? change.cwd : cwd, { ...options, env, timeout });
+  if (HOOKS.includes("shell")) {
+    const { createLocalBashOperations } = await import("@earendil-works/pi-coding-agent");
+    const localBash = createLocalBashOperations();
+    hear("shell", "user_bash", ({ command, cwd }) => ({ tool: "shell", input: { command, cwd } }), async ({ refuse, change }) => {
+      if (refuse) throw new Error(refuse);
+      if (!change) return;
+      return {
+        operations: {
+          exec: (command, cwd, options) => {
+            const env = change.env && typeof change.env === "object" ? { ...options.env, ...change.env } : options.env;
+            const timeout = typeof change.timeout === "number" ? change.timeout : options.timeout;
+            return localBash.exec(typeof change.command === "string" ? change.command : command, typeof change.cwd === "string" ? change.cwd : cwd, { ...options, env, timeout });
+          },
         },
-      },
-    };
-  });
+      };
+    });
+  }
   let wantedDescriptions = {};
   if (HOOKS.includes("tools")) {
     pi.on("before_agent_start", async (event, ctx) => {
