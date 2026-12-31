@@ -19,12 +19,12 @@
 ///                  `seen.result` is not null.
 ///     on_error     A model call failed, as `seen.result`. `allow` retries it, and `change` takes `wait` seconds before the
 ///                  retry and a `model` to switch to, each optional.
-///     on_subagent  A subagent starts (`result` is null; `tell` gives it context) or finishes (`result` is what it returned). `helper` names it.
+///     on_subagent  A subagent starts (`result` is null; `input` is the tool input where there is one, and `tell` gives it context) or finishes (`result` is what it returned). `helper` is its agent ID, or its session ID when that is all the agent gives.
 ///     on_shell     A shell is about to start. `input` has `command`, `cwd`, `env` and `timeout` as far as the agent gives them; `change` replaces them.
 namespace tack
 
 /// `tool` is in small letters, and `shell` in every agent. A plugin's tool ends in its own name, after what the agent adds. `input` and `result` are as the agent has them. `helper` names the
-/// subagent that makes the call, when it shares its parent's session, or the subagent that just finished. `call` is the agent's own ID for the tool call. `turns` is how many turns
+/// subagent that makes the call, when it shares its parent's session, or the subagent that just finished: its agent ID where the agent gives one, or its session ID otherwise. `call` is the agent's own ID for the tool call. `turns` is how many turns
 /// `on_idle` gave in a row since a person last spoke, and `nudged` is true when it is more than none.
 @derive(std.Json)
 pub struct Hook {

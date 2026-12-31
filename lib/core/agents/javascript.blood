@@ -79,38 +79,38 @@ async function listen(ctx, cwd, signal, queues, here) {
   }
 }
 
-/** Hears of child sessions: a subagent starts with context and finishes with its last reply. */
-async function subagents(ctx, cwd, signal, queues) {
+/** Hears children the subagent tool did not start, and tracks each child's last text until it goes idle. */
+async function subagents(ctx, cwd, signal, queues, children, starting) {
   const types = ["session.created", "session.text.ended", "session.execution.succeeded"];
-  const children = new Map();
   for await (const { type, data } of ctx.event.subscribe({ types, signal })) {
     if (!types.includes(type)) continue;
     const { sessionID } = data;
     const act = async () => {
-      const info = await ctx.session.get({ sessionID }).catch(() => {});
-      if (info?.location?.directory !== cwd) return;
-      if (type === "session.created") {
-        if (!info.parentID) return;
-        children.set(sessionID, { parent: info.parentID, text: null });
-        const { tell } = await ask("subagent", { folder: cwd, session: info.parentID, helper: sessionID });
-        if (tell)
-          await ctx.session.instructions.entry.put({ sessionID, key: PLUGIN, value: tell }).catch((error) => log(error.message));
-        return;
-      }
-      const child = children.get(sessionID);
       if (type === "session.text.ended") {
+        const child = children.get(sessionID);
         if (child) child.text = data.text ?? child.text;
         return;
       }
-      if (type === "session.execution.succeeded" && child) {
-        children.delete(sessionID);
+      if (type === "session.execution.succeeded") {
+        const child = children.get(sessionID);
+        if (!child) return;
         await ask("subagent", {
           folder: cwd,
           session: child.parent,
-          helper: sessionID,
+          helper: child.helper,
           result: child.text === null ? null : child.text,
         });
+        return;
       }
+      const info = await ctx.session.get({ sessionID }).catch(() => {});
+      if (info?.location?.directory !== cwd || !info.parentID) return;
+      // The subagent tool's execute.before heard this child start; wait for execute.after to remember it.
+      if (starting.get(info.parentID) || children.has(sessionID)) return;
+      const helper = info.agent || sessionID;
+      children.set(sessionID, { parent: info.parentID, helper, text: null });
+      const { tell } = await ask("subagent", { folder: cwd, session: info.parentID, helper });
+      if (tell)
+        await ctx.session.instructions.entry.put({ sessionID, key: PLUGIN, value: tell }).catch((error) => log(error.message));
     };
     queues.set(sessionID, (queues.get(sessionID) ?? Promise.resolve()).then(act).catch((error) => log(error.message)));
   }
@@ -220,17 +220,50 @@ export default {
     };
     const steer = (sessionID, text) =>
       ctx.session.synthetic({ sessionID, text, description: PLUGIN, delivery: "steer" }).catch((error) => log(error.message));
-    if (HOOKS.includes("before"))
+    /** Child sessions by ID: their parent, their helper, and their last text. */
+    const children = new Map();
+    /** Subagent tool calls between execute.before and execute.after, by call ID. */
+    const subcalls = new Map();
+    /** Subagent tool calls each parent has started but not yet returned, so the child listener leaves them to the tool path. */
+    const starting = new Map();
+    if (HOOKS.includes("before") || HOOKS.includes("subagent"))
       await ctx.tool.hook("execute.before", async (event) => {
-        const { refuse, allow, tell, change } = await ask("before", seen(event));
-        if (refuse) throw new Error(refuse);
-        if (allow) noteAllowed(event.sessionID, event.tool);
-        if (change) event.input = change;
-        if (tell) await steer(event.sessionID, tell);
+        if (HOOKS.includes("before")) {
+          const { refuse, allow, tell, change } = await ask("before", seen(event));
+          if (refuse) throw new Error(refuse);
+          if (allow) noteAllowed(event.sessionID, event.tool);
+          if (change) event.input = change;
+          if (tell) await steer(event.sessionID, tell);
+        }
+        if (HOOKS.includes("subagent") && event.tool === "subagent") {
+          const input = event.input ?? {};
+          const helper = String(input.agent ?? "");
+          const { tell } = await ask("subagent", { folder: cwd, session: event.sessionID, helper, input });
+          subcalls.set(event.id, { parent: event.sessionID, helper });
+          starting.set(event.sessionID, (starting.get(event.sessionID) ?? 0) + 1);
+          if (tell) event.input = { ...input, prompt: `${input.prompt ?? ""}\n\n${tell}` };
+        }
       });
-    if (HOOKS.includes("after"))
+    if (HOOKS.includes("after") || HOOKS.includes("subagent"))
       await ctx.tool.hook("execute.after", async (event) => {
         const done = event.status === "completed";
+        if (HOOKS.includes("subagent") && event.tool === "subagent") {
+          const begin = subcalls.get(event.id);
+          subcalls.delete(event.id);
+          const parent = begin?.parent ?? event.sessionID;
+          const left = (starting.get(parent) ?? 0) - 1;
+          if (left > 0) starting.set(parent, left);
+          else starting.delete(parent);
+          if (done) {
+            const result = event.result;
+            const child = result?.metadata?.sessionID ?? result?.output?.sessionID;
+            if (child) {
+              const helper = begin?.helper ?? String(event.input?.agent ?? "");
+              children.set(child, { parent, helper, text: children.get(child)?.text ?? null });
+            }
+          }
+        }
+        if (!HOOKS.includes("after")) return;
         const { tell, change } = await ask("after", { ...seen(event), result: done ? event.result : { error: event.error } });
         if (change) {
           if (done) event.result = change;
@@ -347,7 +380,7 @@ export default {
     if (HOOKS.includes("message") || HOOKS.includes("end") || HOOKS.includes("compact"))
       listen(ctx, cwd, over.signal, queues, here).catch((error) => over.signal.aborted || log(error.message));
     if (HOOKS.includes("subagent"))
-      subagents(ctx, cwd, over.signal, queues).catch((error) => over.signal.aborted || log(error.message));
+      subagents(ctx, cwd, over.signal, queues, children, starting).catch((error) => over.signal.aborted || log(error.message));
     const stops = PARTS.map((part) => part(ctx, cwd));
     return async () => {
       over.abort();
