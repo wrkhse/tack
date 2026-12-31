@@ -71,6 +71,11 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: "Run the 
 | `on_ask`     | The agent wants permission         | Say no, allow, or change the request in the person's place                             | Pi                           |
 | `on_tools`   | The agent makes its list of tools  | Change the list                                                                        | Claude Code, Codex, Pi       |
 | `on_models`  | The agent makes its list of models | Change the list                                                                        | Claude Code, Codex, Pi       |
+| `on_start`   | A session starts                   | Add context at the start, or name the session where the agent allows it                |                              |
+| `on_end`     | A session ends                     | Listen only                                                                            |                              |
+| `on_context` | Before each model call             | Add context for that call                                                              |                              |
+| `on_compact` | Before and after compaction        | Cancel it, give instructions for the summary, or replace the summary                   |                              |
+| `on_error`   | A model call failed                | Retry, wait, or switch model                                                           |                              |
 
 - **An agent starts the plugin only for the hooks it has.** `install` says which of them the agent lacks.
 - **When a hook fails, the agent goes on** and the reason is shown or logged. A plugin that has to refuse then does so itself.
@@ -80,14 +85,22 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: "Run the 
   model the change as feedback from the result instead of replacing it. Pi keeps `structuredContent` only when the change gives one.
   Claude Code also needs the tool's own form for its own tools, other than the shell and reading a file.
 - **Codex does not start `on_after` when a plugin's tool fails,** only when its own shell command does.
+- **`on_start` names the session where the agent allows it.** Codex adds the context but cannot name a session.
+- **`on_context` adds its text before each model call in OpenCode and Pi.** Claude Code and Codex add it only at session start
+  and with each prompt, and the plugin's log says that it did less there.
+- **`on_compact` runs before and after compaction.** Before, `seen.result` is null and `refuse` cancels it, `tell` gives
+  instructions for the summary, and `change` (a string) is a summary to use instead. After, `seen.text` is the summary, empty in Codex.
+- **`on_error` runs when a model call fails,** with the error in `seen.result`. `allow` retries it, and `change` takes `wait`
+  seconds before the retry and a `model` to switch to, each optional.
 - **A hook has 60 seconds,** and `on_tools` and `on_models` have 10. Then the agent goes on without it.
 - **A plugin's tool has a name of its own in each agent,** such as `mcp__files__write_file` in Codex and `files_write_file` in Pi. Look at how
   `tool` ends.
 
 ### Named hooks
 
-Every hook has a name: the ones above are `agent.before`, `agent.after`, `agent.prompt`, `agent.message`, `agent.idle` and
-`agent.ask`, and a plugin can call one of its own, such as Sourcefed's `sourcefed.event`.
+Every hook has a name: the ones above are `agent.before`, `agent.after`, `agent.prompt`, `agent.message`, `agent.idle`,
+`agent.ask`, `agent.tools`, `agent.models`, `agent.start`, `agent.end`, `agent.context`, `agent.compact` and `agent.error`,
+and a plugin can call one of its own, such as Sourcefed's `sourcefed.event`.
 
 A plugin declares a named hook by calling `tack.Outside.hook`:
 
