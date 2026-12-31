@@ -23,7 +23,7 @@ fn missing(harness: str) -> Vec<str> {
     match harness {
         "opencode" => [],
         "pi" => ["ask", "tools", "models", "subagent"],
-        _ => ["tools", "models"]
+        _ => ["tools", "models", "shell"]
     }
 }
 
@@ -132,6 +132,7 @@ pub fn fitting(harness: str, when: str, seen: tack.Hook, move said: tack.Verdict
         "message" => harness == "pi" && said.change is .Str { .. },
         "ask" => said.change is .Object { .. } && harness != "codex",
         "tools" | "models" => true,
+        "shell" => said.change is .Object { .. },
         _ => false,
     }
     if !fits {

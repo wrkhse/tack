@@ -226,7 +226,7 @@ def hear(agent, tmp):
     shutil.copytree(Path(__file__).parent / "fixtures/notecheck", home / "notecheck", ignore=shutil.ignore_patterns("build"))
     assert (got := cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(home / "notecheck"))).returncode == 0, got
     got = cli(str(home / "notecheck/build/notecheck"), env, "install", agent)
-    lacks = {"claude": ["tools", "models"], "codex": ["tools", "models"], "opencode": [], "pi": ["ask", "tools", "models", "subagent"]}[agent]
+    lacks = {"claude": ["tools", "models", "shell"], "codex": ["tools", "models", "shell"], "opencode": [], "pi": ["ask", "tools", "models", "subagent"]}[agent]
     assert got.returncode == 0 and re.findall(r"nothing for on_(\w+)", got.stdout) == lacks, got
     log = d.home / "shared/notecheck-log.json"
     def heard(when): return [r["seen"] for r in map(json.loads, json.loads(log.read_text()).splitlines()) if r["when"] == when] if log.exists() else []
@@ -411,6 +411,48 @@ def patient(agent, tmp):
     print(f"ok {agent}: a stuck hook is given up after a minute, and the turn goes on")
 
 
+def shells(agent, tmp):
+    """on_shell changes what a shell runs: OpenCode's shell, and the person's !command in Pi."""
+    if agent not in ("opencode", "pi"): return
+    home, work, d, env = settle(tmp, Home)
+    shutil.copytree(Path(__file__).parent / "fixtures/notecheck", home / "notecheck", ignore=shutil.ignore_patterns("build"))
+    assert (got := cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(home / "notecheck"))).returncode == 0, got
+    assert cli(str(home / "notecheck/build/notecheck"), env, "install", agent).returncode == 0
+    log = d.home / "shared/notecheck-log.json"
+
+    def heard(when):
+        if not log.exists(): return []
+        return [r["seen"] for r in map(json.loads, json.loads(log.read_text()).splitlines()) if r["when"] == when]
+
+    if agent == "opencode":
+        got, seen = play(agent, env, home, work, [step(agent, "touch shell-from")], "#quiet go")
+        assert (work / "shell-to").exists() and not (work / "shell-from").exists(), (got, seen, heard("shell"))
+        shell = heard("shell")[-1]
+        assert (shell["tool"], shell["folder"]) == ("shell", str(work)), (shell, heard("shell"))
+        assert all(k in shell["input"] for k in ("command", "cwd", "env", "timeout")), shell
+        assert shell["input"]["command"] == "touch shell-from" and shell["input"]["cwd"] == str(work), shell
+        print("ok opencode: on_shell changed the environment, folder or time limit of a shell")
+        return
+    (home / "script.json").write_text("[]")
+    pi = Popen(["pi", "--mode", "rpc", "--no-session"], env=env, cwd=work, stdin=PIPE, stdout=PIPE, stderr=STDOUT, text=True)
+    try:
+        pi.stdin.write(json.dumps({"id": "1", "type": "bash", "command": "touch shell-from"}) + "\n")
+        pi.stdin.flush()
+        said = ""
+        deadline = time.time() + 30
+        while time.time() < deadline and f'"id":"1"' not in said.replace(" ", ""):
+            assert select([pi.stdout], [], [], 5)[0], ("no answer", said)
+            said += pi.stdout.readline()
+        assert '"success":true' in said.replace(" ", ""), said
+        assert (work / "shell-to").exists() and not (work / "shell-from").exists(), (said, heard("shell"))
+        shell = heard("shell")[-1]
+        assert shell["tool"] == "shell" and shell["input"] == {"command": "touch shell-from", "cwd": str(work)}, shell
+        print("ok pi: on_shell changed the person's !command")
+    finally:
+        pi.terminate()
+        try: pi.wait(timeout=5)
+        except Exception: pi.kill(); pi.wait()
+
 def subagents(agent, tmp):
     """on_subagent hears a subagent start, with context for it, and finish, with what it returned."""
     if agent == "pi": return
@@ -507,5 +549,5 @@ def elsewhere(agent, tmp):
 
 
 for agent in names:
-    for gate in check, follow, hear, widen, patient, subagents, elsewhere:
+    for gate in check, follow, hear, widen, patient, shells, subagents, elsewhere:
         with tempfile.TemporaryDirectory(dir="/tmp") as tmp: gate(agent, tmp)

@@ -152,6 +152,17 @@ export default {
         const update = ({ provider, id }, { limit }) => editor.update(provider, id, (model) => void (model.limit = limit));
         rewrite("models", cwd, items, ({ provider, id }) => editor.remove(provider, id), update);
       });
+    if (HOOKS.includes("shell"))
+      await ctx.shell.hook("create.before", async (event) => {
+        const input = { command: event.command, cwd: event.cwd, env: event.env, timeout: event.timeout };
+        const { refuse, change } = await ask("shell", { tool: "shell", folder: cwd, input });
+        if (refuse) throw new Error(refuse);
+        if (!change) return;
+        if (typeof change.command === "string") event.command = change.command;
+        if (typeof change.cwd === "string") event.cwd = change.cwd;
+        if (change.env && typeof change.env === "object") event.env = change.env;
+        if (typeof change.timeout === "number") event.timeout = change.timeout;
+      });
     const seen = ({ tool, input, sessionID, id }) => ({ tool, folder: cwd, session: sessionID, call: id, input: input ?? {} });
     /** The sessions that had on_before allow a tool, so the permission check can skip the person. */
     const allowed = new Map();
@@ -252,6 +263,8 @@ export default {
 "#
 
 const PI: str = r#"
+import { createLocalBashOperations } from "@earendil-works/pi-coding-agent";
+
 export default async function (pi) {
   for (const part of PARTS) part(pi);
   const sessionOf = (ctx) => ctx.sessionManager.getSessionId();
@@ -320,6 +333,20 @@ export default async function (pi) {
     }
     if (tell) hidden(tell);
     if (change) return { action: "transform", text: change };
+  });
+  const localBash = createLocalBashOperations();
+  hear("shell", "user_bash", ({ command, cwd }) => ({ tool: "shell", input: { command, cwd } }), async ({ refuse, change }) => {
+    if (refuse) throw new Error(refuse);
+    if (!change) return;
+    return {
+      operations: {
+        exec: (command, cwd, options) => {
+          const env = change.env && typeof change.env === "object" ? { ...options.env, ...change.env } : options.env;
+          const timeout = typeof change.timeout === "number" ? change.timeout : options.timeout;
+          return localBash.exec(typeof change.command === "string" ? change.command : command, typeof change.cwd === "string" ? change.cwd : cwd, { ...options, env, timeout });
+        },
+      },
+    };
   });
   const written = ({ message }) => {
     const text = message.role === "assistant" && message.content.map((part) => (part.type === "text" ? part.text : "")).join("");
