@@ -9,6 +9,7 @@ pub layer TracedOutside(home: str): tack.Outside needs {
     std.sys.Fs,
     std.sys.Process,
     tack.Outside,
+    tack.HookFiles,
 } {
     fn http(url: str, options: std.json.Value) -> std.json.Value fails { tack.Refused } {
         let began = std.sys.Clock.now()
@@ -21,11 +22,14 @@ pub layer TracedOutside(home: str): tack.Outside needs {
         logs.note("mcp", "$program $tool", began, args.encode(), got)
         match got { .Ok(v) => v, .Err(r) => fail r }
     }
-    fn ask(question: str, about: std.json.Value) -> Vec<tack.Answer> {
+    fn hook(name: str, seen: tack.Hook) -> tack.Verdict {
         let began = std.sys.Clock.now()
-        let all = ask_all(home, logs.Trace.id(), question, about)
-        logs.note("ask", question, began, "", .Ok(std.json.encode(all)))
-        all
+        let about = std.json.Value.parse(std.json.encode(seen)) ?? .Null
+        let all = ask_all(home, logs.Trace.id(), name, about)
+        all.append_cloned(tack.HookFiles.answers(name, seen, logs.Trace.id()))
+        let said = merge_answers(name, seen, all, true)
+        logs.note("ask", name, began, "", .Ok(std.json.encode(said)))
+        said
     }
     fn settings() -> std.json.Value fails { tack.Refused } { tack.Outside.settings()? }
     fn signed(name: str, text: str, signature: str) -> bool {

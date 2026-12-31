@@ -27,7 +27,11 @@
 - A line that makes a script fail stays first in the queue, and the error is shown. Dropping it silently would lose an event.
 - One message holds at most 4 MB. Events keep their ids forever.
 - A script that is a symlink is followed, since people link their own settings. A project has to be trusted either way.
-- Trust belongs to a folder's path. Another repository put there later is trusted too, and `trust` says so.
+- A hook file that is a symlink is followed too, and a project's hook file with the same name as one of the person's is ignored.
+- Hook files in JavaScript and Python wait for #250; a file with an unknown ending is ignored.
+- Your own hook files answer an agent hook only when an installed plugin hears that hook, since the agent starts only plugins for hooks they have.
+- A broken hook file is ignored, reported in `tack logs` and included in the hook's `problem`; a project's hook files count after `tack trust`.
+- Trust belongs to a folder's path. Another repository put there later is trusted too, and `trust` says so. `tack trust` trusts both scripts and hook files.
 - `tack build` keeps a work folder for each plugin in `~/.tack/build`, and nothing removes old ones.
 - A workspace on another machine has to send or take at least 256 KB a minute, or finish within one. After a large
   upload it has a minute to start its answer.

@@ -85,7 +85,7 @@ stateDiagram-v2
     waiting --> sent: in the session
 ```
 
-- **[Chauffeur](../chauffeur) can drop an event,** if it is installed. Without it, every event arrives. Events that are only kept are not checked.
+- **[Chauffeur](../chauffeur) or your own `sourcefed.event` hook file can drop an event.** Without either, every event arrives. Events that are only kept are not checked.
 - **When the agent is off, the event waits.** It arrives when the project is opened again in OpenCode, or the session in Codex or Pi.
 - **Events lose their content after 30 days.**
 

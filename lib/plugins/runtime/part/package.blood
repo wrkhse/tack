@@ -5,6 +5,7 @@ Package {
         Dep { name: "tack" },
         Dep { name: "runtime", caps: [] },
         Dep { name: "core", allow_ffi: true },
+        Dep { name: "logs", allow_ffi: true },
         Dep { name: "broker", allow_ffi: true, caps: [.Clock, .Fs] },
         Dep { name: "command", allow_ffi: true, caps: [.Clock, .Fs] },
     ]

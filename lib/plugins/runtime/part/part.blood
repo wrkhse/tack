@@ -27,6 +27,6 @@ pub layer Part(home: str, plugin: str): core.Extra needs { Takes } {
         let asked = cli.Command.decode<Trust>(line, cli.ROOT_CMD) catch {
             said => return .Some(command.refused(said))
         }
-        .Some(trust(home, ".", !asked.remove)?)
+        .Some(core.trust(home, ".", !asked.remove)?)
     }
 }

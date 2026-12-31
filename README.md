@@ -60,6 +60,24 @@ flowchart LR
 - **Plugins with background work share one daemon.** It saves, passes on and restarts work, and never runs a plugin's code itself.
 - **Everything is kept in `~/.tack`,** including a log of each file a plugin reads or writes.
 
+## Hooks of your own
+
+Every hook has a name, such as `agent.before` or `sourcefed.event`. You can answer one without writing a plugin by putting a
+file named after it in `~/.config/tack/hooks/`, or in `.tack/hooks/` of a project after `tack trust`:
+
+```json
+[
+  {
+    "when": { "tool": "shell", "text": "git push" },
+    "then": { "refuse": "Ask me first." }
+  }
+]
+```
+
+A `.lua` file in its place defines `function answer(ctx, seen)` and returns a table such as `{ tell = "Run the tests." }`.
+A broken file is ignored and reported in `tack logs`, and every answer from a file shows there too. A project can add answers,
+but cannot replace yours.
+
 ## Build it
 
 You need Blood, a C compiler, and on Linux also `musl-dev` and `lld`.

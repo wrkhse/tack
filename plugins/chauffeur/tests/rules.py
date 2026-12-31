@@ -321,7 +321,7 @@ def reviewed(d):
     said = ask(h, "shell", push, "After", at)
     assert "advice" in said[1] and "at most 256" in said[2], said
     for summary, want in ("bot", "a bot"), ("other", "at most 256"):
-        got = run([BIN, "answer", "sourcefed.event"], input=json.dumps({"data": {"id": 1, "summary": summary}, "folder": at}), env=h.env, cwd=h.dir, capture_output=True, text=True)
+        got = run([BIN, "answer", "sourcefed.event"], input=json.dumps({"input": {"id": 1, "summary": summary}, "folder": at}), env=h.env, cwd=h.dir, capture_output=True, text=True)
         assert want in got.stdout, got
     spent = time.perf_counter() - begun
     assert spent < 40, spent
@@ -396,11 +396,34 @@ def opencode(d):
     print("ok OpenCode's plugin file: a message that fails harms nothing, and rules outlive the session's folder")
 
 
+
+def user_hooks(d):
+    """The person's own hook files in Lua and JSON, and a broken one ignored."""
+    hooks, work = d.dir / "config/tack/hooks", d.dir / "work"
+    hooks.mkdir(parents=True)
+    (work / ".git").mkdir(parents=True)
+    (hooks / "agent.before.lua").write_text('function answer(ctx, seen)\n  if seen.tool == "shell" and seen.input.command == "echo lua" then return { refuse = "lua says no" } end\nend\n')
+    (hooks / "agent.before.json").write_text(json.dumps([
+        {"when": {"tool": "shell", "text": "echo json"}, "then": {"refuse": "json says no"}},
+        {"when": {"tool": "shell", "pattern": "echo\\s+ok"}, "then": {"allow": "fine"}},
+    ]))
+    assert ask(d, "shell", json.dumps({"command": "echo lua"}), "Before") == ("lua says no", "", "")
+    assert ask(d, "shell", json.dumps({"command": "echo json"}), "Before") == ("json says no", "", "")
+    assert ask(d, "shell", json.dumps({"command": "echo ok"}), "Before") == ("", "", "")
+    (hooks / "agent.before.lua").write_text("function answer(ctx, seen")
+    refuse, tell, problem = ask(d, "shell", json.dumps({"command": "echo json"}), "Before")
+    assert refuse == "json says no" and not tell and "agent.before.lua" in problem, "a broken file does not stop another" and (refuse, tell, problem)
+    refuse, tell, problem = ask(d, "shell", json.dumps({"command": "echo plain"}), "Before")
+    assert not refuse and not tell and "agent.before.lua" in problem, (refuse, tell, problem)
+    print("ok the person's Lua and JSON hook files answer agent.before, and a broken one is ignored and reported")
+
 with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
     d = Home(tmp)
     verdicts(d)
     if RECORDED: recorded(d, RECORDED)
     behaviour(d)
     reviewed(d)
+    with tempfile.TemporaryDirectory(dir="/tmp") as more:
+        user_hooks(Home(more))
     claude(d)
     opencode(d)

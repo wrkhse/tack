@@ -69,11 +69,15 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
     // What only programs ask: the far end of a link, other plugins and the agents.
     if what == "reach" && argv.len() == 2 { return broker.reach(argv[1])? }
     if what == "answer" && argv.len() == 2 {
-        let about = std.json.Value.parse(
+        let seen = std.json.decode<tack.Hook>(
             std.sys.Stdio.read_all_bytes(core.MAX_FRAME)?.to_str()?,
-        ) ?? .Null
-        let answer = match try core.Plugin.answer(argv[1], about) {
-            .Ok(value) => tack.Answer { by: name.clone(), value, problem: "" },
+        ) ?? fail core.bad("the question is not a hook")
+        let answer = match try core.Plugin.answer(argv[1], seen) {
+            .Ok(value) => tack.Answer {
+                by: name.clone(),
+                value: std.json.Value.parse(std.json.encode(value)) ?? .Null,
+                problem: "",
+            },
             .Err(r) => tack.Answer { by: name.clone(), value: .Null, problem: r.message.clone() },
         }
         core.print(std.json.encode(answer))?

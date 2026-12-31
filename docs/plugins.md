@@ -84,6 +84,38 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: "Run the 
 - **A plugin's tool has a name of its own in each agent,** such as `mcp__files__write_file` in Codex and `files_write_file` in Pi. Look at how
   `tool` ends.
 
+### Named hooks
+
+Every hook has a name: the ones above are `agent.before`, `agent.after`, `agent.prompt`, `agent.message`, `agent.idle` and
+`agent.ask`, and a plugin can call one of its own, such as Sourcefed's `sourcefed.event`.
+
+A plugin declares a named hook by calling `tack.Outside.hook`:
+
+```blood
+pub fn deliver(event: daemon.Event) -> daemon.Outcome needs { tack.Outside } fails { tack.Refused } {
+    let said = tack.Outside.hook("sourcefed.event", tack.Hook {
+        folder: event.folder.clone(),
+        input: event.data.clone(),
+    })
+    if !said.refuse.is_empty() { return .Drop { why: said.refuse } }
+    .Send { text: "event", quiet: false, why: said.problem }
+}
+```
+
+- **A plugin answers any named hook with `answer`:** `pub fn answer(name: str, seen: tack.Hook) -> tack.Verdict` returns a
+  refusal, something to tell, a change, or a problem, like an `on_*` function does.
+- **The strictest answer wins.** A refusal beats an allow, every `tell` is kept, and each `change` is applied in turn. A plugin
+  that answers with something other than a verdict is reported in `problem`.
+- **Your own files answer them too.** Put a file named after the hook in `~/.config/tack/hooks/` or, after `tack trust`, in
+  `.tack/hooks/` from the project folder up to its repository's root:
+  - `agent.before.lua` defines `function answer(ctx, seen)` and returns a table such as `{ refuse = "no" }`.
+  - `agent.before.json` is a list of `{ "when": {...}, "then": {...} }` rules. `when` can have `tool` (its exact name),
+    `input` or `text` (a substring of the call's input, result or text) and `pattern` (a case-insensitive regular expression
+    over the same). `then` has one or more of `refuse`, `tell` and `allow`, each with its reason.
+- **A file takes effect at once.** A broken one is ignored and reported in `tack logs`. A project can add answers, but its file
+  with the same name as one of yours does not replace yours.
+- **Every answer from a file is in `tack logs`,** like an answer from a plugin.
+
 ## A screen
 
 A plugin with a `view` function has a screen. You say what is on it, and Tack draws it: in a terminal when a person runs `PLUGIN` alone, and
@@ -133,7 +165,7 @@ plugin's program for it until it is stopped.
 
 - **Events and state are saved together,** with `daemon.Job.save`, or neither is. A program can die at any time and goes on from the last save.
 - **`deliver` decides what becomes of each saved event:** a message for the agent's session, or nothing.
-- **`answer` lets other plugins ask yours.** Sourcefed asks every plugin that has it about each event.
+- **`answer` lets other plugins ask yours.** Sourcefed calls the named hook `sourcefed.event` about each event.
 - **`webhook` answers requests** that come in through `daemon.Web`.
 
 [Sourcefed](../plugins/sourcefed) uses all of these.
@@ -161,7 +193,8 @@ can call, with a layer of `tack.Functions`. A plugin that uses the runtime needs
 | `logs [ID]`                                      | Shows what happened lately, or all of one call        |
 | `mcp`                                            | Serves the tools to any MCP client                    |
 
-A plugin with scripts also has `trust [--remove]`, which lets this project's own scripts count, for every plugin. One with background work has
+Every plugin has `trust [--remove]`, and `tack trust` does the same, which lets this project's own scripts and hook files count,
+for every plugin. One with background work has
 `server`, which moves it to a machine that stays on.
 
 `install` keeps the program in `~/.tack/bin`, with the version before it beside it as `NAME.before`. If the version in place cannot run at all,
