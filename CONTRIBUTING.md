@@ -39,8 +39,9 @@ Each has its suites in `tests`.
 
 ```bash
 ./build.sh out
-./test.sh out                     # all but `live` and `owner`, six at a time
+./test.sh out                     # all but `live` and `owner`, eight at a time
 ./test.sh out checks deliver      # only these
+./test.sh out agents:pi           # one agent of the agents suite
 ```
 
 | Suite        | What it covers                                                           |
