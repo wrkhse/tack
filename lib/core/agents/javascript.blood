@@ -140,8 +140,11 @@ export default {
     });
     if (HOOKS.includes("tools"))
       await ctx.tool.transform((editor) => {
-        const items = editor.list().map(({ id, options }) => ({ id, options: options ?? {} }));
-        const update = ({ id }, { options }) => editor.update(id, (tool) => void (tool.options = options));
+        const items = editor.list().map(({ id, description, options }) => ({ id, description: description ?? "", options: options ?? {} }));
+        const update = ({ id }, { description, options }) => editor.update(id, (tool) => {
+          tool.description = description;
+          tool.options = options;
+        });
         rewrite("tools", cwd, items, ({ id }) => editor.remove(id), update);
       });
     if (HOOKS.includes("models"))
@@ -348,6 +351,64 @@ export default async function (pi) {
       },
     };
   });
+  let wantedDescriptions = {};
+  if (HOOKS.includes("tools")) {
+    pi.on("before_agent_start", async (event, ctx) => {
+      const all = pi.getAllTools();
+      const items = pi.getActiveTools().flatMap((name) => {
+        const tool = all.find((one) => one.name === name);
+        return tool ? [{ id: name, description: tool.description }] : [];
+      });
+      const { change } = await ask("tools", { folder: ctx.cwd, session: sessionOf(ctx), input: items });
+      if (!Array.isArray(change)) return;
+      const known = new Map(all.map((tool) => [tool.name, tool]));
+      const keep = change.flatMap((item) => typeof item?.id === "string" && known.has(item.id) ? [item.id] : []);
+      pi.setActiveTools([...new Set(keep)]);
+      wantedDescriptions = {};
+      const before = new Map(items.map((item) => [item.id, item.description]));
+      for (const item of change) {
+        if (typeof item?.id !== "string" || typeof item?.description !== "string" || !keep.includes(item.id)) continue;
+        const original = before.get(item.id) ?? known.get(item.id)?.description ?? "";
+        if (item.description !== original) wantedDescriptions[item.id] = item.description;
+      }
+      if (event.systemPromptOptions?.toolSnippets) {
+        for (const [name, text] of Object.entries(wantedDescriptions)) event.systemPromptOptions.toolSnippets[name] = text;
+      }
+    });
+    pi.on("before_provider_request", (event) => {
+      if (!Object.keys(wantedDescriptions).length || !Array.isArray(event?.payload?.tools)) return;
+      for (const tool of event.payload.tools) {
+        const name = tool?.name ?? tool?.function?.name;
+        if (!name || !Object.hasOwn(wantedDescriptions, name)) continue;
+        if (tool.function) tool.function.description = wantedDescriptions[name];
+        else tool.description = wantedDescriptions[name];
+      }
+      return event.payload;
+    });
+  }
+  if (HOOKS.includes("models"))
+    pi.on("before_agent_start", async (_event, ctx) => {
+      const available = ctx.modelRegistry.getAvailable();
+      const items = available.map((one) => ({
+        provider: one.provider,
+        id: one.id,
+        limit: { context: one.contextWindow, output: one.maxTokens },
+      }));
+      const { change } = await ask("models", { folder: ctx.cwd, session: sessionOf(ctx), input: items });
+      if (!Array.isArray(change)) return;
+      const chosen = change.find((item) => available.some((one) => one.provider === item?.provider && one.id === item?.id));
+      if (!chosen) return;
+      const base = available.find((one) => one.provider === chosen.provider && one.id === chosen.id);
+      const limit = chosen.limit ?? {};
+      const next = {
+        ...base,
+        ...(typeof limit.context === "number" ? { contextWindow: limit.context } : {}),
+        ...(typeof limit.output === "number" ? { maxTokens: limit.output } : {}),
+      };
+      const current = ctx.model;
+      if (!current || current.provider !== next.provider || current.id !== next.id || current.contextWindow !== next.contextWindow || current.maxTokens !== next.maxTokens)
+        await pi.setModel(next).catch((error) => say(ctx, error.message));
+    });
   const written = ({ message }) => {
     const text = message.role === "assistant" && message.content.map((part) => (part.type === "text" ? part.text : "")).join("");
     return text && { text };

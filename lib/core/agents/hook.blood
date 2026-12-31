@@ -2,7 +2,7 @@
 /// Claude Code says so in a format of its own, which Codex took over.
 namespace core
 
-const EVENTS: [(str, str); 10] = [
+const EVENTS: [(str, str); 11] = [
     ("before", "PreToolUse"),
     ("after", "PostToolUse"),
     ("after", "PostToolUseFailure"),
@@ -13,6 +13,7 @@ const EVENTS: [(str, str); 10] = [
     ("ask", "PermissionRequest"),
     ("subagent", "SubagentStart"),
     ("subagent", "SubagentStop"),
+    ("models", "PreModelSwitch"),
 ]
 
 /// How many turns in a row `on_idle` may give before Tack stops it.
@@ -22,7 +23,8 @@ const MAX_TURNS: i64 = 20
 fn missing(harness: str) -> Vec<str> {
     match harness {
         "opencode" => [],
-        "pi" => ["ask", "tools", "models", "subagent"],
+        "pi" => ["ask", "subagent"],
+        "claude" => ["tools", "shell"],
         _ => ["tools", "models", "shell"]
     }
 }
@@ -32,6 +34,7 @@ fn missing(harness: str) -> Vec<str> {
 fn settings(harness: str, run: str, rest: str) -> str needs { Plugin } {
     let events: Vec<str> = []
     let hooks = Plugin.has().hooks
+    let lacks = missing(harness)
     for (when, name) in EVENTS {
         let extra = if harness == "claude"
             && (name == "PreToolUse" || name == "UserPromptSubmit" || name == "PermissionRequest") {
@@ -46,6 +49,7 @@ fn settings(harness: str, run: str, rest: str) -> str needs { Plugin } {
         }
         let row = "\"$name\":[{\"hooks\":[${run}${name}${rest}${extra}}]}]"
         if hooks.contains(when)
+            && !lacks.contains(when)
             && !events.contains(row)
             && !(harness == "codex" && name == "PostToolUseFailure") {
             events.push(row)
@@ -131,7 +135,8 @@ pub fn fitting(harness: str, when: str, seen: tack.Hook, move said: tack.Verdict
         "prompt" => (harness == "opencode" || harness == "pi") && said.change is .Str { .. },
         "message" => harness == "pi" && said.change is .Str { .. },
         "ask" => said.change is .Object { .. } && harness != "codex",
-        "tools" | "models" => true,
+        "tools" => true,
+        "models" => harness != "claude" || said.change is .Null,
         "shell" => said.change is .Object { .. },
         _ => false,
     }
@@ -195,7 +200,11 @@ pub fn hook(harness: str, event: str, text: str) -> u8
     }
     let name = field(given, "hook_event_name")
     if name.is_empty() { fail bad("this is not from $harness") }
-    let input = given.get("tool_input") ?? .Null
+    let input = if name == "PreModelSwitch" {
+        std.json.Value.parse(given.encode()) ?? .Null
+    } else {
+        given.get("tool_input") ?? .Null
+    }
     let cwd = field(given, "cwd")
     let seen = tack.Hook {
         tool: common(field(given, "tool_name"), input),
@@ -310,6 +319,13 @@ pub fn hook(harness: str, event: str, text: str) -> u8
             },
             "subagent" => if name == "SubagentStart" && !tell.is_empty() {
                 own.push("\"additionalContext\":$tell")
+            },
+            "models" => {
+                if !refuse.is_empty() {
+                    own.push("\"permissionDecision\":\"deny\",\"permissionDecisionReason\":$refuse")
+                } else if said.allow {
+                    own.push("\"permissionDecision\":\"allow\"")
+                }
             },
             "ask" => {
                 if !refuse.is_empty() {

@@ -226,7 +226,7 @@ def hear(agent, tmp):
     shutil.copytree(Path(__file__).parent / "fixtures/notecheck", home / "notecheck", ignore=shutil.ignore_patterns("build"))
     assert (got := cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(home / "notecheck"))).returncode == 0, got
     got = cli(str(home / "notecheck/build/notecheck"), env, "install", agent)
-    lacks = {"claude": ["tools", "models", "shell"], "codex": ["tools", "models", "shell"], "opencode": [], "pi": ["ask", "tools", "models", "subagent"]}[agent]
+    lacks = {"claude": ["tools", "shell"], "codex": ["tools", "models", "shell"], "opencode": [], "pi": ["ask", "subagent"]}[agent]
     assert got.returncode == 0 and re.findall(r"nothing for on_(\w+)", got.stdout) == lacks, got
     log = d.home / "shared/notecheck-log.json"
     def heard(when): return [r["seen"] for r in map(json.loads, json.loads(log.read_text()).splitlines()) if r["when"] == when] if log.exists() else []
@@ -453,6 +453,60 @@ def shells(agent, tmp):
         try: pi.wait(timeout=5)
         except Exception: pi.kill(); pi.wait()
 
+def toolmodels(agent, tmp):
+    """on_tools changes descriptions and switches tools; on_models picks the model in Pi and blocks a switch in Claude Code."""
+    if agent not in ("claude", "opencode", "pi"): return
+    home, work, d, env = settle(tmp, Home)
+    shutil.copytree(Path(__file__).parent / "fixtures/notecheck", home / "notecheck", ignore=shutil.ignore_patterns("build"))
+    assert (got := cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(home / "notecheck"))).returncode == 0, got
+    assert cli(str(home / "notecheck/build/notecheck"), env, "install", agent).returncode == 0
+    log = d.home / "shared/notecheck-log.json"
+
+    def heard(when):
+        if not log.exists(): return []
+        return [r["seen"] for r in map(json.loads, json.loads(log.read_text()).splitlines()) if r["when"] == when]
+
+    if agent == "opencode":
+        got, seen = play(agent, env, home, work, [], "#quiet go")
+        assert any("notecheck: changed tool" in json.dumps(s["body"]) for s in seen), ("on_tools", got, [s["body"] for s in seen])
+        assert heard("tools"), "on_tools ran"
+        assert json.dumps(heard("tools")[0]).find("\"Say hi\"") >= 0, heard("tools")[0]
+        print("ok opencode: on_tools changed a tool's description")
+        return
+    if agent == "pi":
+        (home / "script.json").write_text("[]")
+        requests = home / "requests.jsonl"
+        model = Popen(["node", MODEL, home / "script.json", str(requests)], stdout=PIPE)
+        port = first_line(model, r"(\d+)\n")
+        try:
+            models = [{"id": name, "contextWindow": 32768, "maxTokens": 4096} for name in ("wanted", "switch-from", "unwanted", "scripted")]
+            (home / "pi/models.json").write_text(json.dumps({"providers": {"fake": {"baseUrl": f"http://127.0.0.1:{port}/v1", "api": "openai-completions", "apiKey": "dummy", "models": models}}}))
+            (home / "pi/settings.json").write_text(json.dumps({"defaultProvider": "fake", "defaultModel": "switch-from", "defaultThinkingLevel": "off", "compaction": {"enabled": False}, "retry": {"enabled": False}}))
+            got = run(["pi", "-p", "#quiet go"], env=env, cwd=work, stdin=DEVNULL, capture_output=True, text=True, timeout=120)
+            assert got.returncode == 0 and "done" in got.stdout, got
+            last = json.loads(requests.read_text().splitlines()[-1])
+            assert last["body"].get("model") == "wanted", (last["body"].get("model"), last["body"], heard("models"))
+            tools = last["body"].get("tools", [])
+            names = [(tool.get("function") or {}).get("name") or tool.get("name") for tool in tools]
+            assert "edit" not in names and "read" in names, (names, got)
+            assert "notecheck: changed tool" in json.dumps(last["body"]), (last["body"], heard("tools"))
+            assert heard("tools") and heard("models"), (log.read_text() if log.exists() else "")
+            print("ok pi: on_tools switched and renamed tools, and on_models picked the model")
+        finally:
+            model.kill()
+            model.wait()
+        return
+    settings = home / "claude/skills/notecheck/.claude-plugin/plugin.json"
+    assert "PreModelSwitch" in settings.read_text(), settings.read_text()
+    given = {"hook_event_name": "PreModelSwitch", "session_id": "s-1", "cwd": str(work), "from_model": "claude-sonnet-4-5", "to_model": "forbidden-model", "source": "command"}
+    got = run([str(d.home / "bin/notecheck"), "hook", "claude", "PreModelSwitch"], input=json.dumps(given), env=env, cwd=work, capture_output=True, text=True, timeout=30)
+    assert got.returncode == 0 and '"permissionDecision":"deny"' in got.stdout and "notecheck: not that model" in got.stdout, got
+    assert heard("models")[-1]["input"].get("to_model") == "forbidden-model", heard("models")[-1]
+    allowed = dict(given, to_model="claude-opus-5")
+    got = run([str(d.home / "bin/notecheck"), "hook", "claude", "PreModelSwitch"], input=json.dumps(allowed), env=env, cwd=work, capture_output=True, text=True, timeout=30)
+    assert got.returncode == 0 and "deny" not in got.stdout, got
+    print("ok claude: on_models blocks a model switch and lets another through")
+
 def subagents(agent, tmp):
     """on_subagent hears a subagent start, with context for it, and finish, with what it returned."""
     if agent == "pi": return
@@ -549,5 +603,5 @@ def elsewhere(agent, tmp):
 
 
 for agent in names:
-    for gate in check, follow, hear, widen, patient, shells, subagents, elsewhere:
+    for gate in check, follow, hear, widen, patient, shells, toolmodels, subagents, elsewhere:
         with tempfile.TemporaryDirectory(dir="/tmp") as tmp: gate(agent, tmp)
