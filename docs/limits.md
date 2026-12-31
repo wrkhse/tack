@@ -10,6 +10,15 @@
 - When `on_prompt` refuses in OpenCode, the person only sees that sending failed. The reason is in OpenCode's log, since OpenCode gives
   a plugin no way to say it. `codex exec` also says only that it was blocked.
 - `on_models` cannot change or remove a model that a person's own OpenCode settings describe. Those settings win.
+- `on_before` `stop` does nothing in OpenCode and Codex 0.180: OpenCode's tool hook has no stop, and Codex rejects `continue:false` on
+  `PreToolUse`. Pi and Claude Code end the turn.
+- OpenCode's `on_ask` `change` changes only the permission's resources and metadata, not the tool's input; use `on_before` `change` to
+  rewrite input there. Codex 0.180 rejects `updatedInput` on `PermissionRequest`, so `on_ask` `change` does nothing there.
+- Codex 0.180 rejects `updatedMCPToolOutput`. An `on_after` `change` reaches the model as feedback from a blocked result, and the
+  original result stays.
+- Claude Code does not take a new result for a failed tool from `on_after`; only `tell` reaches the model.
+- Claude Code caps its own consecutive Stop-hook continuations below Tack's 20; `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` raises it.
+- Pi has no permissions, so `on_ask` does not run and `on_before` `allow` does nothing.
 - Released programs are not signed by Apple. One downloaded in a browser is stopped by macOS; one fetched with `curl` or `gh` runs. They
   need macOS 15 or later.
 - `tack release` is for plugins. `tack` itself still has to be built from this repository, with `build.sh`.

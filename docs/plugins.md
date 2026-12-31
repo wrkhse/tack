@@ -61,21 +61,24 @@ A hook hears what an agent does. Each is one function:
 pub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: "Run the tests before you stop." } }
 ```
 
-| Function     | When                               | What it can do                                           | Missing in             |
-| ------------ | ---------------------------------- | -------------------------------------------------------- | ---------------------- |
-| `on_before`  | A tool is about to run             | Refuse it, or change its input                           |                        |
-| `on_after`   | A tool has run                     | Tell the agent something, or change the result           |                        |
-| `on_prompt`  | A person sent something            | Keep it from the agent                                   |                        |
-| `on_message` | The agent wrote something          | Only listen                                              |                        |
-| `on_idle`    | The agent is done                  | Give it another turn, once for each thing a person sends |                        |
-| `on_ask`     | The agent wants permission         | Say no in the person's place                             | Pi                     |
-| `on_tools`   | The agent makes its list of tools  | Change the list                                          | Claude Code, Codex, Pi |
-| `on_models`  | The agent makes its list of models | Change the list                                          | Claude Code, Codex, Pi |
+| Function     | When                               | What it can do                                                                         | Missing in                   |
+| ------------ | ---------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------- |
+| `on_before`  | A tool is about to run             | Refuse it, skip the approval prompt, change its input, tell the agent, or end the turn |                              |
+| `on_after`   | A tool has run                     | Tell the agent something, or change the result                                         |                              |
+| `on_prompt`  | A person sent something            | Keep it from the agent, rewrite it, or add hidden context                              |                              |
+| `on_message` | The agent wrote something          | Listen, or replace the finished reply                                                  | Claude Code, Codex, OpenCode |
+| `on_idle`    | The agent is done                  | Give it another turn, several in a row, and hear when a subagent finishes              |                              |
+| `on_ask`     | The agent wants permission         | Say no, allow, or change the request in the person's place                             | Pi                           |
+| `on_tools`   | The agent makes its list of tools  | Change the list                                                                        | Claude Code, Codex, Pi       |
+| `on_models`  | The agent makes its list of models | Change the list                                                                        | Claude Code, Codex, Pi       |
 
 - **An agent starts the plugin only for the hooks it has.** `install` says which of them the agent lacks.
 - **When a hook fails, the agent goes on** and the reason is shown or logged. A plugin that has to refuse then does so itself.
-- **`on_after` can give plain text as the new result.** Claude Code and OpenCode do not take a new result for a failed tool. Claude Code
-  also needs the tool's own form for its own tools, other than the shell and reading a file.
+- **A refusal wins over an `allow` from another plugin.** Changes are applied in turn.
+- **`on_idle` may give several turns in a row.** `turns` counts them since a person last spoke, and Tack stops after 20 in a row.
+- **`on_after` can give plain text as the new result.** Claude Code takes it for completed tools, not for failed ones. Codex gives the
+  model the change as feedback from the result instead of replacing it. Pi keeps `structuredContent` only when the change gives one.
+  Claude Code also needs the tool's own form for its own tools, other than the shell and reading a file.
 - **Codex does not start `on_after` when a plugin's tool fails,** only when its own shell command does.
 - **A hook has 60 seconds,** and `on_tools` and `on_models` have 10. Then the agent goes on without it.
 - **A plugin's tool has a name of its own in each agent,** such as `mcp__files__write_file` in Codex and `files_write_file` in Pi. Look at how

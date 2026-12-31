@@ -10,16 +10,16 @@ Checked against OpenCode 2.7.0, Pi 1.12.0, Claude Code 2.1.358 and Codex 0.180.0
 
 ### The hooks tack has, widened
 
-| Hook         | What is new                                                                                  | OpenCode                         | Pi                         | Claude Code                   | Codex                 |
-| ------------ | -------------------------------------------------------------------------------------------- | -------------------------------- | -------------------------- | ----------------------------- | --------------------- |
-| `on_before`  | `allow` skips the approval prompt, `tell` adds context, `stop` ends the turn                 | ◐ allowing goes through `on_ask` | ◐ no approvals             | ●                             | ●                     |
-| `on_after`   | `change` also turns an error into a result, and replaces the result instead of adding a note | ●                                | ● keeps structured content | ● `updatedToolOutput`         | ◐ MCP tools only      |
-| `on_prompt`  | `change` rewrites the text, `tell` adds hidden context                                       | ●                                | ●                          | ◐ adds context, can't rewrite | ◐ same                |
-| `on_message` | `change` replaces the finished reply                                                         | —                                | ●                          | — screen only                 | —                     |
-| `on_idle`    | several turns in a row, up to a limit the plugin sets; also when a subagent finishes         | ● `experimental.idle`            | ●                          | ● with `SubagentStop`         | ● with `SubagentStop` |
-| `on_ask`     | `allow` and `change`, decided before the person is asked                                     | ● `permission.evaluate`          | —                          | ●                             | ●                     |
-| `on_tools`   | change descriptions, switch tools on and off                                                 | ●                                | ● `setActiveTools`         | —                             | —                     |
-| `on_models`  | set the default model, switch models                                                         | ●                                | ● `setModel`               | ◐ can block a switch          | —                     |
+| Hook         | What is new                                                                                  | OpenCode                                           | Pi                         | Claude Code                             | Codex                 |
+| ------------ | -------------------------------------------------------------------------------------------- | -------------------------------------------------- | -------------------------- | --------------------------------------- | --------------------- |
+| `on_before`  | `allow` skips the approval prompt, `tell` adds context, `stop` ends the turn                 | ◐ allow via `on_ask`, no `stop`                    | ◐ no approvals             | ●                                       | ◐ no `stop`           |
+| `on_after`   | `change` also turns an error into a result, and replaces the result instead of adding a note | ●                                                  | ● keeps structured content | ◐ `updatedToolOutput`, not failed tools | ◐ feedback only       |
+| `on_prompt`  | `change` rewrites the text, `tell` adds hidden context                                       | ●                                                  | ●                          | ◐ adds context, can't rewrite           | ◐ same                |
+| `on_message` | `change` replaces the finished reply                                                         | —                                                  | ●                          | — screen only                           | —                     |
+| `on_idle`    | several turns in a row, up to a limit the plugin sets; also when a subagent finishes         | ● `experimental.idle`                              | ●                          | ● with `SubagentStop`                   | ● with `SubagentStop` |
+| `on_ask`     | `allow` and `change`, decided before the person is asked                                     | ◐ allow via `permission.evaluate`, no input change | —                          | ●                                       | ◐ no `change`         |
+| `on_tools`   | change descriptions, switch tools on and off                                                 | ●                                                  | ● `setActiveTools`         | —                                       | —                     |
+| `on_models`  | set the default model, switch models                                                         | ●                                                  | ● `setModel`               | ◐ can block a switch                    | —                     |
 
 ### New hooks
 
