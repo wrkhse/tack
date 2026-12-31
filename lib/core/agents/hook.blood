@@ -2,7 +2,7 @@
 /// Claude Code says so in a format of its own, which Codex took over.
 namespace core
 
-const EVENTS: [(str, str); 12] = [
+const EVENTS: [(str, str); 14] = [
     ("before", "PreToolUse"),
     ("after", "PostToolUse"),
     ("after", "PostToolUseFailure"),
@@ -15,6 +15,8 @@ const EVENTS: [(str, str); 12] = [
     ("end", "SessionEnd"),
     ("context", "SessionStart"),
     ("context", "UserPromptSubmit"),
+    ("compact", "PreCompact"),
+    ("compact", "PostCompact"),
 ]
 
 /// How many turns in a row `on_idle` may give before Tack stops it.
@@ -108,6 +110,12 @@ pub fn fitting(harness: str, when: str, seen: tack.Hook, move said: tack.Verdict
         && (harness == "claude" || harness == "codex")
         && !said.tell.is_empty() {
         "on_context: $harness adds this only at session start and with each prompt, so it did less there"
+    } else if when == "compact" && !said.tell.is_empty() && seen.result != .Null {
+        "on_compact: there is no summary to tell after $harness compacts, so it did less there"
+    } else if when == "compact"
+        && !said.tell.is_empty()
+        && (harness == "pi" || harness == "codex") {
+        "on_compact: $harness takes no instructions for the summary, so it did less there"
     } else {
         ""
     }
@@ -143,6 +151,9 @@ pub fn fitting(harness: str, when: str, seen: tack.Hook, move said: tack.Verdict
         "ask" => said.change is .Object { .. } && harness != "codex",
         "tools" | "models" => true,
         "start" => harness != "codex" && said.change is .Str { .. },
+        "compact" => seen.result is .Null
+            && (harness == "opencode" || harness == "pi")
+            && said.change is .Str { .. },
         _ => false,
     }
     if !fits {
@@ -223,8 +234,11 @@ pub fn hook(harness: str, event: str, text: str) -> u8
             cwd
         },
         result: given.get("tool_response") ?? given.get("error") ?? .Null,
-        text: "${field(given, "prompt")}${field(given, "last_assistant_message")}",
+        text: "${field(given, "prompt")}${field(given, "last_assistant_message")}${field(given, "compact_summary")}",
         nudged: (given.get("stop_hook_active") ?? .Null).as_bool() == .Some(true),
+    }
+    if name == "PostCompact" {
+        seen.result = .Str { value: field(given, "compact_summary") }
     }
     if name == "UserPromptSubmit" {
         let key = turn_key(harness, seen)
@@ -242,6 +256,7 @@ pub fn hook(harness: str, event: str, text: str) -> u8
     let parts: Vec<str> = []
     let own: Vec<str> = []
     let context: Vec<str> = []
+    let pre_tell = ""
     let stopped = false
     for (when, event) in EVENTS {
         if event != name
@@ -314,6 +329,19 @@ pub fn hook(harness: str, event: str, text: str) -> u8
             "context" => {
                 if !tell.is_empty() { context.push(said.tell.clone()) }
             }
+            "compact" => {
+                if seen.result is .Null {
+                    if !refuse.is_empty() {
+                        if harness == "claude" {
+                            parts.push("\"decision\":\"block\",\"reason\":$refuse")
+                        } else if codex {
+                            stopped = true
+                        }
+                    } else if harness == "claude" && !tell.is_empty() {
+                        pre_tell = said.tell.clone()
+                    }
+                }
+            }
             "idle" if !tell.is_empty() => if codex {
                 parts.push("\"decision\":\"block\",\"reason\":$tell")
             } else {
@@ -339,6 +367,10 @@ pub fn hook(harness: str, event: str, text: str) -> u8
             }
             _ => {},
         }
+    }
+    if !pre_tell.is_empty() && parts.is_empty() && own.is_empty() && context.is_empty() {
+        print(pre_tell)?
+        return 0
     }
     if stopped { parts.push("\"continue\":false") }
     if !context.is_empty() {

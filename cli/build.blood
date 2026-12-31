@@ -19,7 +19,7 @@ const COMMANDS: [str; 11] = [
 ]
 
 /// What a plugin can hear of an agent, each in a function `on_NAME`.
-const HOOKS: [str; 11] = [
+const HOOKS: [str; 12] = [
     "before",
     "after",
     "prompt",
@@ -31,6 +31,7 @@ const HOOKS: [str; 11] = [
     "start",
     "end",
     "context",
+    "compact",
 ]
 
 /// In every folder we write in, so that we never touch someone else's. A repository can bring a folder with this in it, so

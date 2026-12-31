@@ -1,6 +1,6 @@
 # Hooks
 
-What a plugin can hear and change in an agent. The goal: cover everything OpenCode, Pi, Claude Code and Codex let a plugin do. The widest agent sets what a hook can do, and in a more closed agent the same hook does less, or nothing. This is a design; steps 1 to 3 are built, and the rest is not yet.
+What a plugin can hear and change in an agent. The goal: cover everything OpenCode, Pi, Claude Code and Codex let a plugin do. The widest agent sets what a hook can do, and in a more closed agent the same hook does less, or nothing. This is a design; steps 1 to 3 are built, and the session and model hooks of step 4 (`on_start` to `on_compact`) are built. The rest is not yet.
 
 Checked against OpenCode 2.7.0, Pi 1.12.0, Claude Code 2.1.358 and Codex 0.180.0, from their source or docs, on 31 December 2026.
 
@@ -23,16 +23,16 @@ Checked against OpenCode 2.7.0, Pi 1.12.0, Claude Code 2.1.358 and Codex 0.180.0
 
 ### New hooks
 
-| Hook          | What it is for                                                                  | OpenCode                         | Pi                                        | Claude Code                               | Codex                          |
-| ------------- | ------------------------------------------------------------------------------- | -------------------------------- | ----------------------------------------- | ----------------------------------------- | ------------------------------ |
-| `on_start`    | A session starts: add context, name it                                          | ●                                | ●                                         | ●                                         | ◐ cannot name the session      |
-| `on_end`      | A session ends: listen                                                          | ●                                | ●                                         | ● the end has 1.5 s                       | ●                              |
-| `on_context`  | Add to the system prompt or the messages before each model call                 | ● `context`, `experimental.step` | ● `before_agent_start`, `context`         | ◐ at session start and with a prompt only | ◐ same                         |
-| `on_compact`  | Before and after compaction: cancel it, write the summary, or give instructions | ●                                | ●                                         | ◐ instructions only                       | ◐ listen only                  |
-| `on_error`    | A model call failed: retry, wait, or switch model                               | ● `retry`                        | ◐ listen, then `setModel`                 | ◐ listen only (`StopFailure`)             | ◐ listen only (`ModelRequest`) |
-| `on_subagent` | A subagent starts (add context) or finishes                                     | ◐ through child sessions         | see [Other extensions](#other-extensions) | ●                                         | ●                              |
-| `on_shell`    | Change the environment, folder or time limit of a shell                         | ● `shell.create.before`          | ◐ `!cmd` only                             | —                                         | —                              |
-| Commands      | A plugin adds slash commands                                                    | ●                                | ●                                         | ● plugin `commands/`                      | ◐ prompts, not checked         |
+| Hook          | What it is for                                                                  | OpenCode                         | Pi                                        | Claude Code                               | Codex                            |
+| ------------- | ------------------------------------------------------------------------------- | -------------------------------- | ----------------------------------------- | ----------------------------------------- | -------------------------------- |
+| `on_start`    | A session starts: add context, name it                                          | ●                                | ●                                         | ●                                         | ◐ cannot name the session        |
+| `on_end`      | A session ends: listen                                                          | ●                                | ●                                         | ● the end has 1.5 s                       | ●                                |
+| `on_context`  | Add to the system prompt or the messages before each model call                 | ● `context`, `experimental.step` | ● `before_agent_start`, `context`         | ◐ at session start and with a prompt only | ◐ same                           |
+| `on_compact`  | Before and after compaction: cancel it, write the summary, or give instructions | ●                                | ◐ cancels or replaces, no instructions    | ◐ cancels or gives instructions           | ◐ stops before, no summary after |
+| `on_error`    | A model call failed: retry, wait, or switch model                               | ● `retry`                        | ◐ listen, then `setModel`                 | ◐ listen only (`StopFailure`)             | ◐ listen only (`ModelRequest`)   |
+| `on_subagent` | A subagent starts (add context) or finishes                                     | ◐ through child sessions         | see [Other extensions](#other-extensions) | ●                                         | ●                                |
+| `on_shell`    | Change the environment, folder or time limit of a shell                         | ● `shell.create.before`          | ◐ `!cmd` only                             | —                                         | —                                |
+| Commands      | A plugin adds slash commands                                                    | ●                                | ●                                         | ● plugin `commands/`                      | ◐ prompts, not checked           |
 
 Left out until a plugin needs them: model HTTP traffic (OpenCode `http.*`, Pi `before_provider_request`), titles, phone notifications, worktrees, MCP elicitation, file and config changes.
 
@@ -48,7 +48,8 @@ Every hook has a name, and anything can declare one:
 
 A plugin declares one by calling `tack.Outside.hook(name, seen)`; what comes back is a `tack.Verdict`: the strictest answer. Every answer sees the hook as it came, so when several change it the last one counts. A plugin answers any named hook with `pub fn answer(name: str, seen: tack.Hook) -> tack.Verdict`, and an answer that is not `tack.Verdict`-shaped is reported in `problem`. This is `Outside.ask` and `answer` made general: Sourcefed's question about each event is the hook `sourcefed.event`, and Chauffeur answers it the same way it answers `agent.before`.
 
-Agent hooks have the names `agent.before`, `agent.after`, `agent.prompt`, `agent.message`, `agent.idle` and `agent.ask`.
+Agent hooks have the names `agent.before`, `agent.after`, `agent.prompt`, `agent.message`, `agent.idle`, `agent.ask`,
+`agent.tools`, `agent.models`, `agent.start`, `agent.end`, `agent.context` and `agent.compact`.
 
 ### Your own files
 

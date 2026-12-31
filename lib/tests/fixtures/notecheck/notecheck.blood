@@ -85,6 +85,12 @@ pub fn on_prompt(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { 
         "runaway"
     } else if seen.text.contains("#replace") {
         "replace"
+    } else if seen.text.contains("#compact-refuse") {
+        "compact-refuse"
+    } else if seen.text.contains("#compact-tell") {
+        "compact-tell"
+    } else if seen.text.contains("#compact-change") {
+        "compact-change"
     } else if seen.text.contains("#quiet") {
         "quiet"
     } else {
@@ -107,7 +113,7 @@ pub fn on_message(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails {
 pub fn on_idle(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
     note("idle", seen)?
     let mode = tack.Shared.get("mode").as_str() ?? ""
-    if mode == "quiet" { return tack.Verdict {} }
+    if mode == "quiet" || mode.starts_with("compact") { return tack.Verdict {} }
     if mode == "runaway" || mode == "turns" && seen.turns < 2 || seen.turns < 1 {
         return tack.Verdict { tell: "note-check: look once more" }
     }
@@ -127,6 +133,33 @@ pub fn on_end(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tac
 pub fn on_context(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
     note("context", seen)?
     tack.Verdict { tell: "notecheck: context for each call" }
+}
+
+pub fn on_compact(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("compact", seen)?
+    let kept = tack.Shared.get("mode").as_str() ?? ""
+    let mode = if seen.text.contains("#compact-refuse") {
+        "compact-refuse"
+    } else if seen.text.contains("#compact-tell") {
+        "compact-tell"
+    } else if seen.text.contains("#compact-change") {
+        "compact-change"
+    } else {
+        kept
+    }
+    if seen.result is .Null {
+        if mode == "compact-refuse" { return tack.Verdict { refuse: "notecheck: no compacting" } }
+        if mode == "compact-tell" {
+            return tack.Verdict { tell: "notecheck: compact instructions" }
+        }
+        if mode == "compact-change" {
+            return tack.Verdict {
+                tell: "notecheck: compact instructions",
+                change: .Str { value: "notecheck: compact summary" },
+            }
+        }
+    }
+    tack.Verdict {}
 }
 
 pub fn on_ask(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {

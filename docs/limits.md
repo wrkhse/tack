@@ -24,6 +24,10 @@
 - Claude Code gives `on_end` about 1.5 seconds. Codex's `SessionEnd` has 1 second by default and at most 3.
 - `on_context` adds its text before every model call only in OpenCode and Pi. In Claude Code and Codex it adds it at session start
   and with each prompt, and the plugin's logs say that it did less.
+- `on_compact`: Claude Code can cancel or give instructions for the summary, but cannot replace it, and cuts instructions at
+  10,000 characters. Codex can stop before compacting, but cannot give instructions or replace the summary, and `PostCompact`
+  has no summary text. Pi can cancel or replace the summary, but takes no instructions for it. OpenCode cancels by making the
+  hook fail, so the compaction shows as failed.
 - Released programs are not signed by Apple. One downloaded in a browser is stopped by macOS; one fetched with `curl` or `gh` runs. They
   need macOS 15 or later.
 - `tack release` is for plugins. `tack` itself still has to be built from this repository, with `build.sh`.

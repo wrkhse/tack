@@ -44,7 +44,7 @@ def first_line(p, pattern):
     return found[1]
 
 
-def turn(agent, env, port, home, work, prompt, over):
+def turn(agent, env, port, home, work, prompt, over, pi=None):
     """One prompt through the agent, as a user would send it. What starts with curl needs a permission that nobody gives."""
     base = f"http://127.0.0.1:{port}"
     if agent == "claude":
@@ -58,14 +58,16 @@ def turn(agent, env, port, home, work, prompt, over):
         command = ["codex", "exec", "--skip-git-repo-check", "-s", "workspace-write", "-m", "gpt-5.5", *(x for k, v in settings.items() for x in ("-c", f"{k}={toml(v)}")), prompt]
         return run(command, env=dict(env, FAKE_KEY="dummy"), cwd=work, stdin=DEVNULL, capture_output=True, text=True, timeout=120)
     if agent == "pi":
-        (home / "pi/models.json").write_text(json.dumps({"providers": {"fake": {"baseUrl": base + "/v1", "api": "openai-completions", "apiKey": "dummy", "models": [{"id": "scripted"}]}}}))
-        (home / "pi/settings.json").write_text(json.dumps({"defaultProvider": "fake", "defaultModel": "scripted", "defaultThinkingLevel": "off", "compaction": {"enabled": False}, "retry": {"enabled": False}}))
+        (home / "pi/models.json").write_text(json.dumps({"providers": {"fake": {"baseUrl": base + "/v1", "api": "openai-completions", "apiKey": "dummy", "models": [{"id": "scripted"}, {"id": "other"}]}}}))
+        settings = {"defaultProvider": "fake", "defaultModel": "scripted", "defaultThinkingLevel": "off", "compaction": {"enabled": False}, "retry": {"enabled": False}}
+        settings.update(pi or {})
+        (home / "pi/settings.json").write_text(json.dumps(settings))
         return run(["pi", "-p", prompt], env=env, cwd=work, stdin=DEVNULL, capture_output=True, text=True, timeout=120)
     model = {"capabilities": {"tools": True, "input": ["text"], "output": ["text"]}, "limit": {"context": 32768, "output": 4096}}
     (home / "config/opencode/opencode.json").write_text(json.dumps({
         "model": "fake/scripted", "update": "disable", "compaction": {"auto": False}, "permissions": [{"action": "shell", "resource": "curl *", "effect": "ask"}],
         "providers": {"fake": {"name": "Fake", "package": "@opencode/ai/providers/openai-compatible",
-                               "settings": {"baseURL": base + "/v1", "apiKey": "test"}, "models": {"scripted": model}}}}))
+                               "settings": {"baseURL": base + "/v1", "apiKey": "test"}, "models": {"scripted": model, "other": model}}}}))
     env = dict(env, OPENCODE_DB=str(home / "opencode.sqlite"), OPENCODE_PASSWORD="test")
     server = Popen(["opencode", "serve", "--hostname", "127.0.0.1", "--port", "0"], env=env, cwd=home, stdin=DEVNULL, stdout=PIPE, stderr=STDOUT, start_new_session=True)
     try:
@@ -93,17 +95,110 @@ def turn(agent, env, port, home, work, prompt, over):
         server.wait()
 
 
-def play(agent, env, home, work, script, prompt="go", over=None):
+def play(agent, env, home, work, script, prompt="go", over=None, pi=None):
     """A turn in which the model makes these calls: what the agent printed, and each request it sent the model."""
     (home / "script.json").write_text(json.dumps(script))
     seen = home / "requests.jsonl"
     seen.unlink(missing_ok=True)
     model = Popen(["node", MODEL, home / "script.json", seen], stdout=PIPE)
-    try: got = turn(agent, env, first_line(model, r"(\d+)\n"), home, work, prompt, over)
+    try: got = turn(agent, env, first_line(model, r"(\d+)\n"), home, work, prompt, over, pi)
     finally:
         model.kill()
         model.wait()
     return got, [json.loads(line) for line in seen.read_text().splitlines()] if seen.exists() else []
+
+
+def opencode_play(env, home, work, script, prompt, until, act=None):
+    """An OpenCode session through its server API: the prompt, then `act(ask, sid)`, and what the model saw."""
+    (home / "script.json").write_text(json.dumps(script))
+    seen = home / "requests.jsonl"
+    seen.unlink(missing_ok=True)
+    model = Popen(["node", MODEL, home / "script.json", seen], stdout=PIPE)
+    server = None
+    try:
+        base = f"http://127.0.0.1:{first_line(model, r'(\d+)\n')}"
+        limits = {"capabilities": {"tools": True, "input": ["text"], "output": ["text"]}, "limit": {"context": 32768, "output": 4096}}
+        (home / "config/opencode/opencode.json").write_text(json.dumps({
+            "model": "fake/scripted", "update": "disable", "compaction": {"auto": False},
+            "providers": {"fake": {"name": "Fake", "package": "@opencode/ai/providers/openai-compatible",
+                                   "settings": {"baseURL": base + "/v1", "apiKey": "test"},
+                                   "models": {"scripted": limits, "other": limits}}},
+        }))
+        api_env = dict(env, OPENCODE_DB=str(home / "opencode.sqlite"), OPENCODE_PASSWORD="test")
+        server = Popen(["opencode", "serve", "--hostname", "127.0.0.1", "--port", "0"], env=api_env, cwd=home, stdin=DEVNULL, stdout=PIPE, stderr=STDOUT, start_new_session=True)
+        url = first_line(server, r"listening on (http:\S+)\n")
+        def ask(path, body=None, method=None):
+            head = {"Authorization": "Basic " + base64.b64encode(b"opencode:test").decode(), "Content-Type": "application/json"}
+            req = urllib.request.Request(url + path, None if body is None else json.dumps(body).encode(), head, method=method)
+            with urllib.request.urlopen(req, timeout=30) as got: return json.loads(got.read() or "null")
+        session = ask("/api/session", {"location": {"directory": str(work)}})
+        sid = session.get("data", session)["id"]
+        ask(f"/api/session/{sid}/prompt", {"text": prompt})
+        for _ in range(300):
+            if until(): break
+            time.sleep(0.1)
+        if act: act(ask, sid)
+    finally:
+        if server:
+            os.killpg(server.pid, signal.SIGKILL)
+            server.wait()
+        model.kill()
+        model.wait()
+    return [json.loads(line) for line in seen.read_text().splitlines()] if seen.exists() else []
+
+
+def pi_rpc(env, home, work, script, prompt, command=None):
+    """One prompt in Pi's RPC mode and an optional command after it: its records, the reply, and what the model saw."""
+    (home / "script.json").write_text(json.dumps(script))
+    seen = home / "requests.jsonl"
+    seen.unlink(missing_ok=True)
+    model = Popen(["node", MODEL, home / "script.json", seen], stdout=PIPE)
+    pi = None
+    err = None
+    try:
+        base = f"http://127.0.0.1:{first_line(model, r'(\d+)\n')}"
+        (home / "pi/models.json").write_text(json.dumps({"providers": {"fake": {"baseUrl": base + "/v1", "api": "openai-completions", "apiKey": "dummy", "models": [{"id": "scripted"}, {"id": "other"}]}}}))
+        (home / "pi/settings.json").write_text(json.dumps({"defaultProvider": "fake", "defaultModel": "scripted", "defaultThinkingLevel": "off", "compaction": {"enabled": True, "keepRecentTokens": 0}, "retry": {"enabled": False}}))
+        err = open(home / "pi-rpc.err", "wb")
+        pi = Popen(["pi", "--mode", "rpc"], cwd=work, env=env, stdin=PIPE, stdout=PIPE, stderr=err, bufsize=0)
+        buf = b""
+        records = []
+        def send(obj):
+            pi.stdin.write((json.dumps(obj) + "\n").encode())
+            pi.stdin.flush()
+        def wait_for(pred, timeout=30):
+            nonlocal buf
+            end = time.time() + timeout
+            while time.time() < end:
+                while b"\n" in buf:
+                    line, buf = buf.split(b"\n", 1)
+                    if not line.strip(): continue
+                    rec = json.loads(line)
+                    records.append(rec)
+                    if pred(rec): return rec
+                if select([pi.stdout], [], [], 0.2)[0]:
+                    piece = os.read(pi.stdout.fileno(), 65536)
+                    if not piece: raise AssertionError("pi ended: " + (home / "pi-rpc.err").read_text()[-2000:])
+                    buf += piece
+            raise AssertionError("pi rpc timed out: " + json.dumps(records[-10:]))
+        send({"id": "p", "type": "prompt", "message": prompt})
+        wait_for(lambda r: r.get("type") == "response" and r.get("id") == "p")
+        wait_for(lambda r: r.get("type") == "agent_settled")
+        reply = None
+        if command:
+            send({"id": "c", **command})
+            reply = wait_for(lambda r: r.get("type") == "response" and r.get("id") == "c")
+            time.sleep(0.3)
+    finally:
+        if pi:
+            pi.kill()
+            pi.wait()
+        if err:
+            err.close()
+        model.kill()
+        model.wait()
+    err_text = (home / "pi-rpc.err").read_text() if (home / "pi-rpc.err").exists() else ""
+    return records, reply, [json.loads(line) for line in seen.read_text().splitlines()] if seen.exists() else [], err_text
 
 
 def settle(tmp, kind):
@@ -452,6 +547,12 @@ def life(agent, tmp):
     def said(seen, word):
         return word in json.dumps([r["body"] for r in seen], sort_keys=True)
 
+    def all_traces():
+        return [json.loads(l) for f in (d.home / "traces").glob("*.jsonl") for l in f.read_text().splitlines()]
+
+    def direct(event, given):
+        return run([str(d.home / "bin/notecheck"), "hook", agent, event], input=json.dumps(given), env=env, cwd=work, capture_output=True, text=True, timeout=30)
+
     # on_start tells the agent something at the start, and names the session where it can.
     log.unlink(missing_ok=True)
     if agent == "opencode":
@@ -486,6 +587,70 @@ def life(agent, tmp):
     if agent in ("claude", "codex"):
         traces = [json.loads(l) for f in (d.home / "traces").glob("*.jsonl") for l in f.read_text().splitlines()]
         assert any(l["call"].startswith("context") and "did less" in l["output"] for l in traces if l["step"] == "end"), (agent, "on_context log says it did less")
+    # on_compact hears before and after compaction, and cancels, gives instructions or replaces the summary where it may.
+    if agent == "opencode":
+        def compact_act(want):
+            def act(ask, sid):
+                ask(f"/api/session/{sid}/compact", {})
+                for _ in range(200):
+                    if len(heard("compact")) >= want: break
+                    time.sleep(0.1)
+                time.sleep(0.6)
+            return act
+        log.unlink(missing_ok=True)
+        opencode_play(env, home, work, [], "#compact-change go", lambda: bool(heard("message")), compact_act(2))
+        rows = heard("compact")
+        after = [r for r in rows if r["result"] is not None]
+        assert any(r["result"] is None for r in rows) and after and after[-1]["text"] == "notecheck: compact summary", (agent, "on_compact change", rows)
+        log.unlink(missing_ok=True)
+        seen = opencode_play(env, home, work, [], "#compact-tell go", lambda: bool(heard("message")), compact_act(2))
+        rows = heard("compact")
+        assert any(r["result"] is None for r in rows) and any(r["result"] is not None for r in rows), (agent, "on_compact tell", rows)
+        assert any("notecheck: compact instructions" in json.dumps(r["body"]) for r in seen), (agent, "on_compact instructions", seen)
+        log.unlink(missing_ok=True)
+        opencode_play(env, home, work, [], "#compact-refuse go", lambda: bool(heard("message")), compact_act(1))
+        rows = heard("compact")
+        assert any(r["result"] is None for r in rows) and not any(r["result"] is not None for r in rows), (agent, "on_compact refuse", rows)
+    elif agent == "pi":
+        log.unlink(missing_ok=True)
+        records, reply, seen, err = pi_rpc(env, home, work, [], "#compact-change go", {"type": "compact"})
+        rows = heard("compact")
+        after = [r for r in rows if r["result"] is not None]
+        assert any(r["result"] is None for r in rows) and after and after[-1]["text"] == "notecheck: compact summary", (agent, "on_compact change", rows, reply, err)
+        log.unlink(missing_ok=True)
+        records, reply, seen, err = pi_rpc(env, home, work, [], "#compact-tell go", {"type": "compact"})
+        rows = heard("compact")
+        assert any(r["result"] is None for r in rows) and any(r["result"] is not None for r in rows), (agent, "on_compact tell", rows, reply, err)
+        assert any("takes no instructions" in l["output"] for l in all_traces() if l["step"] == "end" and l["call"].startswith("compact")), (agent, "on_compact tell did less")
+        log.unlink(missing_ok=True)
+        records, reply, seen, err = pi_rpc(env, home, work, [], "#compact-refuse go", {"type": "compact"})
+        rows = heard("compact")
+        assert any(r["result"] is None for r in rows) and not any(r["result"] is not None for r in rows), (agent, "on_compact refuse", rows, reply, err)
+    elif agent == "claude":
+        log.unlink(missing_ok=True)
+        base = {"session_id": "compact-1", "cwd": str(work), "trigger": "manual"}
+        got = direct("PreCompact", dict(base, hook_event_name="PreCompact", prompt="#compact-change"))
+        assert got.returncode == 0 and got.stdout.strip() == "notecheck: compact instructions", (agent, "on_compact instructions", got)
+        assert any("cannot make this change" in l["output"] for l in all_traces() if l["step"] == "end" and l["call"].startswith("compact")), (agent, "on_compact change did less")
+        got = direct("PostCompact", dict(base, hook_event_name="PostCompact", compact_summary="the new summary"))
+        assert got.returncode == 0 and not got.stdout.strip(), (agent, "on_compact after", got)
+        rows = heard("compact")
+        assert any(r["result"] is None for r in rows) and any(r["result"] == "the new summary" and r["text"] == "the new summary" for r in rows), (agent, "on_compact after text", rows)
+        got = direct("PreCompact", dict(base, hook_event_name="PreCompact", prompt="#compact-refuse"))
+        said_out = json.loads(got.stdout.strip() or "{}")
+        assert got.returncode == 0 and said_out.get("decision") == "block" and "no compacting" in said_out.get("reason", ""), (agent, "on_compact refuse", got)
+    else:
+        log.unlink(missing_ok=True)
+        base = {"session_id": "compact-1", "cwd": str(work), "trigger": "manual", "turn_id": "t"}
+        got = direct("PreCompact", dict(base, hook_event_name="PreCompact", prompt="#compact-change"))
+        assert got.returncode == 0 and "cannot make this change" in got.stdout and "takes no instructions" in got.stdout, (agent, "on_compact change", got)
+        got = direct("PostCompact", dict(base, hook_event_name="PostCompact"))
+        assert got.returncode == 0, (agent, "on_compact after", got)
+        rows = heard("compact")
+        assert any(r["result"] is None for r in rows) and any(r["result"] == "" and r["text"] == "" for r in rows), (agent, "on_compact after empty", rows)
+        got = direct("PreCompact", dict(base, hook_event_name="PreCompact", prompt="#compact-refuse"))
+        assert got.returncode == 0 and json.loads(got.stdout.strip() or "{}").get("continue") is False, (agent, "on_compact refuse", got)
+
     log.unlink(missing_ok=True)
     print(f"ok {agent}: the newer hooks work")
 

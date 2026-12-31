@@ -46,6 +46,7 @@ const OPENCODE: str = r#"
 async function listen(ctx, cwd, signal, queues, here) {
   const types = ["session.text.ended"];
   if (HOOKS.includes("end")) types.push("session.created", "session.deleted");
+  if (HOOKS.includes("compact")) types.push("session.compaction.ended");
   for await (const ev of ctx.event.subscribe({ types, signal })) {
     const { type, data } = ev;
     if (!types.includes(type)) continue;
@@ -60,6 +61,11 @@ async function listen(ctx, cwd, signal, queues, here) {
         if (!here.has(sessionID)) return;
         here.delete(sessionID);
         if (HOOKS.includes("end")) await ask("end", seen);
+        return;
+      }
+      if (type === "session.compaction.ended") {
+        const text = data.text ?? "";
+        if (HOOKS.includes("compact")) await ask("compact", { ...seen, text, result: text });
         return;
       }
       const info = await ctx.session.get({ sessionID }).catch(() => {});
@@ -178,6 +184,14 @@ export default {
         const { tell } = await ask("context", { folder: cwd, session: event.sessionID });
         if (tell) event.system.push({ type: "text", text: tell });
       });
+    if (HOOKS.includes("compact"))
+      await ctx.session.hook("compaction", async (event) => {
+        here.add(event.sessionID);
+        const { refuse, tell, change } = await ask("compact", { folder: cwd, session: event.sessionID });
+        if (refuse) throw new Error(refuse);
+        if (tell) event.system.push({ type: "text", text: tell });
+        if (change) event.result = { summary: change };
+      });
     if (HOOKS.includes("prompt") || HOOKS.includes("idle") || HOOKS.includes("start"))
       await ctx.session.hook("prompt", async ({ sessionID, prompt }) => {
         turns.delete(sessionID);
@@ -231,7 +245,7 @@ export default {
       });
     const queues = new Map();
     const over = new AbortController();
-    if (HOOKS.includes("message") || HOOKS.includes("end"))
+    if (HOOKS.includes("message") || HOOKS.includes("end") || HOOKS.includes("compact"))
       listen(ctx, cwd, over.signal, queues, here).catch((error) => over.signal.aborted || log(error.message));
     const stops = PARTS.map((part) => part(ctx, cwd));
     return async () => {
@@ -296,6 +310,22 @@ export default async function (pi) {
     if (!tell) return;
     return { messages: [...event.messages, { role: "user", content: [{ type: "text", text: tell }], timestamp: Date.now() }] };
   });
+  hear("compact", "session_before_compact", () => ({}), async ({ refuse, change }, event) => {
+    if (refuse) return { cancel: true };
+    if (change) {
+      return {
+        compaction: {
+          summary: change,
+          firstKeptEntryId: event.preparation.firstKeptEntryId,
+          tokensBefore: event.preparation.tokensBefore,
+        },
+      };
+    }
+  });
+  hear("compact", "session_compact", (event) => {
+    const summary = event.compactionEntry?.summary ?? "";
+    return { text: summary, result: summary };
+  }, () => {});
   hear("before", "tool_call", used, async ({ refuse, tell, stop, change }, { input }) => {
     if (refuse) return { block: true, reason: refuse, ...(stop ? { terminate: true } : {}) };
     if (stop) return { block: true, reason: tell || "stopped", terminate: true };
