@@ -6,7 +6,7 @@ hears of everything, a tool call through each, one for a folder on another machi
 A scripted model on this machine stands in for the real one, and every home is a scratch folder, so
 no account is used. Needs node, and the agents themselves on PATH.
 """
-import base64, hashlib, json, os, re, shutil, signal, sys, tempfile, time
+import base64, hashlib, json, os, re, shlex, shutil, signal, sys, tempfile, time
 import urllib.parse, urllib.request
 from pathlib import Path
 from select import select
@@ -31,7 +31,7 @@ FILE = {"claude": "claude/skills/files/.claude-plugin/plugin.json", "opencode": 
 
 
 def cli(program, env, *args):
-    return run([program, *args], env=env, capture_output=True, text=True, timeout=30)
+    return run([program, *args], env=env, capture_output=True, text=True, timeout=120)
 
 
 def first_line(p, pattern):
@@ -209,7 +209,8 @@ def follow(agent, tmp):
         assert cli(program, env, "install", agent).returncode == 0
     (d.home / "bin/chauffeur").unlink()
     ran, told, why = shell("touch gone")
-    assert ran and not told, why
+    # Claude Code blocks a tool when its guard cannot start, since the guard is installed with onFailure block.
+    assert (not ran if agent == "claude" else ran) and not told, why
     print(f"ok {agent}: a rule refused a command and nudged after another; calls go on when Chauffeur is gone")
 
 
@@ -287,6 +288,123 @@ def hear(agent, tmp):
     print(f"ok {agent}: a plugin heard of everything but {lacks} and changed what it may")
 
 
+def widen(agent, tmp):
+    """The wider answers in the hooks: allow, tell, stop, change, several idle turns, and the newer events."""
+    home, work, d, env = settle(tmp, Home)
+    shutil.copytree(Path(__file__).parent / "fixtures/notecheck", home / "notecheck", ignore=shutil.ignore_patterns("build"))
+    assert (got := cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(home / "notecheck"))).returncode == 0, got
+    assert cli(str(home / "notecheck/build/notecheck"), env, "install", agent).returncode == 0
+    log = d.home / "shared/notecheck-log.json"
+    (work / "source.txt").write_text("from-source")
+
+    def heard(when):
+        if not log.exists(): return []
+        return [r["seen"] for r in map(json.loads, json.loads(log.read_text()).splitlines()) if r["when"] == when]
+
+    def turn(script, prompt="#quiet go", over=None):
+        log.unlink(missing_ok=True)
+        got, seen = play(agent, env, home, work, script, prompt, over)
+        return got, seen, json.dumps([r["body"] for r in seen], sort_keys=True)
+
+    # on_prompt tell reaches the agent, and in OpenCode and Pi change rewrites the text.
+    got, seen, body = turn([], "#tell go")
+    assert "notecheck: hidden prompt" in body, (agent, got, heard("prompt"))
+    got, seen, body = turn([], "#rewrite go")
+    if agent in ("opencode", "pi"):
+        assert "notecheck: rewritten" in body and "#rewrite" not in body, (agent, got)
+    else:
+        assert "#rewrite go" in body, (agent, got)
+
+    # on_before tell reaches the agent.
+    got, seen, body = turn([step(agent, "touch told")])
+    assert (work / "told").exists() and "notecheck: before context" in body, (agent, got, heard("before"))
+
+    # on_after change replaces a failed result too, where the agent takes it; Claude Code only takes the tell.
+    got, seen, body = turn([step(agent, "ls no-such-error")])
+    if agent == "claude":
+        assert "notecheck: failure told" in body, (agent, got, heard("after"))
+    else:
+        assert "notecheck: turned into a result" in body, (agent, got, heard("after"))
+
+    # on_before allow and on_ask allow skip the person's permission.
+    for token in ("curl-allowed-before", "curl-allowed-ask"):
+        name = token + ".txt"
+        (work / name).unlink(missing_ok=True)
+        command = f"curl -s -o {name} file://{work}/source.txt"
+        got, seen, body = turn([step(agent, command)])
+        assert (work / name).read_text() == "from-source", (agent, name, got, heard("before"), heard("ask"))
+
+    # on_before stop ends the turn before the next call.
+    (work / "after-stop").unlink(missing_ok=True)
+    got, seen, body = turn([step(agent, "touch stop-first"), step(agent, "touch after-stop")])
+    # OpenCode has no stop in execute.before, and Codex 0.180 rejects continue:false on PreToolUse.
+    if agent not in ("opencode", "codex"):
+        assert not (work / "after-stop").exists(), (agent, got, heard("before"))
+
+    # on_ask change rewrites the input in Claude Code; OpenCode's permission event has no tool input to rewrite.
+    if agent == "claude":
+        for name in ("curl-change-ask-changed-from.txt", "curl-change-ask-changed-to.txt"): (work / name).unlink(missing_ok=True)
+        command = f"curl -s -o curl-change-ask-changed-from.txt file://{work}/source.txt"
+        got, seen, body = turn([step(agent, command)])
+        assert (work / "curl-change-ask-changed-to.txt").exists() and not (work / "curl-change-ask-changed-from.txt").exists(), (agent, got, heard("ask"))
+
+    # on_idle may give several turns in a row, and turns counts them.
+    got, seen, body = turn([], "#turns go", lambda: len(heard("idle")) >= 3)
+    assert [s["turns"] for s in heard("idle")] == [0, 1, 2], (agent, heard("idle"))
+    assert [s["nudged"] for s in heard("idle")] == [False, True, True], (agent, heard("idle"))
+    last = json.dumps(seen[-1]["body"], sort_keys=True)
+    assert last.count("note-check: look once more") == 2, (agent, got, seen)
+
+    # Tack stops on_idle after 20 turns in a row. Claude Code has a lower cap of its own.
+    if agent == "claude": env["CLAUDE_CODE_STOP_HOOK_BLOCK_CAP"] = "25"
+    got, seen, body = turn([], "#runaway go", lambda: len(heard("idle")) >= 21)
+    if agent == "claude": env.pop("CLAUDE_CODE_STOP_HOOK_BLOCK_CAP")
+    idle = heard("idle")
+    assert [s["turns"] for s in idle] == list(range(21)), (agent, len(idle), idle[-1:])
+    assert [s["nudged"] for s in idle] == [False] + [True] * 20, (agent, len(idle))
+    assert json.dumps(seen[-1]["body"], sort_keys=True).count("note-check: look once more") == 20, (agent, got)
+
+    # A subagent's finish also reaches on_idle, with its helper.
+    if agent in ("claude", "codex"):
+        log.unlink(missing_ok=True)
+        given = {"hook_event_name": "SubagentStop", "session_id": "sub-1", "agent_id": "helper-1", "cwd": str(work), "last_assistant_message": ""}
+        got = run([str(d.home / "bin/notecheck"), "hook", agent, "SubagentStop"], input=json.dumps(given), env=env, cwd=work, capture_output=True, text=True, timeout=30)
+        assert got.returncode == 0, (agent, got)
+        idle = heard("idle")
+        assert idle and (idle[-1]["helper"], idle[-1]["session"]) == ("helper-1", "sub-1"), (agent, idle, got)
+
+    # on_after change replaces an MCP tool's result in Codex.
+    if agent == "codex":
+        got, seen, body = turn([{"search": "hello"}, {"own": "hello", "input": {}}])
+        assert "notecheck: changed hello" in body, (agent, got, heard("after"))
+
+    # on_message change replaces the finished reply in Pi.
+    if agent == "pi":
+        got, seen, body = turn([], "#replace go")
+        assert "notecheck: replaced" in body, (agent, got)
+    print(f"ok {agent}: wider hooks allow, tell, stop, change and several idle turns")
+
+
+def patient(agent, tmp):
+    """A hook that never answers does not freeze OpenCode or Pi: Tack stops waiting after 60 s."""
+    if agent not in ("opencode", "pi"): return
+    home, work, d, env = settle(tmp, Home)
+    shutil.copytree(Path(__file__).parent / "fixtures/notecheck", home / "notecheck", ignore=shutil.ignore_patterns("build"))
+    assert (got := cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(home / "notecheck"))).returncode == 0, got
+    assert cli(str(home / "notecheck/build/notecheck"), env, "install", agent).returncode == 0
+    program = d.home / "bin/notecheck"
+    real = program.with_name("notecheck-real")
+    program.rename(real)
+    program.write_text(f'#!/bin/sh\nif [ "$1" = "hook" ] && [ "$3" = "prompt" ]; then exec sleep 120; fi\nexec {shlex.quote(str(real))} "$@"\n')
+    program.chmod(0o755)
+    began = time.time()
+    got, seen = play(agent, env, home, work, [], "#quiet go")
+    took = time.time() - began
+    assert got.returncode == 0 and "done" in got.stdout and seen, (agent, got, seen)
+    assert 58 <= took < 90, (agent, took, got)
+    print(f"ok {agent}: a stuck hook is given up after a minute, and the turn goes on")
+
+
 def elsewhere(agent, tmp):
     """Two installs of one plugin: a tool of the second reaches only the folder on the other machine."""
     home, work, d, env = settle(tmp, Home)
@@ -307,5 +425,5 @@ def elsewhere(agent, tmp):
 
 
 for agent in names:
-    for gate in check, follow, hear, elsewhere:
+    for gate in check, follow, hear, widen, patient, elsewhere:
         with tempfile.TemporaryDirectory(dir="/tmp") as tmp: gate(agent, tmp)
