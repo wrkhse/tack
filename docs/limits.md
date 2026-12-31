@@ -51,6 +51,8 @@
 - One message holds at most 4 MB. Events keep their ids forever.
 - A script that is a symlink is followed, since people link their own settings. A project has to be trusted either way.
 - A hook file that is a symlink is followed too, and a project's hook file with the same name as one of the person's is ignored.
+- Pi's `pi.events` has no wildcard. Tack hears only event names a plugin lists in `hears` or a person's or trusted project's hook file names, read when a session starts and before each turn; events under other names, or before listening, are missed. Only a `change` to an object event's data is put back, in place; other data stays as sent.
+- OpenCode has no general plugin event bus: custom events are only its RPC events (`rpc.ID.EVENT`). Tack listens to those only, for declared names and hook files, and does not apply `change` to them.
 - Hook files in JavaScript and Python wait for #250; a file with an unknown ending is ignored.
 - Your own hook files answer an agent hook only when an installed plugin hears that hook, since the agent starts only plugins for hooks they have.
 - A broken hook file is ignored, reported in `tack logs` and included in the hook's `problem`; a project's hook files count after `tack trust`.
