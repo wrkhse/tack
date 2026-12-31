@@ -2,7 +2,7 @@
 /// Claude Code says so in a format of its own, which Codex took over.
 namespace core
 
-const EVENTS: [(str, str); 14] = [
+const EVENTS: [(str, str); 16] = [
     ("before", "PreToolUse"),
     ("after", "PostToolUse"),
     ("after", "PostToolUseFailure"),
@@ -17,6 +17,8 @@ const EVENTS: [(str, str); 14] = [
     ("context", "UserPromptSubmit"),
     ("compact", "PreCompact"),
     ("compact", "PostCompact"),
+    ("error", "StopFailure"),
+    ("error", "PostModelRequest"),
 ]
 
 /// How many turns in a row `on_idle` may give before Tack stops it.
@@ -33,6 +35,11 @@ fn settings(harness: str, run: str, rest: str) -> str needs { Plugin } {
     let events: Vec<str> = []
     let hooks = Plugin.has().hooks
     for (when, name) in EVENTS {
+        if harness == "claude"
+            && name == "PostModelRequest"
+            || harness == "codex" && name == "StopFailure" {
+            continue
+        }
         let extra = if harness == "claude"
             && (name == "PreToolUse" || name == "UserPromptSubmit" || name == "PermissionRequest") {
             ",\"onFailure\":\"block\""
@@ -104,12 +111,37 @@ fn worded(harness: str, result: std.json.Value, text: std.json.Value) -> std.jso
     }
 }
 
+/// Whether a failed model call's change names only a model and a wait this agent can do.
+fn retrying(harness: str, change: std.json.Value) -> bool {
+    let .Object { keys, values } = change else { return false }
+    if keys.len() == 0 { return false }
+    for i in 0..keys.len() {
+        if keys[i] == "model" {
+            let name = values[i].as_str() ?? ""
+            if !name.contains("/") || harness == "claude" || harness == "codex" { return false }
+        } else if keys[i] == "wait" {
+            if harness != "opencode" || (values[i].as_f64() ?? -1.0) < 0.0 { return false }
+        } else {
+            return false
+        }
+    }
+    true
+}
+
 /// What the plugin says, with only a change that this agent can make. Any other would be ignored or break the result.
 pub fn fitting(harness: str, when: str, seen: tack.Hook, move said: tack.Verdict) -> tack.Verdict {
     let less = if when == "context"
         && (harness == "claude" || harness == "codex")
         && !said.tell.is_empty() {
         "on_context: $harness adds this only at session start and with each prompt, so it did less there"
+    } else if when == "error"
+        && (harness == "claude" || harness == "codex")
+        && (said.allow || !said.tell.is_empty()) {
+        "on_error: $harness can only listen to a failed call, so it did less there"
+    } else if when == "error" && harness == "pi" && said.allow {
+        "on_error: pi cannot retry, so it did less there"
+    } else if when == "error" && !said.tell.is_empty() {
+        "on_error: $harness takes no tell on a failed call, so it did less there"
     } else if when == "compact" && !said.tell.is_empty() && seen.result != .Null {
         "on_compact: there is no summary to tell after $harness compacts, so it did less there"
     } else if when == "compact"
@@ -154,6 +186,7 @@ pub fn fitting(harness: str, when: str, seen: tack.Hook, move said: tack.Verdict
         "compact" => seen.result is .Null
             && (harness == "opencode" || harness == "pi")
             && said.change is .Str { .. },
+        "error" => retrying(harness, said.change),
         _ => false,
     }
     if !fits {
@@ -220,6 +253,7 @@ pub fn hook(harness: str, event: str, text: str) -> u8
     }
     let name = field(given, "hook_event_name")
     if name.is_empty() { fail bad("this is not from $harness") }
+    if name == "PostModelRequest" && field(given, "status") != "failed" { return 0 }
     let input = given.get("tool_input") ?? .Null
     let cwd = field(given, "cwd")
     let seen = tack.Hook {
@@ -239,6 +273,9 @@ pub fn hook(harness: str, event: str, text: str) -> u8
     }
     if name == "PostCompact" {
         seen.result = .Str { value: field(given, "compact_summary") }
+    }
+    if (name == "StopFailure" || name == "PostModelRequest") && seen.result is .Null {
+        seen.result = .Str { value: "failed" }
     }
     if name == "UserPromptSubmit" {
         let key = turn_key(harness, seen)

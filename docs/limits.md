@@ -28,6 +28,10 @@
   10,000 characters. Codex can stop before compacting, but cannot give instructions or replace the summary, and `PostCompact`
   has no summary text. Pi can cancel or replace the summary, but takes no instructions for it. OpenCode cancels by making the
   hook fail, so the compaction shows as failed.
+- `on_error`: Claude Code (`StopFailure`) and Codex (`PostModelRequest`) only listen; Claude Code ignores hook output there,
+  and Codex reports every model request, of which only failed ones are passed. Pi can switch the model for Pi's next request
+  or retry, when Pi's own retry is on, but cannot retry or wait itself. OpenCode's model switch works only to a model of the
+  same provider.
 - Released programs are not signed by Apple. One downloaded in a browser is stopped by macOS; one fetched with `curl` or `gh` runs. They
   need macOS 15 or later.
 - `tack release` is for plugins. `tack` itself still has to be built from this repository, with `build.sh`.

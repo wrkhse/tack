@@ -91,6 +91,8 @@ pub fn on_prompt(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { 
         "compact-tell"
     } else if seen.text.contains("#compact-change") {
         "compact-change"
+    } else if seen.text.contains("#error-wait") {
+        "error-wait"
     } else if seen.text.contains("#quiet") {
         "quiet"
     } else {
@@ -113,7 +115,9 @@ pub fn on_message(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails {
 pub fn on_idle(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
     note("idle", seen)?
     let mode = tack.Shared.get("mode").as_str() ?? ""
-    if mode == "quiet" || mode.starts_with("compact") { return tack.Verdict {} }
+    if mode == "quiet" || mode.starts_with("compact") || mode == "error-wait" {
+        return tack.Verdict {}
+    }
     if mode == "runaway" || mode == "turns" && seen.turns < 2 || seen.turns < 1 {
         return tack.Verdict { tell: "note-check: look once more" }
     }
@@ -160,6 +164,17 @@ pub fn on_compact(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails {
         }
     }
     tack.Verdict {}
+}
+
+pub fn on_error(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("error", seen)?
+    let mode = tack.Shared.get("mode").as_str() ?? ""
+    let change = if mode == "error-wait" {
+        "{\"model\":\"fake/other\",\"wait\":0.3}"
+    } else {
+        "{\"model\":\"fake/other\"}"
+    }
+    tack.Verdict { allow: true, change: std.json.Value.parse(change) ?? .Null }
 }
 
 pub fn on_ask(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {

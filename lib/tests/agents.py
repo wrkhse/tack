@@ -651,6 +651,37 @@ def life(agent, tmp):
         got = direct("PreCompact", dict(base, hook_event_name="PreCompact", prompt="#compact-refuse"))
         assert got.returncode == 0 and json.loads(got.stdout.strip() or "{}").get("continue") is False, (agent, "on_compact refuse", got)
 
+    # on_error hears a failed model call; OpenCode retries with the wait and model, Pi switches model, Claude and Codex listen.
+    log.unlink(missing_ok=True)
+    if agent == "opencode":
+        (work / "retried").unlink(missing_ok=True)
+        got, seen = play(agent, env, home, work, [{"fail": 429, "then": step(agent, "touch retried")}], "#error-wait go")
+        errors = heard("error")
+        assert (work / "retried").exists() and errors and errors[0]["result"] is not None, (agent, "on_error retry", got, errors, seen)
+        assert any(r["body"].get("model") == "other" for r in seen), (agent, "on_error model", seen)
+        first = next(r for r in seen if isinstance(r.get("step"), dict) and "fail" in r["step"])
+        later = next(r for r in seen if r["request"] > first["request"])
+        assert later["at"] - first["at"] >= 250, (agent, "on_error wait", first["at"], later["at"])
+    elif agent == "pi":
+        got, seen = play(agent, env, home, work, [{"fail": 429}], "#quiet go", pi={"retry": {"enabled": True, "maxRetries": 1, "baseDelayMs": 10}})
+        errors = heard("error")
+        assert errors and errors[0]["result"] and "429" in json.dumps(errors[0]["result"]), (agent, "on_error heard", got, errors, seen)
+        assert any(r["body"].get("model") == "other" for r in seen) and "done" in got.stdout, (agent, "on_error model", got, seen)
+        assert any("cannot retry" in l["output"] for l in all_traces() if l["step"] == "end" and l["call"].startswith("error")), (agent, "on_error allow did less")
+    elif agent == "claude":
+        got = direct("StopFailure", {"hook_event_name": "StopFailure", "session_id": "err-1", "cwd": str(work), "error": "rate_limit", "error_details": "429", "last_assistant_message": "API Error"})
+        rows = heard("error")
+        assert got.returncode == 0 and rows and rows[0]["result"] == "rate_limit" and rows[0]["folder"] == str(work), (agent, "on_error heard", rows, got)
+        ends = [l["output"] for l in all_traces() if l["step"] == "end" and l["call"].startswith("error")]
+        assert any("cannot make this change" in out and "can only listen" in out for out in ends), (agent, "on_error did less", ends)
+    else:
+        got = direct("PostModelRequest", {"hook_event_name": "PostModelRequest", "session_id": "err-1", "cwd": str(work), "status": "failed", "error": "overloaded", "turn_id": "t"})
+        rows = heard("error")
+        assert got.returncode == 0 and rows and rows[0]["result"] == "overloaded" and rows[0]["folder"] == str(work), (agent, "on_error heard", rows, got)
+        got = direct("PostModelRequest", {"hook_event_name": "PostModelRequest", "session_id": "err-1", "cwd": str(work), "status": "completed", "turn_id": "t"})
+        assert got.returncode == 0 and len(heard("error")) == len(rows), (agent, "on_error ignores completed", got)
+        ends = [l["output"] for l in all_traces() if l["step"] == "end" and l["call"].startswith("error")]
+        assert any("cannot make this change" in out and "can only listen" in out for out in ends), (agent, "on_error did less", ends)
     log.unlink(missing_ok=True)
     print(f"ok {agent}: the newer hooks work")
 

@@ -17,6 +17,8 @@
 ///     on_compact   Compaction. Before it, `seen.result` is null: `refuse` cancels it, `tell` gives instructions for the
 ///                  summary, and `change` (a string) is a summary to use instead. After, `seen.text` is the summary, and
 ///                  `seen.result` is not null.
+///     on_error     A model call failed, as `seen.result`. `allow` retries it, and `change` takes `wait` seconds before the
+///                  retry and a `model` to switch to, each optional.
 namespace tack
 
 /// `tool` is in small letters, and `shell` in every agent. A plugin's tool ends in its own name, after what the agent adds. `input` and `result` are as the agent has them. `helper` names the
