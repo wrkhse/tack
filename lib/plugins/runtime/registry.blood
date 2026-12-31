@@ -11,11 +11,15 @@ fn ask_in(
     function: str,
     given: std.json.Value,
     also: [str],
-) -> std.json.Value needs { tack.Functions } fails { tack.Refused } { fail unknown(ending) }
+) -> std.json.Value needs { std.Log, tack.Functions } fails { tack.Refused } {
+    fail unknown(ending)
+}
 
 fn run_in(
     ending: str,
     texts: [str],
     function: str,
     given: std.json.Value,
-) -> std.json.Value needs { tack.Functions } fails { tack.Refused } { fail unknown(ending) }
+) -> std.json.Value needs { std.Log, tack.Functions } fails { tack.Refused } {
+    fail unknown(ending)
+}

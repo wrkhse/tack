@@ -19,7 +19,7 @@ fn program(
         names.push(std.json.encode(t.name))
         arms.push("        \"${t.name}\" => $name.${t.access}Tool_for_${t.name}(asked)?,")
     }
-    let given = "${joined.gives.map({ g => "$g, " }).fold("", { a, g => "$a$g" })}tack.Clock, tack.Model, tack.Outside, tack.Plugin, tack.Shared"
+    let given = "${joined.gives.map({ g => "$g, " }).fold("", { a, g => "$a$g" })}tack.Clock, tack.Model, tack.Outside, tack.Plugin, tack.Shared, std.Log"
     let answer = defined.any({ d => d.name == "$name.answer" })
     let hears_call = "[]"
     for d in defined {
@@ -96,7 +96,7 @@ layer Me(session: str): tack.Plugin needs { std.sys.Env, std.sys.Fs } {
 layer Plugin(home: str): broker.Tools needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, tack.HookFiles, $given } {
     fn names() -> Vec<str> { [${std.text.join(names, ", ")}] }
     fn run(tool: str, asked: tack.Asked, at: broker.Place, seat: broker.Seat) -> str fails { tack.Refused } {
-        provide { logs.Tracing(home, seat.call) } { provide { broker.At(at, seat), Me(seat.session()), broker.TracedOutside(home), broker.TracedModel } { dispatch(tool, asked)? } }
+        provide { logs.Tracing(home, seat.call) } { provide { broker.At(at, seat), Me(seat.session()), broker.TracedOutside(home), broker.TracedModel, logs.Said(home, seat.call) } { dispatch(tool, asked)? } }
     }
 }
 
@@ -111,7 +111,8 @@ ${std.text.join(arms_of, "")}            _ => fail tack.refuse("no_command", nam
         }
     }
     fn answer(name: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
-        provide { logs.Tracing(home, logs.asked("$name", name)) } { provide { broker.TracedOutside(home), broker.TracedModel } {
+        let call = logs.asked("$name", name)
+        provide { logs.Tracing(home, call) } { provide { broker.TracedOutside(home), broker.TracedModel, logs.Said(home, call) } {
             let began = logs.begin(std.json.encode(seen))
             logs.answered(began, try { answer(name, seen)? })?
         } }
@@ -124,7 +125,8 @@ ${std.text.join(arms_of, "")}            _ => fail tack.refuse("no_command", nam
         all
     }
     fn hook(agent: str, when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
-        provide { logs.Tracing(home, logs.heard("$name", agent, when, seen)) } { provide { broker.TracedOutside(home), broker.TracedModel } {
+        let call = logs.heard("$name", agent, when, seen)
+        provide { logs.Tracing(home, call) } { provide { broker.TracedOutside(home), broker.TracedModel, logs.Said(home, call) } {
             let began = logs.begin(std.json.encode(seen))
             logs.answered(began, try { core.fitting(agent, when, seen, hook(when, seen, logs.Trace.id())?) })?
         } }
@@ -139,7 +141,7 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Proc
         if what != "hook" { std.sys.Stdio.eprintln("Error: ${"$"}${"{"}r.message}"); return 1 }
         core.NOWHERE
     } }
-$shipped    provide { std.os.Libc, Me(""), broker.Judging(home), broker.Notes("$name", home), broker.Wall, core.Extra.Nothing } { provide { $layers${extra}Plugin(home), Hears(home), broker.Reach("$name", home) } {
+$shipped    provide { std.os.Libc, Me(""), broker.Judging(home), broker.Notes("$name", home), broker.Wall, core.Extra.Nothing, std.Log.Null } { provide { $layers${extra}Plugin(home), Hears(home), broker.Reach("$name", home) } {
 $first        command.main("$name")
     } }
 }

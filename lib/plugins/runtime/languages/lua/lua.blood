@@ -36,8 +36,8 @@ pub fn check(text: str) fails { tack.Refused } {
     }
 }
 
-layer Bridge: lua.Host needs { tack.Functions } {
-    fn print(line: str) {}
+layer Bridge: lua.Host needs { std.Log, tack.Functions } {
+    fn print(line: str) { std.Log.info(line) }
     fn call(name: str, args: [lua.Value]) -> Vec<lua.Value> fails { lua.Error } {
         let given: Vec<std.json.Value> = []
         for a in args { given.push(from_lua(a)?) }
@@ -57,7 +57,7 @@ fn evaluate(
     texts: [str],
     call: str,
     given: std.json.Value,
-) -> std.json.Value needs { tack.Functions } fails { tack.Refused } {
+) -> std.json.Value needs { std.Log, tack.Functions } fails { tack.Refused } {
     try {
         let vm = lua.Vm.with_limits(lua.Limits { max_steps: 20000000, max_mem_bytes: 134217728 })?
         let rows = ""
@@ -81,7 +81,7 @@ pub fn ask(
     function: str,
     given: std.json.Value,
     also: [str],
-) -> std.json.Value needs { tack.Functions } fails { tack.Refused } {
+) -> std.json.Value needs { std.Log, tack.Functions } fails { tack.Refused } {
     let wanted = std.text.join(
         also.to_vec().map({ n => "\"$n\"" }),
         ", ",
@@ -93,7 +93,7 @@ pub fn run(
     texts: [str],
     function: str,
     given: std.json.Value,
-) -> std.json.Value needs { tack.Functions } fails { tack.Refused } {
+) -> std.json.Value needs { std.Log, tack.Functions } fails { tack.Refused } {
     evaluate(
         texts,
         "for k, v in pairs(tack_ctx) do given[k] = v end return tack_durable($function, given)",

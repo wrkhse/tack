@@ -236,7 +236,7 @@ pub fn ask({given}, also: [str]) {ends} {{
 pub fn run({given}) {ends} {{ ask(texts, function, given, [])? }}
 ''')
     (notes / "data/say.loud").write_text("hello")
-    (notes / "notes.blood").write_text('namespace notes\n\n/// Run a script\n@derive(tack.ReadTool)\npub fn say(path: str) -> str needs { runtime.Scripts } fails { tack.Refused } {\n    provide { runtime.NoFunctions } { runtime.ask(runtime.Scripts.nearest(path, "/")?, [], "main", .Null, [])?.said.encode() }\n}\n')
+    (notes / "notes.blood").write_text('namespace notes\n\n/// Run a script\n@derive(tack.ReadTool)\npub fn say(path: str) -> str needs { std.Log, runtime.Scripts } fails { tack.Refused } {\n    provide { runtime.NoFunctions } { runtime.ask(runtime.Scripts.nearest(path, "/")?, [], "main", .Null, [])?.said.encode() }\n}\n')
     got = run([own / "tack", "build", "notes"], cwd=tmp, env=dict(os.environ, TACK_HOME=str(tmp / "home")), capture_output=True, text=True)
     assert got.returncode == 0 and said("say", "data/say") == '"HELLO"\n', got
     shutil.rmtree(notes / "data")

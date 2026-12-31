@@ -99,7 +99,7 @@ fn events_in(got: std.json.Value) -> Vec<std.json.Value> {
 }
 
 fn run(work: daemon.Work, source: Code) -> std.json.Value
-    needs { tack.Clock, daemon.Job, tack.Outside, runtime.Scripts, tack.Shared }
+    needs { std.Log, tack.Clock, daemon.Job, tack.Outside, runtime.Scripts, tack.Shared }
     fails { tack.Refused }
 {
     provide { ForSources(work) } {
@@ -112,6 +112,7 @@ fn run(work: daemon.Work, source: Code) -> std.json.Value
 /// that fails or returns nothing is run again after a growing wait. An edit counts at once.
 pub fn work()
     needs {
+        std.Log,
         tack.Clock,
         daemon.Works,
         daemon.Job,

@@ -1,6 +1,6 @@
 # Traces
 
-It is for one question: **what went wrong, and where?** Steps 1 and 2 of [Building it](#building-it) are built; the rest is a design.
+It is for one question: **what went wrong, and where?** Steps 1 to 3 of [Building it](#building-it) are built; the rest is a design.
 
 ## What you see
 
@@ -45,7 +45,9 @@ Everything a plugin does goes through a service of Tack's, so Tack records it an
 - each file, site and program reached
 - each step of an event, from the source to the agent
 
-An author who wants to add a line uses Blood's own `std.Log.info("...")`. In Lua, `print` does it; today that text is lost.
+An author who wants to add a line uses Blood's own `std.Log.info("...")`, or `print` in Lua. It is a `said` step of the call or hook it is
+in, with its level as `about` and its text, with any fields, as `output`, so that it is never sent. In background work it is dropped for now,
+since what a poll did is held until it finds something, and a layer of `std.Log`, which threads share, cannot use that hold.
 
 ## How pieces find each other
 
@@ -97,7 +99,7 @@ Without `~/.tack/traces.json`, traces stay on this machine for 7 days, or up to 
 
 - **`otlp`** is the standard that Axiom, Grafana, Honeycomb and most others take. `token` names a file in `~/.tack/tokens`.
 - **`program`** gets the lines on its standard input. This is how to add a transport that Tack does not have.
-- `level` is `debug`, `info`, `warn` or `error`. A step is `debug`, a call `info`, a refusal `warn` and a failure `error`.
+- `level` is `debug`, `info`, `warn` or `error`. A step is `debug`, a call `info`, a refusal `warn` and a failure `error`. An author's line has its own.
 - `plugins` replaces the settings for one plugin.
 - **Inputs, results, paths, commands, questions and an author's own text are never sent,** to either kind. No setting changes that. Names,
   IDs, times, sizes, decisions, scores and the reasons for a refusal are. A reason is whatever the plugin wrote, so it can quote a command
@@ -141,7 +143,7 @@ Each step is a commit that works by itself, and is reviewed.
 1. **The file and `logs`. Built.** Calls and hooks, with each file, site, program and question to a model in them. Replaces `audit.jsonl`.
 2. **One trace across programs. Built.** Call IDs from all four agents, events with the background work that finds them, and plugins that
    ask each other. Replaces `sourcefed trace`.
-3. **Authors' own lines,** from `std.Log` and Lua's `print`.
+3. **Authors' own lines. Built.** From `std.Log` and Lua's `print`. A function that runs a script needs `std.Log`.
 4. **Sending,** with both transports, on `otel`. After v0.0.25, Blood moves its network code out of `otel` into `otel.http`. We should
    be on that version by then, so that no plugin's program takes in network code it does not use.
 

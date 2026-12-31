@@ -223,6 +223,53 @@ pub fn note(
     }
 }
 
+/// An author's own lines, from `std.Log` and a script's `print`, as steps of the call or hook they are in. `about` is the level and
+/// `output` the text, so that it is never sent.
+pub layer Said(home: str, call: Call): std.Log needs { std.sys.Clock, std.sys.Fs } {
+    fn enabled(level: std.log.Level, target: str) -> bool { true }
+    fn emit(
+        level: std.log.Level,
+        target: str,
+        ctx: Option<std.log.SpanContext>,
+        msg: str,
+        fields: [std.log.Field],
+    ) {
+        let text = msg.clone()
+        for f in fields {
+            text.push(match f {
+                .Str(k, v) => " $k=$v",
+                .Int(k, v) => " $k=$v",
+                .Uint(k, v) => " $k=$v",
+                .Float(k, v) => " $k=$v",
+                .Bool(k, v) => " $k=$v",
+            })
+        }
+        let about = match level {
+            .Trace | .Debug => "debug",
+            .Info => "info",
+            .Warn => "warn",
+            .Error => "error"
+        }
+        append(
+            home,
+            call,
+            line_of("said", about, "", std.sys.Clock.now(), text.len(), "", text),
+        ) ?? {}
+    }
+    fn begin_span(
+        level: std.log.Level,
+        target: str,
+        parent: Option<std.log.SpanContext>,
+        name: str,
+        fields: [std.log.Field],
+    ) -> Option<std.log.SpanOpen> {
+        .None
+    }
+    fn end_span(move open: std.log.SpanOpen, status: std.log.SpanStatus, fields: [std.log.Field]) {
+        let _ = std.log.SpanOpen.into_parts(move open)
+    }
+}
+
 /// The first line of a call or hook. Returns when it began.
 pub fn begin(input: str) -> u64 needs { Trace, std.sys.Clock } {
     let began = std.sys.Clock.now()

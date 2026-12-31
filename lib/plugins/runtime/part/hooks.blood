@@ -95,7 +95,9 @@ pub layer HookFiles(home: str): tack.HookFiles needs {
                 continue
             }
             match try {
-                provide { runtime.NoFunctions } { runtime.ask(script, [], "answer", given, [])? }
+                provide { runtime.NoFunctions, logs.Said(home, call) } {
+                    runtime.ask(script, [], "answer", given, [])?
+                }
             } {
                 .Ok(reply) => {
                     if !reply.found {

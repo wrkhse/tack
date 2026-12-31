@@ -78,7 +78,7 @@ fn ask(
     function: str,
     given: std.json.Value,
     also: [str],
-) -> runtime.Reply needs { tack.Model } fails { tack.Refused } {
+) -> runtime.Reply needs { std.Log, tack.Model } fails { tack.Refused } {
     let reached: Vec<runtime.Script> = []
     for lib in libs {
         if lib.level > rule.level { continue }
@@ -118,7 +118,7 @@ fn seconds() -> i64 needs { tack.Clock } fails { tack.Refused } {
 
 pub fn on_before(
     seen: tack.Hook,
-) -> tack.Verdict needs { tack.Clock, tack.Model, runtime.Scripts, tack.Shared } {
+) -> tack.Verdict needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, tack.Shared } {
     try {
         checked(seen, true)?
     } catch {
@@ -129,14 +129,14 @@ pub fn on_before(
 }
 
 pub fn on_after(seen: tack.Hook) -> tack.Verdict
-    needs { tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
+    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
     fails { tack.Refused }
 { checked(seen, false)? }
 
 /// Before a call, the first rule that says something refuses it, and so does one that fails. After it, all of them are told.
 /// None of a project's files is opened before the other rules are done, so that it cannot hold them up.
 fn checked(seen: tack.Hook, before: bool) -> tack.Verdict
-    needs { tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
+    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
     fails { tack.Refused }
 {
     let begun = seconds()?
@@ -197,7 +197,7 @@ fn in_time(
     function: str,
     given: std.json.Value,
     also: [str],
-) -> runtime.Reply needs { tack.Clock, tack.Model } fails { tack.Refused } {
+) -> runtime.Reply needs { std.Log, tack.Clock, tack.Model } fails { tack.Refused } {
     if seconds()? >= end { fail failed(rule.path, late().message) }
     provide { Until(end) } { ask(rule, libs, function, given, also)? }
 }

@@ -2,7 +2,7 @@
 
     python3 lib/tests/traces.py <folder from build.sh>
 """
-import datetime, json, os, sys, tempfile, time
+import datetime, json, os, shutil, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Timer
@@ -205,7 +205,31 @@ def hooks(h):
     assert h.hook("echo project") == "", "untrusted again at once"
     print("ok the person's Lua and JSON hook files answer agent.before; a broken one is ignored and reported; a project adds answers after tack trust and cannot replace the person's")
 
+def own(h):
+    """What an author writes with std.Log, and what Lua prints, under the call or hook it was in."""
+    chatty = h.work / "chatty"
+    shutil.copytree(Path(__file__).resolve().parent / "fixtures/chatty", chatty, ignore=shutil.ignore_patterns("build"))
+    run([OUT / "tack", "build", str(chatty)], env=dict(os.environ, TACK_HOME=str(h.at.parent / "tack-build")), check=True, capture_output=True)
+    program = chatty / "build/chatty"
+    assert run([program, "hello"], env=h.env, cwd=h.work, capture_output=True, text=True).stdout.strip() == "hi"
+    said = [l for l in h.lines() if l["step"] == "said"]
+    assert [(l["plugin"], l["call"], l["about"], l["output"]) for l in said] == [("chatty", "hello", "warn", "hello was called times=1")], said
+    one = h("tack", "logs", said[0]["trace"])
+    assert one.splitlines()[2] == "  warn  hello was called times=1" and one.splitlines()[3].startswith("  end"), one
+
+    config = Path(h.env["HOME"]) / ".config/tack/hooks"
+    config.mkdir(parents=True, exist_ok=True)
+    (config / "agent.before.lua").write_text('function answer(ctx, seen)\n  print("lua saw " .. seen.tool)\nend\n')
+    run([program, "hook", "claude", "PreToolUse"], input=json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "t1", "tool_input": {"command": "ls"}, "session_id": "ses", "cwd": str(h.work)}), env=h.env, cwd=h.work, check=True, capture_output=True, text=True)
+    (config / "agent.before.lua").unlink()
+    said = [l for l in h.lines() if l["step"] == "said"][1:]
+    assert [(l["plugin"], l["call"], l["about"], l["output"]) for l in said] == [("chatty", "before shell", "info", "chatty saw shell"), ("tack", "answer agent.before", "info", "lua saw shell")], said
+    assert said[0]["trace"] == said[1]["trace"], "the hook and the person's file are one trace"
+    shown = h("tack", "logs", said[0]["trace"], "--full")
+    assert "  info  chatty saw shell" in shown and "  info  lua saw shell" in shown and "out: lua" not in shown, shown
+    print("ok an author's std.Log lines and Lua's print are under the call or hook they were in")
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         h = Home(tmp)
-        for part in together, shows, hides, failed, stopped, follows, ages, unwritable, hooks: part(h)
+        for part in together, shows, hides, failed, stopped, follows, ages, unwritable, hooks, own: part(h)
