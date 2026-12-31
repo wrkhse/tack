@@ -30,7 +30,7 @@ def refused(got, why): assert got.returncode == 1 and why in got.stderr and not 
 
 def arrows():
     """Each package of the core names only those below it, and no optional plugin names another. Blood refuses what is not named."""
-    order = "tack", "core", "logs", "broker", "mcp_server", "command"
+    order = "tack", "core", "logs", "send", "broker", "mcp_server", "command"
     packages = {}
     for at in (HERE / "lib").rglob("package.blood"):
         name, *deps = re.findall(r'name: "(\w+)"', at.read_text())
