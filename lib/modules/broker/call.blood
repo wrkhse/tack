@@ -27,7 +27,7 @@ pub layer TracedOutside(home: str): tack.Outside needs {
         let about = std.json.Value.parse(std.json.encode(seen)) ?? .Null
         let all = ask_all(home, logs.Trace.id(), name, about)
         all.append_cloned(tack.HookFiles.answers(name, seen, logs.Trace.id()))
-        let said = merge_answers(name, seen, all, true)
+        let said = merge_answers(all, true)
         logs.note("ask", name, began, "", .Ok(std.json.encode(said)))
         said
     }

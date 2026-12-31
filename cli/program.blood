@@ -67,7 +67,7 @@ ${std.text.join(hears, "")}        _ => $nothing,
         problem: "",
     }]
     answers.append_cloned(tack.HookFiles.answers("agent.$$when", seen, trace))
-    broker.merge_answers("agent.$$when", seen, answers, false)
+    broker.merge_answers(answers, false)
 }
 
 layer Me(session: str): tack.Plugin needs { std.sys.Env, std.sys.Fs } {

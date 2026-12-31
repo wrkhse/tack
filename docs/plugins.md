@@ -104,7 +104,7 @@ pub fn deliver(event: daemon.Event) -> daemon.Outcome needs { tack.Outside } fai
 
 - **A plugin answers any named hook with `answer`:** `pub fn answer(name: str, seen: tack.Hook) -> tack.Verdict` returns a
   refusal, something to tell, a change, or a problem, like an `on_*` function does.
-- **The strictest answer wins.** A refusal beats an allow, every `tell` is kept, and each `change` is applied in turn. A plugin
+- **The strictest answer wins.** A refusal beats an allow, every `tell` is kept, and since each answer sees the hook as it came, the last `change` counts. A plugin
   that answers with something other than a verdict is reported in `problem`.
 - **Your own files answer them too.** Put a file named after the hook in `~/.config/tack/hooks/` or, after `tack trust`, in
   `.tack/hooks/` from the project folder up to its repository's root:

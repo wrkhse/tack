@@ -86,12 +86,12 @@ fn answer(text: str, seen: std.json.Value) -> std.json.Value fails { tack.Refuse
     let hay = haystack(seen)
     let refusals: Vec<str> = []
     let tells: Vec<str> = []
-    let allows: Vec<str> = []
+    let allowed = false
     for rule in checked(text)? {
         if !when_matches(rule.when, seen, hay)? { continue }
         if rule.then.refuse is .Some(said) { refusals.push(said.clone()) }
         if rule.then.tell is .Some(said) { tells.push(said.clone()) }
-        if rule.then.allow is .Some(said) { allows.push(said.clone()) }
+        if rule.then.allow is .Some(_) { allowed = true }
     }
     let rows: Vec<str> = []
     if !refusals.is_empty() {
@@ -100,7 +100,7 @@ fn answer(text: str, seen: std.json.Value) -> std.json.Value fails { tack.Refuse
     if !tells.is_empty() {
         rows.push("\"tell\":${std.json.encode(std.text.join(tells, "\n\n"))}")
     }
-    if !allows.is_empty() { rows.push("\"allow\":${std.json.encode(allows[0].clone())}") }
+    if allowed { rows.push("\"allow\":true") }
     verdict(rows)
 }
 

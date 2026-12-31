@@ -59,58 +59,12 @@ pub fn verdict_of(v: std.json.Value) -> tack.Verdict fails { tack.Refused } {
     }
 }
 
-/// The hook seen, with one change applied to the field that hook changes.
-fn applied(name: str, seen: tack.Hook, change: std.json.Value) -> tack.Hook {
-    let next = seen.clone()
-    if name.ends_with(".after") {
-        next.result = change.clone()
-    } else if name.ends_with(".prompt") {
-        if change is .Str { value } { next.text = value.clone() }
-    } else if name.ends_with(".before") || name.ends_with(".ask") {
-        next.input = change.clone()
-    } else if !(next.input is .Null) {
-        next.input = change.clone()
-    } else if !(next.result is .Null) {
-        next.result = change.clone()
-    } else if !next.text.is_empty() {
-        if change is .Str { value } { next.text = value.clone() }
-    } else {
-        next.input = change.clone()
-    }
-    next
-}
-
-fn plain(v: std.json.Value) -> bool {
-    match v {
-        .Null => false,
-        .Bool { value } => value,
-        .Str { value } => !value.is_empty(),
-        _ => true,
-    }
-}
-
-/// Keeps a field of a verdict that is not one this version names, such as `allow` or `stop`, as it is.
-fn extra(v: std.json.Value, key: str, found: str) -> str {
-    if v is .Object { keys, values } {
-        for i in 0..keys.len() {
-            if keys[i] == key && plain(values[i]) { return values[i].encode() }
-        }
-    }
-    found.clone()
-}
-
-/// The strictest answers together: the first refusal wins, every tell is joined, and changes apply in turn.
-pub fn merge_answers(
-    name: str,
-    seen: tack.Hook,
-    answers: Vec<tack.Answer>,
-    label: bool,
-) -> tack.Verdict {
+/// The strictest answers together: the first refusal wins over any allow, every tell is joined, and when several change
+/// the same thing the last one counts, since each saw the hook as it came.
+pub fn merge_answers(answers: Vec<tack.Answer>, label: bool) -> tack.Verdict {
     let result = tack.Verdict {}
-    let state = seen.clone()
     let tells: Vec<str> = []
     let problems: Vec<str> = []
-    let (allowed, stopped) = ("", "")
     for a in answers {
         let pre = if label && !a.by.is_empty() { "${a.by}: " } else { "" }
         if !a.problem.is_empty() {
@@ -124,30 +78,17 @@ pub fn merge_answers(
                 }
                 if !v.tell.is_empty() { tells.push("$pre${v.tell}") }
                 if !v.problem.is_empty() { problems.push("$pre${v.problem}") }
-                if !(v.change is .Null) {
-                    state = applied(name, state, v.change.clone())
-                    result.change = v.change
-                }
-                allowed = extra(a.value, "allow", allowed)
-                stopped = extra(a.value, "stop", stopped)
+                if !(v.change is .Null) { result.change = v.change }
+                result.allow = result.allow || v.allow
+                result.stop = result.stop || v.stop
             }
             .Err(r) => problems.push("$pre${r.message}"),
         }
     }
+    if !result.refuse.is_empty() { result.allow = false }
     result.tell = std.text.join(tells, "\n\n")
     result.problem = std.text.join(problems, "; ")
-    let rows: Vec<str> = []
-    if !result.refuse.is_empty() { rows.push("\"refuse\":${std.json.encode(result.refuse)}") }
-    if !result.tell.is_empty() { rows.push("\"tell\":${std.json.encode(result.tell)}") }
-    if !result.problem.is_empty() { rows.push("\"problem\":${std.json.encode(result.problem)}") }
-    if !(result.change is .Null) { rows.push("\"change\":${result.change.encode()}") }
-    if !allowed.is_empty() { rows.push("\"allow\":$allowed") }
-    if !stopped.is_empty() { rows.push("\"stop\":$stopped") }
-    let value = std.json.Value.parse("{${std.text.join(rows, ",")}}") ?? .Null
-    match try std.json.decode<tack.Verdict>(value.encode()) {
-        .Ok(v) => v,
-        .Err(_) => result,
-    }
+    result
 }
 
 /// Asks every plugin that is listed. One that fails is an answer too, so that the asker can say so. One that was too slow is

@@ -166,7 +166,7 @@ pub layer Reach(plugin: str, home: str): tack.Outside needs {
         let about = std.json.Value.parse(std.json.encode(seen)) ?? .Null
         let all = ask_all(home, "", name, about)
         all.append_cloned(tack.HookFiles.answers(name, seen, ""))
-        merge_answers(name, seen, all, true)
+        merge_answers(all, true)
     }
     fn settings() -> std.json.Value fails { tack.Refused } { access(plugin, home)?.settings }
     fn signed(name: str, text: str, signature: str) -> bool {

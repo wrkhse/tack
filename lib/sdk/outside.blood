@@ -9,8 +9,8 @@ pub service Outside {
     /// Calls a tool of an MCP server that is started for it, and returns its text.
     fn mcp(program: str, tool: str, args: std.json.Value) -> str fails { Refused }
     /// Calls a named hook, such as `sourcefed.event`. Every installed plugin that has an `answer` function and every
-    /// file named for it in `.tack/hooks` and `~/.config/tack/hooks` answer. A refusal wins, changes apply in turn,
-    /// and what went wrong is in `problem`.
+    /// file named for it in `.tack/hooks` and `~/.config/tack/hooks` answer. A refusal wins over any allow, each
+    /// answer sees the hook as it came so the last `change` counts, and what went wrong is in `problem`.
     fn hook(name: str, seen: Hook) -> Verdict
     /// What the person wrote under `settings`.
     fn settings() -> std.json.Value fails { Refused }

@@ -45,7 +45,7 @@ Every hook has a name, and anything can declare one:
 | a plugin                       | `sourcefed.event`, `chauffeur.judged`           |
 | another extension in the agent | `pi.events:subagent.start`, `opencode.rpc:NAME` |
 
-A plugin declares one by calling `tack.Outside.hook(name, seen)`; what comes back is a `tack.Verdict`: the strictest answer, with each `change` applied in turn. A plugin answers any named hook with `pub fn answer(name: str, seen: tack.Hook) -> tack.Verdict`, and an answer that is not `tack.Verdict`-shaped is reported in `problem`. This is `Outside.ask` and `answer` made general: Sourcefed's question about each event is the hook `sourcefed.event`, and Chauffeur answers it the same way it answers `agent.before`.
+A plugin declares one by calling `tack.Outside.hook(name, seen)`; what comes back is a `tack.Verdict`: the strictest answer. Every answer sees the hook as it came, so when several change it the last one counts. A plugin answers any named hook with `pub fn answer(name: str, seen: tack.Hook) -> tack.Verdict`, and an answer that is not `tack.Verdict`-shaped is reported in `problem`. This is `Outside.ask` and `answer` made general: Sourcefed's question about each event is the hook `sourcefed.event`, and Chauffeur answers it the same way it answers `agent.before`.
 
 Agent hooks have the names `agent.before`, `agent.after`, `agent.prompt`, `agent.message`, `agent.idle` and `agent.ask`.
 

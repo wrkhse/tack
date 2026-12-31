@@ -168,7 +168,8 @@ def hooks(h):
     assert '"permissionDecision":"deny"' in said and "input matched" in said, said
     said = h.hook("echo lua-user")
     assert '"permissionDecision":"deny"' in said and "not from lua" in said, said
-    assert h.hook("echo allow me") == "", "allow does not refuse"
+    said = h.hook("echo allow me")
+    assert '"permissionDecision":"allow"' in said and "deny" not in said, said
     logs = h("tack", "logs")
     assert logs.count("answer agent.before") >= 2 and "refused" in logs, logs
 
