@@ -4,7 +4,7 @@
 
 Both machines are scratch folders here, with a connection between them that can be cut. Needs node on PATH.
 """
-import json, re, shutil, socket, sqlite3, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+import atexit, json, re, shutil, socket, sqlite3, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -161,6 +161,8 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1
     (here.dir / "try.mjs").write_text(OPENCODE)
     heard = (here.dir / "heard").open("w+")
     agents = [subprocess.Popen(["node", here.dir / "try.mjs"], env=here.env, cwd=here.dir / "work", stdout=heard, stderr=subprocess.DEVNULL)]
+    # A failure on the way leaves none of them running.
+    atexit.register(lambda: [p.kill() for p in agents])
     time.sleep(2)
     assert "unrecognized" in refuses(here, *far, program="files")
     for old in ["server"], ["server", "--remove"], ["opencode", "--server", far[2]]: assert "sourcefed server --help" in refuses(here, "install", *old), old
