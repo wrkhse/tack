@@ -83,6 +83,10 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         core.print(std.json.encode(answer))?
         return 0
     }
+    if what == "command" && argv.len() == 2 {
+        std.sys.Stdio.write_out(core.Plugin.command(argv[1])?)?
+        return 0
+    }
     if what == "hook" && argv.len() > 1 {
         let given: Option<str> = try { std.sys.Stdio.read_all_bytes(core.MAX_FRAME)?.to_str()? }
         if given is .Some(seen)

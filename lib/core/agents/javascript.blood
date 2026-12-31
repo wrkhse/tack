@@ -7,15 +7,18 @@ import { execFile, execFileSync } from "node:child_process";
 
 const LIMITS = { timeout: 75_000, maxBuffer: 32 * 1024 * 1024 };
 
-async function start(args, input, options) {
-  const said = await new Promise((resolve, reject) => {
+async function raw(args, input, options) {
+  return new Promise((resolve, reject) => {
     const child = execFile(PROGRAM, [...PLACE, ...args], { ...LIMITS, ...options }, (error, stdout, stderr) =>
       error ? reject(new Error(stderr.trim() || PLUGIN + ": " + error.message)) : resolve(stdout),
     );
     child.stdin.on("error", () => {});
     child.stdin.end(input);
   });
-  return JSON.parse(said);
+}
+
+async function start(args, input, options) {
+  return JSON.parse(await raw(args, input, options));
 }
 
 async function call(tool, input, by, options) {
@@ -138,6 +141,20 @@ export default {
         });
       }
     });
+    if (COMMANDS.length)
+      await ctx.command.transform((editor) => {
+        for (const { name, description } of COMMANDS) {
+          editor.add({
+            name: `${PLUGIN.replaceAll("_", "-")}:${name.replaceAll("_", "-")}`,
+            description,
+            execute: async ({ sessionID, prompt, delivery }) => {
+              const text = await raw(["command", name], "", { cwd });
+              const args = (prompt.text ?? "").trim();
+              await ctx.session.prompt({ ...prompt, sessionID, text: args ? `${text}\n\n${args}` : text, delivery });
+            },
+          });
+        }
+      });
     if (HOOKS.includes("tools"))
       await ctx.tool.transform((editor) => {
         const items = editor.list().map(({ id, description, options }) => ({ id, description: description ?? "", options: options ?? {} }));
@@ -274,6 +291,20 @@ export default async function (pi) {
   const say = (ctx, text) => (ctx.hasUI ? ctx.ui.notify(`${PLUGIN}: ${text}`, "error") : log(text));
   const said = (text) => ({ type: "text", text });
   const hidden = (text) => pi.sendMessage({ customType: PLUGIN, content: text, display: false }, { deliverAs: "steer" });
+  for (const { name, description } of COMMANDS) {
+    pi.registerCommand(`${PLUGIN.replaceAll("_", "-")}:${name.replaceAll("_", "-")}`, {
+      description,
+      handler: async (args, ctx) => {
+        try {
+          const text = await raw(["command", name], "", { cwd: ctx.cwd });
+          const answered = args.trim();
+          pi.sendUserMessage(answered ? `${text}\n\n${answered}` : text);
+        } catch (error) {
+          say(ctx, error.message);
+        }
+      },
+    });
+  }
   pi.on("session_start", async (_, { cwd }) => {
     for (const { name, description, schema } of await describe({ cwd })) {
       const full = `${PLUGIN}_${name}`;

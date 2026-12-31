@@ -9,6 +9,10 @@ pub fn hello() -> str { "hi" }
 @derive(tack.ReadTool)
 pub fn falter() -> str fails { tack.Refused } { fail tack.refuse("faltered", "as always") }
 
+/// Say what to do next
+@derive(tack.Command)
+pub fn greet() -> str { "notecheck: greet the person" }
+
 fn add(row: str) -> std.json.Value needs { tack.Shared } fails { tack.Refused } {
     tack.Shared.set("log", .Str { value: "${tack.Shared.get("log").as_str() ?? ""}$row\n" })?
     .Null

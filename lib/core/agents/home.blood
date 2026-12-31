@@ -71,7 +71,7 @@ pub fn folder(name: str) -> str needs { std.sys.Env, std.sys.Fs } fails { tack.R
     }
 }
 
-pub struct Has { pub answer: bool, pub hooks: Vec<str> }
+pub struct Has { pub answer: bool, pub hooks: Vec<str>, pub commands: Vec<tack.CommandInfo> }
 
 /// What a plugin's program does when an agent or another plugin asks.
 pub service Plugin {
@@ -79,6 +79,7 @@ pub service Plugin {
     fn has() -> Has
     fn answer(name: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused }
     fn hook(agent: str, when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused }
+    fn command(name: str) -> str fails { tack.Refused }
 }
 
 /// All that a plugin's program is given, but for its tools.

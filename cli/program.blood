@@ -6,6 +6,7 @@ namespace tack_cli
 fn program(
     name: str,
     tools: Vec<Tool>,
+    commands: Vec<str>,
     defined: Vec<Defined>,
     joined: Join,
     used: Vec<str>,
@@ -32,6 +33,15 @@ fn program(
         }
     }
     let nothing = "fail tack.refuse(\"no_tool\", \"$name has no such function\")"
+    let arms_of: Vec<str> = []
+    let found: Vec<str> = []
+    for i in 0..commands.len() {
+        let c = commands[i]
+        arms_of.push("        \"$c\" => $name.Command_for_$c(tack.Asked.Run(.Null))?,\n")
+        found.push(
+            "    let meta$i = match try $name.Command_for_$c(tack.Asked.Describe) {\n        .Ok(text) => text,\n        .Err(_) => \"\",\n    }\n    let info$i = std.json.decode<tack.CommandInfo>(meta$i) ?? tack.CommandInfo { name: \"\", description: \"\" }\n    if !info$i.name.is_empty() { commands.push(info$i) }\n",
+        )
+    }
     let takes = joined.takes.map({ t => ", $t" }).fold("", { a, t => "$a$t" })
     // What a program.txt defines may use all that is given, so it comes after what gives it.
     let ordered = joined.layers.filter({ l => l.contains(".") })
@@ -84,7 +94,15 @@ layer Plugin(home: str): broker.Tools needs { std.os.Libc, std.sys.Clock, std.sy
 }
 
 layer Hears(home: str): core.Plugin needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, tack.HookFiles, $given } {
-    fn has() -> core.Has { core.Has { answer: $answer, hooks: [${std.text.join(hooks, ", ")}] } }
+    fn has() -> core.Has {
+        let commands: Vec<tack.CommandInfo> = []
+${std.text.join(found, "")}        core.Has { answer: $answer, hooks: [${std.text.join(hooks, ", ")}], commands: commands }
+    }
+    fn command(name: str) -> str fails { tack.Refused } {
+        match name {
+${std.text.join(arms_of, "")}            _ => fail tack.refuse("no_command", name),
+        }
+    }
     fn answer(name: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
         provide { logs.Tracing(home, logs.asked("$name", name)) } { provide { broker.TracedOutside(home), broker.TracedModel } {
             let began = logs.begin(std.json.encode(seen))

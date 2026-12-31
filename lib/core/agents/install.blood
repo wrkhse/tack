@@ -190,7 +190,7 @@ fn scripted(harness: str) -> bool { harness == "opencode" || harness == "pi" }
 
 /// Writes our one file: `inside` is a script for OpenCode and Pi, and the members of a JSON object for the others.
 /// `head` is what the files beside it are to know, where they say `__HEAD__`.
-fn connect(harness: str, name: str, head: str, inside: str)
+fn connect(harness: str, name: str, head: str, inside: str, more: Vec<Written>)
     needs { Extra, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, tack.Refused }
 {
@@ -205,7 +205,10 @@ fn connect(harness: str, name: str, head: str, inside: str)
         "{\"name\":$id,\"version\":\"0.0.0\",\"description\":\"$MARK $harness\",$inside}\n"
     }))?
     let ours: Vec<str> = [at.file.clone()]
-    for f in Extra.files(harness) {
+    let files: Vec<Written> = []
+    files.append_cloned(Extra.files(harness))
+    files.append_cloned(more)
+    for f in files {
         let to = "${at.folder}/${f.name}"
         std.sys.Fs.make_dir_all(std.path.parent(to) ?? at.folder)?
         std.sys.Fs.write(to, std.bytes.of_str(f.text.replace("__HEAD__", head)))?
@@ -285,30 +288,49 @@ fn join(
     let path = kept(name)
     let program = std.json.encode(path)
     let here = on.is_empty()
-    let has = if here { Plugin.has() } else { Has { answer: false, hooks: [] } }
+    let has = if here { Plugin.has() } else { Has { answer: false, hooks: [], commands: [] } }
     let id = id_of(name, on)
     let args: Vec<str> = if here { [] } else { ["--on", on.clone()] }
     let before = std.json.encode(args)
     args.append_move(if harness == "codex" { ["mcp", "codex"] } else { ["mcp"] })
     let head = "// $MARK $harness.\nconst PLUGIN = ${std.json.encode(id)};\nconst PROGRAM = $program;\nconst PLACE = $before;"
-    connect(harness, id, head, match harness {
-        "opencode" | "pi" => {
-            "const PROGRAM = $program;\nconst PLACE = $before;\nconst AGENT = ${std.json.encode(harness)};\nconst HOOKS = ${std.json.encode(has.hooks)};\n$COMMON${if harness == "pi" { PI } else { OPENCODE }}${Extra.script(harness)}"
+    let commands_json = std.json.encode(has.commands)
+    let command_files: Vec<Written> = []
+    if harness == "claude" && here {
+        for c in has.commands {
+            let raw = c.name.clone()
+            let slash = raw.replace("_", "-")
+            let quoted = std.os.shell_quote(path.clone())
+            command_files.push(Written {
+                name: "commands/$slash.md",
+                text: "---\n# $MARK\ndescription: ${std.json.encode(c.description)}\nallowed-tools: Bash($quoted command $raw)\ndisable-model-invocation: true\n---\n!`$quoted command $raw`\n$$ARGUMENTS\n",
+            })
         }
-        "codex" => for_codex(id, path, args, here),
-        _ => {
-            let events = if !here {
-                ""
-            } else {
-                settings(
-                    harness,
-                    "{\"type\":\"command\",\"command\":$program,\"args\":[\"hook\",\"claude\",\"",
-                    "\"],\"timeout\":60",
-                )
+    }
+    connect(
+        harness,
+        id,
+        head,
+        match harness {
+            "opencode" | "pi" => {
+                "const PROGRAM = $program;\nconst PLACE = $before;\nconst AGENT = ${std.json.encode(harness)};\nconst HOOKS = ${std.json.encode(has.hooks)};\nconst COMMANDS = $commands_json;\n$COMMON${if harness == "pi" { PI } else { OPENCODE }}${Extra.script(harness)}"
             }
-            "\"mcpServers\":{${std.json.encode(id)}:{\"command\":$program,\"args\":${std.json.encode(args)}}}${if events.is_empty() { "" } else { ",$events" }}"
-        }
-    })?
+            "codex" => for_codex(id, path, args, here),
+            _ => {
+                let events = if !here {
+                    ""
+                } else {
+                    settings(
+                        harness,
+                        "{\"type\":\"command\",\"command\":$program,\"args\":[\"hook\",\"claude\",\"",
+                        "\"],\"timeout\":60",
+                    )
+                }
+                "\"mcpServers\":{${std.json.encode(id)}:{\"command\":$program,\"args\":${std.json.encode(args)}}}${if events.is_empty() { "" } else { ",$events" }}"
+            }
+        },
+        command_files,
+    )?
     for when in missing(harness) {
         if has.hooks.contains(when) {
             print("$harness has nothing for on_$when, so it does not run there")?
