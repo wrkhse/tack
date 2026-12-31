@@ -4,9 +4,9 @@
 ///
 ///     pub fn check(text: str) fails { tack.Refused }
 ///     pub fn ask(texts: [str], function: str, given: std.json.Value, also: [str]) -> std.json.Value
-///         needs { tack.Functions } fails { tack.Refused }
+///         needs { std.Log, tack.Functions } fails { tack.Refused }
 ///     pub fn run(texts: [str], function: str, given: std.json.Value) -> std.json.Value
-///         needs { tack.Functions } fails { tack.Refused }
+///         needs { std.Log, tack.Functions } fails { tack.Refused }
 ///
 /// `ask` returns `{ found, said, also }`. `run` returns `{ events, state, got }`, and calls `save` with what there is of the
 /// first two before each `sleep` and `receive`. Each language keeps its own limits on steps and memory.
@@ -77,7 +77,7 @@ pub fn ask(
     function: str,
     given: std.json.Value,
     also: [str],
-) -> Reply needs { tack.Functions } fails { tack.Refused } {
+) -> Reply needs { std.Log, tack.Functions } fails { tack.Refused } {
     let got = provide { Own } {
         ask_in(ending(script.path), texts(script, libs), function, given, also)?
     }
@@ -92,7 +92,7 @@ pub fn has(
     script: Script,
     libs: Vec<Script>,
     function: str,
-) -> bool needs { tack.Functions } fails { tack.Refused } {
+) -> bool needs { std.Log, tack.Functions } fails { tack.Refused } {
     let reply = ask(script, libs, "", .Null, [function.clone()])?
     !((reply.also.get(function) ?? .Null) is .Null)
 }
@@ -105,7 +105,7 @@ pub fn run(
     libs: Vec<Script>,
     function: str,
     given: std.json.Value,
-) -> std.json.Value needs { tack.Functions } fails { tack.Refused } {
+) -> std.json.Value needs { std.Log, tack.Functions } fails { tack.Refused } {
     provide { Own } { run_in(ending(script.path), texts(script, libs), function, given)? }
 }
 

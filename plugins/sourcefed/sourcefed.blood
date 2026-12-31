@@ -7,7 +7,7 @@ pub fn watch(
     name: str,
     source: Option<str>,
     input: Option<str>,
-) -> str needs { daemon.Works, tack.Plugin, runtime.Scripts } fails { tack.Refused } {
+) -> str needs { std.Log, daemon.Works, tack.Plugin, runtime.Scripts } fails { tack.Refused } {
     let kind = source ?? "lines"
     if name.is_empty() || name.contains("/") || kind.contains("/") || kind.starts_with(".") {
         fail tack.refuse("invalid_args", "names have no / in them")
@@ -48,7 +48,7 @@ pub fn watch(
 
 /// List the sources there are, and what each takes as input
 @derive(tack.ReadTool)
-pub fn sources() -> str needs { tack.Plugin, runtime.Scripts } fails { tack.Refused } {
+pub fn sources() -> str needs { std.Log, tack.Plugin, runtime.Scripts } fails { tack.Refused } {
     let rows: Map<str, str> = Map.new()
     for s in runtime.Scripts.all("sources", tack.Plugin.folder())? {
         let kind = runtime.name_of(s)
@@ -70,7 +70,7 @@ fn ask(
     source: Code,
     function: str,
     given: std.json.Value,
-) -> std.json.Value fails { tack.Refused } {
+) -> std.json.Value needs { std.Log } fails { tack.Refused } {
     try {
         provide { runtime.NoFunctions } {
             let reply = runtime.ask(source.script, source.libs, function, given, [])?
@@ -87,7 +87,7 @@ fn ask(
 // It can send anything that the source can.
 @derive(tack.WriteTool)
 pub fn try_source(source: str, input: str, state: Option<str>, now: Option<str>) -> str
-    needs { tack.Clock, tack.Outside, tack.Plugin, runtime.Scripts, tack.Shared }
+    needs { std.Log, tack.Clock, tack.Outside, tack.Plugin, runtime.Scripts, tack.Shared }
     fails { tack.Refused }
 {
     let found = code(source, tack.Plugin.folder())?

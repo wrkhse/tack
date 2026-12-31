@@ -207,11 +207,14 @@ fn told_step(l: Line, full: bool) -> str needs { std.sys.Clock } {
     let line = match l.step {
         "start" => "${clock(l.at)}  ${l.plugin} ${l.call}${if l.agent.is_empty() { "" } else { " in ${l.agent}, session ${l.session}" }}\n  ${gist(l.input)}",
         "end" => "  end  ${took(l.ms)}${if said.is_empty() { "  ok" } else { said }}${if l.code.is_empty() || full { "" } else { "  ${gist_of_end(l.output)}" }}",
+        "said" => "  ${l.about}  ${tack.clean(l.output, false)}",
         _ => "  ${l.step} ${tack.clean(l.about, false)}  ${took(l.ms)}$size$said",
     }
     let more = ""
     if full && !l.input.is_empty() { more.push("\n    in:  ${l.input.replace("\n", "\n    ")}") }
-    if full && !l.output.is_empty() { more.push("\n    out: ${l.output.replace("\n", "\n    ")}") }
+    if full && !l.output.is_empty() && l.step != "said" {
+        more.push("\n    out: ${l.output.replace("\n", "\n    ")}")
+    }
     "$line$more"
 }
 

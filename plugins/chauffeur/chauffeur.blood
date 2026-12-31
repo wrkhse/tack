@@ -26,7 +26,7 @@ pub fn rules() -> str needs { tack.Plugin, runtime.Scripts } fails { tack.Refuse
 /// Say what the event rules would do with an event, without sending it anywhere
 @derive(tack.ReadTool)
 pub fn try_event(summary: str, body: Option<str>) -> str
-    needs { tack.Clock, tack.Model, tack.Plugin, runtime.Scripts, tack.Shared }
+    needs { std.Log, tack.Clock, tack.Model, tack.Plugin, runtime.Scripts, tack.Shared }
     fails { tack.Refused }
 {
     let data = "{\"id\":\"try\",\"summary\":${std.json.encode(summary)},\"body\":${std.json.encode(body ?? "")}}"
@@ -35,7 +35,7 @@ pub fn try_event(summary: str, body: Option<str>) -> str
 
 /// Sourcefed calls this for each event.
 pub fn answer(name: str, seen: tack.Hook) -> tack.Verdict
-    needs { tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
+    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
     fails { tack.Refused }
 {
     if name != "sourcefed.event" { return tack.Verdict {} }
@@ -45,7 +45,7 @@ pub fn answer(name: str, seen: tack.Hook) -> tack.Verdict
 /// A refusal with the first reason a rule gives, or else `problem` when a rule failed. A rule that fails drops nothing.
 /// A project's come last, as in `checked`.
 fn judged(event: std.json.Value, folder: str) -> tack.Verdict
-    needs { tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
+    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
     fails { tack.Refused }
 {
     let wrong: Vec<str> = []
