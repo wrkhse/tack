@@ -1,0 +1,111 @@
+# Hooks
+
+What a plugin can hear and change in an agent. The goal: cover everything OpenCode, Pi, Claude Code and Codex let a plugin do. The widest agent sets what a hook can do, and in a more closed agent the same hook does less, or nothing. This is a design; nothing in it is built yet.
+
+Checked against OpenCode 2.7.0, Pi 1.12.0, Claude Code 2.1.358 and Codex 0.180.0, from their source or docs, on 31 December 2026.
+
+## What each hook can do
+
+● works fully · ◐ partly · — does nothing there
+
+### The hooks tack has, widened
+
+| Hook         | What is new                                                                                  | OpenCode                         | Pi                         | Claude Code                   | Codex                 |
+| ------------ | -------------------------------------------------------------------------------------------- | -------------------------------- | -------------------------- | ----------------------------- | --------------------- |
+| `on_before`  | `allow` skips the approval prompt, `tell` adds context, `stop` ends the turn                 | ◐ allowing goes through `on_ask` | ◐ no approvals             | ●                             | ●                     |
+| `on_after`   | `change` also turns an error into a result, and replaces the result instead of adding a note | ●                                | ● keeps structured content | ● `updatedToolOutput`         | ◐ MCP tools only      |
+| `on_prompt`  | `change` rewrites the text, `tell` adds hidden context                                       | ●                                | ●                          | ◐ adds context, can't rewrite | ◐ same                |
+| `on_message` | `change` replaces the finished reply                                                         | —                                | ●                          | — screen only                 | —                     |
+| `on_idle`    | several turns in a row, up to a limit the plugin sets; also when a subagent finishes         | ● `experimental.idle`            | ●                          | ● with `SubagentStop`         | ● with `SubagentStop` |
+| `on_ask`     | `allow` and `change`, decided before the person is asked                                     | ● `permission.evaluate`          | —                          | ●                             | ●                     |
+| `on_tools`   | change descriptions, switch tools on and off                                                 | ●                                | ● `setActiveTools`         | —                             | —                     |
+| `on_models`  | set the default model, switch models                                                         | ●                                | ● `setModel`               | ◐ can block a switch          | —                     |
+
+### New hooks
+
+| Hook                 | What it is for                                                                  | OpenCode                         | Pi                                        | Claude Code                               | Codex                          |
+| -------------------- | ------------------------------------------------------------------------------- | -------------------------------- | ----------------------------------------- | ----------------------------------------- | ------------------------------ |
+| `on_start`, `on_end` | A session starts (add context, name it) or ends                                 | ●                                | ●                                         | ● the end has 1.5 s                       | ●                              |
+| `on_context`         | Add to the system prompt or the messages before each model call                 | ● `context`, `experimental.step` | ● `before_agent_start`, `context`         | ◐ at session start and with a prompt only | ◐ same                         |
+| `on_compact`         | Before and after compaction: cancel it, write the summary, or give instructions | ●                                | ●                                         | ◐ instructions only                       | ◐ listen only                  |
+| `on_error`           | A model call failed: retry, wait, or switch model                               | ● `retry`                        | ◐ listen, then `setModel`                 | ◐ listen only (`StopFailure`)             | ◐ listen only (`ModelRequest`) |
+| `on_subagent`        | A subagent starts (add context) or finishes                                     | ◐ through child sessions         | see [Other extensions](#other-extensions) | ●                                         | ●                              |
+| `on_shell`           | Change the environment, folder or time limit of a shell                         | ● `shell.create.before`          | ◐ `!cmd` only                             | —                                         | —                              |
+| Commands             | A plugin adds slash commands                                                    | ●                                | ●                                         | ● plugin `commands/`                      | ◐ prompts, not checked         |
+
+Left out until a plugin needs them: model HTTP traffic (OpenCode `http.*`, Pi `before_provider_request`), titles, phone notifications, worktrees, MCP elicitation, file and config changes.
+
+## Named hooks
+
+Every hook has a name, and anything can declare one:
+
+| Who declares it                | Examples                                        |
+| ------------------------------ | ----------------------------------------------- |
+| tack, for the agent            | `agent.before`, `agent.ask`, `agent.subagent`   |
+| a plugin                       | `sourcefed.event`, `chauffeur.judged`           |
+| another extension in the agent | `pi.events:subagent.start`, `opencode.rpc:NAME` |
+
+A plugin declares one by calling it; what comes back is the strictest answer, with each `change` applied in turn. This is `Outside.ask` and `answer` made general: Sourcefed's question about each event becomes the hook `sourcefed.event`, and Chauffeur answers it the same way it answers `agent.before`.
+
+### Your own files
+
+You can answer any named hook without writing a plugin: put a file named after the hook in
+
+1. `.tack/hooks/` in the project, after `tack trust`, and
+2. `~/.config/tack/hooks/`.
+
+| File                                 | What it is                                                                                                   |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `agent.before.lua`                   | A Lua function, with the same limits as plugin scripts today                                                 |
+| `agent.before.js`, `agent.before.py` | The same in JavaScript or Python, once #250 adds them                                                        |
+| `agent.before.json`                  | A list of `{ "when": {...}, "then": { "refuse" \| "tell" \| "allow": "..." } }`, for rules that need no code |
+
+The same rules as plugin scripts apply: a file takes effect at once, a broken one is ignored and reported, and a project can add answers but cannot override yours.
+
+## Other extensions
+
+Each agent lets other plugins add what it lacks. Pi has no permissions or subagents of its own, so extensions add them. Tack sees their work in three ways:
+
+| What the extension does                                                       | What tack can do                                                                                                                                                                               |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Adds a tool, such as a `subagent` tool                                        | Everything: every agent sends every tool call through `on_before` and `on_after`, whoever added the tool                                                                                       |
+| Sends events to other extensions (Pi `pi.events`, OpenCode `event.subscribe`) | Listen in every agent. In Pi, also change the event if the extension reads it back after sending it, because Pi calls listeners at once and tack's Pi connection already decides synchronously |
+| Asks before it acts                                                           | Answer it, if the extension sends a request on a channel tack listens to, such as `tack:ask` with the hook's name. Extensions that don't do this can't be stopped, only heard                  |
+
+So a Pi subagent extension shows up in tack as a tool call, and its events can be read by your own `pi.events:NAME.lua`.
+
+## Connection fixes
+
+These fixes are needed whatever else is built:
+
+- **Claude Code lets a tool run when a guard times out.** Install `PreToolUse` with `onFailure: "block"`.
+- **OpenCode `on_ask` answers after the person has been asked.** Move it to `permission.evaluate`.
+- **OpenCode `on_idle` runs after the session has stopped.** Move it to `experimental.idle`.
+- **Codex waits on hooks that only listen.** Install them as `async`.
+- **Neither OpenCode nor Pi stops a slow plugin.** Tack's own limits are the only protection, so each needs a test.
+- **Some of the OpenCode hooks are marked experimental.** Their names may change, so a test should catch it.
+
+## What stays in tack from the open issues
+
+The Chauffeur and Sourcefed features themselves are built in their own repositories. Tack keeps only what they need from it:
+
+| Issue | Stays in tack                                                              | Moves                                                  |
+| ----- | -------------------------------------------------------------------------- | ------------------------------------------------------ |
+| #245  | How a plugin describes a view, and how a view hears that something changed | Sourcefed's sidebar, `/sourcefed`, status line         |
+| #246  | `tell` in `on_prompt`, `allow` in `on_ask`, `on_error`                     | Skills, `load_skill`, permission gates, model failover |
+| #247  | A way to run a plugin against recorded calls                               | The bench and its tasks                                |
+| #249  | Commands, `on_tools` descriptions                                          | The small OpenCode plugins themselves                  |
+
+## Order of work
+
+1. The connection fixes.
+2. The new answers in the existing hooks: `allow`, `tell`, `change`, several idle turns.
+3. Named hooks, with Sourcefed's event as the first plugin-declared one, and your own Lua and JSON files.
+4. The new hooks, one at a time, each with a test in every agent where it does something.
+5. Other extensions in Pi and OpenCode.
+
+## Open questions
+
+- When two answers disagree, should `allow` from one plugin and `refuse` from another give a refusal, or should the person be asked?
+- Should `on_context` in Claude Code and Codex quietly turn into "at session start and with each prompt", or show that it does less?
+- Does `tack:ask` belong in tack, or should it wait until an extension wants it?
