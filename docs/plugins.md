@@ -145,6 +145,12 @@ pub fn deliver(event: daemon.Event) -> daemon.Outcome needs { tack.Outside } fai
 
 - **A plugin answers any named hook with `answer`:** `pub fn answer(name: str, seen: tack.Hook) -> tack.Verdict` returns a
   refusal, something to tell, a change, or a problem, like an `on_*` function does.
+- **A plugin hears other extensions' events when it lists them in `hears`:** `pub fn hears() -> Vec<str>` returns names
+  such as `pi.events:NAME` or `opencode.rpc:ID.EVENT`, which `answer` then receives.
+- **Other extensions' events are named hooks.** In Pi, `pi.events` sends `pi.events:NAME` with the event's data as
+  `seen.input`, and a `change` is put into the sender's object before it reads it back. In OpenCode, RPC events
+  (`rpc.ID.EVENT`) are `opencode.rpc:ID.EVENT`, listened to only. Since Pi cannot listen to every name, only those in
+  `hears`, the person's files and a trusted project's files are heard, read when a session starts and before each turn.
 - **The strictest answer wins.** A refusal beats an allow, every `tell` is kept, and since each answer sees the hook as it came, the last `change` counts. A plugin
   that answers with something other than a verdict is reported in `problem`.
 - **Your own files answer them too.** Put a file named after the hook in `~/.config/tack/hooks/` or, after `tack trust`, in

@@ -4,11 +4,12 @@ namespace tack_cli
 const BLOOD: str = "0.0.28"
 
 /// What every plugin's command line already uses. Optional plugins name theirs in their `join.json`.
-const COMMANDS: [str; 12] = [
+const COMMANDS: [str; 13] = [
     "answer",
     "call",
     "command",
     "describe",
+    "hears",
     "help",
     "hook",
     "install",

@@ -1,6 +1,6 @@
 # Hooks
 
-What a plugin can hear and change in an agent. The goal: cover everything OpenCode, Pi, Claude Code and Codex let a plugin do. The widest agent sets what a hook can do, and in a more closed agent the same hook does less, or nothing. This is a design; steps 1 to 4 are built, and step 5 is not yet.
+What a plugin can hear and change in an agent. The goal: cover everything OpenCode, Pi, Claude Code and Codex let a plugin do. The widest agent sets what a hook can do, and in a more closed agent the same hook does less, or nothing. This is a design; steps 1 to 5 are built.
 
 Checked against OpenCode 2.7.0, Pi 1.12.0, Claude Code 2.1.358 and Codex 0.180.0, from their source or docs, on 31 December 2026.
 
@@ -40,13 +40,13 @@ Left out until a plugin needs them: model HTTP traffic (OpenCode `http.*`, Pi `b
 
 Every hook has a name, and anything can declare one:
 
-| Who declares it                | Examples                                        |
-| ------------------------------ | ----------------------------------------------- |
-| tack, for the agent            | `agent.before`, `agent.ask`, `agent.subagent`   |
-| a plugin                       | `sourcefed.event`, `chauffeur.judged`           |
-| another extension in the agent | `pi.events:subagent.start`, `opencode.rpc:NAME` |
+| Who declares it                | Examples                                            |
+| ------------------------------ | --------------------------------------------------- |
+| tack, for the agent            | `agent.before`, `agent.ask`, `agent.subagent`       |
+| a plugin                       | `sourcefed.event`, `chauffeur.judged`               |
+| another extension in the agent | `pi.events:subagent.start`, `opencode.rpc:ID.EVENT` |
 
-A plugin declares one by calling `tack.Outside.hook(name, seen)`; what comes back is a `tack.Verdict`: the strictest answer. Every answer sees the hook as it came, so when several change it the last one counts. A plugin answers any named hook with `pub fn answer(name: str, seen: tack.Hook) -> tack.Verdict`, and an answer that is not `tack.Verdict`-shaped is reported in `problem`. This is `Outside.ask` and `answer` made general: Sourcefed's question about each event is the hook `sourcefed.event`, and Chauffeur answers it the same way it answers `agent.before`.
+A plugin declares one by calling `tack.Outside.hook(name, seen)`; what comes back is a `tack.Verdict`: the strictest answer. Every answer sees the hook as it came, so when several change it the last one counts. A plugin answers any named hook with `pub fn answer(name: str, seen: tack.Hook) -> tack.Verdict`, and an answer that is not `tack.Verdict`-shaped is reported in `problem`. A plugin that wants to hear another extension's event names it in `pub fn hears() -> Vec<str>`. This is `Outside.ask` and `answer` made general: Sourcefed's question about each event is the hook `sourcefed.event`, and Chauffeur answers it the same way it answers `agent.before`.
 
 Agent hooks have the names `agent.before`, `agent.after`, `agent.prompt`, `agent.message`, `agent.idle`, `agent.ask`,
 `agent.tools`, `agent.models`, `agent.start`, `agent.end`, `agent.context`, `agent.compact` and `agent.error`.
@@ -72,11 +72,13 @@ The same rules as plugin scripts apply: a file takes effect at once, a broken on
 
 Each agent lets other plugins add what it lacks. Pi has no permissions or subagents of its own, so extensions add them. Tack sees their work in three ways:
 
-| What the extension does                                                       | What tack can do                                                                                                                                                                               |
-| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Adds a tool, such as a `subagent` tool                                        | Everything: every agent sends every tool call through `on_before` and `on_after`, whoever added the tool                                                                                       |
-| Sends events to other extensions (Pi `pi.events`, OpenCode `event.subscribe`) | Listen in every agent. In Pi, also change the event if the extension reads it back after sending it, because Pi calls listeners at once and tack's Pi connection already decides synchronously |
-| Asks before it acts                                                           | Answer it, if the extension sends a request on a channel tack listens to, such as `tack:ask` with the hook's name. Extensions that don't do this can't be stopped, only heard                  |
+| What the extension does                                                  | What tack can do                                                                                                                                                                               |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Adds a tool, such as a `subagent` tool                                   | Everything: every agent sends every tool call through `on_before` and `on_after`, whoever added the tool                                                                                       |
+| Sends events to other extensions (Pi `pi.events`, OpenCode `rpc` events) | Listen in every agent. In Pi, also change the event if the extension reads it back after sending it, because Pi calls listeners at once and tack's Pi connection already decides synchronously |
+| Asks before it acts                                                      | Answer it, if the extension sends a request on a channel tack listens to, such as `tack:ask` with the hook's name. Extensions that don't do this can't be stopped, only heard                  |
+
+Pi has no wildcard for `pi.events`, and OpenCode publishes custom events only as RPC events, `rpc.ID.EVENT`. So Tack listens to the names a plugin lists in `hears`, and to the names of the person's and a trusted project's hook files: `pi.events:NAME.lua` or `opencode.rpc:ID.EVENT.lua`. OpenCode's are listened to only; Pi's change goes into the sender's own object.
 
 So a Pi subagent extension shows up in tack as a tool call, and its events can be read by your own `pi.events:NAME.lua`.
 

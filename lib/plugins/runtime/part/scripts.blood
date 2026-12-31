@@ -144,6 +144,27 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scrip
         found
     }
 
+    fn hook_names(folder: str) -> Vec<str> fails { tack.Refused } {
+        let start = if folder.is_empty() { "." } else { folder.clone() }
+        let found: Vec<str> = []
+        try {
+            for f in levels("tack", home, start)? {
+                if !std.sys.Fs.exists("$f/hooks")? { continue }
+                for entry in std.sys.Fs.list("$f/hooks")? {
+                    if entry.kind is .Dir || entry.name.starts_with(".") { continue }
+                    for e in runtime.endings() {
+                        let base = std.text.strip_suffix(entry.name, ".$e") ?? continue
+                        if !found.contains(base.clone()) { found.push(base) }
+                    }
+                }
+            }
+        } catch {
+            tack.Refused { code, message } => fail tack.Refused { code, message },
+            _ => fail tack.refuse("fs_failed", "the hooks cannot be read"),
+        }
+        found
+    }
+
     fn nearest(path: str, folder: str) -> runtime.Script fails { tack.Refused } {
         let _ = broker.parts_of(path)?
         let known = runtime.endings()
