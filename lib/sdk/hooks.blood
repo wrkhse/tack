@@ -8,8 +8,10 @@
 ///     on_message   The agent wrote `text`. `change` replaces the finished reply. Only in Pi.
 ///     on_idle      The agent is done. `tell` gives it another turn; `turns` counts the turns it gave in a row since a person spoke.
 ///     on_ask       The agent wants a person's permission. `refuse` says no, `allow` says yes, and `change` replaces the input.
-///     on_tools     The agent makes its list of tools, which is `input`. `change` replaces the list. Only in OpenCode.
-///     on_models    The same with its models.
+///     on_tools     The agent makes its list of tools, which is `input`, with each one's description. `change` replaces the list.
+///     on_models    The same with its models. In Claude Code it can only block a switch.
+///     on_subagent  A subagent starts (`result` is null; `tell` gives it context) or finishes (`result` is what it returned). `helper` names it.
+///     on_shell     A shell is about to start. `input` has `command`, `cwd`, `env` and `timeout` as far as the agent gives them; `change` replaces them.
 namespace tack
 
 /// `tool` is in small letters, and `shell` in every agent. A plugin's tool ends in its own name, after what the agent adds. `input` and `result` are as the agent has them. `helper` names the

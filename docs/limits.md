@@ -19,6 +19,15 @@
 - Claude Code does not take a new result for a failed tool from `on_after`; only `tell` reaches the model.
 - Claude Code caps its own consecutive Stop-hook continuations below Tack's 20; `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` raises it.
 - Pi has no permissions, so `on_ask` does not run and `on_before` `allow` does nothing.
+- Pi has no subagents of its own, so `on_subagent` does not run there.
+- `on_shell` in Pi sees only the person's `!command`, not tools or commands the model runs; Claude Code and Codex do not have it.
+- `on_models` in Pi can only choose a model it has credentials for, or change its limits; it cannot add one. Claude Code's
+  `PreModelSwitch` does not run for automatic fallback or for restoring a model when a session resumes.
+- `on_tools` in Pi changes descriptions only in what the model is sent, not in Pi's own screen; it cannot add a tool.
+- Codex has no plugin commands: plugin `commands/` files are only migrated to static skills there, so `@derive(tack.Command)` does
+  nothing in Codex.
+- A Claude Code plugin command gets its prompt through one shell command, pre-approved in the command's `allowed-tools`; a Bash
+  deny rule stops it.
 - Released programs are not signed by Apple. One downloaded in a browser is stopped by macOS; one fetched with `curl` or `gh` runs. They
   need macOS 15 or later.
 - `tack release` is for plugins. `tack` itself still has to be built from this repository, with `build.sh`.
