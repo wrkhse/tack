@@ -142,8 +142,9 @@ Each step is a commit that works by itself, and is reviewed.
 2. **One trace across programs. Built.** Call IDs from all four agents, events with the background work that finds them, and plugins that
    ask each other. Replaces `sourcefed trace`.
 3. **Authors' own lines,** from `std.Log` and Lua's `print`.
-4. **Sending,** with both transports, on `otel`. After v0.0.25, Blood moves its network code out of `otel` into `otel.http`. We should
-   be on that version by then, so that no plugin's program takes in network code it does not use.
+4. **Sending. Built.** Both transports. `otel` only turns spans into OTLP JSON; `curl` posts it. Every program has a hidden
+   `send-traces` command that is the sender, and `~/.tack/traces/sent.json` holds how far each place has got and why it is behind. On
+   v0.0.28 the `otel` package asks for `.Env` and `.Random`, so each program's packages grant them too.
 
 It is done when:
 

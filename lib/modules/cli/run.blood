@@ -46,6 +46,8 @@ fn elsewhere(
 }
 
 pub fn main(name: str) -> u8 needs { Machine } {
+    if std.os.args().get_cloned(0) == .Some("send-traces") { return send.run(core.home()) }
+    defer send.wake(core.home(), core.own_path() ?? "")
     try {
         start(name)?
     } catch {

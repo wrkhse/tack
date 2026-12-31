@@ -4,7 +4,7 @@ namespace tack_cli
 const BLOOD: str = "0.0.28"
 
 /// What every plugin's command line already uses. Optional plugins name theirs in their `join.json`.
-const COMMANDS: [str; 13] = [
+const COMMANDS: [str; 14] = [
     "answer",
     "call",
     "command",
@@ -17,6 +17,7 @@ const COMMANDS: [str; 13] = [
     "mcp",
     "reach",
     "rollback",
+    "send-traces",
     "upgrade",
 ]
 
@@ -94,7 +95,7 @@ fn declare(
     )?
     put(
         "$work/${name}main/package.blood",
-        "Package { name: \"${name}main\", ffi: Ffi {}, deps: [Dep { name: \"tack\" }, Dep { name: \"$name\", caps: [] }, Dep { name: \"core\", allow_ffi: true }, Dep { name: \"logs\", allow_ffi: true }, Dep { name: \"broker\", allow_ffi: true, caps: [.Clock, .Fs] }, Dep { name: \"command\", allow_ffi: true, caps: [.Clock, .Fs] }${std.text.join(deps.map({ d => ", $d" }), "")}] }\n",
+        "Package { name: \"${name}main\", ffi: Ffi {}, deps: [Dep { name: \"tack\" }, Dep { name: \"$name\", caps: [] }, Dep { name: \"core\", allow_ffi: true }, Dep { name: \"logs\", allow_ffi: true }, Dep { name: \"broker\", allow_ffi: true, caps: [.Clock, .Fs] }, Dep { name: \"command\", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Random] }${std.text.join(deps.map({ d => ", $d" }), "")}] }\n",
     )?
 }
 
