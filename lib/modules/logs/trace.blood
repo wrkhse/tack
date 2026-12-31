@@ -2,8 +2,7 @@
 namespace logs
 
 const DAY: i64 = 86400000000000
-const DAYS: i64 = 7
-/// What the older files may take together, and today's before it goes on without inputs and results.
+/// What today's file may take before it goes on without inputs and results.
 const ROOM: u64 = 500000000
 /// How much of an input or a result is kept.
 pub const KEPT: u64 = 65536
@@ -98,8 +97,56 @@ pub service Trace {
     ) fails { tack.Refused }
 }
 
+/// A place to send to. `token` names a file in `~/.tack/tokens`.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Place {
+    pub to: str,
+    pub url: str = "",
+    pub token: str = "",
+    pub headers: Map<str, str> = Map.new(),
+    pub run: Vec<str> = [],
+    pub level: str = "debug",
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Own { pub send: Vec<Place> = [] }
+
+/// `~/.tack/traces.json`. How long traces stay, and where else they go.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Settings {
+    pub days: i64 = 7,
+    pub megabytes: u64 = 1000,
+    pub send: Vec<Place> = [],
+    pub plugins: Map<str, Own> = Map.new(),
+}
+
+/// Without the file, or with one that cannot be read, they stay here for the default time.
+pub fn settings(home: str) -> Settings needs { std.sys.Fs } {
+    std.json.decode<Settings>(std.sys.Fs.read_text("$home/traces.json") ?? "{}") ?? Settings {}
+}
+
+/// How far sending to a place has got: the file and the end of its last line sent. `why` says what holds it up, since `since`.
+@derive(std.Json)
+pub struct Sent {
+    pub name: str,
+    pub file: str = "",
+    pub at: u64 = 0,
+    pub why: str = "",
+    pub since: i64 = 0
+}
+
+/// Each place's, by a name made of its settings.
+pub fn sent(home: str) -> Map<str, Sent> needs { std.sys.Fs } {
+    std.json.decode<Map<str, Sent>>(
+        std.sys.Fs.read_text("$home/traces/sent.json") ?? "{}",
+    ) ?? Map.new()
+}
+
 /// The files, oldest first.
-fn days(home: str) -> Vec<str> needs { std.sys.Fs } {
+pub fn days(home: str) -> Vec<str> needs { std.sys.Fs } {
     let names: Vec<str> = []
     for entry in std.sys.Fs.list("$home/traces") ?? [] {
         if entry.name.ends_with(".jsonl") { names.push(entry.name.clone()) }
@@ -110,13 +157,16 @@ fn days(home: str) -> Vec<str> needs { std.sys.Fs } {
 
 /// Deletes the days that are too old, and the oldest while all take too much.
 fn sweep(home: str, now: i64) needs { std.sys.Fs } {
-    let oldest = day_of(now - DAYS * DAY)
+    let kept = settings(home)
+    let oldest = day_of(now - kept.days * DAY)
+    // Today's file takes up to half before it goes on without inputs and results.
+    let room = kept.megabytes * 500000
     let total: u64 = 0
     let names = days(home)
     for n in 0..names.len() {
         let name = names[names.len() - 1 - n]
         total += (std.sys.Fs.stat("$home/traces/$name") ?? continue).len
-        if name <= oldest || total > ROOM { std.sys.Fs.remove("$home/traces/$name") ?? {} }
+        if name <= oldest || total > room { std.sys.Fs.remove("$home/traces/$name") ?? {} }
     }
 }
 
