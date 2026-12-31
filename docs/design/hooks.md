@@ -1,6 +1,6 @@
 # Hooks
 
-What a plugin can hear and change in an agent. The goal: cover everything OpenCode, Pi, Claude Code and Codex let a plugin do. The widest agent sets what a hook can do, and in a more closed agent the same hook does less, or nothing. This is a design; steps 1 to 3 are built, and the session and model hooks of step 4 (`on_start` to `on_error`) are built. The rest is not yet.
+What a plugin can hear and change in an agent. The goal: cover everything OpenCode, Pi, Claude Code and Codex let a plugin do. The widest agent sets what a hook can do, and in a more closed agent the same hook does less, or nothing. This is a design; steps 1 to 4 are built, and step 5 is not yet.
 
 Checked against OpenCode 2.7.0, Pi 1.12.0, Claude Code 2.1.358 and Codex 0.180.0, from their source or docs, on 31 December 2026.
 
