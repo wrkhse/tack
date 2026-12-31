@@ -104,8 +104,8 @@ The Chauffeur and Sourcefed features themselves are built in their own repositor
 4. The new hooks, one at a time, each with a test in every agent where it does something.
 5. Other extensions in Pi and OpenCode.
 
-## Open questions
+## Decided
 
-- When two answers disagree, should `allow` from one plugin and `refuse` from another give a refusal, or should the person be asked?
-- Should `on_context` in Claude Code and Codex quietly turn into "at session start and with each prompt", or show that it does less?
-- Does `tack:ask` belong in tack, or should it wait until an extension wants it?
+- **A refusal wins.** When one answer allows and another refuses, the call is refused, and the agent hears the refusal's reason.
+- **A hook does what it can, and says so.** In Claude Code and Codex, `on_context` adds its text at session start and with each prompt, and the plugin's logs say that it did less there.
+- **`tack:ask` waits** until an extension wants to use it.
