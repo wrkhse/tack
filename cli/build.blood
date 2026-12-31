@@ -4,9 +4,10 @@ namespace tack_cli
 const BLOOD: str = "0.0.28"
 
 /// What every plugin's command line already uses. Optional plugins name theirs in their `join.json`.
-const COMMANDS: [str; 11] = [
+const COMMANDS: [str; 12] = [
     "answer",
     "call",
+    "command",
     "describe",
     "help",
     "hook",
@@ -19,7 +20,7 @@ const COMMANDS: [str; 11] = [
 ]
 
 /// What a plugin can hear of an agent, each in a function `on_NAME`.
-const HOOKS: [str; 13] = [
+const HOOKS: [str; 15] = [
     "before",
     "after",
     "prompt",
@@ -33,6 +34,8 @@ const HOOKS: [str; 13] = [
     "context",
     "compact",
     "error",
+    "subagent",
+    "shell",
 ]
 
 /// In every folder we write in, so that we never touch someone else's. A repository can bring a folder with this in it, so
@@ -223,7 +226,7 @@ fn run(
 fn no_tools(folder: str) -> tack.Refused {
     tack.refuse(
         "no_tools",
-        "$folder has no function marked @derive(tack.ReadTool) or @derive(tack.WriteTool), and no hook such as on_before",
+        "$folder has no function marked @derive(tack.ReadTool), @derive(tack.WriteTool) or @derive(tack.Command), and no hook such as on_before",
     )
 }
 
@@ -352,6 +355,7 @@ fn build(given: str, release: bool) -> u8
         }
     }
     let tools: Vec<Tool> = []
+    let commands: Vec<str> = []
     for d in defined {
         let when = std.text.strip_prefix(d.name, "$name.on_") ?? HOOKS[0]
         if d.sig.starts_with("pub fn ") && !HOOKS.to_vec().contains(when) {
@@ -360,6 +364,8 @@ fn build(given: str, release: bool) -> u8
                 "there is no hook on_$when, only on_${std.text.join(HOOKS.to_vec(), ", on_")}",
             )
         }
+        let command = std.text.strip_prefix(d.sig, "impl tack.Command for $name.") ?? ""
+        if !command.is_empty() { commands.push(command.clone()) }
         for access in ["Read", "Write"] {
             let tool = std.text.strip_prefix(
                 d.sig,
@@ -375,13 +381,17 @@ fn build(given: str, release: bool) -> u8
         }
     }
     if tools.is_empty()
+        && commands.is_empty()
         && !defined.any({ d =>
             HOOKS.to_vec().any({ when => d.name == "$name.on_$when" })
         }) {
         fail no_tools(folder)
     }
     declare(work, name, used, all.deps, all.grants)?
-    put("$work/${name}main/main.blood", program(name, tools, defined, all, used, parts, scripts))?
+    put(
+        "$work/${name}main/main.blood",
+        program(name, tools, commands, defined, all, used, parts, scripts),
+    )?
     let _ = blood(work, ["pkg", "lock"])?
 
     let args: Vec<str> = ["build", "${name}main.main", "--release", "-o", "$work/program"]

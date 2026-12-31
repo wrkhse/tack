@@ -9,6 +9,10 @@ pub fn hello() -> str { "hi" }
 @derive(tack.ReadTool)
 pub fn falter() -> str fails { tack.Refused } { fail tack.refuse("faltered", "as always") }
 
+/// Say what to do next
+@derive(tack.Command)
+pub fn greet() -> str { "notecheck: greet the person" }
+
 fn add(row: str) -> std.json.Value needs { tack.Shared } fails { tack.Refused } {
     tack.Shared.set("log", .Str { value: "${tack.Shared.get("log").as_str() ?? ""}$row\n" })?
     .Null
@@ -191,6 +195,35 @@ pub fn on_ask(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tac
     tack.Verdict { refuse: "notecheck: nobody may" }
 }
 
+/// The object with another value under this key.
+fn having(v: std.json.Value, key: str, value: std.json.Value) -> std.json.Value {
+    let rows: Vec<str> = ["${std.json.encode(key)}:${value.encode()}"]
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if keys[i] != key { rows.push("${std.json.encode(keys[i])}:${values[i].encode()}") }
+        }
+    }
+    std.json.Value.parse("{${std.text.join(rows, ",")}}") ?? .Null
+}
+
+/// The list with the description of the item whose id this is replaced.
+fn relabel(list: std.json.Value, id: str, text: str) -> std.json.Value {
+    let rows: Vec<str> = []
+    if list is .List { items } {
+        for i in 0..items.len() {
+            let one = items[i]
+            if (one.get("id") ?? .Null).as_str() == .Some(id.clone()) {
+                rows.push(
+                    having(one, "description", .Str { value: text.clone() }).encode(),
+                )
+            } else {
+                rows.push(one.encode())
+            }
+        }
+    }
+    std.json.Value.parse("[${std.text.join(rows, ",")}]") ?? .Null
+}
+
 /// Without the first item that has `word` in it, and with one word in place of another in the others.
 fn without(list: std.json.Value, word: str, from: str, to: str) -> std.json.Value {
     let kept: Vec<str> = []
@@ -207,10 +240,37 @@ pub fn on_tools(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { t
     if tack.Shared.get("broken") != .Null {
         return tack.Verdict { change: std.json.Value.parse("[null]") ?? .Null }
     }
-    tack.Verdict { change: without(seen.input, "\"websearch\"", "-", "-") }
+    let listed = without(seen.input, "\"websearch\"", "-", "-")
+    let kept = without(listed, "\"edit\"", "-", "-")
+    tack.Verdict { change: relabel(kept, "read", "notecheck: changed tool") }
 }
 
 pub fn on_models(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
     note("models", seen)?
-    tack.Verdict { change: without(seen.input, "\"unwanted\"", "32768", "23456") }
+    if seen.input is .Object { .. } {
+        if seen.input.encode().contains("forbidden") {
+            return tack.Verdict { refuse: "notecheck: not that model" }
+        }
+        return tack.Verdict {}
+    }
+    let listed = if seen.input.encode().contains("\"wanted\"") {
+        without(without(seen.input, "\"unwanted\"", "32768", "23456"), "\"switch-from\"", "-", "-")
+    } else {
+        seen.input
+    }
+    tack.Verdict { change: listed }
+}
+
+pub fn on_subagent(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("subagent", seen)?
+    if seen.result == .Null { return tack.Verdict { tell: "notecheck: helper context" } }
+    tack.Verdict {}
+}
+
+pub fn on_shell(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("shell", seen)?
+    if seen.input.encode().contains("shell-from") {
+        return tack.Verdict { change: swapped(seen.input, "shell-from", "shell-to") }
+    }
+    tack.Verdict {}
 }

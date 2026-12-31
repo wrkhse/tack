@@ -328,7 +328,7 @@ def hear(agent, tmp):
     shutil.copytree(Path(__file__).parent / "fixtures/notecheck", home / "notecheck", ignore=shutil.ignore_patterns("build"))
     assert (got := cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(home / "notecheck"))).returncode == 0, got
     got = cli(str(home / "notecheck/build/notecheck"), env, "install", agent)
-    lacks = {"claude": ["tools", "models"], "codex": ["tools", "models"], "opencode": [], "pi": ["ask", "tools", "models"]}[agent]
+    lacks = {"claude": ["tools", "shell"], "codex": ["tools", "models", "shell"], "opencode": [], "pi": ["ask", "subagent"]}[agent]
     assert got.returncode == 0 and re.findall(r"nothing for on_(\w+)", got.stdout) == lacks, got
     log = d.home / "shared/notecheck-log.json"
     def heard(when): return [r["seen"] for r in map(json.loads, json.loads(log.read_text()).splitlines()) if r["when"] == when] if log.exists() else []
@@ -513,6 +513,271 @@ def patient(agent, tmp):
     print(f"ok {agent}: a stuck hook is given up after a minute, and the turn goes on")
 
 
+def shells(agent, tmp):
+    """on_shell changes what a shell runs: OpenCode's shell, and the person's !command in Pi."""
+    if agent not in ("opencode", "pi"): return
+    home, work, d, env = settle(tmp, Home)
+    shutil.copytree(Path(__file__).parent / "fixtures/notecheck", home / "notecheck", ignore=shutil.ignore_patterns("build"))
+    assert (got := cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(home / "notecheck"))).returncode == 0, got
+    assert cli(str(home / "notecheck/build/notecheck"), env, "install", agent).returncode == 0
+    log = d.home / "shared/notecheck-log.json"
+
+    def heard(when):
+        if not log.exists(): return []
+        return [r["seen"] for r in map(json.loads, json.loads(log.read_text()).splitlines()) if r["when"] == when]
+
+    if agent == "opencode":
+        got, seen = play(agent, env, home, work, [step(agent, "touch shell-from")], "#quiet go")
+        assert (work / "shell-to").exists() and not (work / "shell-from").exists(), (got, seen, heard("shell"))
+        shell = heard("shell")[-1]
+        assert (shell["tool"], shell["folder"]) == ("shell", str(work)), (shell, heard("shell"))
+        assert all(k in shell["input"] for k in ("command", "cwd", "env", "timeout")), shell
+        assert shell["input"]["command"] == "touch shell-from" and shell["input"]["cwd"] == str(work), shell
+        print("ok opencode: on_shell changed the environment, folder or time limit of a shell")
+        return
+    (home / "script.json").write_text("[]")
+    pi = Popen(["pi", "--mode", "rpc", "--no-session"], env=env, cwd=work, stdin=PIPE, stdout=PIPE, stderr=STDOUT, text=True)
+    try:
+        pi.stdin.write(json.dumps({"id": "1", "type": "bash", "command": "touch shell-from"}) + "\n")
+        pi.stdin.flush()
+        said = ""
+        deadline = time.time() + 30
+        while time.time() < deadline and f'"id":"1"' not in said.replace(" ", ""):
+            assert select([pi.stdout], [], [], 5)[0], ("no answer", said)
+            said += pi.stdout.readline()
+        assert '"success":true' in said.replace(" ", ""), said
+        assert (work / "shell-to").exists() and not (work / "shell-from").exists(), (said, heard("shell"))
+        shell = heard("shell")[-1]
+        assert shell["tool"] == "shell" and shell["input"] == {"command": "touch shell-from", "cwd": str(work)}, shell
+        print("ok pi: on_shell changed the person's !command")
+    finally:
+        pi.terminate()
+        try: pi.wait(timeout=5)
+        except Exception: pi.kill(); pi.wait()
+
+def toolmodels(agent, tmp):
+    """on_tools changes descriptions and switches tools; on_models picks the model in Pi and blocks a switch in Claude Code."""
+    if agent not in ("claude", "opencode", "pi"): return
+    home, work, d, env = settle(tmp, Home)
+    shutil.copytree(Path(__file__).parent / "fixtures/notecheck", home / "notecheck", ignore=shutil.ignore_patterns("build"))
+    assert (got := cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(home / "notecheck"))).returncode == 0, got
+    assert cli(str(home / "notecheck/build/notecheck"), env, "install", agent).returncode == 0
+    log = d.home / "shared/notecheck-log.json"
+
+    def heard(when):
+        if not log.exists(): return []
+        return [r["seen"] for r in map(json.loads, json.loads(log.read_text()).splitlines()) if r["when"] == when]
+
+    if agent == "opencode":
+        got, seen = play(agent, env, home, work, [], "#quiet go")
+        assert any("notecheck: changed tool" in json.dumps(s["body"]) for s in seen), ("on_tools", got, [s["body"] for s in seen])
+        assert heard("tools"), "on_tools ran"
+        assert json.dumps(heard("tools")[0]).find("\"Say hi\"") >= 0, heard("tools")[0]
+        print("ok opencode: on_tools changed a tool's description")
+        return
+    if agent == "pi":
+        (home / "script.json").write_text("[]")
+        requests = home / "requests.jsonl"
+        model = Popen(["node", MODEL, home / "script.json", str(requests)], stdout=PIPE)
+        port = first_line(model, r"(\d+)\n")
+        try:
+            models = [{"id": name, "contextWindow": 32768, "maxTokens": 4096} for name in ("wanted", "switch-from", "unwanted", "scripted")]
+            (home / "pi/models.json").write_text(json.dumps({"providers": {"fake": {"baseUrl": f"http://127.0.0.1:{port}/v1", "api": "openai-completions", "apiKey": "dummy", "models": models}}}))
+            (home / "pi/settings.json").write_text(json.dumps({"defaultProvider": "fake", "defaultModel": "switch-from", "defaultThinkingLevel": "off", "compaction": {"enabled": False}, "retry": {"enabled": False}}))
+            got = run(["pi", "-p", "#quiet go"], env=env, cwd=work, stdin=DEVNULL, capture_output=True, text=True, timeout=120)
+            assert got.returncode == 0 and "done" in got.stdout, got
+            last = json.loads(requests.read_text().splitlines()[-1])
+            assert last["body"].get("model") == "wanted", (last["body"].get("model"), last["body"], heard("models"))
+            tools = last["body"].get("tools", [])
+            names = [(tool.get("function") or {}).get("name") or tool.get("name") for tool in tools]
+            assert "edit" not in names and "read" in names, (names, got)
+            assert "notecheck: changed tool" in json.dumps(last["body"]), (last["body"], heard("tools"))
+            assert heard("tools") and heard("models"), (log.read_text() if log.exists() else "")
+            print("ok pi: on_tools switched and renamed tools, and on_models picked the model")
+        finally:
+            model.kill()
+            model.wait()
+        return
+    settings = home / "claude/skills/notecheck/.claude-plugin/plugin.json"
+    assert "PreModelSwitch" in settings.read_text(), settings.read_text()
+    given = {"hook_event_name": "PreModelSwitch", "session_id": "s-1", "cwd": str(work), "from_model": "claude-sonnet-4-5", "to_model": "forbidden-model", "source": "command"}
+    got = run([str(d.home / "bin/notecheck"), "hook", "claude", "PreModelSwitch"], input=json.dumps(given), env=env, cwd=work, capture_output=True, text=True, timeout=30)
+    assert got.returncode == 0 and '"permissionDecision":"deny"' in got.stdout and "notecheck: not that model" in got.stdout, got
+    assert heard("models")[-1]["input"].get("to_model") == "forbidden-model", heard("models")[-1]
+    allowed = dict(given, to_model="claude-opus-5")
+    got = run([str(d.home / "bin/notecheck"), "hook", "claude", "PreModelSwitch"], input=json.dumps(allowed), env=env, cwd=work, capture_output=True, text=True, timeout=30)
+    assert got.returncode == 0 and "deny" not in got.stdout, got
+    print("ok claude: on_models blocks a model switch and lets another through")
+
+def commands(agent, tmp):
+    """A plugin adds slash commands: the command's result is a prompt text the agent runs."""
+    if agent not in ("claude", "opencode", "pi"): return
+    home, work, d, env = settle(tmp, Home)
+    shutil.copytree(Path(__file__).parent / "fixtures/notecheck", home / "notecheck", ignore=shutil.ignore_patterns("build"))
+    assert (got := cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(home / "notecheck"))).returncode == 0, got
+    assert cli(str(home / "notecheck/build/notecheck"), env, "install", agent).returncode == 0
+    if agent == "claude":
+        file = home / "claude/skills/notecheck/commands/greet.md"
+        assert file.exists() and "Written by tack install" in file.read_text(), file
+        got, seen = play(agent, env, home, work, [], "/notecheck:greet Alice")
+        assert got.returncode == 0 and "done" in got.stdout, (got, seen)
+        body = json.dumps(seen[-1]["body"])
+        assert "notecheck: greet the person" in body and "Alice" in body, (got, seen)
+        assert cli(str(home / "notecheck/build/notecheck"), env, "install", agent, "--remove").returncode == 0
+        assert not file.exists(), "the command file goes too"
+        print("ok claude: a plugin adds a slash command and its prompt runs")
+        return
+    if agent == "pi":
+        (home / "script.json").write_text("[]")
+        requests = home / "requests.jsonl"
+        model = Popen(["node", MODEL, home / "script.json", str(requests)], stdout=PIPE)
+        port = first_line(model, r"(\d+)\n")
+        models = [{"id": "scripted"}]
+        (home / "pi/models.json").write_text(json.dumps({"providers": {"fake": {"baseUrl": f"http://127.0.0.1:{port}/v1", "api": "openai-completions", "apiKey": "dummy", "models": models}}}))
+        (home / "pi/settings.json").write_text(json.dumps({"defaultProvider": "fake", "defaultModel": "scripted", "defaultThinkingLevel": "off", "compaction": {"enabled": False}, "retry": {"enabled": False}}))
+        pi = Popen(["pi", "--mode", "rpc", "--no-session"], env=env, cwd=work, stdin=PIPE, stdout=PIPE, stderr=STDOUT, text=True)
+        try:
+            pi.stdin.write(json.dumps({"id": "cmds", "type": "get_commands"}) + "\n")
+            pi.stdin.write(json.dumps({"id": "1", "type": "prompt", "message": "/notecheck:greet Alice"}) + "\n")
+            pi.stdin.flush()
+            said = ""
+            deadline = time.time() + 30
+            while time.time() < deadline and '"id":"cmds"' not in said.replace(" ", ""):
+                assert select([pi.stdout], [], [], 5)[0], ("no command list", said)
+                said += pi.stdout.readline()
+            listed = [json.loads(line) for line in said.splitlines() if '"cmds"' in line.replace(" ", "")]
+            rows = listed[0].get("data", {}).get("commands", [])
+            assert any(row.get("name") == "notecheck:greet" and row.get("description") == "Say what to do next" for row in rows), rows
+            while time.time() < deadline and not (requests.exists() and "notecheck: greet the person" in requests.read_text()):
+                if select([pi.stdout], [], [], 1)[0]:
+                    pi.stdout.readline()
+                time.sleep(0.05)
+            body = requests.read_text() if requests.exists() else ""
+            assert "notecheck: greet the person" in body and "Alice" in body, (body, said)
+            print("ok pi: a plugin adds a slash command and its prompt runs")
+        finally:
+            pi.terminate()
+            try: pi.wait(timeout=5)
+            except Exception: pi.kill(); pi.wait()
+            model.kill()
+            model.wait()
+        return
+    (home / "script.json").write_text("[]")
+    requests = home / "requests.jsonl"
+    modelProc = Popen(["node", MODEL, home / "script.json", str(requests)], stdout=PIPE)
+    port = first_line(modelProc, r"(\d+)\n")
+    model = {"capabilities": {"tools": True, "input": ["text"], "output": ["text"]}, "limit": {"context": 32768, "output": 4096}}
+    (home / "config/opencode/opencode.json").write_text(json.dumps({
+        "model": "fake/scripted", "update": "disable", "compaction": {"auto": False}, "permissions": [],
+        "providers": {"fake": {"name": "Fake", "package": "@opencode/ai/providers/openai-compatible",
+                               "settings": {"baseURL": f"http://127.0.0.1:{port}/v1", "apiKey": "test"}, "models": {"scripted": model}}}}))
+    env = dict(env, OPENCODE_DB=str(home / "opencode.sqlite"), OPENCODE_PASSWORD="test")
+    server = Popen(["opencode", "serve", "--hostname", "127.0.0.1", "--port", "0"], env=env, cwd=home, stdin=DEVNULL, stdout=PIPE, stderr=STDOUT, start_new_session=True)
+    try:
+        url = first_line(server, r"listening on (http:\S+)\n")
+        head = {"Authorization": "Basic " + base64.b64encode(b"opencode:test").decode(), "Content-Type": "application/json"}
+        def ask(path, body=None):
+            with urllib.request.urlopen(urllib.request.Request(url + path, body and json.dumps(body).encode(), head), timeout=30) as got:
+                return json.loads(got.read() or "null")
+        session = ask("/api/session", {"location": {"directory": str(work)}})
+        sessionID = session.get("data", session)["id"]
+        end = time.time() + 20
+        rows = []
+        while time.time() < end:
+            listed = ask("/api/command?" + urllib.parse.urlencode({"location[directory]": str(work)}))
+            rows = listed.get("data", listed) if isinstance(listed, dict) else listed
+            if any(row.get("name") == "notecheck:greet" for row in rows): break
+            time.sleep(0.1)
+        assert any(row.get("name") == "notecheck:greet" and row.get("description") == "Say what to do next" for row in rows), rows
+        ask(f"/api/session/{sessionID}/command", {"name": "notecheck:greet", "text": "Alice"})
+        while time.time() < end and not (requests.exists() and "notecheck: greet the person" in requests.read_text()):
+            time.sleep(0.1)
+        body = requests.read_text() if requests.exists() else ""
+        assert "notecheck: greet the person" in body and "Alice" in body, body
+        print("ok opencode: a plugin adds a slash command and its prompt runs")
+    finally:
+        os.killpg(server.pid, signal.SIGKILL)
+        server.wait()
+        modelProc.kill()
+        modelProc.wait()
+
+
+def subagents(agent, tmp):
+    """on_subagent hears a subagent start, with context for it, and finish, with what it returned."""
+    if agent == "pi": return
+    home, work, d, env = settle(tmp, Home)
+    shutil.copytree(Path(__file__).parent / "fixtures/notecheck", home / "notecheck", ignore=shutil.ignore_patterns("build"))
+    assert (got := cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(home / "notecheck"))).returncode == 0, got
+    assert cli(str(home / "notecheck/build/notecheck"), env, "install", agent).returncode == 0
+    log = d.home / "shared/notecheck-log.json"
+
+    def heard(when):
+        if not log.exists(): return []
+        return [r["seen"] for r in map(json.loads, json.loads(log.read_text()).splitlines()) if r["when"] == when]
+
+    if agent in ("claude", "codex"):
+        settings = home / ("claude/skills/notecheck/.claude-plugin/plugin.json" if agent == "claude" else "tack/codex/notecheck/.codex-plugin/plugin.json")
+        assert "SubagentStart" in settings.read_text() and "SubagentStop" in settings.read_text(), settings.read_text()
+        start = {"hook_event_name": "SubagentStart", "session_id": "sub-1", "agent_id": "helper-1", "cwd": str(work), "agent_type": "general"}
+        got = run([str(d.home / "bin/notecheck"), "hook", agent, "SubagentStart"], input=json.dumps(start), env=env, cwd=work, capture_output=True, text=True, timeout=30)
+        assert got.returncode == 0 and "notecheck: helper context" in got.stdout, (agent, got)
+        seen = heard("subagent")[-1]
+        assert (seen["session"], seen["helper"], seen["result"]) == ("sub-1", "helper-1", None), (agent, seen)
+        stop = {"hook_event_name": "SubagentStop", "session_id": "sub-1", "agent_id": "helper-1", "cwd": str(work), "agent_type": "general", "last_assistant_message": "helper result", "stop_hook_active": False}
+        got = run([str(d.home / "bin/notecheck"), "hook", agent, "SubagentStop"], input=json.dumps(stop), env=env, cwd=work, capture_output=True, text=True, timeout=30)
+        assert got.returncode == 0, (agent, got)
+        seen = heard("subagent")[-1]
+        assert (seen["session"], seen["helper"], seen["result"]) == ("sub-1", "helper-1", "helper result"), (agent, seen)
+        print(f"ok {agent}: on_subagent starts with context and hears the finish")
+        return
+    (home / "script.json").write_text("[]")
+    requests = home / "requests.jsonl"
+    modelProc = Popen(["node", MODEL, home / "script.json", str(requests)], stdout=PIPE)
+    port = first_line(modelProc, r"(\d+)\n")
+    model = {"capabilities": {"tools": True, "input": ["text"], "output": ["text"]}, "limit": {"context": 32768, "output": 4096}}
+    (home / "config/opencode/opencode.json").write_text(json.dumps({
+        "model": "fake/scripted", "update": "disable", "compaction": {"auto": False}, "permissions": [],
+        "providers": {"fake": {"name": "Fake", "package": "@opencode/ai/providers/openai-compatible",
+                               "settings": {"baseURL": f"http://127.0.0.1:{port}/v1", "apiKey": "test"}, "models": {"scripted": model}}}}))
+    env = dict(env, OPENCODE_DB=str(home / "opencode.sqlite"), OPENCODE_PASSWORD="test")
+    server = Popen(["opencode", "serve", "--hostname", "127.0.0.1", "--port", "0"], env=env, cwd=home, stdin=DEVNULL, stdout=PIPE, stderr=STDOUT, start_new_session=True)
+    try:
+        url = first_line(server, r"listening on (http:\S+)\n")
+        time.sleep(1)
+        head = {"Authorization": "Basic " + base64.b64encode(b"opencode:test").decode(), "Content-Type": "application/json"}
+
+        def ask(path, body=None):
+            with urllib.request.urlopen(urllib.request.Request(url + path, body and json.dumps(body).encode(), head), timeout=30) as got:
+                return json.loads(got.read() or "null")
+
+        def wait(what, seconds=20):
+            end = time.time() + seconds
+            while time.time() < end:
+                if what(): return True
+                time.sleep(0.1)
+            return False
+
+        parent = ask("/api/session", {"location": {"directory": str(work)}})
+        parentID = parent.get("data", parent)["id"]
+        ask(f"/api/session/{parentID}/prompt", {"text": "#quiet go"})
+        assert wait(lambda: len(heard("prompt")) == 1 and requests.exists() and requests.read_text()), "the plugin loaded"
+        child = ask("/api/session", {"parentID": parentID})
+        childID = child.get("data", child)["id"]
+        assert wait(lambda: len(heard("subagent")) == 1), ("no start", log.read_text() if log.exists() else "")
+        ask(f"/api/session/{childID}/prompt", {"text": "child go"})
+        assert wait(lambda: len(heard("subagent")) >= 2), ("no finish", log.read_text() if log.exists() else "")
+        started, ended = heard("subagent")[:2]
+        assert (started["session"], started["helper"], started["result"]) == (parentID, childID, None), (started, parentID, childID)
+        assert (ended["session"], ended["helper"], ended["result"]) == (parentID, childID, "done"), (ended, parentID, childID)
+        assert wait(lambda: "notecheck: helper context" in requests.read_text(), 5), "the child's context holds what on_subagent said"
+        print("ok opencode: on_subagent sees a child session start with context and finish with its reply")
+    finally:
+        os.killpg(server.pid, signal.SIGKILL)
+        server.wait()
+        modelProc.kill()
+        modelProc.wait()
+
+
 def elsewhere(agent, tmp):
     """Two installs of one plugin: a tool of the second reaches only the folder on the other machine."""
     home, work, d, env = settle(tmp, Home)
@@ -687,5 +952,5 @@ def life(agent, tmp):
 
 
 for agent in names:
-    for gate in check, follow, hear, widen, patient, elsewhere, life:
+    for gate in check, follow, hear, widen, patient, shells, toolmodels, commands, subagents, elsewhere, life:
         with tempfile.TemporaryDirectory(dir="/tmp") as tmp: gate(agent, tmp)

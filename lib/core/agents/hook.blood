@@ -2,7 +2,7 @@
 /// Claude Code says so in a format of its own, which Codex took over.
 namespace core
 
-const EVENTS: [(str, str); 16] = [
+const EVENTS: [(str, str); 19] = [
     ("before", "PreToolUse"),
     ("after", "PostToolUse"),
     ("after", "PostToolUseFailure"),
@@ -19,6 +19,9 @@ const EVENTS: [(str, str); 16] = [
     ("compact", "PostCompact"),
     ("error", "StopFailure"),
     ("error", "PostModelRequest"),
+    ("subagent", "SubagentStart"),
+    ("subagent", "SubagentStop"),
+    ("models", "PreModelSwitch"),
 ]
 
 /// How many turns in a row `on_idle` may give before Tack stops it.
@@ -26,7 +29,12 @@ const MAX_TURNS: i64 = 20
 
 /// The hooks an agent does not have.
 fn missing(harness: str) -> Vec<str> {
-    match harness { "opencode" => [], "pi" => ["ask", "tools", "models"], _ => ["tools", "models"] }
+    match harness {
+        "opencode" => [],
+        "pi" => ["ask", "subagent"],
+        "claude" => ["tools", "shell"],
+        _ => ["tools", "models", "shell"]
+    }
 }
 
 /// The settings that have Claude Code or Codex start this program for each event that it has a function for. The event's name
@@ -34,6 +42,7 @@ fn missing(harness: str) -> Vec<str> {
 fn settings(harness: str, run: str, rest: str) -> str needs { Plugin } {
     let events: Vec<str> = []
     let hooks = Plugin.has().hooks
+    let lacks = missing(harness)
     for (when, name) in EVENTS {
         if harness == "claude"
             && name == "PostModelRequest"
@@ -53,6 +62,7 @@ fn settings(harness: str, run: str, rest: str) -> str needs { Plugin } {
         }
         let row = "\"$name\":[{\"hooks\":[${run}${name}${rest}${extra}}]}]"
         if hooks.contains(when)
+            && !lacks.contains(when)
             && !events.contains(row)
             && !(harness == "codex" && name == "PostToolUseFailure") {
             events.push(row)
@@ -181,7 +191,9 @@ pub fn fitting(harness: str, when: str, seen: tack.Hook, move said: tack.Verdict
         "prompt" => (harness == "opencode" || harness == "pi") && said.change is .Str { .. },
         "message" => harness == "pi" && said.change is .Str { .. },
         "ask" => said.change is .Object { .. } && harness != "codex",
-        "tools" | "models" => true,
+        "tools" => true,
+        "models" => harness != "claude" || said.change is .Null,
+        "shell" => said.change is .Object { .. },
         "start" => harness != "codex" && said.change is .Str { .. },
         "compact" => seen.result is .Null
             && (harness == "opencode" || harness == "pi")
@@ -254,7 +266,11 @@ pub fn hook(harness: str, event: str, text: str) -> u8
     let name = field(given, "hook_event_name")
     if name.is_empty() { fail bad("this is not from $harness") }
     if name == "PostModelRequest" && field(given, "status") != "failed" { return 0 }
-    let input = given.get("tool_input") ?? .Null
+    let input = if name == "PreModelSwitch" {
+        std.json.Value.parse(given.encode()) ?? .Null
+    } else {
+        given.get("tool_input") ?? .Null
+    }
     let cwd = field(given, "cwd")
     let seen = tack.Hook {
         tool: common(field(given, "tool_name"), input),
@@ -267,7 +283,13 @@ pub fn hook(harness: str, event: str, text: str) -> u8
         } else {
             cwd
         },
-        result: given.get("tool_response") ?? given.get("error") ?? .Null,
+        result: if name == "SubagentStart" {
+            .Null
+        } else if name == "SubagentStop" {
+            given.get("last_assistant_message") ?? .Null
+        } else {
+            given.get("tool_response") ?? given.get("error") ?? .Null
+        },
         text: "${field(given, "prompt")}${field(given, "last_assistant_message")}${field(given, "compact_summary")}",
         nudged: (given.get("stop_hook_active") ?? .Null).as_bool() == .Some(true),
     }
@@ -329,7 +351,9 @@ pub fn hook(harness: str, event: str, text: str) -> u8
         let refuse = if said.refuse.is_empty() { "" } else { std.json.encode(said.refuse) }
         let change = if said.change is .Null { "" } else { said.change.encode() }
         let codex = harness == "codex"
-        if said.stop && !(harness == "codex" && when == "before") { stopped = true }
+        if said.stop && !(harness == "codex" && when == "before") && when != "subagent" {
+            stopped = true
+        }
         match when {
             "before" => {
                 if !refuse.is_empty() {
@@ -391,6 +415,16 @@ pub fn hook(harness: str, event: str, text: str) -> u8
                         own.push("\"sessionTitle\":$change")
                     }
             }
+            "subagent" => if name == "SubagentStart" && !tell.is_empty() {
+                context.push(said.tell.clone())
+            },
+            "models" => {
+                if !refuse.is_empty() {
+                    own.push("\"permissionDecision\":\"deny\",\"permissionDecisionReason\":$refuse")
+                } else if said.allow {
+                    own.push("\"permissionDecision\":\"allow\"")
+                }
+            },
             "ask" => {
                 if !refuse.is_empty() {
                     own.push("\"decision\":{\"behavior\":\"deny\",\"message\":$refuse}")

@@ -61,21 +61,23 @@ A hook hears what an agent does. Each is one function:
 pub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: "Run the tests before you stop." } }
 ```
 
-| Function     | When                               | What it can do                                                                         | Missing in                   |
-| ------------ | ---------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------- |
-| `on_before`  | A tool is about to run             | Refuse it, skip the approval prompt, change its input, tell the agent, or end the turn |                              |
-| `on_after`   | A tool has run                     | Tell the agent something, or change the result                                         |                              |
-| `on_prompt`  | A person sent something            | Keep it from the agent, rewrite it, or add hidden context                              |                              |
-| `on_message` | The agent wrote something          | Listen, or replace the finished reply                                                  | Claude Code, Codex, OpenCode |
-| `on_idle`    | The agent is done                  | Give it another turn, several in a row, and hear when a subagent finishes              |                              |
-| `on_ask`     | The agent wants permission         | Say no, allow, or change the request in the person's place                             | Pi                           |
-| `on_tools`   | The agent makes its list of tools  | Change the list                                                                        | Claude Code, Codex, Pi       |
-| `on_models`  | The agent makes its list of models | Change the list                                                                        | Claude Code, Codex, Pi       |
-| `on_start`   | A session starts                   | Add context at the start, or name the session where the agent allows it                |                              |
-| `on_end`     | A session ends                     | Listen only                                                                            |                              |
-| `on_context` | Before each model call             | Add context for that call                                                              |                              |
-| `on_compact` | Before and after compaction        | Cancel it, give instructions for the summary, or replace the summary                   |                              |
-| `on_error`   | A model call failed                | Retry, wait, or switch model                                                           |                              |
+| Function      | When                               | What it can do                                                                         | Missing in                              |
+| ------------- | ---------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------- |
+| `on_before`   | A tool is about to run             | Refuse it, skip the approval prompt, change its input, tell the agent, or end the turn |                                         |
+| `on_after`    | A tool has run                     | Tell the agent something, or change the result                                         |                                         |
+| `on_prompt`   | A person sent something            | Keep it from the agent, rewrite it, or add hidden context                              |                                         |
+| `on_message`  | The agent wrote something          | Listen, or replace the finished reply                                                  | Claude Code, Codex, OpenCode            |
+| `on_idle`     | The agent is done                  | Give it another turn, several in a row, and hear when a subagent finishes              |                                         |
+| `on_ask`      | The agent wants permission         | Say no, allow, or change the request in the person's place                             | Pi                                      |
+| `on_tools`    | The agent makes its list of tools  | Change the list, including descriptions, or switch tools on and off                    | Claude Code, Codex                      |
+| `on_models`   | The agent makes its list of models | Change the list or limits, or switch model; in Claude Code only block a switch         | Codex                                   |
+| `on_start`    | A session starts                   | Add context at the start, or name the session where the agent allows it                |                                         |
+| `on_end`      | A session ends                     | Listen only                                                                            |                                         |
+| `on_context`  | Before each model call             | Add context for that call                                                              |                                         |
+| `on_compact`  | Before and after compaction        | Cancel it, give instructions for the summary, or replace the summary                   |                                         |
+| `on_error`    | A model call failed                | Retry, wait, or switch model                                                           |                                         |
+| `on_subagent` | A subagent starts or finishes      | Give it context when it starts, or hear what it returned                               | Pi                                      |
+| `on_shell`    | A shell is about to run            | Change its command, folder, environment or time limit                                  | Claude Code, Codex; Pi sees `!cmd` only |
 
 - **An agent starts the plugin only for the hooks it has.** `install` says which of them the agent lacks.
 - **When a hook fails, the agent goes on** and the reason is shown or logged. A plugin that has to refuse then does so itself.
@@ -92,15 +94,35 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: "Run the 
   instructions for the summary, and `change` (a string) is a summary to use instead. After, `seen.text` is the summary, empty in Codex.
 - **`on_error` runs when a model call fails,** with the error in `seen.result`. `allow` retries it, and `change` takes `wait`
   seconds before the retry and a `model` to switch to, each optional.
-- **A hook has 60 seconds,** and `on_tools` and `on_models` have 10. Then the agent goes on without it.
+- **A hook has 60 seconds;** in OpenCode `on_tools` and `on_models` have 10, since OpenCode holds up everything while they run. Then
+  the agent goes on without it.
 - **A plugin's tool has a name of its own in each agent,** such as `mcp__files__write_file` in Codex and `files_write_file` in Pi. Look at how
   `tool` ends.
+
+## Commands
+
+A command is a function with a comment and `@derive(tack.Command)`. It takes no arguments and returns the prompt text the agent runs:
+
+```blood
+/// Review the current changes
+@derive(tack.Command)
+pub fn review() -> str {
+    "Review the current changes for bugs and missing tests."
+}
+```
+
+- **The comment is what the agent shows in its slash menu,** as `/PLUGIN:COMMAND`, such as `/notes:review`.
+- **What a person types after the command follows its prompt,** separated by a blank line. The command function does not take those
+  words as Blood arguments.
+- **Compiled, it works in OpenCode, Pi and Claude Code.** Claude Code gets a `commands/COMMAND.md` file at install; Codex does not
+  have plugin commands that run a function.
+- **`PLUGIN command COMMAND` prints the prompt text,** without starting an agent.
 
 ### Named hooks
 
 Every hook has a name: the ones above are `agent.before`, `agent.after`, `agent.prompt`, `agent.message`, `agent.idle`,
-`agent.ask`, `agent.tools`, `agent.models`, `agent.start`, `agent.end`, `agent.context`, `agent.compact` and `agent.error`,
-and a plugin can call one of its own, such as Sourcefed's `sourcefed.event`.
+`agent.ask`, `agent.tools`, `agent.models`, `agent.start`, `agent.end`, `agent.context`, `agent.compact`, `agent.error`,
+`agent.subagent` and `agent.shell`, and a plugin can call one of its own, such as Sourcefed's `sourcefed.event`.
 
 A plugin declares a named hook by calling `tack.Outside.hook`:
 
