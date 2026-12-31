@@ -178,12 +178,17 @@ export default {
       const known = await ctx.session.list({ directory: cwd, limit: 100 }).catch(() => null);
       for (const one of known?.data ?? []) here.add(one.id);
     }
-    if (HOOKS.includes("context"))
+    // What on_start and on_prompt told, given with each model call so that it cannot come after the prompt.
+    const told = new Map();
+    if (HOOKS.includes("context") || HOOKS.includes("start") || HOOKS.includes("prompt"))
       await ctx.session.hook("context", async (event) => {
         here.add(event.sessionID);
+        for (const text of Object.values(told.get(event.sessionID) ?? {})) if (text) event.system.push({ type: "text", text });
+        if (!HOOKS.includes("context")) return;
         const { tell } = await ask("context", { folder: cwd, session: event.sessionID });
         if (tell) event.system.push({ type: "text", text: tell });
       });
+    const note = (sessionID, from, text) => told.set(sessionID, { ...told.get(sessionID), [from]: text });
     if (HOOKS.includes("compact"))
       await ctx.session.hook("compaction", async (event) => {
         here.add(event.sessionID);
@@ -226,7 +231,7 @@ export default {
           started.add(sessionID);
           const { tell, change } = await ask("start", { folder: cwd, session: sessionID });
           if (change) await ctx.session.update({ sessionID, title: change }).catch((error) => log(error.message));
-          if (tell) await steer(sessionID, tell);
+          if (tell) note(sessionID, "start", tell);
         }
         if (!HOOKS.includes("prompt")) return;
         const { refuse, change, tell } = await ask("prompt", { folder: cwd, session: sessionID, text: prompt.text });
@@ -236,7 +241,7 @@ export default {
           throw new Error(refuse);
         }
         if (change) prompt.text = change;
-        if (tell) await steer(sessionID, tell);
+        note(sessionID, "prompt", tell);
       });
     if (HOOKS.includes("idle"))
       await ctx.session.hook("experimental.idle", async ({ sessionID, background }) => {
