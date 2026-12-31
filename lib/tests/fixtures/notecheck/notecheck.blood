@@ -114,6 +114,11 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { ta
     tack.Verdict {}
 }
 
+pub fn on_start(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("start", seen)?
+    tack.Verdict { tell: "notecheck: start context", change: .Str { value: "notecheck start" } }
+}
+
 pub fn on_ask(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
     note("ask", seen)?
     let text = seen.input.encode()

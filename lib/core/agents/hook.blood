@@ -2,7 +2,7 @@
 /// Claude Code says so in a format of its own, which Codex took over.
 namespace core
 
-const EVENTS: [(str, str); 8] = [
+const EVENTS: [(str, str); 9] = [
     ("before", "PreToolUse"),
     ("after", "PostToolUse"),
     ("after", "PostToolUseFailure"),
@@ -11,6 +11,7 @@ const EVENTS: [(str, str); 8] = [
     ("idle", "Stop"),
     ("idle", "SubagentStop"),
     ("ask", "PermissionRequest"),
+    ("start", "SessionStart"),
 ]
 
 /// How many turns in a row `on_idle` may give before Tack stops it.
@@ -126,11 +127,13 @@ pub fn fitting(harness: str, when: str, seen: tack.Hook, move said: tack.Verdict
         "message" => harness == "pi" && said.change is .Str { .. },
         "ask" => said.change is .Object { .. } && harness != "codex",
         "tools" | "models" => true,
+        "start" => harness != "codex" && said.change is .Str { .. },
         _ => false,
     }
     if !fits {
+        let what = if seen.tool.is_empty() { "" } else { " of ${seen.tool}" }
         said.change = .Null
-        said.problem = "${if said.problem.is_empty() { "" } else { "${said.problem}; " }}on_$when: $harness cannot make this change of ${seen.tool}, so it stays as it was"
+        said.problem = "${if said.problem.is_empty() { "" } else { "${said.problem}; " }}on_$when: $harness cannot make this change$what, so it stays as it was"
     }
     said
 }
@@ -220,6 +223,7 @@ pub fn hook(harness: str, event: str, text: str) -> u8
     let problems: Vec<str> = []
     let parts: Vec<str> = []
     let own: Vec<str> = []
+    let context: Vec<str> = []
     let stopped = false
     for (when, event) in EVENTS {
         if event != name
@@ -266,10 +270,10 @@ pub fn hook(harness: str, event: str, text: str) -> u8
                     }
                     if !change.is_empty() { own.push("\"updatedInput\":$change") }
                 }
-                if !tell.is_empty() { own.push("\"additionalContext\":$tell") }
+                if !tell.is_empty() { context.push(said.tell.clone()) }
             }
             "after" => {
-                if !tell.is_empty() { own.push("\"additionalContext\":$tell") }
+                if !tell.is_empty() { context.push(said.tell.clone()) }
                 if !change.is_empty() {
                     if codex {
                         parts.push(
@@ -284,15 +288,22 @@ pub fn hook(harness: str, event: str, text: str) -> u8
                 if !refuse.is_empty() {
                     parts.push("\"decision\":\"block\",\"reason\":$refuse")
                 } else if !tell.is_empty() {
-                    own.push("\"additionalContext\":$tell")
+                    context.push(said.tell.clone())
                 }
             }
             "message" => {}
             "idle" if !tell.is_empty() => if codex {
                 parts.push("\"decision\":\"block\",\"reason\":$tell")
             } else {
-                own.push("\"additionalContext\":$tell")
+                context.push(said.tell.clone())
             },
+            "start" => {
+                if !tell.is_empty() { context.push(said.tell.clone()) }
+                if harness == "claude" && said.change is .Str { .. }
+                    && !change.is_empty() {
+                        own.push("\"sessionTitle\":$change")
+                    }
+            }
             "ask" => {
                 if !refuse.is_empty() {
                     own.push("\"decision\":{\"behavior\":\"deny\",\"message\":$refuse}")
@@ -308,6 +319,9 @@ pub fn hook(harness: str, event: str, text: str) -> u8
         }
     }
     if stopped { parts.push("\"continue\":false") }
+    if !context.is_empty() {
+        own.push("\"additionalContext\":${std.json.encode(std.text.join(context, "\n"))}")
+    }
     if !own.is_empty() {
         parts.push(
             "\"hookSpecificOutput\":{\"hookEventName\":${std.json.encode(name)},${std.text.join(own, ",")}}",

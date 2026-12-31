@@ -154,9 +154,16 @@ export default {
       });
     // How many turns on_idle gave in a row since a person last spoke.
     const turns = new Map();
-    if (HOOKS.includes("prompt") || HOOKS.includes("idle"))
+    const started = new Set();
+    if (HOOKS.includes("prompt") || HOOKS.includes("idle") || HOOKS.includes("start"))
       await ctx.session.hook("prompt", async ({ sessionID, prompt }) => {
         turns.delete(sessionID);
+        if (HOOKS.includes("start") && !started.has(sessionID)) {
+          started.add(sessionID);
+          const { tell, change } = await ask("start", { folder: cwd, session: sessionID });
+          if (change) await ctx.session.update({ sessionID, title: change }).catch((error) => log(error.message));
+          if (tell) await steer(sessionID, tell);
+        }
         if (!HOOKS.includes("prompt")) return;
         const { refuse, change, tell } = await ask("prompt", { folder: cwd, session: sessionID, text: prompt.text });
         if (refuse) {
@@ -248,6 +255,18 @@ export default async function (pi) {
     });
   };
   const used = ({ toolName, toolCallId, input }) => ({ tool: toolName, call: toolCallId, input });
+  let startTell = "";
+  if (HOOKS.includes("start"))
+    pi.on("before_agent_start", async () => {
+      if (!startTell) return;
+      const content = startTell;
+      startTell = "";
+      return { message: { customType: PLUGIN, content, display: false } };
+    });
+  hear("start", "session_start", () => ({}), ({ tell, change }, _, ctx) => {
+    if (change) pi.setSessionName(change);
+    startTell = tell;
+  });
   hear("before", "tool_call", used, async ({ refuse, tell, stop, change }, { input }) => {
     if (refuse) return { block: true, reason: refuse, ...(stop ? { terminate: true } : {}) };
     if (stop) return { block: true, reason: tell || "stopped", terminate: true };

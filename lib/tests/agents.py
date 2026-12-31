@@ -80,7 +80,10 @@ def turn(agent, env, port, home, work, prompt, over):
         for _ in range(300):
             if over(): break
             time.sleep(0.1)
-        return ask("/api/model?" + urllib.parse.urlencode({"location[directory]": str(work)}))
+        got = ask("/api/model?" + urllib.parse.urlencode({"location[directory]": str(work)}))
+        if isinstance(got, dict):
+            got["_session"] = ask(f"/api/session/{session.get('data', session)['id']}")
+        return got
     finally:
         os.killpg(server.pid, signal.SIGKILL)
         server.wait()
@@ -430,6 +433,45 @@ def elsewhere(agent, tmp):
     print(f"ok {agent}: a second install writes on another machine")
 
 
+def life(agent, tmp):
+    """The newer hooks: a session's start, the model calls, compaction and failure."""
+    home, work, d, env = settle(tmp, Home)
+    shutil.copytree(Path(__file__).parent / "fixtures/notecheck", home / "notecheck", ignore=shutil.ignore_patterns("build"))
+    assert (got := cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(home / "notecheck"))).returncode == 0, got
+    assert cli(str(home / "notecheck/build/notecheck"), env, "install", agent).returncode == 0
+    log = d.home / "shared/notecheck-log.json"
+
+    def heard(when):
+        if not log.exists(): return []
+        return [r["seen"] for r in map(json.loads, json.loads(log.read_text()).splitlines()) if r["when"] == when]
+
+    def said(seen, word):
+        return word in json.dumps([r["body"] for r in seen], sort_keys=True)
+
+    # on_start tells the agent something at the start, and names the session where it can.
+    log.unlink(missing_ok=True)
+    if agent == "opencode":
+        began = time.time()
+        got, seen = play(agent, env, home, work, [], "#quiet go", over=lambda: len(heard("start")) > 0 and time.time() - began > 1.5)
+    else:
+        got, seen = play(agent, env, home, work, [], "#quiet go")
+    start = heard("start")
+    assert start and start[0]["folder"] == str(work) and start[0]["session"] and said(seen, "notecheck: start context"), (agent, got, start, seen)
+    if agent == "claude":
+        files = list((home / "claude/projects").rglob("*.jsonl"))
+        assert any('"customTitle":"notecheck start"' in f.read_text() for f in files), (agent, "on_start title", files)
+    elif agent == "opencode":
+        assert got["_session"]["data"]["title"] == "notecheck start", (agent, "on_start title", got.get("_session"))
+    elif agent == "pi":
+        files = list((home / "pi/sessions").rglob("*.jsonl"))
+        assert any('"name":"notecheck start"' in f.read_text() for f in files), (agent, "on_start title", files)
+    else:
+        traces = [json.loads(l) for f in (d.home / "traces").glob("*.jsonl") for l in f.read_text().splitlines()]
+        assert any("on_start: codex cannot make this change" in l["output"] for l in traces if l["step"] == "end"), "codex says on_start title did less"
+    log.unlink(missing_ok=True)
+    print(f"ok {agent}: the newer hooks work")
+
+
 for agent in names:
-    for gate in check, follow, hear, widen, patient, elsewhere:
+    for gate in check, follow, hear, widen, patient, elsewhere, life:
         with tempfile.TemporaryDirectory(dir="/tmp") as tmp: gate(agent, tmp)
