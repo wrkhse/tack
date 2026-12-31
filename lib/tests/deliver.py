@@ -115,6 +115,20 @@ def rules(tmp):
         (h.rules / "bots.lua").write_text('function event(ctx, e) if e.summary:find("%[bot%]") then return "bot" end end')
         h("install", "opencode", program="chauffeur")
         h("send", "w", "2:[bot] hi"); h.fate(r"\[dropped: chauffeur: bot \(.*bots.lua\)\]$")
+        hooks = h.dir / "config/tack/hooks"; hooks.mkdir(parents=True)
+        (hooks / "sourcefed.event.json").write_text(json.dumps([{"when": {"text": "user-drop"}, "then": {"refuse": "the person said no"}}]))
+        (hooks / "sourcefed.event.lua").write_text('function answer(ctx, seen) if seen.text == "lua-drop" then return { refuse = "lua said no" } end end')
+        h("send", "w", "2a:user-drop hi"); h.fate(r"\[dropped: .*sourcefed\.event\.json: the person said no\]$")
+        h("send", "w", "2b:lua-drop"); h.fate(r"\[dropped: .*sourcefed\.event\.lua: lua said no\]$")
+        said = run([OUT / "tack", "logs"], env=h.env, cwd=h.dir / "work", capture_output=True, text=True, timeout=60).stdout
+        assert said.count("answer sourcefed.event") >= 2 and "refused" in said, said
+        rogue = h.dir / "rogue"
+        rogue.write_text("#!/bin/sh\ncat >/dev/null\nprintf '{\"by\":\"rogue\",\"value\":{\"drop\":\"old\"},\"problem\":\"\"}'\n"); rogue.chmod(0o755)
+        (h.dir / "home/answers").mkdir(exist_ok=True)
+        (h.dir / "home/answers/rogue").write_text(str(rogue))
+        h("send", "w", "2c:mismatch"); h.fate(r"\[waiting: rogue: mismatch it answered with drop, which is not part of a tack\.Verdict\]$")
+        assert "(Not checked fully. rogue: mismatch it answered with drop" in json.loads(h("letters", "opencode"))[-1]["text"]
+        (h.dir / "home/answers/rogue").unlink()
         h("send", "w", "3:person"); h.fate(r"person \[waiting\]$")
         (h.rules / ".#bots.lua").symlink_to("nowhere")
         (h.rules / "a.lua").write_bytes(b"\xff")

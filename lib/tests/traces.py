@@ -26,8 +26,8 @@ class Home:
         assert got.returncode == code, got
         return got.stdout
 
-    def hook(self, command, session="ses"):
-        return self("chauffeur", "hook", "claude", "PreToolUse", given=json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}, "session_id": session, "cwd": str(self.work)}))
+    def hook(self, command, session="ses", cwd=None):
+        return self("chauffeur", "hook", "claude", "PreToolUse", given=json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}, "session_id": session, "cwd": str(cwd or self.work)}))
 
     def files(self): return sorted((self.at / "traces").glob("*.jsonl"))
     def lines(self): return [json.loads(l) for f in self.files() for l in f.read_text().splitlines()]
@@ -150,7 +150,61 @@ def unwritable(h):
     print("ok without a place to write, hooks go on and files stay closed")
 
 
+
+def hooks(h):
+    """The person's own hook files, a project's after trust, broken ones, and what they write to logs."""
+    config = Path(h.env["HOME"]) / ".config/tack/hooks"
+    config.mkdir(parents=True)
+    good = json.dumps([
+        {"when": {"tool": "shell", "text": "echo json-user"}, "then": {"refuse": "not from json"}},
+        {"when": {"tool": "shell", "input": "inputs-match"}, "then": {"refuse": "input matched"}},
+        {"when": {"tool": "shell", "pattern": "echo\\s+allow"}, "then": {"allow": "fine"}},
+    ])
+    (config / "agent.before.json").write_text(good)
+    (config / "agent.before.lua").write_text('function answer(ctx, seen)\n  if seen.tool == "shell" and seen.input.command == "echo lua-user" then return { refuse = "not from lua" } end\nend\n')
+    said = h.hook("echo json-user")
+    assert '"permissionDecision":"deny"' in said and "not from json" in said, said
+    said = h.hook("echo inputs-match")
+    assert '"permissionDecision":"deny"' in said and "input matched" in said, said
+    said = h.hook("echo lua-user")
+    assert '"permissionDecision":"deny"' in said and "not from lua" in said, said
+    assert h.hook("echo allow me") == "", "allow does not refuse"
+    logs = h("tack", "logs")
+    assert logs.count("answer agent.before") >= 2 and "refused" in logs, logs
+
+    (config / "agent.before.lua").write_text("function answer(ctx, seen")
+    assert "not from json" in h.hook("echo json-user"), "a broken file does not stop another"
+    said = h.hook("echo lua-user")
+    assert "permissionDecision" not in said and "agent.before.lua" in said, "a broken file is ignored and reported"
+    broken = [json.loads(l) for l in h("tack", "logs", "--json", "--problems").splitlines()
+              if "agent.before.lua" in json.loads(l).get("output", "")]
+    assert any(l["plugin"] == "tack" and l["code"] == "problem" and "answer agent.before" == l["call"] for l in broken), broken
+    (config / "agent.before.lua").unlink()
+    (config / "agent.before.json").write_text("[" + good)
+    said = h.hook("echo json-user")
+    assert "permissionDecision" not in said and "agent.before.json" in said, "a broken JSON file is ignored and reported"
+    (config / "agent.before.json").write_text(good)
+
+    project = h.work
+    (project / ".git").mkdir()
+    inner = project / "inner"
+    (inner / ".tack/hooks").mkdir(parents=True)
+    (project / ".tack/hooks").mkdir(parents=True)
+    (project / ".tack/hooks/agent.before.lua").write_text('function answer(ctx, seen)\n  if seen.tool == "shell" and seen.input.command == "echo project" then return { refuse = "from project" } end\nend\n')
+    (project / ".tack/hooks/agent.before.json").write_text(json.dumps([
+        {"when": {"tool": "shell", "text": "echo json-user"}, "then": {"refuse": "from project"}},
+    ]))
+    assert h.hook("echo project") == "" and h.hook("echo project", cwd=inner) == "", "a project is not trusted until tack trust"
+    assert "scripts and hooks in " + str(project.resolve()) in h("tack", "trust")
+    said = h.hook("echo project", cwd=inner)
+    assert '"permissionDecision":"deny"' in said and "from project" in said, said
+    said = h.hook("echo json-user")
+    assert "not from json" in said and "from project" not in said, "a project cannot override the person's file"
+    assert h("tack", "trust", "--remove").strip() == str(project.resolve()) + " is not trusted"
+    assert h.hook("echo project") == "", "untrusted again at once"
+    print("ok the person's Lua and JSON hook files answer agent.before; a broken one is ignored and reported; a project adds answers after tack trust and cannot replace the person's")
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         h = Home(tmp)
-        for part in together, shows, hides, failed, stopped, follows, ages, unwritable: part(h)
+        for part in together, shows, hides, failed, stopped, follows, ages, unwritable, hooks: part(h)

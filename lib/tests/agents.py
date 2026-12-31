@@ -189,6 +189,12 @@ def follow(agent, tmp):
     (rules / "a.lua").write_text(f'function tool_after(ctx, call) if call.tool == "shell" and call.input.command == "touch nudged" then return "{words}" end end')
     ran, told, why = shell("touch nudged")
     assert ran and told, why
+    hooks = home / "config/tack/hooks"
+    hooks.mkdir(parents=True)
+    (hooks / "agent.before.json").write_text(json.dumps([{"when": {"tool": "shell", "text": "touch user-refused"}, "then": {"refuse": "not from your file"}}]))
+    ran, told, why = shell("touch user-refused")
+    assert not ran, why
+    assert "not from your file" in json.dumps(why[1]), why
     assert cli(program, env, "install", agent, "--remove").returncode == 0
     assert settings.read_text().strip() == before.strip(), "the person's own settings stay as they were"
     ran, told, why = shell("touch removed")
