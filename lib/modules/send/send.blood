@@ -233,13 +233,15 @@ fn one(
     p: logs.Place,
     was: logs.Sent,
     tokens: Vec<(str, str)>,
+    now: i64,
 ) -> Option<logs.Sent> needs { std.sys.Fs, std.sys.Process } fails { tack.Refused } {
     let files = logs.days(home)
     if files.is_empty() { return .None }
     let s = was.clone()
-    // A new place starts with today's. What was deleted before it was sent is lost.
+    // A new place starts with the oldest day still kept. What was deleted before it was sent is lost.
     if s.file.is_empty() {
-        s.file = files[files.len() - 1].clone()
+        let oldest = logs.day_of(now - kept.days * logs.DAY)
+        s.file = files.find({ f => f > oldest }) ?? files[files.len() - 1].clone()
     } else if !files.contains(s.file) {
         s.file = after(files, s.file) ?? files[files.len() - 1].clone()
         s.at = 0
@@ -279,7 +281,7 @@ fn rounds(home: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
             let now = std.sys.Clock.now()
             if (next.get_cloned(key) ?? 0) > now { continue }
             let was = done.get_cloned(key) ?? logs.Sent { name: name_of(p) }
-            match try one(home, kept, p, was, tokens) {
+            match try one(home, kept, p, was, tokens, std.sys.Clock.wall().ns) {
                 .Ok(.Some(s)) => {
                     done.insert(key.clone(), s)
                     next.remove(key); fails.remove(key)

@@ -1,7 +1,7 @@
 /// What a plugin did, one JSON line for each step, in a file for each day that all plugins share.
 namespace logs
 
-const DAY: i64 = 86400000000000
+pub const DAY: i64 = 86400000000000
 /// What today's file may take before it goes on without inputs and results.
 const ROOM: u64 = 500000000
 /// How much of an input or a result is kept.
@@ -170,7 +170,7 @@ fn sweep(home: str, now: i64) needs { std.sys.Fs } {
     }
 }
 
-fn day_of(ns: i64) -> str {
+pub fn day_of(ns: i64) -> str {
     "${std.time.format_civil(std.time.utc(std.time.Timestamp { ns }), "%Y-%m-%d")}.jsonl"
 }
 
