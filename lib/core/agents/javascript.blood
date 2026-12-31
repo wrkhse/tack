@@ -474,12 +474,19 @@ export default {
 "#
 
 const PI: str = r#"
-export default async function (pi) {
-  for (const part of PARTS) part(pi);
-  const sessionOf = (ctx) => ctx.sessionManager.getSessionId();
-  const say = (ctx, text) => (ctx.hasUI ? ctx.ui.notify(`${PLUGIN}: ${text}`, "error") : log(text));
-  const said = (text) => ({ type: "text", text });
-  const hidden = (text) => pi.sendMessage({ customType: PLUGIN, content: text, display: false }, { deliverAs: "steer" });
+const sessionOf = (ctx) => ctx.sessionManager.getSessionId();
+const where = (ctx) => ({ folder: ctx.cwd, session: sessionOf(ctx) });
+const say = (ctx, text) => (ctx.hasUI ? ctx.ui.notify(`${PLUGIN}: ${text}`, "error") : log(text));
+const said = (text) => ({ type: "text", text });
+const hidden = (pi, text) => pi.sendMessage({ customType: PLUGIN, content: text, display: false }, { deliverAs: "steer" });
+
+/** Who sends it reads on from the same object. */
+const refill = (into, from) => {
+  for (const key of Object.keys(into)) delete into[key];
+  Object.assign(into, from);
+};
+
+function addCommands(pi) {
   for (const { name, description } of COMMANDS) {
     pi.registerCommand(commandName(name), {
       description,
@@ -494,64 +501,63 @@ export default async function (pi) {
       },
     });
   }
-  let here = { folder: process.cwd(), session: "" };
-  /** Who sends it reads on from the same object. */
-  const refill = (into, from) => {
-    for (const key of Object.keys(into)) delete into[key];
-    Object.assign(into, from);
-  };
-  const heard = new Set();
-  /** Listens to the Pi events that a plugin or hook file names. Pi's event bus does not wait. */
-  const listen = async (cwd) => {
-    for (const channel of await hears(cwd, "pi.events:")) {
-      if (!channel || heard.has(channel)) continue;
-      heard.add(channel);
-      pi.events.on(channel, (data) => {
-        const { change } = now(`pi.events:${channel}`, { folder: here.folder, session: here.session, input: data ?? null }, 60_000);
-        if (!data || !change || typeof data !== "object" || typeof change !== "object") return;
-        if (Array.isArray(data) !== Array.isArray(change)) return;
-        if (Array.isArray(data)) data.splice(0, data.length, ...change);
-        else refill(data, change);
-      });
+}
+
+/** Listens to the Pi events that a plugin or hook file names. Pi's event bus does not wait. */
+async function listen(pi, s, cwd) {
+  for (const channel of await hears(cwd, "pi.events:")) {
+    if (!channel || s.heard.has(channel)) continue;
+    s.heard.add(channel);
+    pi.events.on(channel, (data) => {
+      const { change } = now(`pi.events:${channel}`, { folder: s.here.folder, session: s.here.session, input: data ?? null }, 60_000);
+      if (!data || !change || typeof data !== "object" || typeof change !== "object") return;
+      if (Array.isArray(data) !== Array.isArray(change)) return;
+      if (Array.isArray(data)) data.splice(0, data.length, ...change);
+      else refill(data, change);
+    });
+  }
+}
+
+async function addTools(pi, s, ctx) {
+  const { cwd } = ctx;
+  s.here = where(ctx);
+  for (const { name, description, schema } of await describe({ cwd })) {
+    const full = `${PLUGIN}_${name}`;
+    // Pi does not start when two tools have one name.
+    if (pi.getAllTools().some((tool) => tool.name === full)) {
+      log(`there is already a tool ${full}`);
+      continue;
     }
-  };
-  pi.on("session_start", async (_, ctx) => {
-    const { cwd } = ctx;
-    here = { folder: cwd, session: sessionOf(ctx) };
-    for (const { name, description, schema } of await describe({ cwd })) {
-      const full = `${PLUGIN}_${name}`;
-      // Pi does not start when two tools have one name.
-      if (pi.getAllTools().some((tool) => tool.name === full)) {
-        log(`there is already a tool ${full}`);
-        continue;
-      }
-      pi.registerTool({
-        name: full,
-        label: `${PLUGIN} ${name}`,
-        description,
-        parameters: schema,
-        execute: async (id, input, signal, _, ctx) => {
-          const text = await call(name, input, { harness: AGENT, session: sessionOf(ctx), id }, { cwd: ctx.cwd, signal });
-          return { content: [said(text)], details: {} };
-        },
-      });
-    }
-    await listen(cwd);
-  });
+    pi.registerTool({
+      name: full,
+      label: `${PLUGIN} ${name}`,
+      description,
+      parameters: schema,
+      execute: async (id, input, signal, _, ctx) => {
+        const text = await call(name, input, { harness: AGENT, session: sessionOf(ctx), id }, { cwd: ctx.cwd, signal });
+        return { content: [said(text)], details: {} };
+      },
+    });
+  }
+  await listen(pi, s, cwd);
+}
+
+function hearing(pi, s) {
   // `about` returns nothing when the plugin need not hear of it.
-  const hear = (when, name, about, act) => {
+  return (when, name, about, act) => {
     if (!has(when)) return;
     pi.on(name, async (event, ctx) => {
-      if (ctx?.cwd) here = { folder: ctx.cwd, session: sessionOf(ctx) };
+      if (ctx?.cwd) s.here = where(ctx);
       const seen = about(event);
       if (seen) return act(await ask(when, { folder: ctx.cwd, session: sessionOf(ctx), ...seen }, (text) => say(ctx, text)), event, ctx);
     });
   };
-  const used = ({ toolName, toolCallId, input }) => ({ tool: toolName, call: toolCallId, input });
-  let startTell = "";
+}
+
+function hearSession(pi, s, hear) {
   hear("start", "session_start", () => ({}), ({ tell, change }, _, ctx) => {
     if (change) pi.setSessionName(change);
-    startTell = tell;
+    s.startTell = tell;
   });
   hear("end", "session_shutdown", () => ({}), () => {});
   hear("context", "context", () => ({}), async ({ tell }, event) => {
@@ -576,24 +582,30 @@ export default async function (pi) {
   }, () => {});
   hear("error", "message_end", ({ message }) => message.role === "assistant" && message.stopReason === "error" && { result: message.errorMessage ?? "error" }, async ({ change }, _, ctx) => {
     if (!change?.model) return;
-    const at = change.model.indexOf("/");
-    if (at <= 0) return;
-    const model = ctx.modelRegistry.find(change.model.slice(0, at), change.model.slice(at + 1));
+    const named = modelOf(change.model);
+    if (!named) return;
+    const model = ctx.modelRegistry.find(...named);
     if (model) await pi.setModel(model);
   });
+}
+
+const used = ({ toolName, toolCallId, input }) => ({ tool: toolName, call: toolCallId, input });
+
+const ran = (event) => ({
+  ...used(event),
+  result: {
+    content: event.content,
+    isError: event.isError,
+    ...(event.structuredContent !== undefined ? { structuredContent: event.structuredContent } : {}),
+  },
+});
+
+function hearTools(pi, hear) {
   hear("before", "tool_call", used, async ({ refuse, tell, stop, change }, { input }) => {
     if (refuse) return { block: true, reason: refuse, ...(stop ? { terminate: true } : {}) };
     if (stop) return { block: true, reason: tell || "stopped", terminate: true };
-    if (tell) hidden(tell);
+    if (tell) hidden(pi, tell);
     if (change) refill(input, change);
-  });
-  const ran = (event) => ({
-    ...used(event),
-    result: {
-      content: event.content,
-      isError: event.isError,
-      ...(event.structuredContent !== undefined ? { structuredContent: event.structuredContent } : {}),
-    },
   });
   hear("after", "tool_result", ran, ({ tell, change }, event) => {
     if (!tell && !change) return;
@@ -604,103 +616,113 @@ export default async function (pi) {
     if (structuredContent !== undefined) result.structuredContent = structuredContent;
     return result;
   });
+}
+
+function hearPrompt(pi, hear) {
   hear("prompt", "input", ({ source, text }) => source !== "extension" && { text }, async ({ refuse, change, tell }, _, ctx) => {
     if (refuse) {
       say(ctx, refuse);
       return { action: "handled" };
     }
-    if (tell) hidden(tell);
+    if (tell) hidden(pi, tell);
     if (change) return { action: "transform", text: change };
   });
-  if (has("shell")) {
-    const { createLocalBashOperations } = await import("@earendil-works/pi-coding-agent");
-    const localBash = createLocalBashOperations();
-    hear("shell", "user_bash", ({ command, cwd }) => ({ tool: "shell", input: { command, cwd } }), async ({ refuse, change }) => {
-      if (refuse) throw new Error(refuse);
-      if (!change) return;
-      return {
-        operations: {
-          exec: (command, cwd, options) => {
-            const env = change.env && typeof change.env === "object" ? { ...options.env, ...change.env } : options.env;
-            const timeout = typeof change.timeout === "number" ? change.timeout : options.timeout;
-            return localBash.exec(typeof change.command === "string" ? change.command : command, typeof change.cwd === "string" ? change.cwd : cwd, { ...options, env, timeout });
-          },
+}
+
+async function hearShell(hear) {
+  const { createLocalBashOperations } = await import("@earendil-works/pi-coding-agent");
+  const localBash = createLocalBashOperations();
+  hear("shell", "user_bash", ({ command, cwd }) => ({ tool: "shell", input: { command, cwd } }), async ({ refuse, change }) => {
+    if (refuse) throw new Error(refuse);
+    if (!change) return;
+    return {
+      operations: {
+        exec: (command, cwd, options) => {
+          const env = change.env && typeof change.env === "object" ? { ...options.env, ...change.env } : options.env;
+          const timeout = typeof change.timeout === "number" ? change.timeout : options.timeout;
+          return localBash.exec(typeof change.command === "string" ? change.command : command, typeof change.cwd === "string" ? change.cwd : cwd, { ...options, env, timeout });
         },
-      };
-    });
-  }
-  let wantedDescriptions = {};
-  const chooseTools = async (event, ctx) => {
-    const all = pi.getAllTools();
-    const items = pi.getActiveTools().flatMap((name) => {
-      const tool = all.find((one) => one.name === name);
-      return tool ? [{ id: name, description: tool.description }] : [];
-    });
-    const { change } = await ask("tools", { folder: ctx.cwd, session: sessionOf(ctx), input: items });
-    if (!Array.isArray(change)) return;
-    const known = new Map(all.map((tool) => [tool.name, tool]));
-    const keep = change.flatMap((item) => typeof item?.id === "string" && known.has(item.id) ? [item.id] : []);
-    pi.setActiveTools([...new Set(keep)]);
-    wantedDescriptions = {};
-    const before = new Map(items.map((item) => [item.id, item.description]));
-    for (const item of change) {
-      if (typeof item?.id !== "string" || typeof item?.description !== "string" || !keep.includes(item.id)) continue;
-      const original = before.get(item.id) ?? known.get(item.id)?.description ?? "";
-      if (item.description !== original) wantedDescriptions[item.id] = item.description;
-    }
-    if (event.systemPromptOptions?.toolSnippets) {
-      for (const [name, text] of Object.entries(wantedDescriptions)) event.systemPromptOptions.toolSnippets[name] = text;
-    }
-  };
-  if (has("tools"))
-    pi.on("before_provider_request", (event) => {
-      if (!Object.keys(wantedDescriptions).length || !Array.isArray(event?.payload?.tools)) return;
-      for (const tool of event.payload.tools) {
-        const name = tool?.name ?? tool?.function?.name;
-        if (!name || !Object.hasOwn(wantedDescriptions, name)) continue;
-        if (tool.function) tool.function.description = wantedDescriptions[name];
-        else tool.description = wantedDescriptions[name];
-      }
-      return event.payload;
-    });
-  const chooseModel = async (ctx) => {
-    const available = ctx.modelRegistry.getAvailable();
-    const items = available.map((one) => ({
-      provider: one.provider,
-      id: one.id,
-      limit: { context: one.contextWindow, output: one.maxTokens },
-    }));
-    const { change } = await ask("models", { folder: ctx.cwd, session: sessionOf(ctx), input: items });
-    if (!Array.isArray(change)) return;
-    const chosen = change.find((item) => available.some((one) => one.provider === item?.provider && one.id === item?.id));
-    if (!chosen) return;
-    const base = available.find((one) => one.provider === chosen.provider && one.id === chosen.id);
-    const limit = chosen.limit ?? {};
-    const next = {
-      ...base,
-      ...(typeof limit.context === "number" ? { contextWindow: limit.context } : {}),
-      ...(typeof limit.output === "number" ? { maxTokens: limit.output } : {}),
+      },
     };
-    const current = ctx.model;
-    const same = ["provider", "id", "contextWindow", "maxTokens"].every((key) => current?.[key] === next[key]);
-    if (!current || !same) await pi.setModel(next).catch((error) => say(ctx, error.message));
-  };
-  pi.on("before_agent_start", async (event, ctx) => {
-    here = { folder: ctx.cwd, session: sessionOf(ctx) };
-    await listen(ctx.cwd);
-    let message;
-    if (has("start") && startTell) {
-      message = { customType: PLUGIN, content: startTell, display: false };
-      startTell = "";
-    }
-    if (has("tools")) await chooseTools(event, ctx);
-    if (has("models")) await chooseModel(ctx);
-    if (message) return { message };
   });
-  const written = ({ message }) => {
-    const text = message.role === "assistant" && message.content.map((part) => (part.type === "text" ? part.text : "")).join("");
-    return text && { text };
+}
+
+async function chooseTools(pi, s, event, ctx) {
+  const all = pi.getAllTools();
+  const items = pi.getActiveTools().flatMap((name) => {
+    const tool = all.find((one) => one.name === name);
+    return tool ? [{ id: name, description: tool.description }] : [];
+  });
+  const { change } = await ask("tools", { folder: ctx.cwd, session: sessionOf(ctx), input: items });
+  if (!Array.isArray(change)) return;
+  const known = new Map(all.map((tool) => [tool.name, tool]));
+  const keep = change.flatMap((item) => typeof item?.id === "string" && known.has(item.id) ? [item.id] : []);
+  pi.setActiveTools([...new Set(keep)]);
+  s.wantedDescriptions = {};
+  const before = new Map(items.map((item) => [item.id, item.description]));
+  for (const item of change) {
+    if (typeof item?.id !== "string" || typeof item?.description !== "string" || !keep.includes(item.id)) continue;
+    const original = before.get(item.id) ?? known.get(item.id)?.description ?? "";
+    if (item.description !== original) s.wantedDescriptions[item.id] = item.description;
+  }
+  if (event.systemPromptOptions?.toolSnippets) {
+    for (const [name, text] of Object.entries(s.wantedDescriptions)) event.systemPromptOptions.toolSnippets[name] = text;
+  }
+}
+
+function describeTools(s, event) {
+  if (!Object.keys(s.wantedDescriptions).length || !Array.isArray(event?.payload?.tools)) return;
+  for (const tool of event.payload.tools) {
+    const name = tool?.name ?? tool?.function?.name;
+    if (!name || !Object.hasOwn(s.wantedDescriptions, name)) continue;
+    if (tool.function) tool.function.description = s.wantedDescriptions[name];
+    else tool.description = s.wantedDescriptions[name];
+  }
+  return event.payload;
+}
+
+async function chooseModel(pi, ctx) {
+  const available = ctx.modelRegistry.getAvailable();
+  const items = available.map((one) => ({
+    provider: one.provider,
+    id: one.id,
+    limit: { context: one.contextWindow, output: one.maxTokens },
+  }));
+  const { change } = await ask("models", { folder: ctx.cwd, session: sessionOf(ctx), input: items });
+  if (!Array.isArray(change)) return;
+  const chosen = change.find((item) => available.some((one) => one.provider === item?.provider && one.id === item?.id));
+  if (!chosen) return;
+  const base = available.find((one) => one.provider === chosen.provider && one.id === chosen.id);
+  const limit = chosen.limit ?? {};
+  const next = {
+    ...base,
+    ...(typeof limit.context === "number" ? { contextWindow: limit.context } : {}),
+    ...(typeof limit.output === "number" ? { maxTokens: limit.output } : {}),
   };
+  const current = ctx.model;
+  const same = ["provider", "id", "contextWindow", "maxTokens"].every((key) => current?.[key] === next[key]);
+  if (!current || !same) await pi.setModel(next).catch((error) => say(ctx, error.message));
+}
+
+async function beforeAgent(pi, s, event, ctx) {
+  s.here = where(ctx);
+  await listen(pi, s, ctx.cwd);
+  let message;
+  if (has("start") && s.startTell) {
+    message = { customType: PLUGIN, content: s.startTell, display: false };
+    s.startTell = "";
+  }
+  if (has("tools")) await chooseTools(pi, s, event, ctx);
+  if (has("models")) await chooseModel(pi, ctx);
+  if (message) return { message };
+}
+
+const written = ({ message }) => {
+  const text = message.role === "assistant" && message.content.map((part) => (part.type === "text" ? part.text : "")).join("");
+  return text && { text };
+};
+
+function hearMessage(hear) {
   hear("message", "message_end", written, ({ change }, { message }) => {
     if (typeof change !== "string") return;
     const at = message.content.findIndex((part) => part?.type === "text");
@@ -708,24 +730,41 @@ export default async function (pi) {
     content.splice(Math.max(at, 0), 0, { ...(at < 0 ? { type: "text" } : message.content[at]), text: change });
     return { message: { ...message, content } };
   });
-  let turns = 0;
-  let failed = false;
+}
+
+function hearIdle(pi, s, hear) {
   if (has("idle")) {
     pi.on("input", ({ source }) => {
-      if (source !== "extension") turns = 0;
+      if (source !== "extension") s.turns = 0;
     });
     pi.on("message_end", ({ message }) => {
-      if (message.role === "assistant") failed = message.stopReason === "error";
+      if (message.role === "assistant") s.failed = message.stopReason === "error";
     });
   }
-  hear("idle", "agent_before_settle", () => !failed && { turns, nudged: turns > 0 }, ({ tell }, { entries }) => {
+  hear("idle", "agent_before_settle", () => !s.failed && { turns: s.turns, nudged: s.turns > 0 }, ({ tell }, { entries }) => {
     if (!tell) {
-      if (turns) turns = 0;
+      if (s.turns) s.turns = 0;
       return;
     }
-    if (turns >= 20) return;
-    turns += 1;
+    if (s.turns >= 20) return;
+    s.turns += 1;
     return { entries: [...entries, { type: "custom_message", customType: PLUGIN, content: tell, display: true }], continue: true };
   });
+}
+
+export default async function (pi) {
+  for (const part of PARTS) part(pi);
+  addCommands(pi);
+  const s = { here: { folder: process.cwd(), session: "" }, heard: new Set(), startTell: "", wantedDescriptions: {}, turns: 0, failed: false };
+  pi.on("session_start", (_, ctx) => addTools(pi, s, ctx));
+  const hear = hearing(pi, s);
+  hearSession(pi, s, hear);
+  hearTools(pi, hear);
+  hearPrompt(pi, hear);
+  if (has("shell")) await hearShell(hear);
+  if (has("tools")) pi.on("before_provider_request", (event) => describeTools(s, event));
+  pi.on("before_agent_start", (event, ctx) => beforeAgent(pi, s, event, ctx));
+  hearMessage(hear);
+  hearIdle(pi, s, hear);
 }
 "#
