@@ -2,12 +2,13 @@
 
     python3 cli/tests/author.py <folder from build.sh>, with blood on PATH
 """
-import gzip, hashlib, os, shutil, sys, tarfile, tempfile
+import gzip, hashlib, os, re, shutil, sys, tarfile, tempfile
 from pathlib import Path
 from subprocess import PIPE, Popen, run
 
 HERE = Path(__file__).resolve().parents[2]
-TACK = str(Path(sys.argv[1]).resolve() / "tack")
+OUT = Path(sys.argv[1]).resolve()
+TACK = str(OUT / "tack")
 RUN = "needs { tack.Workspace } fails { tack.Refused } {\n"
 PEEK = "    let _ = std.sys.Fs.exists(\"/etc/passwd\") ?? false\n"
 ATTEMPTS = {
@@ -18,7 +19,7 @@ ATTEMPTS = {
     "hides it in a layer": (RUN + "    provide { Peek } { let _ = peek() }\n", "does not declare capability `.Fs`"),
 }
 LAYER = "\npub service Peeks { fn peek() -> bool }\nlayer Peek: Peeks needs { std.sys.Fs } { fn peek() -> bool { std.sys.Fs.exists(\"/etc/passwd\") ?? false } }\nfn peek() -> bool needs { Peeks } { Peeks.peek() }\n"
-WORK = "\npub fn work() needs { tack.Job, std.sys.Fs } fails { tack.Refused } {\n    tack.Job.sleep(1.0)?\n" + PEEK + "}\n"
+WORK = "\npub fn work() needs { daemon.Job, std.sys.Fs } fails { tack.Refused } {\n    daemon.Job.sleep(1.0)?\n" + PEEK + "}\n"
 
 
 def tack(*args, cwd, **env): return run([TACK, *args], cwd=cwd, env=dict(os.environ, TACK_HOME=str(tmp / "home"), **env), capture_output=True, text=True)
@@ -26,6 +27,28 @@ def tack(*args, cwd, **env): return run([TACK, *args], cwd=cwd, env=dict(os.envi
 
 def refused(got, why): assert got.returncode == 1 and why in got.stderr and not got.stdout, got
 
+
+def arrows():
+    """Each package of the core names only those below it, and no optional plugin names another. Blood refuses what is not named."""
+    order = "tack", "core", "logs", "broker", "mcp_server", "command"
+    packages = {}
+    for at in (HERE / "lib").rglob("package.blood"):
+        name, *deps = re.findall(r'name: "(\w+)"', at.read_text())
+        packages[name] = at.parent.relative_to(HERE / "lib"), deps
+    for name, (at, deps) in packages.items():
+        ours = [d for d in deps if d in packages]
+        if name in order: wrong = [d for d in ours if d not in order[:order.index(name)]]
+        else: wrong = [d for d in ours if d not in order and packages[d][0].parts[:2] != at.parts[:2]]
+        assert not wrong, f"{at} names {wrong}"
+    assert set(order) < set(packages), packages
+    for at in *(HERE / "lib/core").rglob("*.blood"), *(HERE / "lib/modules").rglob("*.blood"):
+        assert not re.search(r"daemon|\blua|screen", at.read_text(), re.I), f"{at} knows of an optional plugin"
+    for at in HERE / "cli/build.blood", HERE / "cli/program.blood":
+        assert not re.search(r"daemon|\blua|screen", at.read_text(), re.I), f"{at} knows of an optional plugin"
+
+
+arrows()
+print("ok the parts of Tack use each other in one direction, and the core knows no optional plugin")
 
 with tempfile.TemporaryDirectory() as tmp:
     tmp = Path(tmp).resolve()
@@ -92,7 +115,7 @@ with tempfile.TemporaryDirectory() as tmp:
     print("ok links in a repository's own build folder lead nowhere")
     refused(tack("new", "notes", cwd=tmp), "already there")
     for bad in "my-notes", "2do", "Notes": refused(tack("new", bad, cwd=tmp), "small letters")
-    for bad in "tackle", "std", "jsonrpc": refused(tack("new", bad, cwd=tmp), "taken")
+    for bad in "tackle", "std", "jsonrpc", "core", "logs", "daemon", "daemon_part": refused(tack("new", bad, cwd=tmp), "taken")
     (tmp / "empty").mkdir()
     refused(tack("build", "empty", cwd=tmp), "no function marked")
     refused(tack("build", "notes", cwd=tmp, PATH="/usr/bin:/bin"), "to install it")
@@ -167,24 +190,74 @@ with tempfile.TemporaryDirectory() as tmp:
     assert tack("build", "notes", cwd=tmp).returncode == 0
     idle = run([program, "hook", "pi", "idle"], input='{"folder":"/"}', cwd=tmp, env=env, capture_output=True, text=True)
     assert '"tell":"more"' in idle.stdout, idle
+    (tmp / "daemon").mkdir()
+    (tmp / "daemon/daemon.blood").write_text(first.replace("namespace notes", "namespace daemon"))
+    refused(tack("build", "daemon", cwd=tmp), "taken by a part of Tack")
     (notes / "notes.blood").write_text("namespace notes\n\n@derive(tack.ReadTool)\npub fn bare() -> str { \"\" }\n")
     refused(tack("build", "notes", cwd=tmp), "needs a doc comment")
     print("ok refusals say what to do")
 
-    (notes / "notes.blood").write_text('namespace notes\n\n/// Find a script\n@derive(tack.ReadTool)\npub fn find(path: str) -> str needs { tack.Scripts } fails { tack.Refused } { tack.Scripts.nearest(path, "/")?.text }\n')
+    (notes / "notes.blood").write_text('namespace notes\n\n/// Find a script\n@derive(tack.ReadTool)\npub fn find(path: str) -> str needs { runtime.Scripts } fails { tack.Refused } { runtime.Scripts.nearest(path, "/")?.text }\n')
+    refused(tack("build", "notes", cwd=tmp), "has no script")
+    (notes / "tests").mkdir()
+    (notes / "tests/try.lua").write_text("-- only a test")
+    refused(tack("build", "notes", cwd=tmp), "has no script")
     for name in "own.lua", "private.txt":
         (notes / "data").mkdir(exist_ok=True)
         (notes / "data" / name).write_text(f"-- text of {name}\n")
     odd = notes / "data/${std.sys.Fs.read_text(notes.nowhere()) ?? 1}$path \" \\.lua"
     odd.write_text("-- odd")
     got = tack("build", "notes", cwd=tmp)
-    assert got.returncode == 0 and said("find", f"data/{odd.name}") == "-- odd\n", got
+    assert got.returncode == 0 and said("find", f"data/{odd.stem}") == "-- odd\n", got
     (tmp / "config/notes").mkdir(parents=True)
     (tmp / "config/secret").write_text("secret")
     env["XDG_CONFIG_HOME"] = str(tmp / "config")
-    assert "own.lua" in said("find", "data/own.lua") and b"text of private" not in program.read_bytes()
+    assert "own.lua" in said("find", "data/own") and b"text of private" not in program.read_bytes()
     for path in "../secret", str(tmp / "config/secret"), "data/../../secret", "data/private.txt": assert said("find", path) == "", path
-    print("ok only Lua files go into the program, and a plugin finds scripts in its own folders only")
+    assert b"only a test" not in program.read_bytes()
+    print("ok only scripts go into the program, and a plugin finds scripts in its own folders only")
+
+    # A language of its own, which nothing but its folder tells Tack about: a script says itself, louder.
+    own = tmp / "own"
+    own.mkdir()
+    shutil.copy2(TACK, own / "tack")
+    shutil.copytree(OUT / "lib", own / "lib")
+    loud = own / "lib/plugins/runtime/languages/loud"
+    loud.mkdir()
+    (loud / "package.blood").write_text('Package { name: "runtime_loud", version: "0.2.0", caps: [], deps: [Dep { name: "tack" }] }\n')
+    given = "texts: [str], function: str, given: std.json.Value"
+    ends = "-> std.json.Value needs { tack.Functions } fails { tack.Refused }"
+    (loud / "loud.blood").write_text(f'''namespace runtime_loud
+
+pub fn check(text: str) fails {{ tack.Refused }} {{ if text.is_empty() {{ fail tack.refuse("script_failed", "nothing to say") }} }}
+pub fn ask({given}, also: [str]) {ends} {{
+    std.json.Value.parse("{{\\"found\\":true,\\"said\\":${{std.json.encode(std.text.upper(texts[texts.len() - 1]))}}}}") ?? .Null
+}}
+pub fn run({given}) {ends} {{ ask(texts, function, given, [])? }}
+''')
+    (notes / "data/say.loud").write_text("hello")
+    (notes / "notes.blood").write_text('namespace notes\n\n/// Run a script\n@derive(tack.ReadTool)\npub fn say(path: str) -> str needs { runtime.Scripts } fails { tack.Refused } {\n    provide { runtime.NoFunctions } { runtime.ask(runtime.Scripts.nearest(path, "/")?, [], "main", .Null, [])?.said.encode() }\n}\n')
+    got = run([own / "tack", "build", "notes"], cwd=tmp, env=dict(os.environ, TACK_HOME=str(tmp / "home")), capture_output=True, text=True)
+    assert got.returncode == 0 and said("say", "data/say") == '"HELLO"\n', got
+    shutil.rmtree(notes / "data")
+    print("ok a new language is only a new folder")
+
+    # What an optional part of Tack leaves in a program that has it.
+    def parts(at): return b"daemon.db" in at.read_bytes(), "server " in run([at, "--help"], env=env, capture_output=True, text=True).stdout
+    (notes / "notes.blood").write_text(first + '\n// daemon.Works.start(work)?\nconst SAID: str = "daemon.Works.start(work) and daemon.Job"\n\n/// Say it\n@derive(tack.ReadTool)\npub fn say() -> str { SAID }\n')
+    assert tack("build", "notes", cwd=tmp).returncode == 0 and "daemon.Works" in said("say")
+    for at in program, OUT / "files", OUT / "todos": assert parts(at) == (False, False), at
+    server = '\n/// Serve\n@derive(tack.ReadTool)\npub fn server() -> str { "mine" }\n'
+    (notes / "notes.blood").write_text(first + server)
+    assert tack("build", "notes", cwd=tmp).returncode == 0 and said("server") == "mine\n"
+    uses = '\n/// Whether it works\n@derive(tack.ReadTool)\npub fn busy() -> str needs { daemon.Works } fails { tack.Refused } { "${daemon.Works.list()?.len()}" }\n'
+    (notes / "notes.blood").write_text(first + uses + server)
+    refused(tack("build", "notes", cwd=tmp), "cannot be called server")
+    (notes / "notes.blood").write_text(first + uses)
+    got = tack("build", "notes", cwd=tmp)
+    assert got.returncode == 0 and parts(program) == parts(OUT / "sourcefed") == (True, True), got
+    (notes / "notes.blood").write_text(first)
+    print("ok only code that uses the daemon brings it in, not a comment or a text, and its command is a tool's name to take otherwise")
 
     source = (HERE / "plugins/files/files.blood").read_text()
     assert source.count(RUN) == 2

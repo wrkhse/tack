@@ -1,0 +1,233 @@
+/// The screen in OpenCode, drawn with its own parts: a list in the sidebar and under `/PLUGIN`, files in a panel.
+namespace screen_part
+
+const OPENCODE: str = r#"/** @jsxImportSource @opentui/solid */
+import { spawn } from "node:child_process";
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
+
+__HEAD__
+
+/** A screen for as long as a part of the window shows it. */
+function live(cwd, put) {
+  const [changes, change] = createSignal(0);
+  const link = program(cwd, (said) => s.hear(said));
+  const s = screen(link.send, () => change((n) => n + 1), put);
+  return { now: () => (changes(), s), stop: link.stop };
+}
+
+const colour = ({ text }, tone) => (tone === "error" ? text.feedback.warning.base : text.muted);
+
+function Sidebar({ ctx, cwd }) {
+  const { now, stop } = live(cwd);
+  onCleanup(stop);
+  const rows = () => {
+    if (now().view && now().view.type !== "List") stop();
+    return now().rows().filter(({ props }) => props.tone !== "muted" && now().view.type === "List");
+  };
+  const most = 6;
+  return (
+    <Show when={rows().length}>
+      <box flexDirection="column" width="100%">
+        <text fg={ctx.theme.text.base} attributes={1}>{now().view.props.title}</text>
+        <For each={rows().slice(0, most)}>
+          {({ props }) => (
+            <box flexDirection="row" width="100%" gap={1}>
+              <text fg={colour(ctx.theme, props.tone)} flexShrink={0}>{props.icon ?? "•"}</text>
+              <text fg={ctx.theme.text.muted} flexShrink={1} minWidth={0} truncate wrapMode="none">{props.text}</text>
+              <text fg={colour(ctx.theme, props.tone)} flexShrink={0}>{props.note ?? ""}</text>
+            </box>
+          )}
+        </For>
+        <Show when={rows().length > most}><text fg={ctx.theme.text.muted}>{rows().length - most} more</text></Show>
+      </box>
+    </Show>
+  );
+}
+
+/** What can be done now. Each is a key, and a place to click. */
+function Foot({ ctx, now }) {
+  ctx.keymap.layer(() => ({
+    mode: "global",
+    priority: 100,
+    commands: [
+      ...(now().asked ? [] : [{ title: "Previous", bind: "up", run: () => now().step(-1) }, { title: "Next", bind: "down", run: () => now().step(1) }]),
+      ...now().actions().map(([bind, title, run]) => ({ title, bind, run })),
+    ],
+  }));
+  return (
+    <box flexDirection="row" gap={2}>
+      <text fg={now().asked ? ctx.theme.text.feedback.warning.base : ctx.theme.text.muted}>{now().asked?.confirm ?? "↑↓ choose"}</text>
+      <For each={now().actions()}>{([bind, title, run]) => <text fg={ctx.theme.text.muted} onMouseUp={run}>{bind + " " + title}</text>}</For>
+    </box>
+  );
+}
+
+function List({ ctx, now }) {
+  const height = () => now().lines().length + (now().row()?.children.filter(of("Detail")).length ?? 0);
+  return (
+    <box flexDirection="column" width="100%" paddingX={2} paddingBottom={1} gap={1}>
+      <box flexDirection="row" justifyContent="space-between">
+        <text fg={ctx.theme.text.base} attributes={1}>{now().view.props.title}</text>
+        <text fg={ctx.theme.text.muted}>esc</text>
+      </box>
+      <scrollbox height={Math.min(Math.max(1, height()), Math.floor(ctx.renderer.height * 0.45))}>
+        <Show when={!now().rows().length}><text fg={ctx.theme.text.muted}>{now().view.props.empty}</text></Show>
+        <For each={now().lines()}>
+          {({ type, props, children }) => {
+            const here = () => props.id === now().chosen;
+            return (
+              <Show when={type === "Row"} fallback={<text fg={ctx.theme.text.base} attributes={1}>{props.title + " " + (props.note ?? "")}</text>}>
+                <box flexDirection="column" width="100%" onMouseUp={() => now().choose(props.id)}>
+                  <box flexDirection="row" gap={1}>
+                    <text fg={ctx.theme.text.action.primary.base}>{here() ? "›" : " "}</text>
+                    <Show when={props.icon}><text fg={colour(ctx.theme, props.tone)}>{props.icon}</text></Show>
+                    <text fg={props.tone === "muted" && !here() ? ctx.theme.text.muted : ctx.theme.text.base} attributes={here() ? 1 : 0}>{props.text}</text>
+                    <text fg={colour(ctx.theme, props.tone)}>{props.note ?? ""}</text>
+                  </box>
+                  <Show when={here()}>
+                    <For each={children.filter(of("Detail"))}>
+                      {({ props }) => <text fg={ctx.theme.text.muted}>{"    " + props.name + ": " + props.value}</text>}
+                    </For>
+                  </Show>
+                </box>
+              </Show>
+            );
+          }}
+        </For>
+      </scrollbox>
+      <Show when={now().note}><text fg={ctx.theme.text.muted}>{now().note}</text></Show>
+      <Foot ctx={ctx} now={now} />
+    </box>
+  );
+}
+
+/** Files with unsaved text, by folder. They outlive their panel, so that another tab in between loses nothing. */
+const unsaved = new Map();
+
+function Files({ ctx, cwd, focused, focus, close }) {
+  const it = unsaved.get(cwd) ?? {
+    ...live(cwd, (text) => {
+      it.box.setText(text);
+      return it.box.plainText;
+    }),
+  };
+  unsaved.delete(cwd);
+  const { now } = it;
+  const [typing, type] = createSignal(false);
+  onCleanup(() => (now().unsaved() ? unsaved.set(cwd, it) : it.stop()));
+  // A box that does not show yet cannot have the keys.
+  createEffect(() => (typing() && now().shown && focused() ? it.box.focus() : it.box.blur()));
+  const pick = (id) => {
+    focus?.();
+    now().choose(id);
+    type(!now().row()?.props.folder);
+  };
+  const back = () => (typing() ? type(false) : close());
+  ctx.keymap.layer(() => ({
+    priority: 100,
+    enabled: focused(),
+    commands: [
+      { title: "Save", bind: "ctrl+s", run: () => now().save() },
+      { title: "Undo", bind: "ctrl+r", run: () => now().undo() },
+      { title: "Back", bind: "escape", run: back },
+      ...(typing()
+        ? []
+        : [
+            { title: "Previous", bind: "up", run: () => now().step(-1) },
+            { title: "Next", bind: "down", run: () => now().step(1) },
+            { title: "Open", bind: "return", run: () => pick(now().chosen) },
+          ]),
+    ],
+  }));
+  return (
+    <box flexDirection="column" width="100%" height="100%">
+      <box flexDirection="row" flexGrow={1} minHeight={0}>
+        <scrollbox width={28} flexShrink={0} padding={1}>
+          <For each={now().rows()}>
+            {({ props, branch }) => {
+              const here = () => props.id === now().chosen;
+              return (
+                <text fg={here() ? ctx.theme.text.base : ctx.theme.text.muted} attributes={here() ? 1 : 0} wrapMode="none" onMouseUp={() => pick(props.id)}>
+                  {branch}
+                </text>
+              );
+            }}
+          </For>
+        </scrollbox>
+        <box flexDirection="column" flexGrow={1} minWidth={0} padding={1} gap={1}>
+          <text fg={now().shown ? ctx.theme.text.base : ctx.theme.text.muted} attributes={now().shown ? 1 : 0}>
+            {now().shown ? now().name + (now().unsaved() ? " (unsaved)" : "") : (now().view?.props.empty ?? "")}
+          </text>
+          <textarea
+            ref={(box) => {
+              it.box = box;
+              box.setText(now().text);
+            }}
+            visible={Boolean(now().shown)}
+            flexGrow={1}
+            textColor={ctx.theme.text.base}
+            focusedTextColor={ctx.theme.text.base}
+            // OpenCode 2.6 focuses the panel container on mouse down; keep the click here and give the box the keys.
+            onMouseDown={(event) => (event?.stopPropagation?.(), focused() || focus?.(), type(true), it.box.focus())}
+            onContentChange={() => now().type(it.box.plainText)}
+          />
+        </box>
+      </box>
+      <box flexDirection="row" justifyContent="space-between" paddingX={1}>
+        <text fg={ctx.theme.text.base}>{now().note}</text>
+        <text fg={ctx.theme.text.muted} onMouseUp={() => now().save()}>{typing() ? "ctrl-s save  esc files" : "enter open  esc close"}</text>
+      </box>
+    </box>
+  );
+}
+
+export default {
+  id: PLUGIN + ".tui",
+  setup(ctx) {
+    // Each tab can be about another folder.
+    const folder = (session) => (ctx.data.session.get(session)?.location ?? ctx.location ?? ctx.data.location.default()).directory;
+    const show = () => {
+      const route = ctx.ui.router.current();
+      const { now, stop } = live(folder(route.sessionID));
+      const end = () => (stop(), clearInterval(wait));
+      // The program's first line says which kind of screen it is.
+      const wait = setInterval(() => {
+        const { view, note } = now();
+        if (!view && !note) return;
+        clearInterval(wait);
+        if (!view) return end(), ctx.ui.toast.show({ message: note, variant: "error" });
+        if (view.type === "List") {
+          ctx.ui.dialog.show(() => <List ctx={ctx} now={now} />, end);
+          return ctx.ui.dialog.set({ size: "large" });
+        }
+        end();
+        if (!ctx.ui.panel.open(PLUGIN)) ctx.ui.router.navigate({ type: "plugin", name: PLUGIN });
+      }, 20);
+    };
+    ctx.keymap.layer(() => ({
+      mode: "global",
+      commands: [{ id: PLUGIN, title: PLUGIN, palette: true, slash: { name: PLUGIN.replaceAll("_", "-") }, run: show }],
+    }));
+    const home = () => ctx.ui.router.navigate({ type: "home" });
+    const ends = [
+      ctx.ui.router.register({ name: PLUGIN, render: () => <Files ctx={ctx} cwd={folder()} focused={() => true} close={home} /> }),
+      ctx.ui.slot({
+        append: "session.panel",
+        render: (input) => (
+          <Show when={input.name === PLUGIN && input.sessionID} keyed>
+            {(session) => <Files ctx={ctx} cwd={folder(session)} focused={() => input.focused} focus={input.focus} close={input.close} />}
+          </Show>
+        ),
+      }),
+      ctx.ui.slot({
+        append: "sidebar.content",
+        render: (input) => <Show when={input.sessionID && folder(input.sessionID)} keyed>{(cwd) => <Sidebar ctx={ctx} cwd={cwd} />}</Show>,
+      }),
+    ];
+    return () => {
+      for (const end of ends) end?.();
+      for (const { stop } of unsaved.values()) stop();
+    };
+  },
+};
+"#

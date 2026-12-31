@@ -1,0 +1,180 @@
+/// The screen in Pi: a quiet line above the prompt, and `/PLUGIN`.
+namespace screen_part
+
+const PI: str = r#"
+import { spawn } from "node:child_process";
+import { Editor, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+
+const colour = (theme, tone, text) => theme.fg(tone === "error" ? "warning" : "dim", text);
+
+/** Above the prompt, what a list has now. What needs the person comes first. */
+function above(ctx) {
+  const link = program(ctx.cwd, (said) => s.hear(said));
+  const draw = () => {
+    if (s.view && s.view.type !== "List") return link.stop();
+    const rows = s.rows().filter(({ props }) => props.tone !== "muted");
+    rows.sort((a, b) => (b.props.tone === "error") - (a.props.tone === "error"));
+    const line = (theme) => [s.view.props.title + ":", ...rows.map(({ props }) => [props.icon, props.text, props.note].filter(Boolean).join(" "))].map((text, at) => colour(theme, rows[at - 1]?.props.tone, text)).join("  ");
+    ctx.ui.setWidget(PLUGIN, rows.length ? (_, theme) => ({ render: (width) => [truncateToWidth(line(theme), width)], invalidate() {} }) : undefined);
+  };
+  const s = screen(link.send, draw);
+  return link.stop;
+}
+
+/** What is drawn, line by line, with what a click on each does. */
+function list(s, theme) {
+  const said = [[theme.style(s.view.props.title, { bold: true })]];
+  if (!s.rows().length) said.push([theme.fg("dim", s.view.props.empty ?? "")]);
+  for (const { type, props, children } of s.lines()) {
+    if (type === "Section") {
+      said.push([theme.style(props.title + " " + (props.note ?? ""), { bold: true })]);
+      continue;
+    }
+    const here = props.id === s.chosen;
+    const text = props.tone === "muted" && !here ? theme.fg("dim", props.text) : props.text;
+    const parts = [here ? theme.fg("accent", "›") : " ", props.icon && colour(theme, props.tone, props.icon), text, props.note && colour(theme, props.tone, props.note)];
+    said.push([parts.filter(Boolean).join(" "), () => s.choose(props.id), here]);
+    if (here) for (const { props } of children.filter(of("Detail"))) said.push([theme.fg("dim", `    ${props.name}: ${props.value}`)]);
+  }
+  return said;
+}
+
+function tree(s, theme) {
+  return s.rows().map(({ props, branch }) => {
+    const here = props.id === s.chosen;
+    return [here ? theme.style(branch, { bold: true }) : theme.fg("dim", branch), () => s.choose(props.id), here];
+  });
+}
+
+/** The lines around the chosen one, when there is no room for all. */
+function part(said, most) {
+  const at = Math.max(0, said.findIndex(([, , here]) => here));
+  const from = Math.max(0, Math.min(at - Math.floor(most / 2), said.length - most));
+  return said.slice(from, from + most);
+}
+
+/** Files with unsaved text, by folder. They outlive their screen, and this module, which Pi loads anew for each session. */
+const unsaved = (globalThis[Symbol.for("tack.unsaved." + PLUGIN)] ??= new Map());
+
+function live(cwd) {
+  const link = program(cwd, (said) => it.s.hear(said));
+  const it = { draw() {}, fill() {}, stop: link.stop };
+  it.s = screen(link.send, () => it.draw(), (text) => {
+    const plain = text.replace(/\r\n?/g, "\n");
+    // The box turns a tab into spaces.
+    it.signs = signs(plain, "\t");
+    it.fill(plain);
+    return plain;
+  });
+  return it;
+}
+
+function show(it, tui, theme, keys, done) {
+  const { s } = it;
+  const box = new Editor(tui, { borderColor: (text) => theme.fg("dim", text), selectList: {} });
+  let typing = false;
+  let filling = false;
+  let places = [];
+  it.draw = () => tui.requestRender();
+  it.fill = (text) => {
+    filling = true;
+    box.setText(signed(text, it.signs));
+    filling = false;
+  };
+  if (s.shown) it.fill(s.text);
+  box.onChange = () => filling || s.type(unsigned(box.getExpandedText(), it.signs));
+  const isList = () => s.view.type === "List";
+  const type = (on) => {
+    typing = on;
+    box.focused = on;
+    tui.requestRender();
+  };
+  const open = () => {
+    s.choose(s.chosen);
+    type(!s.row()?.props.folder);
+  };
+  const actions = () => {
+    if (s.asked) return s.actions();
+    if (isList()) return [...s.actions(), ["escape", "close", done]];
+    const file = [["ctrl+s", "save", () => s.save()], ["ctrl+r", "undo", () => s.undo()]];
+    return typing ? [...file, ["escape", "files", () => type(false)]] : [["enter", "open", open], ...file, ["escape", "close", done]];
+  };
+  return {
+    invalidate: () => box.invalidate(),
+    render(width) {
+      const most = Math.max(5, Math.floor(tui.terminal.rows * (isList() ? 0.45 : 0.25)));
+      const said = part(isList() ? list(s, theme) : tree(s, theme), most);
+      if (!isList() && !s.shown) said.push([theme.fg("dim", s.view.props.empty ?? "")]);
+      if (!isList() && s.shown) {
+        said.push([theme.style(s.name + (s.unsaved() ? " (unsaved)" : ""), { bold: true })]);
+        box.render(width).forEach((line, y) => said.push([line, undefined, false, y]));
+      }
+      said.push([s.asked ? theme.fg("warning", s.asked.confirm) : theme.fg("dim", s.note)]);
+      places = said.map(([, press, , y]) => ({ press, y }));
+      // Each key is also a place to click.
+      let x = 0;
+      const foot = actions().map(([key, title, press]) => {
+        const text = `${key} ${title}`;
+        const from = x;
+        x += visibleWidth(text) + 2;
+        return { from, to: x - 2, press, text };
+      });
+      places.push({ foot });
+      return [...said.map(([text]) => truncateToWidth(text, width)), truncateToWidth(theme.fg("dim", foot.map(({ text }) => text).join("  ")), width)];
+    },
+    handleInput(data) {
+      const action = actions().find(([key]) => matchesKey(data, key));
+      if (action) return action[2]();
+      if (typing) {
+        if (matchesKey(data, "tab")) box.insertTextAtCursor(it.signs[0][1]);
+        else if (matchesKey(data, "enter")) box.insertTextAtCursor("\n");
+        else box.handleInput(data);
+        tui.requestRender();
+      } else if (keys.matches(data, "tui.select.up")) s.step(-1);
+      else if (keys.matches(data, "tui.select.down")) s.step(1);
+    },
+    handleMouse(event) {
+      const place = places[event.y];
+      if (place?.y !== undefined) {
+        if (event.type === "click") type(true);
+        return box.handleMouse({ ...event, y: place.y });
+      }
+      if (event.type !== "click") return;
+      if (place?.press) {
+        place.press();
+        if (!isList()) type(!s.row()?.props.folder);
+      } else place?.foot?.find(({ from, to }) => event.x >= from && event.x < to)?.press();
+      return { handled: true };
+    },
+  };
+}
+
+PARTS.push((pi) => {
+  let stop = () => {};
+  pi.on("session_start", (_, ctx) => {
+    stop();
+    stop = ctx.mode === "tui" ? above(ctx) : () => {};
+  });
+  pi.on("session_shutdown", ({ reason }) => {
+    stop();
+    if (reason !== "quit") return;
+    for (const it of unsaved.values()) it.stop();
+    unsaved.clear();
+  });
+  pi.registerCommand(PLUGIN.replaceAll("_", "-"), {
+    description: PLUGIN + ": its screen",
+    handler: async (_, ctx) => {
+      if (ctx.mode !== "tui") return;
+      const it = unsaved.get(ctx.cwd) ?? live(ctx.cwd);
+      unsaved.delete(ctx.cwd);
+      // The program's first line says which kind of screen it is.
+      while (!it.s.view && !it.s.note) await new Promise((done) => setTimeout(done, 20));
+      if (it.s.view) await ctx.ui.custom((tui, theme, keys, done) => show(it, tui, theme, keys, done));
+      else ctx.ui.notify(it.s.note, "error");
+      it.draw = it.fill = () => {};
+      if (it.s.unsaved()) unsaved.set(ctx.cwd, it);
+      else it.stop();
+    },
+  });
+});
+"#

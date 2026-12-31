@@ -1,0 +1,36 @@
+/// What optional plugins of Tack add to a program. The core asks at these moments, and never knows who answers. A program
+/// with several asks each in turn.
+namespace core
+
+/// A command as the help shows it.
+pub struct Added { pub name: str, pub about: str }
+
+/// A file beside the script. `__HEAD__` in its text or MARK has to be there, or it is never taken away again.
+pub struct Written { pub name: str, pub text: str }
+
+pub service Extra {
+    /// The commands for the help.
+    fn commands() -> Vec<Added> { [] }
+    /// Runs one of its commands, also those that only programs use. None when it is not one of its own. `watched` is what
+    /// `watched` gives for the whole program.
+    fn run(
+        argv: Vec<str>,
+        watched: Vec<str>,
+    ) -> Option<u8> fails { tack.Refused, std.sys.IoError, std.Malformed } { .None }
+    /// Has a call or a hook done elsewhere, and returns what that said. None when it is to be done here.
+    fn elsewhere(method: str, args: Vec<str>, input: str) -> Option<str> fails { tack.Refused } {
+        .None
+    }
+    /// The commands to keep running beside us for as long as this agent has the tools over MCP.
+    fn beside(agent: str) -> Vec<str> { [] }
+    /// What it adds to the script that an agent runs. It gets its turn by adding a function to PARTS.
+    fn script(agent: str) -> str { "" }
+    /// Files beside that script, such as a panel.
+    fn files(agent: str) -> Vec<Written> { [] }
+    /// Files that change when what a plugin shows may have changed, beyond those its plugin read.
+    fn watched() -> Vec<str> { [] }
+    /// After an install or an upgrade.
+    fn installed() {}
+}
+
+pub layer Extra.Nothing: Extra {}

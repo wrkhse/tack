@@ -1,0 +1,140 @@
+/// A workspace on this machine: a folder held open, and every path opened beneath that handle.
+namespace broker
+
+const MAX_PATH: u64 = 4096
+
+/// Opens one part at a time and never through a symlink, so no `..`, link or rename race leads outside.
+fn open_under(
+    dir: std.os.BorrowedDirFd,
+    parts: Vec<str>,
+    at: u64,
+    flags: i32,
+) -> std.os.Fd needs { std.os.Libc } fails { std.os.Errno } {
+    let safe = flags | std.os.o_nofollow() | std.os.O_CLOEXEC | std.os.O_NONBLOCK
+    if at + 1 == parts.len() { return dir.open_at_bytes(parts[at], safe, 0o644)? }
+    let next = dir.open_dir_at_nofollow(parts[at])?
+    defer std.os.DirFd.close_quiet(move next)
+    open_under(next.borrow_dir(), parts, at + 1, flags)?
+}
+
+/// The parts of a path that leads down and nowhere else.
+pub fn parts_of(path: str) -> Vec<str> fails { tack.Refused } {
+    if path.is_empty() || path.len() > MAX_PATH || path.contains("\0") {
+        fail tack.refuse("invalid_args", "bad path")
+    }
+    let parts = std.text.split(path, "/")
+    for p in parts {
+        if p.is_empty() || p == "." || p == ".." { fail tack.refuse("fs_denied", path) }
+    }
+    parts
+}
+
+fn open_in(
+    root: std.os.BorrowedDirFd,
+    path: str,
+    flags: i32,
+) -> std.os.Fd needs { std.os.Libc } fails { tack.Refused } {
+    let parts = parts_of(path)?
+    try {
+        open_under(root, parts, 0, flags)?
+    } catch {
+        std.os.Errno { code } => {
+            let denied = code == std.os.ELOOP
+                || code == std.os.EACCES
+                || code == std.os.EPERM
+                || code == std.os.ENOTDIR
+            fail tack.refuse(
+                if denied {
+                    "fs_denied"
+                } else if code == std.os.ENOENT {
+                    "fs_missing"
+                } else {
+                    "fs_failed"
+                },
+                path,
+            )
+        }
+    }
+}
+
+fn read_local(
+    root: std.os.BorrowedDirFd,
+    path: str,
+    max: u64,
+) -> std.bytes.Bytes needs { std.os.Libc, std.sys.Fs } fails { tack.Refused } {
+    let fd = open_in(root, path, std.os.O_RDONLY)?
+    defer std.os.close(move fd) ?? {}
+    try {
+        std.sys.Fs.read_regular_bounded_fd(fd, max)?
+    } catch {
+        std.sys.IoError { .. } => fail tack.refuse("fs_failed", path)
+    }
+}
+
+/// More than this in one folder is refused, so that a list always fits in one message.
+const MAX_ENTRIES: u64 = 10000
+
+fn list_local(
+    root: std.os.BorrowedDirFd,
+    path: str,
+) -> Vec<tack.Entry> needs { std.os.Libc } fails { tack.Refused } {
+    let parts: Vec<str> = if path.is_empty() { [] } else { parts_of(path)? }
+    let found: Vec<std.sys.DirEntry> = []
+    try {
+        // Reading a folder moves its handle's place, so each list has its own.
+        let dir = root.open_dir_at_nofollow(".")?
+        defer std.os.DirFd.close_quiet(move dir)
+        for p in parts {
+            std.os.DirFd.close_quiet(std.mem.replace(mut dir, dir.open_dir_at_nofollow(p)?))
+        }
+        dir.list_dir_into(mut found)?
+    } catch {
+        std.os.Errno { code } => {
+            let denied = code == std.os.ELOOP
+                || code == std.os.EACCES
+                || code == std.os.EPERM
+                || code == std.os.ENOTDIR
+            fail tack.refuse(
+                if denied {
+                    "fs_denied"
+                } else if code == std.os.ENOENT {
+                    "fs_missing"
+                } else {
+                    "fs_failed"
+                },
+                path,
+            )
+        }
+    }
+    if found.len() > MAX_ENTRIES { fail tack.refuse("fs_too_many", path) }
+    let all: Vec<tack.Entry> = []
+    for e in found {
+        if e.name == "." || e.name == ".." { continue }
+        all.push(tack.Entry { name: e.name.clone(), folder: e.kind is .Dir })
+    }
+    all.sort_by_key({ e => e.name.clone() })
+    all
+}
+
+fn write_local(
+    root: std.os.BorrowedDirFd,
+    path: str,
+    content: [u8],
+) needs { std.os.Libc } fails { tack.Refused } {
+    let fd = open_in(root, path, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_TRUNC)?
+    defer std.os.close(move fd) ?? {}
+    try {
+        std.os.write_all(fd, content)?
+    } catch {
+        std.os.Errno { .. } => fail tack.refuse("fs_failed", path)
+    }
+}
+
+/// Waits for the folder's lock, or lets it go. Everyone who opens the same folder shares it, whatever name they used.
+pub fn lock_folder(root: std.os.DirFd, on: bool) needs { std.os.Libc } fails { tack.Refused } {
+    try {
+        let _ = std.os.Libc.flock(root.raw_fd(), if on { std.os.LOCK_EX } else { std.os.LOCK_UN })?
+    } catch {
+        std.os.Errno { .. } => fail tack.refuse("fs_failed", "the workspace cannot be locked")
+    }
+}

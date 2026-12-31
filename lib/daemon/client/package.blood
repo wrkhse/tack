@@ -1,6 +1,0 @@
-Package {
-    name: "daemon"
-    version: "0.2.0"
-    deps: [Dep { name: "tack" }, Dep { name: "runtime", allow_ffi: true, caps: [.Clock, .Fs] }]
-    ffi: Ffi {}
-}

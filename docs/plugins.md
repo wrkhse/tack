@@ -31,20 +31,27 @@ pub fn write_file(path: str, content: str) -> str needs { tack.Workspace } fails
 
 A function names what it uses after `needs`. There is nothing else to use: code that reaches past these does not compile.
 
-| Service          | What it gives                                                             |
-| ---------------- | ------------------------------------------------------------------------- |
-| `tack.Workspace` | The files of the project. Paths cannot leave it, and symlinks are refused |
-| `tack.Outside`   | Sites and programs that the person listed in `~/.tack/access/PLUGIN.json` |
-| `tack.Scripts`   | Lua files from the project, the person and the plugin                     |
-| `tack.Model`     | A yes-or-no answer from a model                                           |
-| `tack.Shared`    | Small values that all programs of the plugin share                        |
-| `tack.Clock`     | The time, and cron lines                                                  |
-| `tack.Plugin`    | The plugin's name, the folder and the agent's session                     |
-| `tack.Daemon`    | Starting, stopping and listing background work, and asking other plugins  |
-| `tack.Job`       | For background work itself: receive, save and sleep                       |
-| `tack.Web`       | For background work: answers webhooks                                     |
+| Service          | What it gives                                                                                   |
+| ---------------- | ----------------------------------------------------------------------------------------------- |
+| `tack.Workspace` | The files of the project: read, write and list. Paths cannot leave it, and symlinks are refused |
+| `tack.Outside`   | Sites and programs that the person listed in `~/.tack/access/PLUGIN.json`                       |
+| `tack.Model`     | A yes-or-no answer from a model                                                                 |
+| `tack.Shared`    | Small values that all programs of the plugin share                                              |
+| `tack.Clock`     | The time, and cron lines                                                                        |
+| `tack.Plugin`    | The plugin's name, the folder and the agent's session                                           |
 
-The comments in [`lib/sdk/`](../lib/sdk) describe each one in full.
+Three parts of Tack are optional: the two in this table, and [`screen`](#a-screen). Using one in your code is enough: `tack build` then puts it
+in your program, and leaves it out of others.
+Use in a `test` block alone does not add it, and the build then says `unbound_name`.
+
+| Service           | What it gives                                                            |
+| ----------------- | ------------------------------------------------------------------------ |
+| `daemon.Works`    | Starting, stopping and listing background work, and asking other plugins |
+| `daemon.Job`      | For background work itself: receive, save and sleep                      |
+| `daemon.Web`      | For background work: answers webhooks                                    |
+| `runtime.Scripts` | Scripts from the project, the person and the plugin                      |
+
+The comments in [`lib/sdk`](../lib/sdk), [`lib/plugins/daemon`](../lib/plugins/daemon) and [`lib/plugins/runtime`](../lib/plugins/runtime) describe each one in full.
 
 ## Hooks
 
@@ -74,39 +81,85 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: "Run the 
 - **A plugin's tool has a name of its own in each agent,** such as `mcp__files__write_file` in Codex and `files_write_file` in Pi. Look at how
   `tool` ends.
 
+## A screen
+
+A plugin with a `view` function has a screen. You say what is on it, and Tack draws it: in a terminal when a person runs `PLUGIN` alone, and
+in the agent as `/PLUGIN`. This is the one of `todos`, shortened:
+
+```blood
+pub fn view() -> screen.Ui needs { tack.Workspace } fails { tack.Refused } {
+    let rows = load()?.map({ text => screen.Ui"""
+    <Row id="$text" text="$text">
+        <Key press="f" title="finish" tool="finish_todo" text="$text"/>
+    </Row>
+    """ })
+
+    screen.Ui"<List title='Todos' empty='Nothing to do'>$rows</List>"
+}
+```
+
+| Piece                     | What it is                                                                                     |
+| ------------------------- | ---------------------------------------------------------------------------------------------- |
+| `List`                    | The whole screen: a `title`, and what to say when it is `empty`                                |
+| `Section`                 | A part of a list, with a `title` and a `note`                                                  |
+| `Row`                     | One line: `id`, `text`, and if you like an `icon`, a `note` and a `tone` (`error` or `muted`)  |
+| `Detail`                  | A `name` and a `value`, shown while its row is chosen                                          |
+| `Key`                     | A key to `press` that runs one of your tools. Its other attributes are the tool's arguments    |
+| `Files`, `Tree`, `Editor` | The other kind of screen: files beside a box to change one in. See [`files`](../plugins/files) |
+
+- **A key runs a tool, and then `view` is asked again.** It is also asked when a file that it read changes. You keep no state.
+- **`confirm` on a `Key` asks the person first.**
+- **What you put in with `$` stays text,** whatever is written in it.
+- **Nobody's text is lost.** Saving a file that has changed meanwhile is refused, and unsaved text is still there when the screen is opened again. In a
+  terminal, where leaving ends the program, it takes a second press to leave without saving.
+
+| Where       | What a person sees                                                                     |
+| ----------- | -------------------------------------------------------------------------------------- |
+| A terminal  | The screen, by key and by mouse                                                        |
+| OpenCode    | What is not `muted` in the sidebar, and `/PLUGIN`. Each tab shows its own folder       |
+| Claude Code | `/PLUGIN` opens a pane                                                                 |
+| Pi          | What is not `muted` in a line above the prompt, with each `error` first, and `/PLUGIN` |
+| Codex       | Nothing, since a plugin cannot draw there                                              |
+
+`PLUGIN view` prints the screen as JSON, and `view --follow` prints it again on each change.
+
 ## Background work
 
-A plugin with a `work` function can go on when nobody calls it. `tack.Daemon.start` starts a piece of work, and the shared daemon runs the
+A plugin with a `work` function can go on when nobody calls it. `daemon.Works.start` starts a piece of work, and the shared daemon runs the
 plugin's program for it until it is stopped.
 
-- **Events and state are saved together,** with `tack.Job.save`, or neither is. A program can die at any time and goes on from the last save.
+- **Events and state are saved together,** with `daemon.Job.save`, or neither is. A program can die at any time and goes on from the last save.
 - **`deliver` decides what becomes of each saved event:** a message for the agent's session, or nothing.
 - **`answer` lets other plugins ask yours.** Sourcefed asks every plugin that has it about each event.
-- **`webhook` answers requests** that come in through `tack.Web`.
+- **`webhook` answers requests** that come in through `daemon.Web`.
 
 [Sourcefed](../plugins/sourcefed) uses all of these.
 
 ## Scripts
 
-Lua files in your plugin's folders go into its program. `tack.Scripts` finds them by name, the nearest first:
+Lua files in your plugin's folders go into its program, except those in `tests`. `runtime.Scripts` finds them by name, without the `.lua`,
+and the nearest first:
 
 1. `.PLUGIN/` in the folder where the work was started, then in each parent up to the repository's root. The person has to run
    `PLUGIN trust` there first.
 2. `~/.config/PLUGIN/`
 3. The plugin's own.
 
-You choose which functions a script can call, with a layer of `tack.Functions`.
+`runtime.ask` calls one of a script's functions, and `runtime.run` one that goes on and keeps its state. You choose which functions a script
+can call, with a layer of `tack.Functions`. A plugin that uses the runtime needs at least one script of its own.
 
 ## What every plugin's program can do
 
-| Command                                          | What it does                                            |
-| ------------------------------------------------ | ------------------------------------------------------- |
-| `install claude\|opencode\|codex\|pi [--remove]` | Adds the plugin to an agent, or takes it away           |
-| `upgrade`                                        | Puts this version in place in every agent that has it   |
-| `rollback`                                       | Goes back to the version before                         |
-| `trust [--remove]`                               | Lets this project's own scripts count, for every plugin |
-| `logs [ID]`                                      | Shows what happened lately, or all of one call          |
-| `mcp`                                            | Serves the tools to any MCP client                      |
+| Command                                          | What it does                                          |
+| ------------------------------------------------ | ----------------------------------------------------- |
+| `install claude\|opencode\|codex\|pi [--remove]` | Adds the plugin to an agent, or takes it away         |
+| `upgrade`                                        | Puts this version in place in every agent that has it |
+| `rollback`                                       | Goes back to the version before                       |
+| `logs [ID]`                                      | Shows what happened lately, or all of one call        |
+| `mcp`                                            | Serves the tools to any MCP client                    |
+
+A plugin with scripts also has `trust [--remove]`, which lets this project's own scripts count, for every plugin. One with background work has
+`server`, which moves it to a machine that stays on.
 
 `install` keeps the program in `~/.tack/bin`, with the version before it beside it as `NAME.before`. If the version in place cannot run at all,
 run `~/.tack/bin/NAME.before rollback`.
@@ -120,11 +173,19 @@ shows, but other secrets are not, so look before you share it.
 
 ## A workspace on another machine
 
-`TACK_WORKSPACE` can name another folder, or a command that reaches one. The plugin has to be on that machine too:
+Every plugin takes `--on`, for one command or for an install. `--as` gives the address a short name, which all your plugins then know:
 
 ```bash
-TACK_WORKSPACE='|ssh server files reach /srv/project' files read-text-file --path README.md
+files --on me@studio.example.com:/home/me/site --as studio read-text-file README.md
+files --on studio read-text-file README.md
+files install opencode --on studio       # beside the one for this machine, as files_studio
 ```
+
+- **The plugin has to be installed on that machine too,** and SSH has to connect without asking for anything.
+- **An install for another machine has the tools and the screen,** such as `/files-studio`. Hooks and events belong to the one for this machine.
+- **The names are in `~/.tack/places.json`.** Edit it to change or remove one.
+
+`TACK_WORKSPACE` can name another folder, or any command that reaches one: `TACK_WORKSPACE='|ssh server files reach /srv/project'`.
 
 ## Publishing
 

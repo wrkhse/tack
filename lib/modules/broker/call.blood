@@ -1,0 +1,106 @@
+/// Runs one call of a tool, with a step written for each thing it reaches.
+namespace broker
+
+/// The services as they are, with a step for each use.
+pub layer TracedOutside(home: str): tack.Outside needs {
+    logs.Trace,
+    std.sys.Clock,
+    std.sys.Env,
+    std.sys.Fs,
+    std.sys.Process,
+    tack.Outside,
+} {
+    fn http(url: str, options: std.json.Value) -> std.json.Value fails { tack.Refused } {
+        let began = std.sys.Clock.now()
+        let got = try tack.Outside.http(url, options)
+        logs.noted("http", url, began, options.encode(), got, { v => v.encode() })?
+    }
+    fn mcp(program: str, tool: str, args: std.json.Value) -> str fails { tack.Refused } {
+        let began = std.sys.Clock.now()
+        let got = try tack.Outside.mcp(program, tool, args)
+        logs.note("mcp", "$program $tool", began, args.encode(), got)
+        match got { .Ok(v) => v, .Err(r) => fail r }
+    }
+    fn ask(question: str, about: std.json.Value) -> Vec<tack.Answer> {
+        let began = std.sys.Clock.now()
+        let all = ask_all(home, logs.Trace.id(), question, about)
+        logs.note("ask", question, began, "", .Ok(std.json.encode(all)))
+        all
+    }
+    fn settings() -> std.json.Value fails { tack.Refused } { tack.Outside.settings()? }
+    fn signed(name: str, text: str, signature: str) -> bool {
+        tack.Outside.signed(name, text, signature)
+    }
+}
+
+pub layer TracedModel: tack.Model needs { logs.Trace, std.sys.Clock, tack.Model } {
+    fn judge(question: str, text: str) -> f64 fails { tack.Refused } {
+        let began = std.sys.Clock.now()
+        let got = try tack.Model.judge(question, text)
+        logs.noted("judge", question, began, text, got, { p => "$p" })?
+    }
+}
+
+/// The plugin's tools.
+pub service Tools {
+    fn names() -> Vec<str>
+    /// Runs one tool, or has it describe itself, with nothing in reach but the place and seat given.
+    fn run(tool: str, asked: tack.Asked, at: Place, seat: Seat) -> str fails { tack.Refused }
+}
+
+pub fn answer(
+    plugin: str,
+    spec: str,
+    at: Place,
+    tool: tack.Tool,
+    args: str,
+    by: Option<logs.By>,
+) -> Answer needs { Tools, core.Machine } {
+    let call = logs.call_of(plugin, tool.name, spec, by)
+    provide { logs.Tracing(core.home(), call.clone()) } {
+        // Once it is cut, `logs` can no longer read it as JSON.
+        let began = logs.begin(if args.len() > logs.KEPT { logs.respelled(args) } else { args })
+        let got = try {
+            let given = arguments(tool, args)?
+            at.lock(true)?
+            defer at.lock(false) ?? {}
+            .Text(
+                Tools.run(tool.name, .Run(given), at, Seat { call, access: tool.access })?,
+            )
+        } catch {
+            tack.Refused { code, message } => .Refused(tack.Refused { code, message })
+        }
+        logs.note("end", "", began, "", match got {
+            .Text(said) => .Ok(said.clone()),
+            .Refused(r) => .Err(r.clone())
+        })
+        got
+    }
+}
+
+/// The arguments of one call. Kinds and missing ones are checked by the tool itself.
+pub fn arguments(tool: tack.Tool, json: str) -> std.json.Value fails { tack.Refused } {
+    try {
+        let known = std.json.Value.parse(tool.schema)?.get("properties")?
+        let given = std.json.Value.parse(json)?
+        let .Object { keys, values } = given else {
+            fail core.bad("the arguments are not a JSON object")
+        }
+        let seen: Set<str> = Set.new()
+        for i in 0..keys.len() {
+            if known.get_view(keys[i]) is .None {
+                fail core.bad("${tool.name} has no argument ${keys[i]}")
+            }
+            if !seen.insert(keys[i].clone()) { fail core.bad("${keys[i]} is given twice") }
+            if values[i] is .Null { fail core.bad("${keys[i]} is null; leave it out instead") }
+        }
+        given
+    } catch {
+        tack.Refused { code, message } => fail tack.Refused { code, message }
+        _ => fail core.bad("the arguments are not a JSON object")
+    }
+}
+
+/// What came of one call.
+@derive(std.Json)
+pub enum Answer { Text(str), Refused(tack.Refused) }

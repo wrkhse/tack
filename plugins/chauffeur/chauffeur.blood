@@ -13,7 +13,7 @@ namespace chauffeur
 
 /// List the rules that count in this folder
 @derive(tack.ReadTool)
-pub fn rules() -> str needs { tack.Plugin, tack.Scripts } fails { tack.Refused } {
+pub fn rules() -> str needs { tack.Plugin, runtime.Scripts } fails { tack.Refused } {
     let rows: Vec<str> = []
     for inner in ["events", "tools"] {
         for rule in counting(inner, tack.Plugin.folder())? {
@@ -26,7 +26,7 @@ pub fn rules() -> str needs { tack.Plugin, tack.Scripts } fails { tack.Refused }
 /// Say what the event rules would do with an event, without sending it anywhere
 @derive(tack.ReadTool)
 pub fn try_event(summary: str, body: Option<str>) -> str
-    needs { tack.Clock, tack.Model, tack.Plugin, tack.Scripts, tack.Shared }
+    needs { tack.Clock, tack.Model, tack.Plugin, runtime.Scripts, tack.Shared }
     fails { tack.Refused }
 {
     let data = "{\"id\":\"try\",\"summary\":${std.json.encode(summary)},\"body\":${std.json.encode(body ?? "")}}"
@@ -35,7 +35,7 @@ pub fn try_event(summary: str, body: Option<str>) -> str
 
 /// Sourcefed asks this about each event.
 pub fn answer(question: str, about: std.json.Value) -> std.json.Value
-    needs { tack.Clock, tack.Model, tack.Scripts, tack.Shared }
+    needs { tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
     fails { tack.Refused }
 {
     if question != "sourcefed.event" { return .Null }
@@ -45,7 +45,7 @@ pub fn answer(question: str, about: std.json.Value) -> std.json.Value
 /// `drop` with the first reason a rule gives, or else `problem` when a rule failed. A rule that fails drops nothing. A
 /// project's come last, as in `checked`.
 fn judged(event: std.json.Value, folder: str) -> std.json.Value
-    needs { tack.Clock, tack.Model, tack.Scripts, tack.Shared }
+    needs { tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
     fails { tack.Refused }
 {
     let wrong: Vec<str> = []
@@ -54,11 +54,16 @@ fn judged(event: std.json.Value, folder: str) -> std.json.Value
         let libs = working("lib", reach)?
         for rule in working("events", reach)? {
             if (rule.level > 1) != project { continue }
-            match try in_time(end, rule, libs, "event", event) {
-                .Ok(.Str { value }) => { return one("drop", "$value (${rule.path})") },
-                .Ok(.Null) => {},
-                .Ok(.Bool { value: false }) => {},
-                .Ok(_) => wrong.push("${rule.path} returned something other than text"),
+            match try in_time(end, rule, libs, "event", event, []) {
+                .Ok(reply) => {
+                    if !reply.found { wrong.push("${rule.path} has no function event"); continue }
+                    match reply.said {
+                        .Str { value } => { return one("drop", "$value (${rule.path})") },
+                        .Null => {},
+                        .Bool { value: false } => {},
+                        _ => wrong.push("${rule.path} returned something other than text"),
+                    }
+                },
                 .Err(r) => wrong.push(r.message),
             }
         }

@@ -1,0 +1,173 @@
+/// The screen in Claude Code: `/PLUGIN` opens a pane.
+namespace screen_part
+
+const CLAUDE: str = r#"__HEAD__
+
+const colour = (tone) => (tone === "error" ? { color: "yellow" } : { dimColor: true });
+
+const NAME = PLUGIN.replaceAll("_", "-");
+let s;
+let stop;
+let field = { times: 0, text: "", signs: [] };
+// Whether a person asked for the file that comes next, and so wants to type in it.
+let picked = false;
+
+/** The program, for as long as the pane is open: it says a line for each change, and takes a line for each wish. */
+function begin($) {
+  return new Promise((heard) => {
+    const open = {};
+    let token;
+    let over = false;
+    const send = (wish) => {
+      if (!wish.tool) Object.assign(open, wish);
+      if (token) void $.process.send({ token, text: JSON.stringify(wish) + "\n" }).catch(() => {});
+    };
+    const draw = () => {
+      heard();
+      $.ui.invalidate("ui.render");
+    };
+    const mine = screen(send, draw, (text) => {
+      field = { times: field.times + 1, text, signs: signs(text) };
+      if (picked) void $.ui.focus({ requestId: PLUGIN, key: "text-" + field.times }).catch(() => {});
+      picked = false;
+      return text;
+    }, "R");
+    s = mine;
+    stop = () => {
+      over = true;
+      s = undefined;
+      if (token) void $.process.close({ token }).catch(() => {});
+    };
+    const once = async () => {
+      ({ token } = await $.process.open({ argv: [PROGRAM, ...PLACE, "view", "--follow"] }));
+      if (over) return $.process.close({ token });
+      // One that was started again learns what is open.
+      if (Object.keys(open).length) send(open);
+      let rest = "";
+      for (;;) {
+        const piece = await $.process.read({ token });
+        if (piece.exit) throw new Error("has ended, and is started again");
+        if (piece.stream !== "stdout") continue;
+        const said = (rest + piece.text).split("\n");
+        rest = said.pop();
+        for (const line of said) if (!over) mine.hear(JSON.parse(line));
+      }
+    };
+    void (async () => {
+      while (!over) {
+        const problem = await once().catch((error) => error.message);
+        token = undefined;
+        if (over) return;
+        mine.hear({ problem: PLUGIN + ": " + problem });
+        await $.clock.sleep(2_000);
+      }
+    })();
+  });
+}
+
+const button = ({ Button }, press, label, onPress) => Button({ key: "key-" + press, label, hotkey: press, plain: true, onPress });
+
+function list(ui) {
+  const { Box, Text, Button } = ui;
+  const chosen = s.row();
+  const body = s.lines().flatMap((one) => {
+    const { id, text, tone, note, title, icon } = one.props;
+    if (one.type === "Section") return [Text({ bold: true, children: [title + " " + (note ?? "")] })];
+    const line = Box({
+      flexDirection: "row",
+      columnGap: 1,
+      children: [
+        Text({ children: [one.props.id === s.chosen ? "›" : " "] }),
+        ...(icon ? [Text({ ...colour(tone), children: [icon] })] : []),
+        Button({ key: "row-" + id, label: text, plain: true, dimColor: tone === "muted" && id !== s.chosen, onPress: () => s.choose(id), ...(id === s.chosen ? { autoFocus: true } : {}) }),
+        ...(note ? [Text({ ...colour(tone), wrap: "truncate", children: [note] })] : []),
+      ],
+    });
+    const more = id === s.chosen ? chosen.children.filter(of("Detail")) : [];
+    return [line, ...more.map(({ props }) => Text({ dimColor: true, wrap: "truncate", children: ["    " + props.name + ": " + props.value] }))];
+  });
+  const asked = s.asked ? [Text({ color: "yellow", children: [s.asked.confirm] })] : [];
+  const foot = [...asked, ...s.actions().map((action) => button(ui, ...action))];
+  return Box({
+    flexDirection: "column",
+    children: [
+      Text({ bold: true, children: [s.view.props.title] }),
+      ...(s.rows().length ? body : [Text({ dimColor: true, children: [s.view.props.empty ?? ""] })]),
+      Text({ dimColor: true, children: [s.note || " "] }),
+      Box({ flexDirection: "row", columnGap: 2, children: foot }),
+    ],
+  });
+}
+
+function files(ui, e) {
+  const { Box, Text, Button, Input } = ui;
+  const wide = e.props.bodyColumns >= 70;
+  const rows = s.rows().map(({ props, branch }, at) =>
+    Button({
+      key: "row-" + props.id,
+      label: branch,
+      plain: true,
+      dimColor: props.id !== s.chosen,
+      onPress: () => {
+        picked = !props.folder && !s.unsaved();
+        s.choose(props.id);
+      },
+      ...(at ? {} : { autoFocus: true }),
+    }),
+  );
+  // Without room beside the tree, the text is below it, and the buttons are still to be seen.
+  const tall = e.props.placement === "inline" ? 14 : Math.max(8, (e.viewport?.rows ?? 0) - 8 - (wide ? 0 : rows.length));
+  const type = (typed) => s.type(unsigned(typed, field.signs));
+  const text = s.shown
+    ? [
+        Text({ bold: true, children: [s.name + (s.unsaved() ? " (unsaved)" : "")] }),
+        // It keeps what is typed until it is another field, so a slow drawing takes back no key.
+        Input({ key: "text-" + field.times, value: signed(field.text, field.signs), rows: tall, submitLabel: "save", onInput: type, onSubmit: (typed) => (type(typed), s.save()) }),
+        Box({ flexDirection: "row", columnGap: 2, children: [button(ui, "s", "save", () => s.save()), button(ui, "r", "undo", () => s.undo()), Text({ dimColor: true, wrap: "truncate", children: [s.note] })] }),
+      ]
+    : [Text({ dimColor: true, children: [s.note || (s.view.props.empty ?? "")] })];
+  return Box({
+    flexDirection: wide ? "row" : "column",
+    columnGap: 2,
+    children: [Box({ flexDirection: "column", flexShrink: 0, ...(wide ? { width: 28 } : {}), children: rows }), Box({ flexDirection: "column", flexGrow: 1, children: text })],
+  });
+}
+
+export function register(on) {
+  on("session.start", async ($, e, next) => {
+    await $.command.register({ name: NAME, description: PLUGIN + ": its screen", immediate: true });
+    return next(e);
+  });
+  on("command.run", { command: NAME }, async ($) => {
+    // Unsaved text outlives its pane.
+    if (s) field = { ...field, times: field.times + 1, text: s.text };
+    else await begin($);
+    if (!s.view) {
+      const text = s.note;
+      stop();
+      return { text };
+    }
+    const wide = s.view.type !== "List";
+    await $.ui.open({ id: PLUGIN, title: s.view.props.title ?? PLUGIN, focus: true, closeOnEscape: true, columns: wide ? 90 : 56, rows: wide ? 26 : 18 });
+    return {};
+  });
+  on("ui.close", { id: PLUGIN }, async (_, e, next) => {
+    const done = await next(e);
+    if (s && !s.unsaved()) stop();
+    return done;
+  });
+  // In a list the row with the focus is the chosen one. A file opens only when it is pressed.
+  on("ui.focus", { requestId: PLUGIN }, async (_, e, next) => {
+    const done = await next(e);
+    const id = e.element?.startsWith("row-") && e.element.slice(4);
+    if (id && s?.view?.type === "List" && id !== s.chosen) s.choose(id);
+    return done;
+  });
+  on("ui.render", { component: "Pane" }, async ($, e, next) => {
+    if (e.requestId !== PLUGIN || !s?.view) return next(e);
+    const ui = $.ui.resolve(e);
+    return s.view.type === "List" ? list(ui) : files(ui, e);
+  });
+}
+
+"#

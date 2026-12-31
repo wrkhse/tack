@@ -1,0 +1,8 @@
+Package {
+    name: "core"
+    version: "0.2.0"
+    deps: [
+        Dep { name: "tack" },
+    ]
+    ffi: Ffi {}
+}

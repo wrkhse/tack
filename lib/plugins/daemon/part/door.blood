@@ -1,0 +1,218 @@
+/// How other machines use the plugins here: one HTTP server for all of them, which the daemon keeps running while there is a
+/// `server.json`. Each call starts the plugin's own program, as an agent on this machine would.
+namespace daemon_part
+
+/// What a plugin's program may be asked from another machine. The rest is for the person at this one.
+const ORDERS: [str; 6] = ["describe", "call", "view", "hook", "letters", "sent"]
+const MOST: u64 = 33554432
+const PATIENCE: u64 = 75000000000
+
+@derive(std.Json)
+struct Params { args: Vec<str> = [], input: str = "", folder: str = "" }
+
+@derive(std.Json)
+struct Ask { jsonrpc: str = "2.0", id: std.json.Value = .Null, method: str, params: Params }
+
+/// Runs the plugin's program for one order, in a folder of this machine. Never in our own, where the tokens are.
+fn obey(
+    home: str,
+    plugin: str,
+    ask: Ask,
+) -> str needs { std.sys.Fs, std.sys.Process } fails { tack.Refused } {
+    if !ORDERS.to_vec().contains(ask.method) { fail tack.refuse("no_method", ask.method) }
+    let cmd = std.sys.command("$home/bin/$plugin")
+    cmd.args = [ask.method.clone()]
+    cmd.args.append_cloned(ask.params.args)
+    cmd.cwd = if ask.params.folder.is_empty() { "$home/work" } else { ask.params.folder.clone() }
+    if ask.params.folder.is_empty() { std.sys.Fs.create_dir_mode("$home/work", 0o700) ?? {} }
+    cmd.timeout_ns = PATIENCE
+    let out = try {
+        let c = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+        // One that takes no input may still answer.
+        c.write_all(std.bytes.of_str(ask.params.input)) ?? {}
+        std.sys.IoChild.close(move c)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail tack.refuse("no_answer", if kind is .TimedOut {
+            "$plugin took too long"
+        } else {
+            "$plugin cannot be started there"
+        })
+    }
+    if out.status is .Code { code: 0 } { return out.stdout }
+    fail tack.refuse("failed", std.text.strip_prefix(out.stderr.trim(), "Error: ") ?? out.stderr)
+}
+
+layer Calls(home: str): http.WorkerHandler needs { std.sys.Fs, std.sys.Process } {
+    fn handle(
+        meta: http.RequestMeta,
+        mut req: http.Request,
+        body: http.CompletedBody,
+    ) -> http.Outcome {
+        let plugin = (std.text.from_utf8_slice(req.path()) ?? "/")[1..].clone()
+        let ask = std.json.decode<Ask>(std.text.from_utf8_slice(req.body_bytes()) ?? "") ?? {
+            return .Reply(
+                http.Response.text(
+                    400,
+                    "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"not a request\"}}",
+                ),
+            )
+        }
+        let said = match try obey(home, plugin, ask) {
+            .Ok(text) => "\"result\":${std.json.encode(text)}",
+            .Err(r) => "\"error\":{\"code\":-32000,\"message\":${std.json.encode(r.message)}}",
+        }
+        .Reply(
+            http.Response.text(
+                200,
+                "{\"jsonrpc\":\"2.0\",\"id\":${ask.id.encode()},$said}",
+            ).with_content_type("application/json"),
+        )
+    }
+}
+
+layer Paths(open: Open): http.Exchange needs { http.SseHub } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Post, "/{plugin}", 0, http.RoutePolicy {
+            body_plan: .Worker { max_bytes: .Some(MOST) },
+        })?
+        b.add(.Get, "/events", 1, http.RoutePolicy { route_kind: .Sse, body_plan: .Discard })?
+    }
+    /// Before anything of the request's body is read.
+    fn check_head(meta: http.RequestMeta, req: http.Request) -> http.ExchangeHeadVerdict {
+        let token = req.bearer() ?? ""
+        if open.token.is_empty()
+            || !std.crypto.ct_eq(std.bytes.of_str(token), std.bytes.of_str(open.token)) {
+            return .Reply(http.Response.text(401, "the token is wrong or missing"))
+        }
+        let path = std.text.from_utf8_slice(req.path()) ?? ""
+        if meta.route_id == 0 && !open.plugins.any({ p => path == "/$p" }) {
+            return .Reply(http.Response.text(404, "this plugin is not open to other machines"))
+        }
+        .Proceed
+    }
+    fn handle(
+        meta: http.RequestMeta,
+        mut req: http.Request,
+        body: http.CompletedBody,
+    ) -> http.Outcome {
+        if meta.route_id == 1 {
+            .Sse { head: http.ResponseHead.sse(), config: http.SseConfig {} }
+        } else {
+            .Reply(http.Response.text(404, "there is nothing here"))
+        }
+    }
+    fn on_send(meta: http.RequestMeta, mut head: http.ResponseHead) {
+        if meta.route_id == 1 && head.status == 200 {
+            let _ = http.SseHub.subscribe(meta.conn_id, "all")
+        }
+    }
+}
+
+/// Tells who listens that a plugin has a message waiting, and every few seconds that we are still there.
+layer Ticks(home: str, open: Open): http.Ticker needs { http.SseHub, std.os.Libc, std.sys.Fs } {
+    let seen: std.sync.Mutex<Map<str, str>> = std.sync.Mutex.new<Map<str, str>>(Map.new())
+    let last: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+    defer drop_seen(move seen)
+
+    fn on_tick(now_ms: u64) -> http.TickAction {
+        // The daemon holds the other end of our input, so this program never outlives it.
+        if !watched() { return .Stop }
+        for p in open.plugins {
+            let now = match try std.sys.Fs.stat("$home/letters/$p") {
+                .Ok(s) => "${s.modified.ns}",
+                .Err(_) => "",
+            }
+            let new = seen.with { mut all =>
+                let was = all.get_cloned(p)
+                all.insert(p.clone(), now.clone())
+                was is .Some(w) && w != now
+            }
+            if new {
+                let _ = http.SseHub.publish("all", http.SseFrame { data: p.clone() })
+            }
+        }
+        if now_ms >= last.load(.Relaxed) + 5000 {
+            last.store(now_ms, .Relaxed)
+            let _ = http.SseHub.publish("all", http.SseFrame { event: "alive", data: "-" })
+        }
+        .Continue
+    }
+}
+
+fn drop_seen(move m: std.sync.Mutex<Map<str, str>>) { let _ = std.sync.Mutex.into_inner(move m) }
+
+/// On Linux the program before this one can hold the address for a moment after its end.
+fn listener_on(
+    addr: u32,
+    port: u16,
+) -> std.os.Fd needs { std.os.Libc, std.sys.Clock, std.sys.Net } fails { std.sys.IoError } {
+    for _ in 0..20 {
+        if !watched() { break }
+        if (try http.listen_on(addr, port)) is .Ok(fd) { return fd }
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+    http.listen_on(addr, port)?
+}
+
+/// Serves until the daemon is gone.
+pub fn door(home: str)
+    needs {
+        std.os.Libc,
+        std.sys.Clock,
+        std.sys.Fs,
+        std.sys.Net,
+        std.sys.Poll,
+        std.sys.Process,
+        std.sys.Random,
+        std.tasks.Tasks,
+    }
+    fails { tack.Refused }
+{
+    let open = (opened(home) ?? .None) ?? fail tack.refuse(
+        "no_server",
+        "$home/server.json cannot be read",
+    )
+    let at = std.text.split_once(open.listen, ":") ?? fail tack.refuse(
+        "no_server",
+        "listen in $home/server.json is not ADDRESS:PORT",
+    )
+    try {
+        let listener = listener_on(
+            std.sys.Ipv4Addr.parse(at.before)?.bits(),
+            std.num.parse_i64(at.after)?.to_u16(),
+        )?
+        defer std.sys.Net.close_quiet(move listener)
+        provide { http.SseHub.Memory(http.SseHubConfig {}) } {
+            let pool = http.WorkerPool.new(http.WorkerConfig {
+                workers: 16,
+                max_response_bytes: MOST,
+                offload: http.OffloadOptions { max_in_flight: 64 },
+            })?
+            defer http.WorkerPool.release(move pool)
+            scope {
+                let work = fork { provide { Calls(home) } { pool.run() } }
+                let done: Option<()> = try {
+                    provide {
+                        http.PipeLane.None,
+                        http.WorkerLane.FromPool(pool),
+                        Paths(open),
+                        Ticks(home, open),
+                    } {
+                        http.serve_exchange_on(listener, http.ServeOptions {
+                            config: http.Config { max_body: MOST },
+                            tick_ms: .Some(50),
+                            drain_ms: 0,
+                        })?
+                    }
+                }
+                // A call that still goes on would hold us up.
+                if !watched() { std.os.exit(0) }
+                pool.close()
+                std.tasks.Task.join_ok(move work)
+                if done is .None { fail tack.refuse("no_server", "the server stopped") }
+            }
+        }
+    } catch {
+        _ => fail tack.refuse("no_server", "nothing can listen at ${open.listen}")
+    }
+}

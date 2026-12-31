@@ -2,6 +2,11 @@ Package {
     name: "tack_cli"
     version: "0.2.0"
     entry: "tack_cli.main"
-    deps: [Dep { name: "tack" }, Dep { name: "runtime", allow_ffi: true, caps: [.Clock, .Fs] }]
+    deps: [
+        Dep { name: "tack" },
+        Dep { name: "core", allow_ffi: true },
+        Dep { name: "logs", allow_ffi: true },
+        Dep { name: "broker", allow_ffi: true, caps: [.Clock, .Fs] },
+    ]
     ffi: Ffi {}
 }

@@ -255,7 +255,7 @@ def newer(tmp):
     shutil.copytree(OUT / "lib", tack / "lib")
     shutil.copy(OUT / "tack", tack)
     shutil.copytree(HERE / "plugins/sourcefed", tack / "sourcefed", ignore=shutil.ignore_patterns("build"))
-    wire = tack / "lib/daemon/client/client.blood"
+    wire = tack / "lib/plugins/daemon/client/client.blood"
     text = wire.read_text()
     version = int(re.search(r"VERSION: u64 = (\d+)", text)[1])
     wire.write_text(text.replace(f"VERSION: u64 = {version}", f"VERSION: u64 = {version + 1}"))

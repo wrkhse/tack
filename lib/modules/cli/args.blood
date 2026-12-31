@@ -1,0 +1,119 @@
+/// Turns what an agent or a person gave into a tool's arguments, and refuses anything the tool does not name.
+namespace command
+
+/// Give a coding agent these tools, or use them here
+@derive(cli.Command)
+enum Own {
+    /// Connect to a coding agent: opencode, claude, codex or pi
+    Install {
+        @cli.Command(positional: true)
+        agent: str,
+        /// Take it away again
+        remove: bool,
+    },
+    /// Use this version in every agent that has the plugin
+    Upgrade,
+    /// Go back to the version before
+    Rollback,
+    /// Show what happened lately, or all of one trace
+    Logs(logs.Wanted),
+    /// Serve the tools over MCP
+    Mcp {
+        @cli.Command(positional: true)
+        agent: Option<str>,
+    },
+}
+
+/// The whole command line. A tool's arguments go by name or in their order.
+fn commands(name: str, tools: Vec<tack.Tool>, added: Vec<core.Added>) -> cli.Spec {
+    let all = cli.describe<Own>(name)
+    // `core.typed` takes them before this is asked; here they are for the help.
+    for (word, help) in [
+        ("on", "Use the folder on another machine: HOST:FOLDER, or a name given with --as"),
+        ("as", "Give the address after --on a short name, for every plugin"),
+    ] {
+        let _ = cli.arg(mut all, cli.ROOT_CMD, word.clone(), .Maybe, cli.Attrs {
+            help: help.clone(),
+        })
+    }
+    for a in added { let _ = cli.sub(mut all, cli.ROOT_CMD, a.name.clone(), a.about.clone()) }
+    for t in tools {
+        let at = cli.sub(mut all, cli.ROOT_CMD, t.name.replace("_", "-"), t.description.clone())
+        let schema = std.json.Value.parse(t.schema) ?? .Null
+        let needed = std.json.decode<Vec<str>>((schema.get("required") ?? .Null).encode()) ?? []
+        if (schema.get("properties") ?? .Null) is .Object { keys, .. } {
+            for i in 0..keys.len() {
+                let help = if needed.contains(keys[i]) { "Needed" } else { "" }
+                let _ = cli.arg(mut all, at, "${keys[i]} in order", .Maybe, cli.Attrs {
+                    role: .Positional { value_name: std.text.upper(keys[i]) },
+                })
+                let _ = cli.arg(mut all, at, keys[i].clone(), .Maybe, cli.Attrs { help })
+            }
+        }
+    }
+    all
+}
+
+fn chosen(line: cli.Matches) -> str {
+    let name = "${line.spec.command_name(cli.chosen(line, cli.ROOT_CMD))}"
+    name.replace("-", "_")
+}
+
+/// What was given for a tool, as JSON by the kinds in its schema.
+fn from_line(tool: tack.Tool, line: cli.Matches) -> str fails { tack.Refused } {
+    let at = cli.chosen(line, cli.ROOT_CMD)
+    let parts: Vec<str> = []
+    if ((std.json.Value.parse(tool.schema) ?? .Null).get(
+        "properties",
+    ) ?? .Null) is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let texts = cli.texts(line, at, keys[i])
+            texts.append_cloned(cli.texts(line, at, "${keys[i]} in order"))
+            for text in texts {
+                let value = if (values[i].get("type") ?? .Null).as_str() == .Some("string") {
+                    std.json.encode(text)
+                } else {
+                    text.clone()
+                }
+                if (try std.json.Value.parse(value)) is .Err(_) {
+                    fail core.bad("${keys[i]} is not the right kind")
+                }
+                parts.push("${std.json.encode(keys[i])}:$value")
+            }
+        }
+    }
+    "{${std.text.join(parts, ",")}}"
+}
+
+test "only the tool's own arguments, once each" {
+    let tool = tack.tool("t", "", .Read, [tack.field<str>("path"), tack.field<Option<u64>>("head")])
+    for argv in [["t", "a", "--head=3"].to_vec(), ["t", "--path", "a"].to_vec()] {
+        let line = cli.matches(commands("x", [tool.clone()], []), argv)?
+        assert broker.arguments(tool, from_line(tool, line)?)?.get("path")?.as_str() == .Some("a")
+    }
+    for wrong in [
+        r#"{"path":"a","more":1}"#,
+        r#"{"path":"a","pa\u0074h":"b"}"#,
+        r#"{"path":"a","head":null}"#,
+        "[]",
+        "{",
+        "",
+    ] {
+        assert (try broker.arguments(tool, wrong)) is .Err(_)
+    }
+    for wrong in [
+        ["t", "a", "3", "4"].to_vec(),
+        ["t", "--path"].to_vec(),
+        ["t", "a", "--path", "a"].to_vec(),
+        ["t", "a", "x"].to_vec(),
+    ] {
+        let refused = try {
+            let line = cli.matches(commands("x", [tool.clone()], []), wrong)?
+            let _ = broker.arguments(tool, from_line(tool, line)?)?
+            false
+        } catch {
+            _ => true
+        }
+        assert refused
+    }
+}

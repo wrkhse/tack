@@ -1,0 +1,120 @@
+/// Background work looks again and again, mostly for nothing. Its steps are written once they led to an event or a problem.
+namespace daemon_client
+
+/// How many steps are held. The oldest go first.
+const HELD: u64 = 100
+
+/// `saved` is whether a save came after the lines, so that only a problem still needs them.
+pub struct Held { lines: Vec<logs.Line>, saved: bool, problem: str, session: Option<str> }
+
+pub fn held() -> std.sync.Shared<std.sync.Mutex<Held>> {
+    std.sync.Shared.new_mutex<Held>(Held { lines: [], saved: false, problem: "", session: .None })
+}
+
+pub layer Holding(all: view std.sync.Shared<std.sync.Mutex<Held>>): logs.Trace needs {
+    std.sys.Clock,
+} {
+    fn ready() fails { tack.Refused } {}
+    fn add(
+        step: str,
+        about: str,
+        code: str,
+        began: u64,
+        bytes: u64,
+        input: str,
+        output: str,
+    ) fails { tack.Refused } {
+        let new = logs.line_of(step, about, code, began, bytes, input, output)
+        std.sync.Shared.with_mutex(all) { h =>
+            if h.saved { h.lines = []; h.saved = false }
+            if h.lines.len() >= HELD { let _ = try h.lines.remove(0) }
+            h.lines.push(new)
+        }
+    }
+}
+
+/// An event is one trace from the poll that found it to the agent. `session` is the agent's name, a colon and its own ID.
+pub fn of_event(plugin: str, work: str, session: str, data: std.json.Value) -> logs.Call {
+    let id = data.get("id") ?? .Null
+    let mark = (data.get("mark") ?? id).encode()
+    let (agent, own) = match try std.text.split_once(session, ":") {
+        .Ok(parts) => (parts.before.clone(), parts.after.clone()),
+        .Err(_) => ("", ""),
+    }
+    logs.Call {
+        trace: logs.made_of("$plugin/$work\n$mark"),
+        plugin: plugin.clone(),
+        name: "event $work ${core.cut(id.as_str() ?? id.encode(), 60)}",
+        folder: "",
+        agent,
+        session: own,
+    }
+}
+
+/// The work of a plugin, which writes down what led to each new event and to each problem.
+pub layer TracedJob(
+    home: str,
+    plugin: str,
+    name: str,
+    all: view std.sync.Shared<std.sync.Mutex<Held>>,
+): daemon.Job needs { std.sys.Clock, std.sys.Fs, std.sys.Random, daemon.Job } {
+    fn work() -> daemon.Work fails { tack.Refused } {
+        let work = daemon.Job.work()?
+        std.sync.Shared.with_mutex(all) { h => h.session = .Some(work.session.clone()) }
+        work
+    }
+    fn receive() -> Option<str> fails { tack.Refused } { daemon.Job.receive()? }
+    fn sleep(seconds: f64) fails { tack.Refused } { daemon.Job.sleep(seconds)? }
+    fn save(
+        events: Vec<std.json.Value>,
+        state: std.json.Value,
+    ) -> Vec<std.json.Value> fails { tack.Refused } {
+        let new = daemon.Job.save(events, state)?
+        let (lines, session) = std.sync.Shared.with_mutex(all) { h =>
+            h.saved = true
+            h.problem = ""
+            (if new.is_empty() { [] } else { std.mem.take(mut h.lines) }, h.session.clone())
+        }
+        for i in 0..new.len() {
+            let call = of_event(plugin, name, session ?? "", new[i])
+            for l in lines {
+                // Once is enough for what can be large.
+                let line = if i == 0 {
+                    l.clone()
+                } else {
+                    logs.Line { input: "", output: "", ..l.clone() }
+                }
+                logs.append(home, call, line) ?? {}
+            }
+            // One for an agent ends when the agent has it.
+            if session == .Some("") {
+                let said = "kept; it goes to no agent"
+                logs.append(
+                    home,
+                    call,
+                    logs.line_of("end", "", "", std.sys.Clock.now(), 0, "", said),
+                ) ?? {}
+            }
+        }
+        new
+    }
+    fn problem(text: str) fails { tack.Refused } {
+        daemon.Job.problem(text)?
+        let (lines, before) = std.sync.Shared.with_mutex(all) { h =>
+            let lines: Vec<logs.Line> = if !text.is_empty() || h.saved {
+                std.mem.take(mut h.lines)
+            } else {
+                []
+            }
+            (lines, std.mem.replace(mut h.problem, text.clone()))
+        }
+        // It is told again every second while it lasts.
+        if text.is_empty() || lines.is_empty() && text == before { return }
+        let call = logs.call_of(plugin, "work $name", "", .None)
+        provide { logs.Tracing(home, call) } {
+            let began = logs.begin("")
+            for l in lines { logs.append(home, call, l) ?? {} }
+            logs.Trace.add("end", "", "problem", began, text.len(), "", text) ?? {}
+        }
+    }
+}

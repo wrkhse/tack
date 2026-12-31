@@ -1,0 +1,75 @@
+/// Work that goes on when nobody is calling, and the shared daemon that keeps it. This is all that a plugin's code sees of it.
+namespace daemon
+
+/// One piece of background work. `state` and `problem` are the daemon's to fill in.
+@derive(std.Json)
+pub struct Work {
+    pub name: str
+    pub kind: str
+    pub folder: str
+    /// The agent session its events go to, or empty to only keep them.
+    pub session: str = ""
+    pub input: std.json.Value = .Null
+    pub state: std.json.Value = .Null
+    pub problem: str = ""
+}
+
+/// Something that happened, as its work told it. The same `data.mark`, or `data.id` without one, counts once. `state` is `kept`
+/// when it goes to no agent, and otherwise `new`, `waiting` for the agent, `sent` or `dropped`, with what there is to say.
+@derive(std.Json)
+pub struct Event {
+    pub id: i64,
+    pub work: str,
+    pub folder: str,
+    pub at: i64,
+    pub data: std.json.Value,
+    pub state: str,
+    pub why: str,
+    /// The agent session it goes to, or empty.
+    pub session: str = ""
+}
+
+/// What a plugin's `deliver` makes of an event: a message that wakes the agent unless it is `quiet`, or nothing.
+/// Codex cannot be told quietly.
+@derive(std.Json)
+pub enum Outcome { Send { text: str, quiet: bool, why: str }, Drop { why: str } }
+
+/// The work of this plugin. The daemon runs the plugin's own program for each piece until it is stopped.
+pub service Works {
+    /// Starts it, or starts it again. The state it had is kept as long as its kind and input stay the same.
+    fn start(work: Work) fails { tack.Refused }
+    fn stop(name: str) fails { tack.Refused }
+    fn list() -> Vec<Work> fails { tack.Refused }
+    /// Hands the work a line to receive. An empty one only wakes it, so one that is still waiting is enough.
+    fn send(name: str, line: str) fails { tack.Refused }
+    fn events() -> Vec<Event> fails { tack.Refused }
+}
+
+/// The piece of work this program was started for. Each call fails once the work is stopped or another program has it.
+pub service Job {
+    /// The work as last saved. Lines received since then will be received again.
+    fn work() -> Work fails { tack.Refused }
+    /// The next line, or none when none comes within a fifth of a second.
+    fn receive() -> Option<str> fails { tack.Refused }
+    /// Saves the events and the state, and lets go of the lines received: all of it together, or none.
+    /// Returns the events that are new, or none when the daemon had to be asked twice.
+    fn save(
+        events: Vec<std.json.Value>,
+        state: std.json.Value,
+    ) -> Vec<std.json.Value> fails { tack.Refused }
+    fn sleep(seconds: f64) fails { tack.Refused }
+    /// Shows people what is wrong, until the next save.
+    fn problem(text: str) fails { tack.Refused }
+}
+
+/// A request that came in, with those of the wanted headers that it has.
+@derive(std.Json)
+pub struct Request { pub path: str, pub headers: Map<str, str>, pub body: str }
+
+pub struct Response { pub status: u16, pub text: str }
+
+/// For background work of a plugin with a `webhook` function.
+pub service Web {
+    /// Answers each POST to this machine's own address with that function, until the work is stopped.
+    fn serve(port: u16, headers: Vec<str>) fails { tack.Refused }
+}

@@ -1,0 +1,273 @@
+/// What a plugin did, one JSON line for each step, in a file for each day that all plugins share.
+namespace logs
+
+const DAY: i64 = 86400000000000
+const DAYS: i64 = 7
+/// What the older files may take together, and today's before it goes on without inputs and results.
+const ROOM: u64 = 500000000
+/// How much of an input or a result is kept.
+pub const KEPT: u64 = 65536
+
+/// A call or hook has a `start` and an `end`; every other step comes between them. `code` says why it was refused or failed.
+@derive(std.Json)
+pub struct Line {
+    pub at: i64,
+    pub trace: str,
+    pub plugin: str,
+    pub call: str,
+    pub folder: str = "",
+    pub agent: str = "",
+    pub session: str = "",
+    pub step: str,
+    pub about: str = "",
+    pub code: str = "",
+    pub ms: u64 = 0,
+    pub bytes: u64 = 0,
+    pub input: str = "",
+    pub output: str = "",
+}
+
+/// The agent's tool call behind ours, in the agent's own ids. The caller says so: it explains a log
+/// line and grants nothing.
+@derive(std.Json)
+pub struct By { harness: str, session: str, id: str }
+
+/// The call or hook that steps belong to.
+pub struct Call {
+    pub trace: str,
+    pub plugin: str,
+    pub name: str,
+    pub folder: str,
+    pub agent: str,
+    pub session: str,
+}
+
+/// Programs that are started for the same call of an agent make the same trace of it. Without a call's ID it is one of its own.
+pub fn call_of(
+    plugin: str,
+    name: str,
+    folder: str,
+    by: Option<By>,
+) -> Call needs { std.sys.Random } {
+    let (agent, session, id) = match by {
+        .Some(b) => (b.harness.clone(), b.session.clone(), b.id.clone()),
+        .None => ("", "", ""),
+    }
+    Call {
+        trace: if id.is_empty() {
+            std.enc.hex_str(std.sys.Random.bytes(16) ?? [])
+        } else {
+            made_of("$agent\n$session\n$id")
+        },
+        plugin: plugin.clone(),
+        name: name.clone(),
+        folder: folder.clone(),
+        agent,
+        session,
+    }
+}
+
+pub fn made_of(ids: str) -> str {
+    std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(ids)))[0..32].clone()
+}
+
+/// A question from another plugin belongs to the trace that plugin was in.
+pub fn asked(plugin: str, question: str) -> Call needs { std.sys.Env, std.sys.Random } {
+    let call = call_of(plugin, "answer $question", "", .None)
+    let parent = std.sys.Env.var("TRACEPARENT") ?? ""
+    if std.log.SpanContext.parse_traceparent(parent) is .Some(p) {
+        call.trace = p.trace_id.to_hex()
+    }
+    call
+}
+
+/// Where steps are written. `began` is when the step did, by the clock that only goes forward.
+pub service Trace {
+    /// Fails when no step could be written now.
+    fn ready() fails { tack.Refused }
+    /// Empty when the steps are in no trace yet.
+    fn id() -> str { "" }
+    fn add(
+        step: str,
+        about: str,
+        code: str,
+        began: u64,
+        bytes: u64,
+        input: str,
+        output: str,
+    ) fails { tack.Refused }
+}
+
+/// The files, oldest first.
+fn days(home: str) -> Vec<str> needs { std.sys.Fs } {
+    let names: Vec<str> = []
+    for entry in std.sys.Fs.list("$home/traces") ?? [] {
+        if entry.name.ends_with(".jsonl") { names.push(entry.name.clone()) }
+    }
+    names.sort()
+    names
+}
+
+/// Deletes the days that are too old, and the oldest while all take too much.
+fn sweep(home: str, now: i64) needs { std.sys.Fs } {
+    let oldest = day_of(now - DAYS * DAY)
+    let total: u64 = 0
+    let names = days(home)
+    for n in 0..names.len() {
+        let name = names[names.len() - 1 - n]
+        total += (std.sys.Fs.stat("$home/traces/$name") ?? continue).len
+        if name <= oldest || total > ROOM { std.sys.Fs.remove("$home/traces/$name") ?? {} }
+    }
+}
+
+fn day_of(ns: i64) -> str {
+    "${std.time.format_civil(std.time.utc(std.time.Timestamp { ns }), "%Y-%m-%d")}.jsonl"
+}
+
+/// Today's file, made when it is not there yet.
+fn today(home: str, now: i64) -> std.os.Fd needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = "$home/traces/${day_of(now)}"
+    if !std.sys.Fs.exists(file)? {
+        std.sys.Fs.make_dir_all("$home/traces")?
+        sweep(home, now)
+    }
+    std.sys.Fs.open(file, .Append)?
+}
+
+/// Appends each step at once, so that what a killed program did is there.
+pub layer Tracing(home: str, call: Call): Trace needs { std.sys.Clock, std.sys.Fs } {
+    fn ready() fails { tack.Refused } {
+        std.sys.Fs.close_quiet(
+            today(home, std.sys.Clock.wall().ns) ?? fail tack.refuse(
+                "trace_failed",
+                "$home/traces cannot be written",
+            ),
+        )
+    }
+    fn id() -> str { call.trace.clone() }
+    fn add(
+        step: str,
+        about: str,
+        code: str,
+        began: u64,
+        bytes: u64,
+        input: str,
+        output: str,
+    ) fails { tack.Refused } {
+        append(home, call, line_of(step, about, code, began, bytes, input, output))?
+    }
+}
+
+/// A step that belongs to no call yet.
+pub fn line_of(
+    step: str,
+    about: str,
+    code: str,
+    began: u64,
+    bytes: u64,
+    input: str,
+    output: str,
+) -> Line needs { std.sys.Clock } {
+    Line {
+        at: std.sys.Clock.wall().ns / 1000000,
+        trace: "",
+        plugin: "",
+        call: "",
+        step: step.clone(),
+        about: core.cut(about, KEPT),
+        code: code.clone(),
+        ms: (std.sys.Clock.now() - began) / 1000000,
+        bytes,
+        input: core.cut(input, KEPT),
+        output: core.cut(output, KEPT),
+    }
+}
+
+pub fn append(
+    home: str,
+    call: Call,
+    l: Line,
+) needs { std.sys.Clock, std.sys.Fs } fails { tack.Refused } {
+    try {
+        let fd = today(home, std.sys.Clock.wall().ns)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let full = std.sys.Fs.size(fd)? > ROOM
+        let line = std.json.encode(Line {
+            trace: call.trace.clone(),
+            plugin: call.plugin.clone(),
+            call: call.name.clone(),
+            folder: call.folder.clone(),
+            agent: call.agent.clone(),
+            session: call.session.clone(),
+            input: if full { "" } else { l.input.clone() },
+            output: if full { "" } else { l.output.clone() },
+            ..l.clone()
+        })
+        std.sys.Fs.write_all(fd, "$line\n")?
+    } catch {
+        std.sys.IoError { .. } => fail tack.refuse("trace_failed", "$home/traces cannot be written")
+    }
+}
+
+/// Writes a step that may go unwritten: a full disk must not stop the agent.
+pub fn note(
+    step: str,
+    about: str,
+    began: u64,
+    input: str,
+    got: Result<str, tack.Refused>,
+) needs { Trace } {
+    match got {
+        .Ok(said) => Trace.add(step, about, "", began, said.len(), input, said) ?? {},
+        .Err(r) => Trace.add(step, about, r.code, began, 0, input, r.message) ?? {},
+    }
+}
+
+/// The first line of a call or hook. Returns when it began.
+pub fn begin(input: str) -> u64 needs { Trace, std.sys.Clock } {
+    let began = std.sys.Clock.now()
+    Trace.add("start", "", "", began, input.len(), input, "") ?? {}
+    began
+}
+
+pub fn heard(plugin: str, agent: str, when: str, seen: tack.Hook) -> Call needs { std.sys.Random } {
+    let by = By { harness: agent.clone(), session: seen.session.clone(), id: seen.call.clone() }
+    call_of(plugin, "$when ${seen.tool}".trim().clone(), seen.folder, .Some(by))
+}
+
+/// The last line of a hook, where a refusal is an answer.
+pub fn answered(
+    began: u64,
+    got: Result<tack.Verdict, tack.Refused>,
+) -> tack.Verdict needs { Trace } fails { tack.Refused } {
+    match got {
+        .Ok(v) => {
+            let code = if !v.refuse.is_empty() {
+                "refused"
+            } else if !v.problem.is_empty() {
+                "problem"
+            } else {
+                ""
+            }
+            let said = std.json.encode(v)
+            Trace.add("end", "", code, began, said.len(), "", said) ?? {}
+            v.clone()
+        }
+        .Err(r) => { note("end", "", began, "", .Err(r.clone())); fail r.clone() }
+    }
+}
+
+/// Writes the step, and gives what came of it.
+pub fn noted<T: std.Clone>(
+    step: str,
+    about: str,
+    began: u64,
+    input: str,
+    got: Result<T, tack.Refused>,
+    said: T -> str,
+) -> T needs { Trace } fails { tack.Refused } {
+    match got {
+        .Ok(v) => { note(step, about, began, input, .Ok(said(v))); v.clone() }
+        .Err(r) => { note(step, about, began, input, .Err(r.clone())); fail r.clone() }
+    }
+}

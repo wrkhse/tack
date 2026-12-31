@@ -1,0 +1,31 @@
+/// The screen: what is watched, and what is wrong with it.
+namespace sourcefed
+
+pub fn view() -> screen.Ui needs { daemon.Works } fails { tack.Refused } {
+    let rows = daemon.Works.list()?.map({ w => row(w) })
+
+    screen.Ui"""
+    <List title="Sourcefed" empty="Nothing is watched">$rows</List>
+    """
+}
+
+fn row(w: daemon.Work) -> screen.Ui {
+    let bad = !w.problem.is_empty()
+    let tone = if bad { "error" } else { "success" }
+    let note = if bad { "needs you" } else { "" }
+
+    let problem: Vec<screen.Ui> = if bad {
+        [screen.Ui"<Detail name='Problem' value='${w.problem}'/>"]
+    } else {
+        []
+    }
+
+    screen.Ui"""
+    <Row id="${w.name}" text="${w.name}" tone="$tone" note="$note">
+        $problem
+        <Detail name="Source" value="${w.kind}"/>
+        <Detail name="Folder" value="${w.folder}"/>
+        <Key press="d" title="delete" tool="unwatch" name="${w.name}" confirm="Delete ${w.name}?"/>
+    </Row>
+    """
+}

@@ -103,12 +103,12 @@ fn publishable(
         if (try std.sys.Fs.lstat("$out/$old")) is .Ok(_) { std.sys.Fs.remove("$out/$old")? }
     }
     for (system, _) in SYSTEMS {
-        runtime.put("$made/$name-$system.tar.gz", "$out/$name-$system.tar.gz")?
+        core.put("$made/$name-$system.tar.gz", "$out/$name-$system.tar.gz")?
     }
-    runtime.put("$made/SHA256SUMS", "$out/SHA256SUMS")?
+    core.put("$made/SHA256SUMS", "$out/SHA256SUMS")?
     // By name, since a repository can bring more files that look like ours. Nobody is sent to that folder, where its files
     // could pass for a git repository with programs of its own to run.
-    runtime.print(
+    core.print(
         "made ${names.len()} files in $out\nnext, on GitHub: gh release create v1 ${std.text.join(paths, " ")}",
     )?
 }

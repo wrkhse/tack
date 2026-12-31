@@ -1,0 +1,34 @@
+/// The screen: the project's files as a tree, beside a box to change one in.
+namespace files
+
+pub fn view() -> screen.Ui needs { screen.Folders, tack.Workspace } fails { tack.Refused } {
+    screen.Ui"""
+    <Files title="Files" empty="Choose a file">
+        <Tree tool="read_text_file">${inside("")?}</Tree>
+        <Editor tool="write_file"/>
+    </Files>
+    """
+}
+
+/// The rows of one folder, each open folder with its own inside it.
+fn inside(
+    folder: str,
+) -> Vec<screen.Ui> needs { screen.Folders, tack.Workspace } fails { tack.Refused } {
+    let rows: Vec<screen.Ui> = []
+
+    for e in tack.Workspace.list(folder)? {
+        if e.name == ".git" { continue }
+
+        let path = if folder.is_empty() { e.name.clone() } else { "$folder/${e.name}" }
+
+        rows.push(if !e.folder {
+            screen.Ui"<Row id='$path' text='${e.name}'/>"
+        } else if screen.Folders.open(path) {
+            screen.Ui"<Row id='$path' text='${e.name}' folder='open'>${inside(path)?}</Row>"
+        } else {
+            screen.Ui"<Row id='$path' text='${e.name}' folder='closed'/>"
+        })
+    }
+
+    rows
+}

@@ -1,0 +1,148 @@
+/// Where a plugin's scripts come from. Your own always count; a cloned project's do not until you say so.
+namespace runtime_part
+
+fn trusted(home: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if !std.sys.Fs.exists("$home/trusted")? { return [] }
+    std.text.split(std.sys.Fs.read_text("$home/trusted")?, "\n")
+}
+
+/// Trusts this folder's scripts, for every plugin, now and as they change, or stops trusting them.
+fn trust(
+    home: str,
+    folder: str,
+    yes: bool,
+) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, tack.Refused } {
+    let root = std.sys.Fs.resolve(folder)?
+    if root.contains("\n") {
+        fail tack.refuse("invalid_args", "tack cannot trust a folder with a line break in its name")
+    }
+    let kept: Vec<str> = []
+    for known in trusted(home)? {
+        if !known.is_empty() && known != root { kept.push(known.clone()) }
+    }
+    if yes { kept.push(root.clone()) }
+    std.sys.Fs.write("$home/trusted", std.bytes.of_str("${std.text.join(kept, "\n")}\n"))?
+    core.print(if yes {
+        "scripts in $root now apply there, and so will any that are in that folder later, whatever repository it holds then"
+    } else {
+        "$root is not trusted"
+    })?
+    0
+}
+
+/// `folder` and its parents up to the repository's root, or nothing when that root is not trusted.
+fn project(
+    home: str,
+    folder: str,
+) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let at = std.sys.Fs.resolve(folder)?
+    let found: Vec<str> = [at.clone()]
+    while !std.sys.Fs.exists("$at/.git")? {
+        at = std.path.parent(at) ?? break
+            found.push(at.clone())
+    }
+    if std.sys.Fs.exists("$at/.git")? && trusted(home)?.contains(at) {
+        found
+    } else if trusted(home)?.contains(found[0]) {
+        [found[0].clone()]
+    } else {
+        []
+    }
+}
+
+/// The folders a plugin's scripts are in, nearest first.
+fn levels(
+    plugin: str,
+    home: str,
+    folder: str,
+) -> Vec<str> needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } {
+    let folders: Vec<str> = []
+    for f in project(home, folder) ?? [] { folders.push("$f/.$plugin") }
+    folders.push("${core.known("XDG_CONFIG_HOME", ".config")?}/$plugin")
+    folders
+}
+
+/// A script, which can be a link, as people link their own settings. Anything but a file of at most 1 MB is refused: reading
+/// a device might never end.
+fn script(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_regular_bounded(path, 1048576)?.to_str()?
+}
+
+/// `shipped` holds the files inside the program, by path.
+pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scripts needs {
+    std.sys.Env,
+    std.sys.Fs,
+} {
+    fn all(inner: str, folder: str) -> Vec<runtime.Script> fails { tack.Refused } {
+        let found: Vec<runtime.Script> = []
+        for (path, text) in shipped.entries() {
+            if path.starts_with("$inner/") {
+                found.push(runtime.Script { path: "$plugin's own $path", text: text.clone() })
+            }
+        }
+        try {
+            let folders = levels(plugin, home, folder)?
+            // Of a project, which must not hold up the agent.
+            let (count, size): (u64, u64) = (0, 0)
+            for level in 1..folders.len() + 1 {
+                let f = folders[folders.len() - level]
+                if !std.sys.Fs.exists("$f/$inner")? { continue }
+                let names: Vec<str> = []
+                for entry in std.sys.Fs.list("$f/$inner")? {
+                    if runtime.endings().contains(runtime.ending(entry.name))
+                        && !entry.name.starts_with(".")
+                        && !(entry.kind is .Dir) {
+                        names.push(entry.name.clone())
+                    }
+                }
+                names.sort()
+                for n in names {
+                    if level > 1 && (count == 256 || size > 4194304) {
+                        found.push(runtime.Script {
+                            path: "$f/$inner",
+                            text: "",
+                            problem: "a project can have at most 256 files and 4 MB there",
+                            level,
+                        })
+                        return found
+                    }
+                    let text: Option<str> = try script("$f/$inner/$n")
+                    if level > 1 { count += 1; size += (text.clone() ?? "").len() }
+                    let problem = if text is .None { "it cannot be read" } else { "" }
+                    found.push(runtime.Script {
+                        path: "$f/$inner/$n",
+                        text: text ?? "",
+                        problem,
+                        level,
+                    })
+                }
+            }
+        } catch {
+            tack.Refused { code, message } => fail tack.Refused { code, message },
+            _ => fail tack.refuse("fs_failed", "the folder $inner cannot be read")
+        }
+        found
+    }
+    fn nearest(path: str, folder: str) -> runtime.Script fails { tack.Refused } {
+        let _ = broker.parts_of(path)?
+        let known = runtime.endings()
+        try {
+            for f in levels(plugin, home, folder)? {
+                for e in known {
+                    if std.sys.Fs.exists("$f/$path.$e")? {
+                        return runtime.Script { path: "$f/$path.$e", text: script("$f/$path.$e")? }
+                    }
+                }
+            }
+        } catch {
+            tack.Refused { code, message } => fail tack.Refused { code, message },
+            _ => fail tack.refuse("fs_failed", "$path cannot be read")
+        }
+        for e in known {
+            if (try shipped.get("$path.$e")) is .Ok(text) {
+                return runtime.Script { path: "$plugin's own $path.$e", text: text.clone() }
+            }
+        }
+        fail tack.refuse("no_script", "there is no $path.${std.text.join(known, " or .")}")
+    }
+}

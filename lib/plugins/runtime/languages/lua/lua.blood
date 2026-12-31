@@ -1,0 +1,102 @@
+/// Runs Lua files.
+namespace runtime_lua
+
+/// `tack_durable` holds what a script emits, and saves it with the script's state each time it waits.
+const OURS: str = r#"
+function tack_durable(f, ctx)
+  local state, events, sleep, receive = ctx.state or {}, {}, ctx.sleep, ctx.receive
+  local function save()
+    ctx.save({ events = events, state = state })
+    events = {}
+  end
+  ctx.emit = function(event) events[#events + 1] = event end
+  ctx.sleep = function(seconds) save() sleep(seconds, ctx.script) end
+  ctx.receive = function() save() return receive(ctx.script) end
+  local got = f(ctx, state)
+  return { events = events, state = state, got = got }
+end
+function tack_ask(name, given, wanted)
+  local f, got = _G[name], { also = {} }
+  got.found = f ~= nil
+  if f ~= nil then got.said = f(tack_ctx, given) end
+  for _, n in ipairs(wanted) do
+    local v = _G[n]
+    if type(v) == "function" then v = true end
+    got.also[n] = v
+  end
+  return got
+end
+"#
+
+pub fn check(text: str) fails { tack.Refused } {
+    try {
+        let _ = lua.compile(std.bytes.of_str(text))?
+    } catch {
+        lua.Error { message, .. } => fail tack.refuse("script_failed", message)
+    }
+}
+
+layer Bridge: lua.Host needs { tack.Functions } {
+    fn print(line: str) {}
+    fn call(name: str, args: [lua.Value]) -> Vec<lua.Value> fails { lua.Error } {
+        let given: Vec<std.json.Value> = []
+        for a in args { given.push(from_lua(a)?) }
+        let got = try {
+            tack.Functions.call(name, given)?
+        } catch {
+            tack.Refused { code, message } => fail lua.Error.host(
+                message.strip_prefix("$code ") ?? message,
+            )
+        }
+        [to_lua(got)]
+    }
+}
+
+/// Loads files and calls `call`, which can use the plugin's `ctx` and `given`.
+fn evaluate(
+    texts: [str],
+    call: str,
+    given: std.json.Value,
+) -> std.json.Value needs { tack.Functions } fails { tack.Refused } {
+    try {
+        let vm = lua.Vm.with_limits(lua.Limits { max_steps: 20000000, max_mem_bytes: 134217728 })?
+        let rows = ""
+        for n in tack.Functions.names() { vm.register_fn(n)?; rows.push("$n = $n, ") }
+        provide { Bridge } {
+            let _ = vm.eval_with_host(std.bytes.of_str(OURS))?
+            let _ = vm.eval_with_host(std.bytes.of_str("tack_ctx = { $rows }"))?
+            for text in texts { let _ = vm.eval_with_host(std.bytes.of_str(text))? }
+            let _ = vm.eval_with_host(std.bytes.of_str("function tack_run(given) $call end"))?
+            from_lua(
+                vm.call_with_host("tack_run", [to_lua(given)])?,
+            )?
+        }
+    } catch {
+        lua.Error { message, .. } => fail tack.refuse("script_failed", message)
+    }
+}
+
+pub fn ask(
+    texts: [str],
+    function: str,
+    given: std.json.Value,
+    also: [str],
+) -> std.json.Value needs { tack.Functions } fails { tack.Refused } {
+    let wanted = std.text.join(
+        also.to_vec().map({ n => "\"$n\"" }),
+        ", ",
+    )
+    evaluate(texts, "return tack_ask(\"$function\", given, { $wanted })", given)?
+}
+
+pub fn run(
+    texts: [str],
+    function: str,
+    given: std.json.Value,
+) -> std.json.Value needs { tack.Functions } fails { tack.Refused } {
+    evaluate(
+        texts,
+        "for k, v in pairs(tack_ctx) do given[k] = v end return tack_durable($function, given)",
+        given,
+    )?
+}

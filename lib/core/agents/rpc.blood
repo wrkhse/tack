@@ -1,0 +1,77 @@
+/// Asks another program one thing over JSON-RPC, the way MCP and Codex speak it.
+namespace core
+
+const MCP_PATIENCE: u64 = 45000000000
+
+/// Reads lines until the answer with this id.
+fn reply_to(
+    mut c: std.sys.IoChild,
+    mut inbox: std.bytes.Bytes,
+    id: i64,
+    until: u64,
+) -> std.json.Value needs { std.sys.Clock } fails { tack.Refused, std.sys.IoError, std.Malformed } {
+    let from: u64 = 0
+    loop {
+        let end = std.bytes.find_byte(inbox, from, inbox.len(), 10)
+        if end < inbox.len() {
+            let said = std.json.Value.parse(inbox.to_str_range(0, end)?) ?? .Null
+            inbox.consume(end + 1)
+            from = 0
+            if (said.get("id") ?? .Null).as_i64() == .Some(id) { return said }
+            continue
+        }
+        from = inbox.len()
+        if from > MAX_FRAME { fail no("answered too much") }
+        let now = std.sys.Clock.now()
+        if now >= until { fail no("did not answer in 45 s") }
+        if c.read_stdout_within(mut inbox, until - now)? == 0 {
+            fail no(if std.sys.Clock.now() >= until {
+                "did not answer in 45 s"
+            } else {
+                "stopped before answering"
+            })
+        }
+    }
+}
+
+/// Starts the program for one request, and returns its result. Its own words can quote a secret address, so no failure
+/// repeats them.
+pub fn converse(
+    argv: Vec<str>,
+    method: str,
+    params: str,
+) -> std.json.Value needs { std.sys.Clock, std.sys.Process } fails { tack.Refused } {
+    let cmd = std.sys.command(argv[0])
+    cmd.args = argv[1..].to_vec()
+    let c = try {
+        std.sys.spawn_io(cmd, .{ stderr: .Null, ..std.sys.SpawnOptions.piped() })?
+    }
+    catch {
+        std.sys.IoError { .. } => fail no("could not start (${argv[0]})")
+    }
+    defer std.sys.IoChild.abort(move c)
+    let until = std.sys.Clock.now() + MCP_PATIENCE
+    let inbox = std.bytes.Bytes.new()
+    let answer = try {
+        c.write_all(
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"tack\",\"version\":\"0.2.0\"}}}\n",
+        )?
+        let hello = reply_to(mut c, mut inbox, 1, until)?
+        if hello.get_view("error") is .None {
+            c.write_all("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")?
+            c.write_all(
+                "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"$method\",\"params\":$params}\n",
+            )?
+            reply_to(mut c, mut inbox, 2, until)?
+        } else {
+            hello
+        }
+    } catch {
+        tack.Refused { message, .. } => fail no(message)
+        _ => fail no("stopped before answering")
+    }
+    if answer.get_view("error") is .Some(e) {
+        fail no("answered with an error (code ${(e.get("code") ?? .Null).encode()})")
+    }
+    answer.get("result") ?? .Null
+}

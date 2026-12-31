@@ -1,0 +1,184 @@
+/// Folders on other machines, the same for every plugin: `--on` and `--as`.
+namespace core
+
+/// The command line without `--on PLACE` and `--as NAME`, and what these were.
+pub struct Typed { pub argv: Vec<str>, pub on: str, pub name: str }
+
+fn typed(all: Vec<str>) -> Typed fails { tack.Refused } {
+    let got = Typed { argv: [], on: "", name: "" }
+    let i: u64 = 0
+    while i < all.len() {
+        // What follows is the tool's, whatever it says.
+        if all[i] == "--" { got.argv.append_cloned(all[i..].to_vec()); break }
+        let (word, value) = match try all[i].split_once("=") {
+            .Ok(cut) if cut.before == "--on" || cut.before == "--as" => (
+                cut.before.clone(),
+                Option.Some(cut.after.clone()),
+            ),
+            _ => (all[i].clone(), Option<str>.None),
+        }
+        if word != "--on" && word != "--as" { got.argv.push(all[i].clone()); i += 1; continue }
+        let said: str = match value {
+            .Some(text) => text.clone(),
+            .None => { i += 1; all.get_cloned(i) ?? "" }
+        }
+        if said.is_empty() || said.starts_with("-") {
+            fail bad("$word needs a ${if word == "--on" { "place" } else { "name" }}")
+        }
+        if !(if word == "--on" { got.on } else { got.name }).is_empty() {
+            fail bad("$word is given twice")
+        }
+        if word == "--on" { got.on = said } else { got.name = said }
+        i += 1
+    }
+    if !got.name.is_empty() && !got.on.contains(":") {
+        fail bad("--as gives an address a name: --on HOST:FOLDER --as ${got.name}")
+    }
+    got
+}
+
+/// What this command asks, once its place has its name and can take it.
+pub fn asked(plugin: str) -> Typed
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, tack.Refused }
+{
+    let got = typed(std.os.args())?
+    if !got.name.is_empty() { call_it(got.name, got.on)?; got.on = got.name.clone() }
+    fits(plugin, got.on, got.argv.get_cloned(0) ?? "")?
+    got
+}
+
+/// The place that this command is about; "" is this machine.
+pub fn on() -> str needs { std.sys.Env } {
+    (typed(std.os.args()) ?? Typed { argv: [], on: "", name: "" }).on
+}
+
+fn places_file() -> str needs { std.sys.Env, std.sys.Fs } { "${home()}/places.json" }
+
+fn places() -> Map<str, str> needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } {
+    let file = places_file()
+    if !(std.sys.Fs.exists(file) ?? false) { return Map.new() }
+    std.json.decode<Map<str, str>>(std.sys.Fs.read_text(file) ?? "") ?? fail tack.refuse(
+        "no_workspace",
+        "$file cannot be read",
+    )
+}
+
+/// How to reach `place`, which is HOST:FOLDER or a name given to one.
+fn spec_of(
+    plugin: str,
+    place: str,
+) -> str needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } {
+    let at = if place.contains(":") {
+        place.clone()
+    } else {
+        let all = places()?
+        all.get_cloned(place) ?? {
+            let known: Vec<str> = []
+            for (name, _) in all.entries() { known.push(name.clone()) }
+            known.sort()
+            fail tack.refuse(
+                "no_workspace",
+                "there is no machine called $place${if known.is_empty() { "" } else { "; there is ${std.text.join(known, ", ")}" }}",
+            )
+        }
+    }
+    over_ssh(plugin, at)?
+}
+
+fn over_ssh(plugin: str, at: str) -> str fails { tack.Refused } {
+    let to = at.split_once(":") ?? fail tack.refuse("no_workspace", at)
+    if to.before.is_empty() || to.before.starts_with("-") || to.after.is_empty() {
+        fail tack.refuse("no_workspace", "$at is not HOST:FOLDER")
+    }
+    let there = "exec ~/.tack/bin/$plugin reach ${std.os.shell_quote(to.after)}"
+    "|exec ssh -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR -- ${std.os.shell_quote(to.before)} ${std.os.shell_quote(there)}"
+}
+
+/// Gives an address a short name, which every plugin on this machine then knows.
+fn call_it(
+    name: str,
+    at: str,
+) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, tack.Refused } {
+    // It becomes part of the plugin's name in an agent, and some agents take no - in a tool's name.
+    if !plain(name) || name.contains("-") { fail bad("a name has small letters, digits and _") }
+    let _ = over_ssh("x", at)?
+    std.sys.Fs.with_lock("${home()}/places.lock", .Exclusive, { =>
+        let all = places()?
+        match all.get_cloned(name) {
+            .Some(old) if old == at => return,
+            .Some(old) => fail bad("$name is already $old; to change that, edit ${places_file()}"),
+            .None => {},
+        }
+        all.insert(name.clone(), at.clone())
+        std.sys.Fs.write_atomic(places_file(), std.bytes.of_str(std.json.encode(all)))?
+        std.sys.Stdio.eprintln("$name is now ${tack.clean(at, true)}")
+    })?
+}
+
+/// A plugin's name in an agent, one for each place it is installed for.
+pub fn id_of(name: str, on: str) -> str { if on.is_empty() { name.clone() } else { "${name}_$on" } }
+
+/// Each agent here, and then for each machine with a name.
+fn every_use() -> Vec<(str, str)> needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } {
+    // "" sorts first.
+    let all: Vec<str> = [""]
+    for (name, _) in places()?.entries() { all.push(name.clone()) }
+    all.sort()
+    let uses: Vec<(str, str)> = []
+    for on in all { for harness in HARNESSES { uses.push((on.clone(), harness.clone())) } }
+    uses
+}
+
+/// For a command that no other machine's folder has a part in.
+pub fn only_here(what: str) needs { std.sys.Env } fails { tack.Refused } {
+    if !on().is_empty() { fail bad("$what is only for this machine; leave out --on") }
+}
+
+/// Whether what the person asks can be done for that place.
+fn fits(name: str, on: str, what: str) needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } {
+    if on.is_empty() { return }
+    if ["upgrade", "rollback", "logs"].to_vec().contains(what) { only_here(what)? }
+    let _ = spec_of(name, on)?
+    if what != "install" { return }
+    if on.contains(":") { fail bad("give this machine a short name too, such as --as studio") }
+    if std.sys.Fs.exists(kept(id_of(name, on))) ?? false {
+        fail bad("there is already a plugin called ${id_of(name, on)}; give $on another name")
+    }
+}
+
+/// The same refusal in words that name the machine, when that did not answer.
+pub fn plainly(name: str, move r: tack.Refused) -> str needs { std.sys.Env } {
+    let place = on()
+    if r.code != "unreachable" || place.is_empty() { return r.message.clone() }
+    "$place does not answer; ssh has to connect there without a password, and $name has to be installed there"
+}
+
+test "--on and --as are taken from anywhere before --" {
+    for (all, want) in [
+        (["--on", "a:/b", "x", "--y"].to_vec(), "x --y|a:/b|"),
+        (["x", "--on=a:/b", "--as=c"].to_vec(), "x|a:/b|c"),
+        (["x", "--", "--on", "y"].to_vec(), "x -- --on y||"),
+        (["x", "a=b"].to_vec(), "x a=b||"),
+    ] {
+        let got = typed(all)?
+        assert "${std.text.join(got.argv, " ")}|${got.on}|${got.name}" == want
+    }
+    for wrong in [
+        ["--on"].to_vec(),
+        ["--on", "--as"].to_vec(),
+        ["--on=", "x"].to_vec(),
+        ["--as", "c"].to_vec(),
+        ["--on", "studio", "--as", "c"].to_vec(),
+        ["--on", "a:b", "--on", "c:d"].to_vec(),
+    ] {
+        assert (try typed(wrong)) is .Err(_)
+    }
+}
+
+test "an address cannot become a word of ssh or of a shell" {
+    for wrong in ["-oProxyCommand=x:/a", ":/a", "host:"] {
+        assert (try over_ssh("p", wrong)) is .Err(_)
+    }
+    assert over_ssh("p", "a b;c:/it's")?.contains("-- 'a b;c' ")
+}

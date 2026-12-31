@@ -1,0 +1,60 @@
+/// The tools over MCP. The protocol itself is Blood's own package.
+namespace mcp_server
+
+/// Codex sends its ids for the session and the call along. Claude Code sends only the second, and names the session in our
+/// environment.
+fn caller(line: [u8]) -> Option<logs.By> needs { std.sys.Env } fails { std.json.Bad } {
+    let .Some(meta) = std.json.Cursor.new(line).field("params")?.opt_field("_meta")? else {
+        return .None
+    }
+    if meta.opt_field("x-codex-turn-metadata")? is .Some(_) {
+        let .Some(session) = meta.opt_str("sessionId")? else { return .None }
+        let .Some(id) = meta.opt_str("callId")? else { return .None }
+        return .Some(logs.By { harness: "codex", session, id })
+    }
+    let .Some(id) = meta.opt_str("claudecode/toolUseId")? else { return .None }
+    let .Some(session) = std.sys.Env.var("CLAUDE_CODE_SESSION_ID") else { return .None }
+    .Some(logs.By { harness: "claude", session, id })
+}
+
+/// Answers an agent until it closes our input.
+pub fn serve(
+    name: str,
+    tools: Vec<tack.Tool>,
+    run: |tack.Tool, str, Option<logs.By>| -> broker.Answer,
+) needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.io.TooLong, mcp.Error } {
+    let listed: Vec<mcp.Tool> = []
+    for t in tools {
+        listed.push(
+            mcp.Tool.new(
+                t.name.clone(),
+                t.description.clone(),
+                mcp.Schema.parse(t.schema)?,
+            ).with_annotations(mcp.Tool.Annotations { read_only_hint: .Some(t.access is .Read) }),
+        )
+    }
+    let session = mcp.Session.new(
+        mcp.Session.Config {
+            server: mcp.Implementation { name: name.clone(), version: "0.2.0" },
+            max_message_bytes: core.MAX_FRAME,
+        },
+        mcp.Catalog.new(tools: listed)?,
+    )?
+    let lines = std.io.StdinLineReader.new(std.io.Options.bounded(core.MAX_FRAME))
+    while lines.next_line_bytes()? is .Some(line) {
+        if session.feed(line) is .Some(.CallTool(call))
+            && tools.find({ t => t.name == call.name }) is .Some(tool) {
+            let _ = session.reply_tool(
+                call.id,
+                match run(tool, call.arguments_raw, caller(line) ?? .None) {
+                    .Text(text) => mcp.Tool.Result.text(text.clone()),
+                    .Refused(r) => mcp.Tool.Result.error(r.message.clone()),
+                },
+            )
+        }
+        for said in session.take_outbound() {
+            std.sys.Stdio.write_out(said.bytes)?
+            std.sys.Stdio.write_out("\n")?
+        }
+    }
+}

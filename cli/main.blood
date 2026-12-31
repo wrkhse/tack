@@ -20,7 +20,7 @@ enum Tack {
         folder: str = ".",
     },
     /// Show what happened lately, or all of one trace
-    Logs(runtime.Wanted),
+    Logs(logs.Wanted),
 }
 
 pub fn main() -> u8
@@ -34,7 +34,7 @@ pub fn main() -> u8
                     .New { folder } => new_plugin(folder)?,
                     .Build { folder } => build(folder, false)?,
                     .Release { folder } => build(folder, true)?,
-                    .Logs(w) => { runtime.logs(runtime.home(), "", w)?; 0 }
+                    .Logs(w) => { logs.logs(core.home(), "", w)?; 0 }
                 }
             }
         } catch {

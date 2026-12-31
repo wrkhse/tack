@@ -32,7 +32,7 @@ notes/build/notes hello --name Bo
 notes/build/notes install claude      # or opencode, codex, pi
 ```
 
-[Writing a plugin](docs/plugins.md) covers tools, hooks, background work, scripts and releases.
+[Writing a plugin](docs/plugins.md) covers tools, hooks, screens, background work, scripts and releases.
 
 ## Plugins in this repository
 

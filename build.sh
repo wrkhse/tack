@@ -12,8 +12,10 @@ blood pkg fetch
 blood build tack_cli.main --release $target -o "$out/tack"
 rm -rf "$out/lib"
 mkdir "$out/lib"
-cp -R lib/sdk lib/runtime lib/daemon lib/server lib/lua "$out/lib"
+cp -R lib/sdk lib/core lib/modules lib/plugins "$out/lib"
 for plugin in files todos sourcefed chauffeur; do
     "$out/tack" build "plugins/$plugin"
+    # macOS kills a program that was written over while it ran, so this is a new file.
+    rm -f "$out/$plugin"
     cp "plugins/$plugin/build/$plugin" "$out/$plugin"
 done

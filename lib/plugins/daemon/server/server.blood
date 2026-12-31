@@ -1,0 +1,697 @@
+/// The daemon itself. It saves what plugins ask it to, and keeps a program running for each piece of their work. It never
+/// holds a plugin's code: any plugin's program may have started it.
+namespace daemon_server
+
+/// A program that ended is not started again sooner than this after its last start.
+const GAP: u64 = 5000000000
+/// How long a daemon with nothing to do stays.
+const IDLE: u64 = 60000000000
+/// The key of the program that lets other machines in. It has no /, so that no plugin's work is called this.
+const DOOR: str = "door"
+/// Events lose what they say after this many ms.
+const KEEP: i64 = 2592000000
+/// See `page`.
+const PAGE: i64 = 1048576
+
+const TABLES: [str; 7] = [
+    "CREATE TABLE IF NOT EXISTS works(key TEXT PRIMARY KEY, work TEXT, state TEXT DEFAULT 'null', problem TEXT DEFAULT '', running INTEGER DEFAULT 1)",
+    "CREATE TABLE IF NOT EXISTS lines(id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT, line TEXT)",
+    "CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, key TEXT, at INTEGER, mark TEXT, data TEXT, UNIQUE(key, mark))",
+    "CREATE TABLE IF NOT EXISTS sent(id TEXT PRIMARY KEY, at INTEGER)",
+    "CREATE TABLE IF NOT EXISTS deliveries(event INTEGER PRIMARY KEY, plugin TEXT, session TEXT, state TEXT DEFAULT 'new', text TEXT DEFAULT '', quiet INTEGER DEFAULT 0, why TEXT DEFAULT '', tries INTEGER DEFAULT 0, due INTEGER DEFAULT 0)",
+    "CREATE INDEX IF NOT EXISTS open ON deliveries(plugin, state, due)",
+    // Where each plugin's program was when it last said so. All its work runs with that one.
+    "CREATE TABLE IF NOT EXISTS plugins(name TEXT PRIMARY KEY, program TEXT)",
+]
+
+/// A program at work. `given` is the last line it received; saving lets go of all up to there. `order` is the id of the
+/// order that got it, and `from` the stamp of its program.
+linear struct Run {
+    key: str,
+    token: str,
+    from: str,
+    began: u64,
+    given: i64,
+    order: str,
+    child: std.sys.IoChild
+}
+
+/// Adds to the trace of an event that came at `at`.
+fn trace(
+    home: str,
+    key: str,
+    session: str,
+    at: i64,
+    data: std.json.Value,
+    step: str,
+    code: str,
+    said: str,
+) needs { std.sys.Clock, std.sys.Fs } {
+    let parts = std.text.split_once(key, "/") ?? { return }
+    let (now, old) = (std.sys.Clock.now(), std.sys.Clock.wall().ns - at * 1000000)
+    let began = if old > 0 && old.to_u64() < now { now - old.to_u64() } else { now }
+    provide {
+        logs.Tracing(home, daemon_client.of_event(parts.before, parts.after, session, data))
+    } {
+        let (about, input, output) = match step {
+            "start" => ("", data.encode(), ""),
+            "end" => ("", "", said.clone()),
+            _ => (said.clone(), "", ""),
+        }
+        logs.Trace.add(step, about, code, began, 0, input, output) ?? {}
+    }
+}
+
+/// The same for one that is already saved.
+fn retrace(
+    home: str,
+    mut db: bsqlite.Database,
+    event: i64,
+    step: str,
+    code: str,
+    said: str,
+) needs { std.sys.Clock, std.sys.Fs } fails { bsqlite.Error } {
+    let e = db.query_params(
+        "SELECT e.key, d.session, e.at, e.data FROM events e JOIN deliveries d ON d.event = e.id WHERE e.id = ?",
+        [.Int(event)],
+    )?
+    trace(
+        home,
+        cell(e, 0, 0),
+        cell(e, 0, 1),
+        number(e, 0, 2),
+        json(cell(e, 0, 3)),
+        step,
+        code,
+        said,
+    )
+}
+
+fn text(s: str) -> bsqlite.OwnedVal { bsqlite.OwnedVal.text(s) }
+
+fn cell(rows: bsqlite.RowSet, row: u64, column: u64) -> str {
+    match rows.cell(row, column) { .Some(v) => v.as_str() ?? "", .None => "" }
+}
+
+fn number(rows: bsqlite.RowSet, row: u64, column: u64) -> i64 {
+    match rows.cell(row, column) { .Some(v) => v.as_i64() ?? 0, .None => 0 }
+}
+
+fn json(s: str) -> std.json.Value { std.json.Value.parse(s) ?? .Null }
+
+fn run_of(runs: view Vec<Run>, key: str) -> Option<u64> {
+    for i in 0..runs.len() { if runs[i].key == key { return .Some(i) } }
+    .None
+}
+
+fn end(mut runs: Vec<Run>, key: str) needs { std.sys.Process } {
+    if run_of(runs, key) is .Some(i) {
+        if (try runs.swap_remove(i)) is .Ok(run) {
+            let Run { child, .. } = move run
+            std.sys.IoChild.abort(move child)
+        }
+    }
+}
+
+/// The running works with a key from `first` to `last`.
+fn works(
+    mut db: bsqlite.Database,
+    first: str,
+    last: str,
+) -> Vec<daemon.Work> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let rows = db.query_params(
+        "SELECT work, state, problem FROM works WHERE running AND key BETWEEN ? AND ? ORDER BY key",
+        [text(first), text(last)],
+    )?
+    let found: Vec<daemon.Work> = []
+    for i in 0..rows.len() {
+        let work = std.json.decode<daemon.Work>(cell(rows, i, 0)) ?? continue
+        work.state = json(cell(rows, i, 1))
+        work.problem = cell(rows, i, 2)
+        found.push(work)
+    }
+    found
+}
+
+const EVENT: str = "SELECT e.id, e.key, e.at, e.data, w.work, coalesce(d.state, 'kept'), coalesce(d.why, ''), coalesce(d.session, '')"
+const EVENTS: str = "FROM events e CROSS JOIN works w ON w.key = e.key LEFT JOIN deliveries d ON d.event = e.id WHERE e.id >= ? AND e.key BETWEEN ? AND ? AND e.data != '' ORDER BY e.id"
+const LETTER: str = "SELECT d.event, e.at, d.session, e.key, d.text, d.quiet"
+const LETTERS: str = "FROM deliveries d CROSS JOIN events e ON e.id = d.event WHERE d.event > ? AND d.state = 'waiting' AND d.plugin = ? AND d.session BETWEEN ? AND ? ORDER BY d.event"
+
+fn event(rows: bsqlite.RowSet, i: u64) -> daemon.Event {
+    let name = match try std.text.split_once(cell(rows, i, 1), "/") {
+        .Ok(parts) => parts.after.clone(),
+        .Err(_) => ""
+    }
+    daemon.Event {
+        id: number(rows, i, 0),
+        work: name,
+        folder: (json(cell(rows, i, 4)).get("folder") ?? .Null).as_str() ?? "",
+        at: number(rows, i, 2),
+        data: json(cell(rows, i, 3)),
+        state: cell(rows, i, 5),
+        why: cell(rows, i, 6),
+        session: cell(rows, i, 7)
+    }
+}
+
+/// How many rows one answer holds: a hundred, or one when the `column` of a hundred would be longer than PAGE.
+fn page(
+    mut db: bsqlite.Database,
+    column: str,
+    from: str,
+    params: [bsqlite.OwnedVal],
+) -> str needs { std.sys.Fs } fails { bsqlite.Error } {
+    let size = db.query_params(
+        "SELECT coalesce(sum(length(it)), 0) FROM (SELECT $column AS it $from LIMIT 100)",
+        params,
+    )?
+    if number(size, 0, 0) > PAGE { "LIMIT 1" } else { "LIMIT 100" }
+}
+
+/// Carries out one order. An order about work in progress counts only from the program that has it now.
+fn obey(
+    home: str,
+    mut db: bsqlite.Database,
+    mut runs: Vec<Run>,
+    m: daemon_client.Message,
+) -> daemon_client.Reply
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Process }
+    fails { bsqlite.Error, tack.Refused }
+{
+    let key = "${m.plugin}/${m.name}"
+    // All keys of this plugin lie between these: 0 comes right after /.
+    let (first, last) = ("${m.plugin}/", "${m.plugin}0")
+    let now = std.sys.Clock.wall().ns / 1000000
+    if m.order is .Start { .. }
+        || m.order is .Letters { .. } {
+            if db.query_params("SELECT 1 FROM plugins WHERE name = ? AND program = ?", [
+                text(m.plugin),
+                text(m.program),
+            ])?.is_empty() {
+                let _ = db.exec_params(
+                    "INSERT OR REPLACE INTO plugins(name, program) VALUES(?, ?)",
+                    [text(m.plugin), text(m.program)],
+                )?
+            }
+        }
+    match m.order {
+        .Start { work } => {
+            if m.name.is_empty() { fail tack.refuse("invalid_args", "work needs a name") }
+            // The state of one pull request means nothing to another.
+            let was = db.query_params("SELECT work FROM works WHERE key = ?", [text(key)])?
+            let old = json(cell(was, 0, 0))
+            let same = ((old.get("kind") ?? .Null).as_str() ?? "") == work.kind
+                && (old.get("input") ?? .Null) == work.input
+            if !same {
+                let _ = db.exec_params("UPDATE works SET state = 'null' WHERE key = ?", [
+                    text(key),
+                ])?
+            }
+            let _ = db.exec_params(
+                "INSERT INTO works(key, work) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET work = excluded.work, problem = '', running = 1",
+                [text(key), text(std.json.encode(work))],
+            )?
+            end(mut runs, key)
+            return .Done
+        }
+        .Stop => {
+            if db.exec_params("UPDATE works SET running = 0 WHERE key = ? AND running", [
+                text(key),
+            ])? == 0 {
+                fail tack.refuse("no_work", "${m.name} is not running")
+            }
+            end(mut runs, key)
+            return .Done
+        }
+        .List => {
+            // Without the states, which together can be more than one answer holds.
+            let all = works(mut db, first, last)?
+            for i in 0..all.len() { all[i].state = .Null }
+            return .Works(all)
+        }
+        .Send { line } => {
+            if works(mut db, key, key)?.is_empty() {
+                fail tack.refuse("no_work", "${m.name} is not running")
+            }
+            db.transaction_immediate({ mut d =>
+                {
+                    let _ = d.exec_params("DELETE FROM sent WHERE at < ?", [.Int(now - 3600000)])?
+                    if d.exec_params("INSERT OR IGNORE INTO sent(id, at) VALUES(?, ?)", [
+                        text(m.id),
+                        .Int(now),
+                    ])? > 0 {
+                        let given = if run_of(runs, key) is .Some(i) { runs[i].given } else { 0 }
+                        let _ = d.exec_params(
+                            "INSERT INTO lines(key, line) SELECT ?1, ?2 WHERE ?2 != '' OR NOT EXISTS (SELECT 1 FROM lines WHERE key = ?1 AND line = '' AND id > ?3)",
+                            [text(key), text(line), .Int(given)],
+                        )?
+                    }
+                }
+            })?
+            return .Done
+        }
+        .Events { after } => {
+            let window: [bsqlite.OwnedVal; 3] = [.Int(after + 1), text(first), text(last)]
+            let limit = page(mut db, "e.data", EVENTS, window)?
+            let rows = db.query_params("$EVENT $EVENTS $limit", window)?
+            let found: Vec<daemon.Event> = []
+            for i in 0..rows.len() { found.push(event(rows, i)) }
+            return .Events {
+                events: found,
+                next: if rows.is_empty() { .None } else { .Some(number(rows, rows.len() - 1, 0)) },
+            }
+        }
+        .Letters { agent, after } => {
+            let window: [bsqlite.OwnedVal; 4] = [
+                .Int(after),
+                text(m.plugin),
+                text("$agent:"),
+                text("$agent;"),
+            ]
+            let limit = page(mut db, "d.text", LETTERS, window)?
+            let rows = db.query_params("$LETTER $LETTERS $limit", window)?
+            let found: Vec<daemon_client.Letter> = []
+            for i in 0..rows.len() {
+                found.push(daemon_client.Letter {
+                    id: number(rows, i, 0),
+                    at: number(rows, i, 1),
+                    session: cell(rows, i, 2),
+                    work: cell(rows, i, 3),
+                    text: cell(rows, i, 4),
+                    quiet: number(rows, i, 5) > 0,
+                })
+            }
+            return .Letters(found)
+        }
+        .Sent { event, why } => {
+            let state = if why.is_empty() { "sent" } else { "dropped" }
+            if db.exec_params(
+                "UPDATE deliveries SET state = ?, why = why || ? WHERE event = ? AND state = 'waiting' AND plugin = ?",
+                [text(state), text(why), .Int(event), text(m.plugin)],
+            )? > 0 {
+                let code = if why.is_empty() { "" } else { state }
+                retrace(home, mut db, event, "end", code, if why.is_empty() {
+                    "the agent has it"
+                } else {
+                    why
+                })?
+            }
+            return .Done
+        }
+        _ => {}
+    }
+    let i = run_of(runs, key) ?? fail tack.refuse("stopped", m.name)
+    if runs[i].token != m.token { fail tack.refuse("stopped", m.name) }
+    match m.order {
+        .Resume => {
+            runs[i].given = 0
+            return .Works(works(mut db, key, key)?)
+        }
+        .Receive => {
+            // The same order again means that its answer got lost.
+            let from = if runs[i].order == m.id { runs[i].given } else { runs[i].given + 1 }
+            let rows = db.query_params(
+                "SELECT id, line FROM lines WHERE key = ? AND id >= ? ORDER BY id LIMIT 1",
+                [text(key), .Int(from)],
+            )?
+            if !rows.is_empty() {
+                runs[i].given = number(rows, 0, 0)
+                runs[i].order = m.id.clone()
+                return .Line(cell(rows, 0, 1))
+            }
+        }
+        .Save { events, state } => {
+            for e in events {
+                if e.get_view("id") is .None {
+                    fail tack.refuse("invalid_args", "an event needs an id")
+                }
+            }
+            let given = runs[i].given
+            let session = works(mut db, key, key)?[0].session.clone()
+            let new: Vec<u64> = []
+            db.transaction_immediate({ mut d =>
+                {
+                    for i in 0..events.len() {
+                        let e = events[i]
+                        let added = d.exec_params(
+                            "INSERT OR IGNORE INTO events(key, at, mark, data) VALUES(?, ?, ?, ?)",
+                            [
+                                text(key),
+                                .Int(now),
+                                text((e.get("mark") ?? e.get("id") ?? .Null).encode()),
+                                text(e.encode()),
+                            ],
+                        )?
+                        if added > 0 { new.push(i) }
+                        if added > 0 && !session.is_empty() {
+                            let _ = d.exec_params(
+                                "INSERT INTO deliveries(event, plugin, session) VALUES(last_insert_rowid(), ?, ?)",
+                                [text(m.plugin), text(session)],
+                            )?
+                        }
+                    }
+                    let _ = d.exec_params(
+                        "UPDATE works SET state = ?, problem = '' WHERE key = ?",
+                        [text(state.encode()), text(key)],
+                    )?
+                    let _ = d.exec_params("DELETE FROM lines WHERE key = ? AND id <= ?", [
+                        text(key),
+                        .Int(given),
+                    ])?
+                }
+            })?
+            for i in new {
+                trace(home, key, session, now, events[i], "start", "", "")
+            }
+            return .Line(std.json.encode(new))
+        }
+        .Problem { text: said } => {
+            let _ = db.exec_params("UPDATE works SET problem = ? WHERE key = ? AND problem != ?", [
+                text(said),
+                text(key),
+                text(said),
+            ])?
+        }
+        .Next => {
+            let due = db.query_params(
+                "SELECT event, tries FROM deliveries WHERE plugin = ? AND state = 'new' AND due <= ? ORDER BY due, event LIMIT 1",
+                [text(m.plugin), .Int(now)],
+            )?
+            if !due.is_empty() {
+                // Counted before it is tried, so that a program which dies of an event does not take it up again at once.
+                let wait = std.num.min(5000 << std.num.min(number(due, 0, 1), 6), 300000)
+                let _ = db.exec_params(
+                    "UPDATE deliveries SET tries = tries + 1, due = ? WHERE event = ?",
+                    [.Int(now + wait), .Int(number(due, 0, 0))],
+                )?
+                return .Events {
+                    events: [
+                        event(
+                            db.query_params("$EVENT $EVENTS LIMIT 1", [
+                                .Int(number(due, 0, 0)),
+                                text(first),
+                                text(last),
+                            ])?,
+                            0,
+                        ),
+                    ],
+                    next: .None,
+                }
+            }
+        }
+        .Settle { event, outcome, sent } => {
+            let (state, said, quiet, why) = match outcome {
+                .Send { text, quiet, why } => {
+                    (if sent { "sent" } else { "waiting" }, text.clone(), quiet, why.clone())
+                }
+                .Drop { why } => ("dropped", "", false, why.clone()),
+            }
+            let settled = db.exec_params(
+                "UPDATE deliveries SET state = ?, text = ?, quiet = ?, why = ? WHERE event = ? AND state = 'new' AND plugin = ?",
+                [
+                    text(state),
+                    text(said),
+                    .Int(if quiet { 1 } else { 0 }),
+                    text(why),
+                    .Int(event),
+                    text(m.plugin),
+                ],
+            )?
+            if settled > 0 {
+                let code = if why.is_empty() { "" } else { "problem" }
+                match state {
+                    "dropped" => retrace(home, mut db, event, "end", state, why)?,
+                    "sent" => {
+                        let said = if why.is_empty() { "the agent has it" } else { why }
+                        retrace(home, mut db, event, "end", code, said)?
+                    }
+                    _ => retrace(home, mut db, event, state, code, why)?,
+                }
+            }
+            // Agents watch this folder. One that is not running looks when it starts.
+            std.sys.Fs.make_dir_all("$home/letters") ?? {}
+            std.sys.Fs.write("$home/letters/${m.plugin}", std.bytes.of_str("$event\n")) ?? {}
+        }
+        .Later { event, why } => {
+            if db.exec_params(
+                "UPDATE deliveries SET why = ?1 WHERE event = ?2 AND state = 'new' AND plugin = ?3 AND why != ?1",
+                [text(why), .Int(event), text(m.plugin)],
+            )? > 0 {
+                retrace(home, mut db, event, "deliver", "problem", why)?
+            }
+        }
+        _ => {}
+    }
+    .Done
+}
+
+/// Starts the program of each piece of work that has none, and one for each plugin with events to deliver.
+fn tend(home: str, program: str, mut db: bsqlite.Database, mut runs: Vec<Run>) -> bool
+    needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
+    fails { bsqlite.Error }
+{
+    let rows = db.query(
+        "SELECT w.key, p.program FROM works w JOIN plugins p ON p.name = substr(w.key, 1, instr(w.key, '/') - 1) WHERE w.running UNION ALL SELECT name || '/', program FROM plugins",
+    )?
+    let busy = false
+    let now = std.sys.Clock.now()
+    for i in 0..rows.len() {
+        let key = cell(rows, i, 0)
+        if key.ends_with("/") {
+            let due = db.query_params(
+                "SELECT due FROM deliveries WHERE plugin = ? AND state = 'new' ORDER BY due LIMIT 1",
+                [text(key.replace("/", ""))],
+            )?
+            if due.is_empty() { continue }
+            if number(due, 0, 0) > std.sys.Clock.wall().ns / 1000000 { busy = true; continue }
+        }
+        busy = true
+        let from = daemon_client.stamp(cell(rows, i, 1))
+        if run_of(runs, key) is .Some(at) && !from.is_empty() && runs[at].from != from {
+            end(mut runs, key)
+        }
+        if run_of(runs, key) is .Some(at) {
+            let ended = runs[at].child.try_wait() ?? .None
+            // Delivering ends by itself when nothing is due.
+            let done = key.ends_with("/") && ended is .Some(.Code { code: 0 })
+            if ended is .None || !done && now - runs[at].began < GAP { continue }
+            end(mut runs, key)
+            let _ = db.exec_params(
+                "UPDATE works SET problem = 'its program ended by itself; see daemon.log' WHERE key = ? AND problem = ''",
+                [text(key)],
+            )?
+        }
+        let token = std.enc.hex_str_in(std.sys.Random.bytes(16) ?? continue, .Lower)
+        let cmd = std.sys.command(cell(rows, i, 1))
+        cmd.args = if key.ends_with("/") {
+            ["deliver", token.clone()]
+        } else {
+            ["work", (std.text.split_once(key, "/") ?? continue).after.clone(), token.clone()]
+        }
+        let child = std.sys.spawn_io(cmd, .{
+            stdin: .Null,
+            stdout: .Null,
+            stderr: .Inherit,
+            own_group: true,
+            reset_sigpipe: true,
+        }) ?? {
+            let _ = db.exec_params(
+                "UPDATE works SET problem = ? || ' cannot be started' WHERE key = ?",
+                [text(cell(rows, i, 1)), text(key)],
+            )?
+            continue
+        }
+        runs.push(Run { key, token, from, began: now, given: 0, order: "", child: move child })
+    }
+    // What lets other machines in. A daemon that has it never ends for want of work.
+    let from = daemon_client.stamp("$home/server.json")
+    if from.is_empty() { end(mut runs, DOOR); return busy }
+    if run_of(runs, DOOR) is .Some(at) {
+        let ended = runs[at].child.try_wait() ?? .None
+        if runs[at].from == from && (ended is .None || now - runs[at].began < GAP) { return true }
+        end(mut runs, DOOR)
+    }
+    let cmd = std.sys.command(program)
+    cmd.args = ["door"]
+    if (try std.sys.spawn_io(cmd, .{
+        stdin: .Pipe,
+        stdout: .Null,
+        stderr: .Inherit,
+        own_group: true,
+        reset_sigpipe: true,
+    })) is .Ok(child) {
+        runs.push(Run {
+            key: DOOR,
+            token: "",
+            from,
+            began: now,
+            given: 0,
+            order: "",
+            child: move child,
+        })
+    }
+    true
+}
+
+/// Answers one caller. Says which newer program should have this daemon's place, if any. `current` is whether `program`
+/// is still this daemon's: then one that says to be newer was there before a rollback, and starting it would start us again.
+/// `due` is when to tend all work again: at once after an order that brings some. After each of the many others it would cost far
+/// more with every watch.
+fn attend(
+    home: str,
+    mut db: bsqlite.Database,
+    mut runs: Vec<Run>,
+    mut all: Callers,
+    asked: Asked,
+    program: str,
+    current: bool,
+    mut due: u64,
+) -> str
+    needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process }
+    fails { bsqlite.Error, std.sys.IoError }
+{
+    let m = std.json.decode<daemon_client.Message>(asked.line) ?? {
+        if all.at(asked.id) is .Some(i) { all.drop(i) }
+        return ""
+    }
+    if m.version > daemon_client.VERSION && m.program.is_empty() {
+        if all.at(asked.id) is .Some(i) { all.drop(i) }
+        return ""
+    }
+    if m.version > daemon_client.VERSION && !(current && m.program == program) {
+        return m.program.clone()
+    }
+    let more = match m.order {
+        .Start { .. } => true,
+        .Save { events, .. } => !events.is_empty(),
+        _ => false,
+    }
+    if more { due = 0 }
+    let reply = try {
+        if m.version > daemon_client.VERSION {
+            fail tack.refuse(
+                "replaced",
+                "an earlier ${m.plugin} is in use again; restart this agent",
+            )
+        }
+        obey(home, mut db, mut runs, m)?
+    } catch {
+        tack.Refused { code, message } => .Refused(tack.Refused { code, message })
+        e => {
+            all.answer(
+                asked.id,
+                std.json.encode(
+                    daemon_client.Reply.Refused(tack.refuse("save_failed", bsqlite.error_text(e))),
+                ),
+            )?
+            fail e
+        }
+    }
+    all.answer(asked.id, std.json.encode(reply))?
+    ""
+}
+
+/// Clears some of the events that are too old, and says whether there may be more. Their marks stay, or a source that tells of
+/// one again would bring it back.
+fn forget(
+    mut db: bsqlite.Database,
+) -> bool needs { std.sys.Clock, std.sys.Fs } fails { bsqlite.Error } {
+    let now = std.sys.Clock.wall().ns / 1000000
+    let old = db.query_params("SELECT id FROM events WHERE at < ? AND data != '' LIMIT 500", [
+        .Int(now - KEEP),
+    ])?
+    if old.is_empty() { return false }
+    db.transaction_immediate({ mut d =>
+        {
+            for i in 0..old.len() {
+                let id = number(old, i, 0)
+                let _ = d.exec_params("UPDATE events SET data = '' WHERE id = ?", [.Int(id)])?
+                let _ = d.exec_params(
+                    "UPDATE deliveries SET text = '', state = CASE state WHEN 'sent' THEN state ELSE 'dropped' END WHERE event = ?",
+                    [.Int(id)],
+                )?
+            }
+        }
+    })?
+    true
+}
+
+/// Runs until it is replaced or has had nothing to do for a while. The lock makes it the only one for this home. After a
+/// failed save it ends, since what it holds of the database may be wrong; the next order starts it afresh.
+pub fn serve() -> u8 needs { daemon_client.Host, std.sys.Poll, std.sys.Stdio } {
+    let home = core.home()
+    let program = core.lasting_path() ?? ""
+    // The one that asked may be work of ours, which ends with us, so it cannot be left to start the next daemon.
+    try {
+        let next = serve_in(home, program)?
+        if !next.is_empty() { daemon_client.launch(home, next)? }
+        0
+    } catch {
+        std.sys.IoError { path, .. } => {
+            std.sys.Stdio.eprintln("Error: input or output failed $path")
+            1
+        }
+        e => { std.sys.Stdio.eprintln("Error: ${bsqlite.error_text(e)}"); 1 }
+    }
+}
+
+/// Returns the program that should be the daemon from now on, if any: a newer one, or what has taken this one's place.
+fn serve_in(
+    home: str,
+    program: str,
+) -> str needs { daemon_client.Host, std.sys.Poll } fails { std.sys.IoError, bsqlite.Error } {
+    let lock = std.sys.Fs.open("$home/daemon.lock", .ReadWriteCreate)?
+    defer std.sys.Fs.close_quiet(move lock)
+    try {
+        std.sys.Fs.lock(lock, .ExclusiveNonBlocking)?
+    } catch {
+        std.sys.IoError { .. } => { return "" }
+    }
+    let db = bsqlite.Database.open_rw("$home/daemon.db")?
+    defer bsqlite.Database.close(move db)
+    let _ = db.exec("PRAGMA journal_mode=WAL")?
+    let _ = db.exec("PRAGMA synchronous=FULL")?
+    // Without this, macOS may still hold a save in the disk's own memory when the power goes.
+    let _ = db.exec("PRAGMA fullfsync=ON")?
+    for t in TABLES { let _ = db.exec(t)? }
+    if std.sys.Fs.exists(daemon_client.socket_of(home))? {
+        std.sys.Fs.remove(daemon_client.socket_of(home))?
+    }
+    let all = callers(daemon_client.socket_of(home))?
+    defer Callers.close(move all)
+    let runs: Vec<Run> = Vec.new_linear<Run>()
+    defer {
+        for run in move runs { let Run { child, .. } = move run; std.sys.IoChild.abort(move child) }
+    }
+    let last = std.sys.Clock.now()
+    let clean = last
+    let first = std.os.args().get_cloned(1) ?? ""
+    let (busy, due) = (true, 0u64)
+    while busy || !all.calls.is_empty() || std.sys.Clock.now() - last < IDLE {
+        if std.sys.Clock.now() >= due {
+            busy = tend(home, program, mut db, mut runs)?
+            due = std.sys.Clock.now() + 1000000000
+        }
+        let from = daemon_client.stamp(program)
+        if !from.is_empty() && from != first { return program.clone() }
+        if std.sys.Clock.now() >= clean {
+            clean = std.sys.Clock.now() + if forget(mut db)? { 1000000000 } else { 3600000000000 }
+        }
+        for asked in all.wait(due)? {
+            last = std.sys.Clock.now()
+            let next = attend(
+                home,
+                mut db,
+                mut runs,
+                mut all,
+                asked,
+                program,
+                daemon_client.stamp(program) == first,
+                mut due,
+            )?
+            if !next.is_empty() { return next }
+        }
+    }
+    ""
+}

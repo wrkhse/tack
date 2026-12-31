@@ -1,0 +1,48 @@
+#if webhook
+layer Heard: daemon_client.Hears needs { $given } {
+    fn webhook(request: daemon.Request) -> daemon.Response { $name.webhook(request) }
+}
+
+fn background() needs { daemon.Job, daemon.Web, $given } fails { tack.Refused } { $name.work()? }
+#else
+#if work
+fn background() needs { daemon.Job, $given } fails { tack.Refused } { $name.work()? }
+#end
+#end
+#if deliver
+fn deliver(event: daemon.Event) -> daemon.Outcome needs { $given } fails { tack.Refused } { $name.deliver(event)? }
+#end
+
+layer OwnWork(home: str): daemon_client.Own needs { daemon_client.Host, std.sys.Poll, $given } {
+#if deliver
+    fn delivers() -> bool { true }
+    fn deliver(event: daemon.Event) -> daemon.Outcome fails { tack.Refused } {
+        provide { logs.Tracing(home, daemon_client.of_event("$name", event.work, event.session, event.data)) } {
+            provide { broker.TracedOutside(home), broker.TracedModel } { deliver(event)? }
+        }
+    }
+#else
+    fn delivers() -> bool { false }
+    fn deliver(event: daemon.Event) -> daemon.Outcome fails { tack.Refused } {
+        fail tack.refuse("no_tool", "$name has no deliver")
+    }
+#end
+    fn work(name: str, token: str) fails { tack.Refused } {
+        provide { daemon_client.Worker(name, token) } {
+            daemon_client.alone(name)?
+#if work
+            let held = daemon_client.held()
+            defer std.sync.Shared.release_mutex_with(move held) { move _ => {} }
+            provide { daemon_client.Holding(held) } {
+                provide { broker.TracedOutside(home), broker.TracedModel, daemon_client.TracedJob(home, "$name", name, held) } {
+#if webhook
+                    provide { Heard } { provide { daemon_part.Served } { background()? } }
+#else
+                    background()?
+#end
+                }
+            }
+#end
+        }
+    }
+}

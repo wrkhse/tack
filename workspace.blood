@@ -1,16 +1,8 @@
 Workspace {
-    toolchain: "0.0.25"
-    members: [
-        "lib/sdk",
-        "lib/runtime",
-        "lib/daemon/client",
-        "lib/daemon/server",
-        "lib/server",
-        "lib/lua",
-        "cli",
-    ]
+    toolchain: "0.0.28"
+    members: ["lib/**", "cli"]
     grants: [
-        Grant { via: ["http", "tls"], caps: [.Fs] },
-        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] },
+        Grant { source: .Blood, via: ["http", "tls"], caps: [.Fs] },
+        Grant { source: .Blood, via: ["http", "tls.io"], caps: [.Fs, .Net] },
     ]
 }

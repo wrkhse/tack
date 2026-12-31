@@ -1,0 +1,140 @@
+/// Runs a plugin's scripts, whatever language they are in. A file's ending says which.
+///
+/// A language is a folder in `languages`, named after its files' ending, with a package `runtime_ENDING` that has:
+///
+///     pub fn check(text: str) fails { tack.Refused }
+///     pub fn ask(texts: [str], function: str, given: std.json.Value, also: [str]) -> std.json.Value
+///         needs { tack.Functions } fails { tack.Refused }
+///     pub fn run(texts: [str], function: str, given: std.json.Value) -> std.json.Value
+///         needs { tack.Functions } fails { tack.Refused }
+///
+/// `ask` returns `{ found, said, also }`. `run` returns `{ events, state, got }`, and calls `save` with what there is of the
+/// first two before each `sleep` and `receive`. Each language keeps its own limits on steps and memory.
+namespace runtime
+
+/// `problem` says why a file could not be read. `level` is 0 for the plugin's own, 1 for the person's, and more
+/// for a project's, the nearest folder last.
+pub struct Script { pub path: str, pub text: str, pub problem: str = "", pub level: u64 = 0 }
+
+/// The files a plugin finds by name.
+pub service Scripts {
+    /// The one nearest to `folder`, by its path without the ending: in the plugin's folder there or in a parent, up to the
+    /// repository's root when that is trusted, then the person's own, then the plugin's.
+    fn nearest(path: str, folder: str) -> Script from {} fails { tack.Refused }
+    /// Every script in `inner` at all of these levels, from level 0 up, and by name within one. With
+    /// no folder, a project's are left alone.
+    fn all(inner: str, folder: str) -> Vec<Script> fails { tack.Refused }
+}
+
+/// What a script answered. `found` is false when it has no such function. `also` has the plain values asked for.
+pub struct Reply { pub found: bool, pub said: std.json.Value, pub also: std.json.Value }
+
+pub layer NoFunctions: tack.Functions {
+    fn names() -> Vec<str> { [] }
+    fn call(name: str, args: Vec<std.json.Value>) -> std.json.Value fails { tack.Refused } {
+        fail tack.refuse("invalid_args", name)
+    }
+}
+
+/// A script's name without its folder and ending.
+pub fn name_of(script: Script) -> str {
+    let file = std.path.file_name(script.path) ?? ""
+    file.strip_suffix(".${ending(script.path)}") ?? file
+}
+
+/// A file's ending, without the dot.
+pub fn ending(path: str) -> str {
+    let parts = std.text.split(path, ".")
+    parts[parts.len() - 1].clone()
+}
+
+fn unknown(ending: str) -> tack.Refused {
+    tack.refuse("no_language", "this program runs no .$ending files")
+}
+
+/// Refuses a script with a mistake in it, without running it.
+pub fn check(script: Script) fails { tack.Refused } {
+    check_in(ending(script.path), script.text)?
+}
+
+/// The helpers that are in the script's own language, then the script.
+fn texts(script: Script, libs: Vec<Script>) -> Vec<str> {
+    let all: Vec<str> = []
+    for lib in libs { if ending(lib.path) == ending(script.path) { all.push(lib.text.clone()) } }
+    all.push(script.text.clone())
+    all
+}
+
+/// Loads the helpers and the script and returns what a function says to `ctx`, the plugin's functions, and `given`.
+pub fn ask(
+    script: Script,
+    libs: Vec<Script>,
+    function: str,
+    given: std.json.Value,
+    also: [str],
+) -> Reply needs { tack.Functions } fails { tack.Refused } {
+    let got = provide { Own } {
+        ask_in(ending(script.path), texts(script, libs), function, given, also)?
+    }
+    Reply {
+        found: (got.get("found") ?? .Null).as_bool() == .Some(true),
+        said: got.get("said") ?? .Null,
+        also: got.get("also") ?? .Null,
+    }
+}
+
+pub fn has(
+    script: Script,
+    libs: Vec<Script>,
+    function: str,
+) -> bool needs { tack.Functions } fails { tack.Refused } {
+    let reply = ask(script, libs, "", .Null, [function.clone()])?
+    !((reply.also.get(function) ?? .Null) is .Null)
+}
+
+/// Loads the helpers and the script and calls a function with `ctx`, the values given and the plugin's functions, and
+/// `state`, a table that lasts. Returns what is still to be saved, as `events` and `state`, and what the function
+/// returned, as `got`.
+pub fn run(
+    script: Script,
+    libs: Vec<Script>,
+    function: str,
+    given: std.json.Value,
+) -> std.json.Value needs { tack.Functions } fails { tack.Refused } {
+    provide { Own } { run_in(ending(script.path), texts(script, libs), function, given)? }
+}
+
+fn word(args: Vec<std.json.Value>, at: u64) -> str {
+    match args.get_cloned(at) ?? .Null {
+        .Str { value } => value.clone(),
+        .Number { value } => value.text.clone(),
+        _ => "",
+    }
+}
+
+/// What every script can call beside the plugin's functions. `json` reads JSON, and `matches` tries a regular expression.
+layer Own: tack.Functions needs { tack.Functions } {
+    fn names() -> Vec<str> {
+        let all = tack.Functions.names()
+        all.push("json")
+        all.push("matches")
+        all
+    }
+    fn call(name: str, args: Vec<std.json.Value>) -> std.json.Value fails { tack.Refused } {
+        match name {
+            "json" => std.json.Value.parse(word(args, 0)) ?? .Null,
+            "matches" => {
+                let m = regex.compile_pcre_with(word(args, 0), regex.PcreOptions {
+                    case_insensitive: true,
+                }) ?? fail tack.refuse("", "invalid regular expression ${word(args, 0)}")
+                .Bool {
+                    value: m.try_is_match(std.bytes.of_str(word(args, 1))) ?? fail tack.refuse(
+                        "",
+                        "too slow a regular expression",
+                    ),
+                }
+            },
+            _ => tack.Functions.call(name, args)?,
+        }
+    }
+}

@@ -1,0 +1,141 @@
+/// The `screen.Ui"..."` template. It becomes a json-render spec, which each agent draws its own way.
+namespace screen
+
+/// The first of 32 characters that Unicode keeps out of texts.
+const UNSAID: u32 = 0xfdd0
+
+/// A piece of interface. Only a template makes one, so what people or sites wrote in it stays text.
+pub struct Ui { priv text: str }
+
+/// What a template takes in its holes.
+pub trait Shown { fn show(v: Self, mut into: Ui) }
+
+impl Shown for str {
+    fn show(v: Self, mut into: Ui) {
+        let told = ""
+        // XML has no way to write these, so each goes as a character that no text has.
+        for c in v.chars() {
+            told.push_char(if c < ' ' { std.text.Char(c + UNSAID) } else { c })
+        }
+        let safe = std.bytes.Bytes.new()
+        xml.escape_attr(mut safe, told)
+        into.text.push(safe.to_str() ?? "")
+    }
+}
+
+impl Shown for Ui { fn show(v: Self, mut into: Ui) { into.text.push(v.text) } }
+
+impl Shown for u64 { fn show(v: Self, mut into: Ui) { into.text.push_u64(v) } }
+
+impl<T: Shown> Shown for Vec<T> {
+    fn show(v: Self, mut into: Ui) { for one in v { Shown.show(one, mut into) } }
+}
+
+@interpolator
+pub fn Ui.begin(_holes: u64, _bytes: u64) -> Ui { Ui { text: "" } }
+
+pub fn Ui.lit(mut b: Ui, chunk: str) { b.text.push(chunk) }
+
+pub fn Ui.val<T: Shown>(mut b: Ui, value: T) { Shown.show(value, mut b) }
+
+pub fn Ui.finish(move b: Ui) -> Ui { b }
+
+/// Which folders of a `Tree` are open on this screen. Only `view` can ask.
+pub service Folders { fn open(path: str) -> bool }
+
+/// One element, with how deep it lies. They come in the order written.
+@derive(std.Json)
+pub struct Part { pub kind: str, pub props: std.json.Value, pub depth: u64 }
+
+pub fn Part.get(p: Part, key: str) -> str { (p.props.get(key) ?? .Null).as_str() ?? "" }
+
+/// What was put in, without what would steer a terminal where a person sees it. An id and what a key gives its tool stay
+/// as they are.
+fn given(kind: str, name: str, value: str) -> str {
+    let all = ""
+    for c in value.chars() {
+        let unsaid = c >= UNSAID && c < UNSAID + 32
+        all.push_char(if unsaid { std.text.Char(c - UNSAID) } else { c })
+    }
+    let seen = if kind == "Key" { name == "title" || name == "confirm" } else { name != "id" }
+    if seen { tack.clean(all, false) } else { all }
+}
+
+fn parts(ui: Ui) -> Vec<Part> fails { xml.Error, std.Malformed } {
+    let scan = xml.Scanner.new()
+    scan.push(ui.text)
+    scan.finish()
+    let all: Vec<Part> = []
+    let depth: u64 = 0
+    loop {
+        let .Token { token } = scan.next()? else { break }
+        let buf = scan.buffer()
+        match token.kind {
+            .StartTag | .EmptyTag => {
+                let kind = token.qualified(buf).to_str()?
+                let props = std.json.object()
+                let attrs = token.attrs(buf)
+                while attrs.next(buf) is .Some(a) {
+                    let name = a.qualified(buf).to_str()?
+                    let value = given(kind, name, a.value(buf))
+                    props.push(name, std.json.Value.Str { value })
+                }
+                all.push(Part {
+                    kind,
+                    props: props.finish(),
+                    depth,
+                })
+                if token.kind is .StartTag { depth += 1 }
+            }
+            .EndTag => { depth -= 1 }
+            _ => {}
+        }
+    }
+    all
+}
+
+@derive(std.Json)
+struct Element {
+    @std.Json(rename: "type")
+    kind: str,
+    props: std.json.Value,
+    children: Vec<str>
+}
+
+@derive(std.Json)
+struct Spec { root: str, elements: Map<str, Element> }
+
+/// What a plugin's program says when it is asked for its screen, in json-render's form: one flat map of elements, each
+/// naming its children.
+pub fn said(ui: Ui) -> str fails { tack.Refused } {
+    let all = parts(ui) ?? fail tack.refuse("bad_view", "the screen is not well formed")
+    if all.is_empty() { fail tack.refuse("bad_view", "the screen is empty") }
+    let elements: Map<str, Element> = Map.new()
+    for i in 0..all.len() {
+        let children: Vec<str> = []
+        for j in i + 1..all.len() {
+            if all[j].depth <= all[i].depth { break }
+            if all[j].depth == all[i].depth + 1 { children.push("e$j") }
+        }
+        elements.insert("e$i", Element {
+            kind: all[i].kind.clone(),
+            props: all[i].props.clone(),
+            children,
+        })
+    }
+    std.json.encode(Spec { root: "e0", elements })
+}
+
+/// The same back as a list, in the order written.
+pub fn heard(said: str) -> Vec<Part> {
+    let all: Vec<Part> = []
+    let spec = std.json.decode<Spec>(said) ?? { return all }
+    add(spec, spec.root, 0, mut all)
+    all
+}
+
+fn add(spec: Spec, id: str, depth: u64, mut all: Vec<Part>) {
+    let e = spec.elements.get_cloned(id) ?? { return }
+    all.push(Part { kind: e.kind.clone(), props: e.props.clone(), depth })
+    for c in e.children { add(spec, c, depth + 1, mut all) }
+}

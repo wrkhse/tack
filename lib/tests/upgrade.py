@@ -1,6 +1,6 @@
 """Another version takes over and gives way again while events come in; events that hold control characters; and old events.
 
-    python3 lib/tests/upgrade.py <folder from build.sh> [swap|broken|session|shown|old ...], with blood on PATH
+    python3 lib/tests/upgrade.py <folder from build.sh> [swap|broken|session|shown|old|blind ...], with blood on PATH
 """
 import json, os, re, shutil, sqlite3, sys, tempfile, threading, time
 from pathlib import Path
@@ -9,7 +9,7 @@ from subprocess import DEVNULL, PIPE, Popen, run
 import background
 from background import COUNT, HERE, OUT, Home
 
-parts = sys.argv[2:] or ["swap", "broken", "session", "shown", "old"]
+parts = sys.argv[2:] or ["swap", "broken", "session", "shown", "old", "blind"]
 DAY = 24 * 3600 * 1000
 
 
@@ -23,7 +23,7 @@ def second(tmp, daemon=0):
     text = source.read_text()
     assert text.count('"nothing is watched"') == 1
     source.write_text(text.replace('"nothing is watched"', '"nothing, says version 2"') + "\npub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict {} }\n")
-    wire = tack / "lib/daemon/client/client.blood"
+    wire = tack / "lib/plugins/daemon/client/client.blood"
     wire.write_text(re.sub(r"VERSION: u64 = (\d+)", lambda m: f"VERSION: u64 = {int(m[1]) + daemon}", wire.read_text()))
     got = run([tack / "tack", "build", "sourcefed"], cwd=tack, env=dict(os.environ, TACK_HOME=str(tack / "home")), capture_output=True, text=True)
     assert got.returncode == 0, got.stderr
@@ -202,6 +202,29 @@ def old(tmp):
         assert len(said.splitlines()) == 2, said
         assert b"event 1" not in (lambda d: d.execute("select group_concat(data) || (select group_concat(text) from deliveries) from events").fetchone()[0].encode())(sqlite3.connect(h.dir / "home/daemon.db"))
     print("ok 2,002 events older than 30 days are cleared, and one that its source tells of again stays away")
+
+
+def blind(tmp):
+    """A later version without a screen."""
+    plugin = Path(tmp) / "todos"
+    shutil.copytree(HERE / "plugins/todos", plugin, ignore=shutil.ignore_patterns("build", "view.blood"))
+    got = run([OUT / "tack", "build", plugin], env=dict(os.environ, TACK_HOME=f"{tmp}/build"), capture_output=True, text=True)
+    assert got.returncode == 0, got.stderr
+    with Home(f"{tmp}/h", OUT / "todos") as h:
+        def files(): return sorted(str(f.relative_to(h.dir)) for at in ("config/opencode", ".claude") for f in (h.dir / at).rglob("*") if f.is_file())
+        for a in "opencode", "claude": h("install", a)
+        theirs = h.dir / ".claude/skills/todos/hooks/theirs.txt"; theirs.write_text("theirs")
+        seen = files()
+        assert len(seen) == 6, seen
+        h("upgrade", program=plugin / "build/todos")
+        assert files() == [f for f in seen if f.endswith(("index.js", "plugin.json", "theirs.txt"))], files()
+        kept = h.dir / "home/bin/todos"
+        h("rollback", program=kept); assert files() == seen, files()
+        h("rollback", program=kept); assert len(files()) == 3, files()
+        h("rollback", program=kept)
+        for a in "opencode", "claude": h("install", a, "--remove", program=kept)
+        assert files() == [str(theirs.relative_to(h.dir))], files()
+    print("ok a version without a screen leaves none behind, and going back brings it again")
 
 
 for part in parts:
