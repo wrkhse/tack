@@ -2,15 +2,19 @@
 /// Claude Code says so in a format of its own, which Codex took over.
 namespace core
 
-const EVENTS: [(str, str); 7] = [
+const EVENTS: [(str, str); 8] = [
     ("before", "PreToolUse"),
     ("after", "PostToolUse"),
     ("after", "PostToolUseFailure"),
     ("prompt", "UserPromptSubmit"),
     ("message", "Stop"),
     ("idle", "Stop"),
+    ("idle", "SubagentStop"),
     ("ask", "PermissionRequest"),
 ]
+
+/// How many turns in a row `on_idle` may give before Tack stops it.
+const MAX_TURNS: i64 = 20
 
 /// The hooks an agent does not have.
 fn missing(harness: str) -> Vec<str> {
@@ -21,9 +25,21 @@ fn missing(harness: str) -> Vec<str> {
 /// goes between `run` and `rest`.
 fn settings(harness: str, run: str, rest: str) -> str needs { Plugin } {
     let events: Vec<str> = []
+    let hooks = Plugin.has().hooks
     for (when, name) in EVENTS {
-        let row = "\"$name\":[{\"hooks\":[$run$name$rest]}]"
-        if Plugin.has().hooks.contains(when)
+        let extra = if harness == "claude"
+            && (name == "PreToolUse" || name == "UserPromptSubmit" || name == "PermissionRequest") {
+            ",\"onFailure\":\"block\""
+        } else if harness == "codex"
+            && name == "Stop"
+            && hooks.contains("message")
+            && !hooks.contains("idle") {
+            ",\"async\":true"
+        } else {
+            ""
+        }
+        let row = "\"$name\":[{\"hooks\":[${run}${name}${rest}${extra}}]}]"
+        if hooks.contains(when)
             && !events.contains(row)
             && !(harness == "codex" && name == "PostToolUseFailure") {
             events.push(row)
@@ -64,7 +80,9 @@ fn having(v: std.json.Value, key: str, value: std.json.Value) -> std.json.Value 
 /// A text in place of a result, in the form this agent has for it. `.Null` when there is none.
 fn worded(harness: str, result: std.json.Value, text: std.json.Value) -> std.json.Value {
     let parts = std.json.Value.parse("[{\"type\":\"text\",\"text\":${text.encode()}}]") ?? .Null
-    if harness == "pi" { return having(result, "content", parts) }
+    if harness == "pi" {
+        return having(having(.Null, "content", parts), "isError", .Bool { value: false })
+    }
     if harness == "opencode" { return having(.Null, "content", parts) }
     if result is .List { .. } { return parts }
     if result.get_view("stdout") is .Some(_) {
@@ -73,6 +91,8 @@ fn worded(harness: str, result: std.json.Value, text: std.json.Value) -> std.jso
     let file = result.get("file") ?? .Null
     if file.get_view("content") is .Some(_) {
         having(result, "file", having(file, "content", text))
+    } else if harness == "claude" && result is .Str { .. } {
+        text
     } else {
         .Null
     }
@@ -85,23 +105,28 @@ pub fn fitting(harness: str, when: str, seen: tack.Hook, move said: tack.Verdict
         "before" => said.change is .Object { .. },
         "after" if harness == "codex" => true,
         "after" => {
-            // Only Codex and Pi can change what a failed tool says.
-            let failed = seen.result is .Str { .. }
-                || harness == "opencode" && seen.result.get_view("error") is .Some(_)
             if said.change is .Str { .. } {
                 said.change = worded(harness, seen.result, said.change)
             }
             let content = said.change.get("content") ?? .Null
-            !failed
-                && match harness {
-                    "pi" => content is .List { .. },
-                    "opencode" => content is .List { .. } || content is .Str { .. },
-                    _ => said.change is .List { .. }
-                        && seen.result is .List { .. }
-                        || said.change is .Object { .. } && seen.result is .Object { .. },
+            match harness {
+                "pi" => content is .List { .. },
+                "opencode" => content is .List { .. } || content is .Str { .. },
+                "claude" if seen.result is .Str { .. } => {
+                    said.change is .Str { .. }
+                        || said.change is .List { .. }
+                        || said.change is .Object { .. }
                 }
+                _ => said.change is .List { .. }
+                    && seen.result is .List { .. }
+                    || said.change is .Object { .. } && seen.result is .Object { .. },
+            }
         }
-        _ => true,
+        "prompt" => (harness == "opencode" || harness == "pi") && said.change is .Str { .. },
+        "message" => harness == "pi" && said.change is .Str { .. },
+        "ask" => said.change is .Object { .. } && harness != "codex",
+        "tools" | "models" => true,
+        _ => false,
     }
     if !fits {
         said.change = .Null
@@ -110,10 +135,33 @@ pub fn fitting(harness: str, when: str, seen: tack.Hook, move said: tack.Verdict
     said
 }
 
+fn turn_key(harness: str, seen: tack.Hook) -> str {
+    if seen.helper.is_empty() {
+        "$harness:${seen.session}"
+    } else {
+        "$harness:${seen.session}:${seen.helper}"
+    }
+}
+
+fn turn_get(key: str) -> i64 needs { tack.Shared } {
+    (std.json.decode<Map<str, i64>>(tack.Shared.get("turns").encode()) ?? Map.new()).get(key) ?? 0
+}
+
+fn turn_set(key: str, next: i64) -> std.json.Value needs { tack.Shared } fails { tack.Refused } {
+    let all = std.json.decode<Map<str, i64>>(tack.Shared.get("turns").encode()) ?? Map.new()
+    if next == 0 { let _ = all.remove(key) } else { all.insert(key.clone(), next) }
+    tack.Shared.set("turns", std.json.Value.parse(std.json.encode(all)) ?? .Null)?
+    .Null
+}
+
+fn turn_write(key: str, next: i64) needs { tack.Shared, std.sys.Stdio } {
+    let _ = try tack.Shared.turn("turns", { => try turn_set(key, next) })
+}
+
 /// Answers in the agent's own way. When this fails, the agent goes on and shows why. But a call that cannot be read is
 /// refused, since no plugin could look at it. `event` is what the agent said when it started this program.
 pub fn hook(harness: str, event: str, text: str) -> u8
-    needs { Plugin, std.sys.Env, std.sys.Stdio }
+    needs { Plugin, tack.Shared, std.sys.Env, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, tack.Refused }
 {
     let given = match try told(text) {
@@ -157,9 +205,22 @@ pub fn hook(harness: str, event: str, text: str) -> u8
         text: "${field(given, "prompt")}${field(given, "last_assistant_message")}",
         nudged: (given.get("stop_hook_active") ?? .Null).as_bool() == .Some(true),
     }
+    if name == "UserPromptSubmit" {
+        let key = turn_key(harness, seen)
+        turn_write(key, 0)
+    }
+    if name == "Stop" || name == "SubagentStop" {
+        let key = turn_key(harness, seen)
+        let active = (given.get("stop_hook_active") ?? .Null).as_bool() == .Some(true)
+        let now = if active { turn_get(key) } else { 0 }
+        if !active { turn_write(key, 0) }
+        seen.turns = now
+        seen.nudged = now > 0
+    }
     let problems: Vec<str> = []
     let parts: Vec<str> = []
     let own: Vec<str> = []
+    let stopped = false
     for (when, event) in EVENTS {
         if event != name
             || !Plugin.has().hooks.contains(when)
@@ -172,44 +233,81 @@ pub fn hook(harness: str, event: str, text: str) -> u8
             .Err(r) => tack.Verdict { problem: r.message.clone() }
         }
         if !said.problem.is_empty() { problems.push(said.problem.clone()) }
+        if when == "idle" {
+            let key = turn_key(harness, seen)
+            if said.tell.is_empty() {
+                turn_write(key, 0)
+            } else if seen.turns >= MAX_TURNS {
+                problems.push("on_$when: $harness stopped after $MAX_TURNS turns in a row")
+                turn_write(key, 0)
+            } else {
+                turn_write(key, seen.turns + 1)
+            }
+        }
+        let took_turn = when == "idle" && !said.tell.is_empty() && seen.turns < MAX_TURNS
+        let tell = if when == "idle" && !took_turn {
+            ""
+        } else if said.tell.is_empty() {
+            ""
+        } else {
+            std.json.encode(said.tell)
+        }
         let refuse = if said.refuse.is_empty() { "" } else { std.json.encode(said.refuse) }
-        let tell = if said.tell.is_empty() { "" } else { std.json.encode(said.tell) }
         let change = if said.change is .Null { "" } else { said.change.encode() }
         let codex = harness == "codex"
+        if said.stop && !(harness == "codex" && when == "before") { stopped = true }
         match when {
-            "before" if !refuse.is_empty() => own.push(
-                "\"permissionDecision\":\"deny\",\"permissionDecisionReason\":$refuse",
-            ),
-            // Codex takes a change only together with a yes.
-            "before" if !change.is_empty() => own.push(
-                "${if codex { "\"permissionDecision\":\"allow\"," } else { "" }}\"updatedInput\":$change",
-            ),
+            "before" => {
+                if !refuse.is_empty() {
+                    own.push("\"permissionDecision\":\"deny\",\"permissionDecisionReason\":$refuse")
+                } else {
+                    if said.allow || codex && !change.is_empty() {
+                        own.push("\"permissionDecision\":\"allow\"")
+                    }
+                    if !change.is_empty() { own.push("\"updatedInput\":$change") }
+                }
+                if !tell.is_empty() { own.push("\"additionalContext\":$tell") }
+            }
             "after" => {
                 if !tell.is_empty() { own.push("\"additionalContext\":$tell") }
-                if !change.is_empty() && codex {
-                    parts.push(
-                        "\"decision\":\"block\",\"reason\":${std.json.encode(said.change.as_str() ?? change)}",
-                    )
-                }
-                else if !change.is_empty() {
-                    own.push("\"updatedToolOutput\":$change")
+                if !change.is_empty() {
+                    if codex {
+                        parts.push(
+                            "\"decision\":\"block\",\"reason\":${std.json.encode(said.change.as_str() ?? change)}",
+                        )
+                    } else {
+                        own.push("\"updatedToolOutput\":$change")
+                    }
                 }
             }
-            "prompt" if !refuse.is_empty() => parts.push(
-                "\"decision\":\"block\",\"reason\":$refuse",
-            ),
-            // Claude Code shows a block as an error, and Codex has nothing else.
-            "idle" if !tell.is_empty() && !seen.nudged => if codex {
+            "prompt" => {
+                if !refuse.is_empty() {
+                    parts.push("\"decision\":\"block\",\"reason\":$refuse")
+                } else if !tell.is_empty() {
+                    own.push("\"additionalContext\":$tell")
+                }
+            }
+            "message" => {}
+            "idle" if !tell.is_empty() => if codex {
                 parts.push("\"decision\":\"block\",\"reason\":$tell")
             } else {
                 own.push("\"additionalContext\":$tell")
             },
-            "ask" if !refuse.is_empty() => own.push(
-                "\"decision\":{\"behavior\":\"deny\",\"message\":$refuse}",
-            ),
+            "ask" => {
+                if !refuse.is_empty() {
+                    own.push("\"decision\":{\"behavior\":\"deny\",\"message\":$refuse}")
+                } else if said.allow || !change.is_empty() {
+                    if harness == "claude" && !change.is_empty() {
+                        own.push("\"decision\":{\"behavior\":\"allow\",\"updatedInput\":$change}")
+                    } else {
+                        own.push("\"decision\":{\"behavior\":\"allow\"}")
+                    }
+                }
+            }
             _ => {},
         }
     }
+    if stopped { parts.push("\"continue\":false") }
     if !own.is_empty() {
         parts.push(
             "\"hookSpecificOutput\":{\"hookEventName\":${std.json.encode(name)},${std.text.join(own, ",")}}",

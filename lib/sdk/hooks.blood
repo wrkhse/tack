@@ -1,18 +1,20 @@
 /// What happens in an agent, for a plugin that wants to know. It has a function for each thing it wants to hear of, such as
 /// `pub fn on_before(seen: tack.Hook) -> tack.Verdict fails { tack.Refused }`:
 ///
-///     on_before    A tool is about to run. `refuse` stops it, and `change` replaces its input.
+///     on_before    A tool is about to run. `refuse` stops it, `allow` skips a person's permission, `change` replaces its input,
+///                  `tell` adds context for the agent, and `stop` ends the turn.
 ///     on_after     A tool has run. `tell` goes to the agent, and `change` replaces the result.
-///     on_prompt    A person sent `text`. `refuse` keeps it from the agent.
-///     on_message   The agent wrote `text`.
-///     on_idle      The agent is done. `tell` gives it another turn, once for each thing a person sends.
-///     on_ask       The agent wants a person's permission. `refuse` says no in their place.
+///     on_prompt    A person sent `text`. `refuse` keeps it from the agent, `change` rewrites it, and `tell` adds hidden context.
+///     on_message   The agent wrote `text`. `change` replaces the finished reply. Only in Pi.
+///     on_idle      The agent is done. `tell` gives it another turn; `turns` counts the turns it gave in a row since a person spoke.
+///     on_ask       The agent wants a person's permission. `refuse` says no, `allow` says yes, and `change` replaces the input.
 ///     on_tools     The agent makes its list of tools, which is `input`. `change` replaces the list. Only in OpenCode.
 ///     on_models    The same with its models.
 namespace tack
 
 /// `tool` is in small letters, and `shell` in every agent. A plugin's tool ends in its own name, after what the agent adds. `input` and `result` are as the agent has them. `helper` names the
-/// subagent that makes the call, when it shares its parent's session. `call` is the agent's own ID for the tool call. `nudged` is true when `on_idle` gave this turn.
+/// subagent that makes the call, when it shares its parent's session, or the subagent that just finished. `call` is the agent's own ID for the tool call. `turns` is how many turns
+/// `on_idle` gave in a row since a person last spoke, and `nudged` is true when it is more than none.
 @derive(std.Json)
 pub struct Hook {
     pub tool: str = "",
@@ -23,6 +25,7 @@ pub struct Hook {
     pub input: std.json.Value = .Null,
     pub result: std.json.Value = .Null,
     pub text: str = "",
+    pub turns: i64 = 0,
     pub nudged: bool = false,
 }
 
@@ -30,6 +33,8 @@ pub struct Hook {
 @derive(std.Json)
 pub struct Verdict {
     pub refuse: str = "",
+    pub allow: bool = false,
+    pub stop: bool = false,
     pub tell: str = "",
     pub problem: str = "",
     pub change: std.json.Value = .Null

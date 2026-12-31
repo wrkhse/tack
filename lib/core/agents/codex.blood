@@ -79,7 +79,7 @@ fn for_codex(name: str, program: str, args: Vec<str>, hooks: bool) -> str needs 
         settings(
             "codex",
             "{\"type\":\"command\",\"command\":${command[0..command.len() - 1]}",
-            "\",\"timeout\":60}",
+            "\",\"timeout\":60",
         )
     }
     let server = "{\"command\":${std.json.encode(program)},\"args\":${std.json.encode(args)},\"env_vars\":[\"HOME\",\"XDG_CONFIG_HOME\",\"TACK_HOME\",\"TACK_WORKSPACE\",\"SSH_AUTH_SOCK\"]}"

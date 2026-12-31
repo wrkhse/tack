@@ -303,7 +303,7 @@ fn join(
                 settings(
                     harness,
                     "{\"type\":\"command\",\"command\":$program,\"args\":[\"hook\",\"claude\",\"",
-                    "\"],\"timeout\":60}",
+                    "\"],\"timeout\":60",
                 )
             }
             "\"mcpServers\":{${std.json.encode(id)}:{\"command\":$program,\"args\":${std.json.encode(args)}}}${if events.is_empty() { "" } else { ",$events" }}"

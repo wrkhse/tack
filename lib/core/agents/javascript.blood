@@ -43,8 +43,8 @@ const PARTS = [];
 
 const OPENCODE: str = r#"
 /** Hears of what OpenCode only tells everyone, whichever project it is in. Each session's turns come one after another. */
-async function listen(ctx, cwd, signal, nudged, turns) {
-  const types = ["session.text.ended", "session.execution.succeeded", "permission.asked"];
+async function listen(ctx, cwd, signal, queues) {
+  const types = ["session.text.ended"];
   for await (const { type, data } of ctx.event.subscribe({ types, signal })) {
     if (!types.includes(type)) continue;
     const { sessionID } = data;
@@ -52,22 +52,9 @@ async function listen(ctx, cwd, signal, nudged, turns) {
     const act = async () => {
       const info = await ctx.session.get({ sessionID }).catch(() => {});
       if (info?.location.directory !== cwd) return;
-      if (type === "session.text.ended" && HOOKS.includes("message") && data.text) await ask("message", { ...seen, text: data.text });
-      // A subagent's own agent waits for its answer.
-      if (type === "session.execution.succeeded" && HOOKS.includes("idle") && !info.parentID) {
-        const again = nudged.has(sessionID);
-        const { tell } = await ask("idle", { ...seen, nudged: again });
-        if (!tell || again) return;
-        nudged.add(sessionID);
-        await ctx.session.synthetic({ sessionID, text: tell, description: PLUGIN });
-      }
-      if (type === "permission.asked" && HOOKS.includes("ask")) {
-        const input = { resources: data.resources, metadata: data.metadata };
-        const { refuse } = await ask("ask", { ...seen, tool: data.action, input });
-        if (refuse) await ctx.permission.reply({ sessionID, requestID: data.id, decision: "reject", message: refuse });
-      }
+      if (HOOKS.includes("message") && data.text) await ask("message", { ...seen, text: data.text });
     };
-    turns.set(sessionID, (turns.get(sessionID) ?? Promise.resolve()).then(act).catch((error) => log(error.message)));
+    queues.set(sessionID, (queues.get(sessionID) ?? Promise.resolve()).then(act).catch((error) => log(error.message)));
   }
 }
 
@@ -89,6 +76,11 @@ function rewrite(when, cwd, items, remove, update) {
     log(`on_${when}: ${error.message}`);
   }
 }
+
+const named = (tool) => {
+  const name = String(tool ?? "").toLowerCase();
+  return name === "bash" ? "shell" : name;
+};
 
 export default {
   id: PLUGIN,
@@ -124,41 +116,97 @@ export default {
         rewrite("models", cwd, items, ({ provider, id }) => editor.remove(provider, id), update);
       });
     const seen = ({ tool, input, sessionID, id }) => ({ tool, folder: cwd, session: sessionID, call: id, input: input ?? {} });
+    /** The sessions that had on_before allow a tool, so the permission check can skip the person. */
+    const allowed = new Map();
+    const noteAllowed = (sessionID, tool) => {
+      if (!allowed.has(sessionID)) allowed.set(sessionID, new Map());
+      const counts = allowed.get(sessionID);
+      counts.set(named(tool), (counts.get(named(tool)) ?? 0) + 1);
+    };
+    const takeAllowed = (sessionID, tool) => {
+      const counts = allowed.get(sessionID);
+      const name = named(tool);
+      const left = counts?.get(name) ?? 0;
+      if (left <= 0) return false;
+      if (left === 1) counts.delete(name);
+      else counts.set(name, left - 1);
+      return true;
+    };
+    const steer = (sessionID, text) =>
+      ctx.session.synthetic({ sessionID, text, description: PLUGIN, delivery: "steer" }).catch((error) => log(error.message));
     if (HOOKS.includes("before"))
       await ctx.tool.hook("execute.before", async (event) => {
-        const { refuse, change } = await ask("before", seen(event));
+        const { refuse, allow, tell, change } = await ask("before", seen(event));
         if (refuse) throw new Error(refuse);
+        if (allow) noteAllowed(event.sessionID, event.tool);
         if (change) event.input = change;
+        if (tell) await steer(event.sessionID, tell);
       });
     if (HOOKS.includes("after"))
       await ctx.tool.hook("execute.after", async (event) => {
         const done = event.status === "completed";
         const { tell, change } = await ask("after", { ...seen(event), result: done ? event.result : { error: event.error } });
-        if (change) event.result = change;
-        const message = { sessionID: event.sessionID, text: tell, description: PLUGIN, delivery: "steer" };
-        if (tell) await ctx.session.synthetic(message).catch((error) => log(error.message));
+        if (change) {
+          if (done) event.result = change;
+          else event.error = change;
+        }
+        if (tell) await steer(event.sessionID, tell);
       });
-    // The sessions that had another turn since a person last said something.
-    const nudged = new Set();
+    // How many turns on_idle gave in a row since a person last spoke.
+    const turns = new Map();
     if (HOOKS.includes("prompt") || HOOKS.includes("idle"))
       await ctx.session.hook("prompt", async ({ sessionID, prompt }) => {
-        nudged.delete(sessionID);
+        turns.delete(sessionID);
         if (!HOOKS.includes("prompt")) return;
-        const { refuse } = await ask("prompt", { folder: cwd, session: sessionID, text: prompt.text });
-        if (!refuse) return;
-        // The person only sees that it failed.
-        log(refuse);
-        throw new Error(refuse);
+        const { refuse, change, tell } = await ask("prompt", { folder: cwd, session: sessionID, text: prompt.text });
+        if (refuse) {
+          // The person only sees that it failed.
+          log(refuse);
+          throw new Error(refuse);
+        }
+        if (change) prompt.text = change;
+        if (tell) await steer(sessionID, tell);
       });
-    const turns = new Map();
+    if (HOOKS.includes("idle"))
+      await ctx.session.hook("experimental.idle", async ({ sessionID, background }) => {
+        if (background?.some((task) => task.sessionID === sessionID)) return;
+        const info = await ctx.session.get({ sessionID }).catch(() => {});
+        if (info?.location.directory !== cwd || info.parentID) return;
+        const count = turns.get(sessionID) ?? 0;
+        const { tell } = await ask("idle", { folder: cwd, session: sessionID, turns: count, nudged: count > 0 });
+        if (!tell) {
+          turns.delete(sessionID);
+          return;
+        }
+        if (count >= 20) return;
+        turns.set(sessionID, count + 1);
+        await ctx.session.synthetic({ sessionID, text: tell, description: PLUGIN });
+      });
+    if (HOOKS.includes("ask"))
+      await ctx.permission.hook("evaluate", async (event) => {
+        if (event.effect !== "ask") return;
+        const input = { resources: event.resources, metadata: event.metadata };
+        const { refuse, allow, change } = await ask("ask", { folder: cwd, session: event.sessionID, tool: event.action, input });
+        if (refuse) {
+          event.effect = "deny";
+          event.message = refuse;
+          return;
+        }
+        if (change) {
+          if (Array.isArray(change.resources)) event.resources = change.resources;
+          if (change.metadata && typeof change.metadata === "object") event.metadata = change.metadata;
+        }
+        if (allow || change || takeAllowed(event.sessionID, event.action)) event.effect = "allow";
+      });
+    const queues = new Map();
     const over = new AbortController();
-    if (["message", "idle", "ask"].some((when) => HOOKS.includes(when)))
-      listen(ctx, cwd, over.signal, nudged, turns).catch((error) => over.signal.aborted || log(error.message));
+    if (HOOKS.includes("message"))
+      listen(ctx, cwd, over.signal, queues).catch((error) => over.signal.aborted || log(error.message));
     const stops = PARTS.map((part) => part(ctx, cwd));
     return async () => {
       over.abort();
       for (const stop of stops) stop?.();
-      await Promise.all(turns.values());
+      await Promise.all(queues.values());
     };
   },
 };
@@ -170,6 +218,7 @@ export default async function (pi) {
   const sessionOf = (ctx) => ctx.sessionManager.getSessionId();
   const say = (ctx, text) => (ctx.hasUI ? ctx.ui.notify(`${PLUGIN}: ${text}`, "error") : log(text));
   const said = (text) => ({ type: "text", text });
+  const hidden = (text) => pi.sendMessage({ customType: PLUGIN, content: text, display: false }, { deliverAs: "steer" });
   pi.on("session_start", async (_, { cwd }) => {
     for (const { name, description, schema } of await describe({ cwd })) {
       const full = `${PLUGIN}_${name}`;
@@ -199,42 +248,78 @@ export default async function (pi) {
     });
   };
   const used = ({ toolName, toolCallId, input }) => ({ tool: toolName, call: toolCallId, input });
-  hear("before", "tool_call", used, ({ refuse, change }, { input }) => {
-    if (refuse) return { block: true, reason: refuse };
+  hear("before", "tool_call", used, async ({ refuse, tell, stop, change }, { input }) => {
+    if (refuse) return { block: true, reason: refuse, ...(stop ? { terminate: true } : {}) };
+    if (stop) return { block: true, reason: tell || "stopped", terminate: true };
+    if (tell) hidden(tell);
     if (!change) return;
     // Pi reads the input from this same object.
     for (const key of Object.keys(input)) delete input[key];
     Object.assign(input, change);
   });
-  const ran = (event) => ({ ...used(event), result: { content: event.content, isError: event.isError } });
-  hear("after", "tool_result", ran, ({ tell, change }, event) => {
-    const { content, isError } = change ?? event;
-    if (tell) return { content: [...content, said(tell)], isError };
-    if (change) return { content, isError };
+  const ran = (event) => ({
+    ...used(event),
+    result: {
+      content: event.content,
+      isError: event.isError,
+      ...(event.structuredContent !== undefined ? { structuredContent: event.structuredContent } : {}),
+    },
   });
-  hear("prompt", "input", ({ source, text }) => source !== "extension" && { text }, ({ refuse }, _, ctx) => {
-    if (!refuse) return;
-    say(ctx, refuse);
-    return { action: "handled" };
+  hear("after", "tool_result", ran, ({ tell, change }, event) => {
+    if (!tell && !change) return;
+    const content = change ? change.content : event.content;
+    const isError = change && change.isError !== undefined ? change.isError : event.isError;
+    const structuredContent = change ? change.structuredContent : event.structuredContent;
+    const result = { content: tell ? [...content, said(tell)] : content, isError };
+    if (structuredContent !== undefined) result.structuredContent = structuredContent;
+    return result;
+  });
+  hear("prompt", "input", ({ source, text }) => source !== "extension" && { text }, async ({ refuse, change, tell }, _, ctx) => {
+    if (refuse) {
+      say(ctx, refuse);
+      return { action: "handled" };
+    }
+    if (tell) hidden(tell);
+    if (change) return { action: "transform", text: change };
   });
   const written = ({ message }) => {
     const text = message.role === "assistant" && message.content.map((part) => (part.type === "text" ? part.text : "")).join("");
     return text && { text };
   };
-  hear("message", "message_end", written, () => {});
-  let nudged = false;
+  hear("message", "message_end", written, ({ change }, { message }) => {
+    if (typeof change !== "string") return;
+    const content = [];
+    let placed = false;
+    for (const part of message.content) {
+      if (part?.type === "text") {
+        if (!placed) {
+          content.push({ ...part, text: change });
+          placed = true;
+        }
+      } else {
+        content.push(part);
+      }
+    }
+    if (!placed) content.unshift({ type: "text", text: change });
+    return { message: { ...message, content } };
+  });
+  let turns = 0;
   let failed = false;
   if (HOOKS.includes("idle")) {
     pi.on("input", ({ source }) => {
-      if (source !== "extension") nudged = false;
+      if (source !== "extension") turns = 0;
     });
     pi.on("message_end", ({ message }) => {
       if (message.role === "assistant") failed = message.stopReason === "error";
     });
   }
-  hear("idle", "agent_before_settle", () => !failed && { nudged }, ({ tell }, { entries }) => {
-    if (!tell || nudged) return;
-    nudged = true;
+  hear("idle", "agent_before_settle", () => !failed && { turns, nudged: turns > 0 }, ({ tell }, { entries }) => {
+    if (!tell) {
+      if (turns) turns = 0;
+      return;
+    }
+    if (turns >= 20) return;
+    turns += 1;
     return { entries: [...entries, { type: "custom_message", customType: PLUGIN, content: tell, display: true }], continue: true };
   });
 }

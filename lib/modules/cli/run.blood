@@ -1,7 +1,7 @@
 /// The whole program around a plugin's tools: its commands, and the only code that can reach the machine.
 namespace command
 
-bundle Machine = { core.Machine, broker.Tools }
+bundle Machine = { core.Machine, broker.Tools, tack.Shared }
 
 /// One call as OpenCode's side sends it.
 @derive(std.Json)
