@@ -2,8 +2,9 @@
 
     python3 lib/tests/traces.py <folder from build.sh>
 """
-import datetime, json, os, shutil, sys, tempfile, time
+import datetime, fcntl, json, os, shutil, socket, statistics, sys, tempfile, threading, time
 from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Timer
 from subprocess import DEVNULL, PIPE, Popen, run
@@ -139,6 +140,18 @@ def ages(h):
     print("ok old days go, and the oldest first when all are too large")
 
 
+def kept(h):
+    """traces.json says how long they stay, and how much they take."""
+    day = lambda n: h.at / "traces" / (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=n)).strftime("%Y-%m-%d.jsonl")
+    for f in h.files(): f.unlink()
+    (h.at / "traces.json").write_text(json.dumps({"days": 5, "megabytes": 1}))
+    day(1).write_text(""); day(2).write_text("x" * 600_000); day(6).write_text("")
+    h.hook("echo kept")
+    assert h.files()[:-1] == [day(1)], h.files()
+    (h.at / "traces.json").unlink(); day(1).unlink()
+    print("ok traces.json sets the days and megabytes kept")
+
+
 def unwritable(h):
     for f in h.files(): f.unlink()
     (h.at / "traces").chmod(0o500)
@@ -229,7 +242,123 @@ def own(h):
     assert "  info  chatty saw shell" in shown and "  info  lua saw shell" in shown and "out: lua" not in shown, shown
     print("ok an author's std.Log lines and Lua's print are under the call or hook they were in")
 
+class Place:
+    """A tiny OTLP server that keeps what it is sent."""
+    def __init__(self, port=0):
+        self.got = []
+        got = self.got
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                got.append((self.path, dict(self.headers), self.rfile.read(int(self.headers["content-length"])).decode()))
+                self.send_response(200); self.end_headers(); self.wfile.write(b"{}")
+            def log_message(self, *_): pass
+        self.server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def spans(self):
+        return [s for _, _, body in self.got for r in json.loads(body)["resourceSpans"] for sc in r["scopeSpans"] for s in sc["spans"]]
+
+    def close(self): self.server.shutdown(); self.server.server_close()
+
+
+def until(done, what, seconds=20):
+    end = time.time() + seconds
+    while not done():
+        assert time.time() < end, what
+        time.sleep(0.2)
+
+
+def free_port():
+    with socket.socket() as s: s.bind(("127.0.0.1", 0)); return s.getsockname()[1]
+
+
+def ended(h):
+    """Without a place to send to, the sender ends."""
+    (h.at / "traces.json").unlink()
+    def free(lock):
+        try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB); return True
+        except BlockingIOError: return False
+    with open(h.at / "traces/send.lock") as lock: until(lambda: free(lock), "the sender ends")
+
+
+def settings(h, *send):
+    (h.at / "traces.json").write_text(json.dumps({"send": list(send)}))
+
+
+def two(h, n):
+    """One call that a hook and a tool of two plugins take part in."""
+    run([OUT / "chauffeur", "hook", "claude", "PreToolUse"], input=json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": f"echo {SECRET} two-{n}"}, "tool_use_id": f"use-{n}", "session_id": "ses", "cwd": str(h.work)}), env=h.env, cwd=h.work, capture_output=True, text=True, check=True)
+    (h.work / "inside.txt").write_text("words-inside " + SECRET)
+    h("files", "call", given=json.dumps({"tool": "read_text_file", "args": json.dumps({"path": "inside.txt"}), "by": {"harness": "claude", "session": "ses", "id": f"use-{n}"}}))
+
+
+def sends(h):
+    place = Place()
+    try:
+        settings(h, {"to": "otlp", "url": f"http://127.0.0.1:{place.port}", "token": "axiom", "headers": {"x-axiom-dataset": "tack"}})
+        two(h, 1)
+        until(lambda: {s["name"] for s in place.spans()} >= {"before shell", "read_text_file", "read"}, "the spans arrive")
+        trace = next(s["traceId"] for s in place.spans() if s["name"] == "read_text_file")
+        ours = [s for s in place.spans() if s["traceId"] == trace]
+        assert {s["name"] for s in ours} == {"before shell", "read_text_file", "read"}, ours
+        plugins = {a["value"]["stringValue"] for s in ours for a in s["attributes"] if a["key"] == "tack.plugin"}
+        assert plugins == {"chauffeur", "files"}, plugins
+        path, headers, _ = place.got[0]
+        assert path == "/v1/traces" and headers["authorization"] == f"Bearer {SECRET}" and headers["x-axiom-dataset"] == "tack", (path, headers)
+        bodies = "".join(body for _, _, body in place.got)
+        for never in SECRET, "two-1", "inside.txt", "words-inside", str(h.work), "echo", "hello was called", "saw shell":
+            assert never not in bodies, never
+        print("ok one call across two plugins reaches an OTLP place as one trace, with nothing of what went in or came out")
+
+        heard = h.work / "heard.jsonl"
+        program = h.work / "alerts"
+        program.write_text(f"#!/bin/sh\ncat >> {heard}\n")
+        program.chmod(0o700)
+        settings(h, {"to": "program", "run": [str(program)], "level": "error"})
+        h.hook("echo fine")
+        h("files", "read-text-file", "--path", "../out", code=1)
+        until(lambda: heard.exists() and "fs_denied" in heard.read_text(), "the program hears the failure")
+        lines = [json.loads(l) for l in heard.read_text().splitlines()]
+        assert lines and all(l["code"] not in ("", "refused") and l["step"] == "end" for l in lines), lines
+        assert not ({"input", "output", "folder", "about"} & set(lines[0])), lines[0]
+        print("ok a program hears only the lines of its level")
+    finally: place.close()
+
+
+def down(h):
+    port = free_port()
+    settings(h, {"to": "otlp", "url": f"http://127.0.0.1:{port}"})
+    for n in range(3): h.hook(f"echo while-down-{n}")
+    until(lambda: "is behind since" in h("tack", "logs"), "logs says the place is behind")
+    assert "cannot be reached" in h("tack", "logs")
+    place = Place(port)
+    try:
+        until(lambda: sum(s["name"] == "before shell" for s in place.spans()) >= 3, "what waited arrives", 90)
+        until(lambda: "is behind" not in h("tack", "logs"), "it is no longer behind")
+    finally: place.close()
+    ended(h)
+    print("ok a place that was down gets all it missed, and logs said why it was behind")
+
+
+def quick(h):
+    """A hook is at most 2 ms slower with sending configured, and with the place down. The three take turns, so a busy machine slows all alike."""
+    place = Place()
+    homes = [Home(h.at / f"quick-{n}") for n in range(3)]
+    settings(homes[1], {"to": "otlp", "url": f"http://127.0.0.1:{place.port}"})
+    settings(homes[2], {"to": "otlp", "url": f"http://127.0.0.1:{free_port()}"})
+    took = [[], [], []]
+    for n in range(60):
+        for i, one in enumerate(homes):
+            began = time.perf_counter(); one.hook(f"echo timed {n}"); took[i].append(time.perf_counter() - began)
+    without, up, downed = (statistics.median(t[10:]) * 1000 for t in took)
+    place.close()
+    for one in homes[1:]: ended(one)
+    print(f"ok a hook takes {without:.1f} ms, {up:.1f} ms when sending and {downed:.1f} ms when the place is down")
+    assert up - without <= 2 and downed - without <= 2, (without, up, downed)
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         h = Home(tmp)
-        for part in together, shows, hides, failed, stopped, follows, ages, unwritable, hooks, own: part(h)
+        for part in together, shows, hides, failed, stopped, follows, ages, kept, unwritable, hooks, own, sends, down, quick: part(h)

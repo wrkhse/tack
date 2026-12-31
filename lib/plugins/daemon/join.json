@@ -13,7 +13,7 @@
   "takes": ["std.sys.Dns", "std.sys.Net", "std.sys.Poll", "std.sys.Unix"],
   "deps": [
     "Dep { name: \"daemon_client\", allow_ffi: true, caps: [.Clock, .Fs] }",
-    "Dep { name: \"daemon_part\", allow_ffi: true, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }"
+    "Dep { name: \"daemon_part\", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }"
   ],
   "grants": [
     "Grant { source: .Blood, via: [\"http\", \"tls\"], caps: [.Fs] }",

@@ -1,0 +1,356 @@
+/// Sends what is new in the files of traces to the places in `~/.tack/traces.json`, one program at a time.
+namespace send
+
+/// How long it goes on with nothing to send.
+const IDLE: u64 = 60000000000
+const BATCH: u64 = 512
+const LEVELS: [str; 4] = ["debug", "info", "warn", "error"]
+
+/// What leaves this machine of a step: never what went in or came out, nor where.
+@derive(std.Json)
+struct Out {
+    at: i64,
+    trace: str,
+    plugin: str,
+    call: str,
+    agent: str,
+    session: str,
+    step: str,
+    code: str,
+    ms: u64,
+    bytes: u64,
+    reason: str,
+}
+
+/// A step is `debug`, a call `info`, a refusal `warn` and a failure `error`.
+fn level_of(l: logs.Line) -> u64 {
+    if l.step != "start" && l.step != "end" {
+        0
+    } else if l.code.is_empty() || l.step == "start" {
+        1
+    } else if l.code == "refused" {
+        2
+    } else {
+        3
+    }
+}
+
+/// Only the reason for a refusal is sent of what a hook said, with each token replaced by its name.
+fn out(tokens: Vec<(str, str)>, l: logs.Line) -> Out {
+    let reason = if l.code == "refused" {
+        logs.hidden(tokens, core.field(std.json.Value.parse(l.output) ?? .Null, "refuse"))
+    } else {
+        ""
+    }
+    Out {
+        at: l.at,
+        trace: l.trace.clone(),
+        plugin: l.plugin.clone(),
+        call: logs.hidden(tokens, l.call),
+        agent: logs.hidden(tokens, l.agent),
+        session: logs.hidden(tokens, l.session),
+        step: l.step.clone(),
+        code: l.code.clone(),
+        ms: l.ms,
+        bytes: l.bytes,
+        reason,
+    }
+}
+
+fn key_of(p: logs.Place) -> str { logs.made_of(std.json.encode(p))[0..12].clone() }
+
+fn name_of(p: logs.Place) -> str {
+    if p.to == "program" { p.run.get_cloned(0) ?? "" } else { p.url.clone() }
+}
+
+/// Whether this place gets this plugin's steps.
+fn wants(kept: logs.Settings, key: str, plugin: str) -> bool {
+    let places = match kept.plugins.get_cloned(plugin) {
+        .Some(own) => own.send.clone(),
+        .None => kept.send.clone()
+    }
+    places.find({ p => key_of(p) == key }) is .Some(_)
+}
+
+fn places(kept: logs.Settings) -> Vec<logs.Place> {
+    let all = kept.send.clone()
+    for (_, own) in kept.plugins.entries() { all.append_cloned(own.send) }
+    let seen: Vec<str> = []
+    let unique: Vec<logs.Place> = []
+    for p in all {
+        if seen.contains(key_of(p)) { continue }
+        seen.push(key_of(p))
+        unique.push(p.clone())
+    }
+    unique
+}
+
+fn span_id(text: str) -> Option<std.log.SpanId> {
+    std.log.SpanId.from_hex(logs.made_of(text)[0..16])
+}
+
+/// A call's end is its span, and each step a span inside it. A start is in its end.
+fn span_of(o: Out) -> Option<otel.SpanData> {
+    if o.step == "start" { return .None }
+    let call = "${o.trace}\n${o.plugin}\n${o.call}"
+    let own = if o.step == "end" { call.clone() } else { "$call\n${o.step}\n${o.at}" }
+    let context = std.log.SpanContext {
+        trace_id: std.log.TraceId.from_hex(o.trace)?,
+        span_id: span_id(own)?,
+        flags: 1,
+    }
+    let attributes = [
+        otel.Attribute.str("tack.plugin", o.plugin),
+        otel.Attribute.int("tack.bytes", o.bytes.to_i64()),
+    ].to_vec()
+    for (k, v) in [
+        ("tack.agent", o.agent.clone()),
+        ("tack.session", o.session.clone()),
+        ("tack.code", o.code.clone()),
+        ("tack.reason", o.reason.clone()),
+    ] {
+        if !v.is_empty() { attributes.push(otel.Attribute.str(k, v)) }
+    }
+    let end = o.at.to_u64() * 1000000
+    .Some(otel.SpanData {
+        context: otel.TraceContext { span: context },
+        parent_span_id: if o.step == "end" { .None } else { span_id(call) },
+        name: if o.step == "end" { o.call.clone() } else { o.step.clone() },
+        start_time_unix_nano: end - std.num.min(end, o.ms * 1000000),
+        end_time_unix_nano: end,
+        attributes,
+        status: if o.code.is_empty() { .Unset } else { .Error(o.code.clone()) },
+        scope: otel.Scope.new("tack"),
+    })
+}
+
+/// Posts OTLP with curl, which reads the token from its file.
+fn post(
+    home: str,
+    p: logs.Place,
+    outs: Vec<Out>,
+) needs { std.sys.Fs, std.sys.Process } fails { tack.Refused } {
+    let spans: Vec<otel.SpanData> = []
+    for o in outs { if span_of(o) is .Some(s) { spans.push(s) } }
+    if spans.is_empty() { return }
+    let local = p.url.starts_with("http://127.0.0.1:")
+    if !local && !p.url.starts_with("https://") { fail core.no("only https URLs can be sent to") }
+    let body = "$home/traces/send.body"
+    std.sys.Fs.write_atomic(
+        body,
+        std.bytes.of_str(otel.encode_spans_json(otel.Resource.with_service_name("tack"), spans)),
+    ) ?? fail core.no("$body cannot be written")
+    let url = if p.url.ends_with("/v1/traces") {
+        p.url.clone()
+    } else {
+        "${p.url.strip_suffix("/") ?? p.url}/v1/traces"
+    }
+    let cmd = std.sys.command("curl")
+    cmd.args = [
+        "-q",
+        "-sg",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%{http_code}",
+        "--max-time",
+        "30",
+        "--proto",
+        if local { "=http" } else { "=https" },
+    ]
+    cmd.args.append_cloned(
+        ["-H", "content-type: application/json", "--data-binary", "@$body"].to_vec(),
+    )
+    if !p.token.is_empty() {
+        let file = "$home/tokens/${p.token}"
+        if p.token.contains("/") || !(std.sys.Fs.exists(file) ?? false) {
+            fail core.no("there is no token at $file")
+        }
+        cmd.args.append_cloned(
+            [
+                "--variable",
+                "token@$file",
+                "--expand-header",
+                "authorization: Bearer {{token:trim}}",
+            ].to_vec(),
+        )
+    }
+    for (name, value) in p.headers.entries() {
+        let line = "$name: $value"
+        if !core.plain(std.text.lower(name))
+            || std.text.lower(name) == "host"
+            || line.contains("\n")
+            || line.contains("\r") {
+            fail core.no("bad header $name")
+        }
+        cmd.args.append_cloned(["-H", line].to_vec())
+    }
+    cmd.args.append_cloned(["--url", url].to_vec())
+    let said = try {
+        std.sys.Process.run(cmd)?.stdout
+    } catch {
+        std.sys.IoError { .. } => fail core.no("curl cannot run")
+        std.sys.Nonzero { output } => fail core.no(
+            "it cannot be reached (curl ${std.text.show(output.status)})",
+        )
+    }
+    if !said.starts_with("2") { fail core.no("it answered $said") }
+}
+
+/// Gives the lines to a program on its standard input.
+fn pipe(p: logs.Place, outs: Vec<Out>) needs { std.sys.Process } fails { tack.Refused } {
+    if outs.is_empty() { return }
+    let text = ""
+    for o in outs { text.push("${std.json.encode(o)}\n") }
+    let cmd = std.sys.command(
+        p.run.get_cloned(0) ?? fail core.no("a program to send to has no command"),
+    )
+    cmd.args = p.run[1..].to_vec()
+    cmd.stdout = .Null
+    cmd.stderr = .Null
+    let child = std.sys.spawn_stdin(cmd) ?? fail core.no("it cannot run")
+    let wrote: Option<()> = try { std.sys.PipeChild.write_all(mut child, std.bytes.of_str(text))? }
+    if wrote is .None {
+        std.sys.PipeChild.abort(move child)
+        fail core.no("it took not all lines")
+    }
+    let ended = std.sys.PipeChild.close(move child) ?? fail core.no("it cannot be waited for")
+    if !(ended.status is .Code { code: 0 }) {
+        fail core.no("it ended with ${std.text.show(ended.status)}")
+    }
+}
+
+/// The day after this one that has a file.
+fn after(files: Vec<str>, file: str) -> Option<str> {
+    for f in files { if f > file { return .Some(f.clone()) } }
+    .None
+}
+
+/// Sends what this place has not had yet, and gives how far it got when that is further.
+fn one(
+    home: str,
+    kept: logs.Settings,
+    p: logs.Place,
+    was: logs.Sent,
+    tokens: Vec<(str, str)>,
+) -> Option<logs.Sent> needs { std.sys.Fs, std.sys.Process } fails { tack.Refused } {
+    let files = logs.days(home)
+    if files.is_empty() { return .None }
+    let s = was.clone()
+    // A new place starts with today's. What was deleted before it was sent is lost.
+    if s.file.is_empty() {
+        s.file = files[files.len() - 1].clone()
+    } else if !files.contains(s.file) {
+        s.file = after(files, s.file) ?? files[files.len() - 1].clone()
+        s.at = 0
+    }
+    let got = logs.found("$home/traces/${s.file}", s.at, "", "", BATCH) ?? fail core.no(
+        "${s.file} cannot be read",
+    )
+    let floor: u64 = 0
+    for n in 0..LEVELS.len() { if LEVELS[n] == p.level { floor = n } }
+    let outs: Vec<Out> = []
+    for l in got.lines {
+        if level_of(l) >= floor && wants(kept, key_of(p), l.plugin) { outs.push(out(tokens, l)) }
+    }
+    for n in 0..(outs.len() + BATCH - 1) / BATCH {
+        let part = outs[n * BATCH..std.num.min(outs.len(), (n + 1) * BATCH)].to_vec()
+        if p.to == "program" { pipe(p, part)? } else { post(home, p, part)? }
+    }
+    if got.at == s.at && after(files, s.file) is .Some(next) {
+        return .Some(logs.Sent { file: next.clone(), at: 0, ..s.clone() })
+    }
+    if got.at == s.at && was.file == s.file && was.why.is_empty() { return .None }
+    .Some(logs.Sent { at: got.at, why: "", since: 0, ..s.clone() })
+}
+
+/// Rounds until nothing was sent for a minute. A place that is down is tried again later, and the others go on.
+fn rounds(home: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let next: Map<str, u64> = Map.new()
+    let fails: Map<str, schedule.Driver> = Map.new()
+    let quiet = std.sys.Clock.now()
+    while std.sys.Clock.now() - quiet < IDLE {
+        let kept = logs.settings(home)
+        if kept.send.is_empty() && kept.plugins.is_empty() { return }
+        let done = logs.sent(home)
+        let tokens = logs.secrets(home) ?? []
+        for p in places(kept) {
+            let key = key_of(p)
+            let now = std.sys.Clock.now()
+            if (next.get_cloned(key) ?? 0) > now { continue }
+            let was = done.get_cloned(key) ?? logs.Sent { name: name_of(p) }
+            match try one(home, kept, p, was, tokens) {
+                .Ok(.Some(s)) => {
+                    done.insert(key.clone(), s)
+                    next.remove(key); fails.remove(key)
+                    quiet = now
+                }
+                .Ok(.None) => {}
+                .Err(r) => {
+                    let wait = fails.remove(key) ?? (schedule.exponential(1000000000).capped(
+                        60000000000,
+                    ) ?? schedule.spaced(60000000000)).start()
+                    if wait.step(now, 0, .None) is .Continue { next_at_ns, .. } {
+                        next.insert(key.clone(), next_at_ns)
+                    }
+                    fails.insert(key.clone(), wait)
+                    let since = if was.why.is_empty() {
+                        std.sys.Clock.wall().ns / 1000000
+                    } else {
+                        was.since
+                    }
+                    done.insert(key.clone(), logs.Sent {
+                        why: (r.message.strip_prefix("${r.code} ") ?? r.message).clone(),
+                        since,
+                        ..was.clone()
+                    })
+                }
+            }
+        }
+        std.sys.Fs.write_atomic(
+            "$home/traces/sent.json",
+            std.bytes.of_str(std.json.encode(done)),
+        ) ?? {}
+        std.sys.Clock.sleep(std.time.millis(500))
+    }
+}
+
+/// Sends until there is nothing new for a minute, unless another program already does.
+pub fn run(home: str) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    std.sys.Fs.make_dir_all("$home/traces") ?? {}
+    std.sys.Fs.with_lock("$home/traces/send.lock", .ExclusiveNonBlocking, { => rounds(home) }) ?? {}
+    0
+}
+
+/// Starts the sender when there is a place to send to and nobody is sending. It never waits for it.
+pub fn wake(home: str, program: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if !(std.sys.Fs.exists("$home/traces.json") ?? false) { return }
+    if !(std.sys.Fs.with_lock("$home/traces/send.lock", .ExclusiveNonBlocking, { =>
+        true
+    }) ?? false) {
+        return
+    }
+    let env: Vec<str> = ["TACK_HOME=$home", "PATH=${std.sys.Env.var("PATH") ?? "/usr/bin:/bin"}"]
+    if std.sys.Env.var("HOME") is .Some(folder) { env.push("HOME=$folder") }
+    let cmd = std.sys.Command {
+        program: program.clone(),
+        args: ["send-traces"],
+        cwd: home.clone(),
+        env: .Some(move env),
+        stdout: .Null,
+        stderr: .Null,
+        timeout_ns: 0,
+    }
+    let child = std.sys.spawn_io(cmd, .{
+        stdin: .Null,
+        stdout: .Null,
+        stderr: .Null,
+        own_group: true,
+        reset_sigpipe: true,
+        detached: true,
+    }) ?? return
+        match move std.sys.IoChild.detach(move child) {
+            .Ok(_) => {},
+            .Err(std.sys.IoDetachError { child: left, .. }) => std.sys.IoChild.abort(move left),
+        }
+}
