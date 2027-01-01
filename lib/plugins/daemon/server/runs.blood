@@ -1,0 +1,139 @@
+/// The programs the daemon keeps running: one for each piece of work, one for delivering, and the door.
+namespace daemon_server
+
+/// A program that ended is not started again sooner than this after its last start.
+const GAP: u64 = 5000000000
+/// The key of the program that lets other machines in. It has no /, so that no plugin's work is called this.
+const DOOR: str = "door"
+
+/// A program at work. `given` is the last line it received; saving lets go of all up to there. `order` is the id of the
+/// order that got it, and `from` the stamp of its program.
+linear struct Run {
+    key: str,
+    token: str,
+    from: str,
+    began: u64,
+    given: i64,
+    order: str,
+    child: std.sys.IoChild
+}
+
+fn run_of(runs: view Vec<Run>, key: str) -> Option<u64> {
+    for i in 0..runs.len() { if runs[i].key == key { return .Some(i) } }
+    .None
+}
+
+fn end(mut runs: Vec<Run>, key: str) needs { std.sys.Process } {
+    if run_of(runs, key) is .Some(i) {
+        if (try runs.swap_remove(i)) is .Ok(run) {
+            let Run { child, .. } = move run
+            std.sys.IoChild.abort(move child)
+        }
+    }
+}
+
+/// Starts the program of each piece of work that has none, and one for each plugin with events to deliver.
+fn tend(home: str, program: str, mut db: bsqlite.Database, mut runs: Vec<Run>) -> bool
+    needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
+    fails { bsqlite.Error }
+{
+    let rows = db.query(
+        "SELECT w.key, p.program FROM works w JOIN plugins p ON p.name = substr(w.key, 1, instr(w.key, '/') - 1) WHERE w.running UNION ALL SELECT name || '/', program FROM plugins",
+    )?
+    let busy = false
+    let now = std.sys.Clock.now()
+
+    for i in 0..rows.len() {
+        let key = cell(rows, i, 0)
+
+        if key.ends_with("/") {
+            let due = db.query_params(
+                "SELECT due FROM deliveries WHERE plugin = ? AND state = 'new' ORDER BY due LIMIT 1",
+                [text(key.replace("/", ""))],
+            )?
+
+            if due.is_empty() { continue }
+
+            if number(due, 0, 0) > std.sys.Clock.wall().ns / 1000000 { busy = true; continue }
+        }
+
+        busy = true
+        let from = daemon_client.stamp(cell(rows, i, 1))
+
+        if run_of(runs, key) is .Some(at) && !from.is_empty() && runs[at].from != from {
+            end(mut runs, key)
+        }
+
+        if run_of(runs, key) is .Some(at) {
+            let ended = runs[at].child.try_wait() ?? .None
+            // Delivering ends by itself when nothing is due.
+            let done = key.ends_with("/") && ended is .Some(.Code { code: 0 })
+
+            if ended is .None || !done && now - runs[at].began < GAP { continue }
+
+            end(mut runs, key)
+            let _ = db.exec_params(
+                "UPDATE works SET problem = 'its program ended by itself; see daemon.log' WHERE key = ? AND problem = ''",
+                [text(key)],
+            )?
+        }
+
+        let token = std.enc.hex_str_in(std.sys.Random.bytes(16) ?? continue, .Lower)
+        let cmd = std.sys.command(cell(rows, i, 1))
+        cmd.args = if key.ends_with("/") {
+            ["deliver", token.clone()]
+        } else {
+            ["work", (std.text.split_once(key, "/") ?? continue).after.clone(), token.clone()]
+        }
+        let child = std.sys.spawn_io(cmd, .{
+            stdin: .Null,
+            stdout: .Null,
+            stderr: .Inherit,
+            own_group: true,
+            reset_sigpipe: true,
+        }) ?? {
+            let _ = db.exec_params(
+                "UPDATE works SET problem = ? || ' cannot be started' WHERE key = ?",
+                [text(cell(rows, i, 1)), text(key)],
+            )?
+            continue
+        }
+        runs.push(Run { key, token, from, began: now, given: 0, order: "", child: move child })
+    }
+
+    // What lets other machines in. A daemon that has it never ends for want of work.
+    let from = daemon_client.stamp("$home/server.json")
+
+    if from.is_empty() { end(mut runs, DOOR); return busy }
+
+    if run_of(runs, DOOR) is .Some(at) {
+        let ended = runs[at].child.try_wait() ?? .None
+
+        if runs[at].from == from && (ended is .None || now - runs[at].began < GAP) { return true }
+
+        end(mut runs, DOOR)
+    }
+
+    let cmd = std.sys.command(program)
+    cmd.args = ["door"]
+
+    if (try std.sys.spawn_io(cmd, .{
+        stdin: .Pipe,
+        stdout: .Null,
+        stderr: .Inherit,
+        own_group: true,
+        reset_sigpipe: true,
+    })) is .Ok(child) {
+        runs.push(Run {
+            key: DOOR,
+            token: "",
+            from,
+            began: now,
+            given: 0,
+            order: "",
+            child: move child,
+        })
+    }
+
+    true
+}

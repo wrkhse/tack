@@ -1,0 +1,166 @@
+/// What the daemon reads from its database, and the traces of the events in it.
+namespace daemon_server
+
+/// Events lose what they say after this many ms.
+const KEEP: i64 = 2592000000
+/// See `page`.
+const PAGE: i64 = 1048576
+
+const TABLES: [str; 7] = [
+    "CREATE TABLE IF NOT EXISTS works(key TEXT PRIMARY KEY, work TEXT, state TEXT DEFAULT 'null', problem TEXT DEFAULT '', running INTEGER DEFAULT 1)",
+    "CREATE TABLE IF NOT EXISTS lines(id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT, line TEXT)",
+    "CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, key TEXT, at INTEGER, mark TEXT, data TEXT, UNIQUE(key, mark))",
+    "CREATE TABLE IF NOT EXISTS sent(id TEXT PRIMARY KEY, at INTEGER)",
+    "CREATE TABLE IF NOT EXISTS deliveries(event INTEGER PRIMARY KEY, plugin TEXT, session TEXT, state TEXT DEFAULT 'new', text TEXT DEFAULT '', quiet INTEGER DEFAULT 0, why TEXT DEFAULT '', tries INTEGER DEFAULT 0, due INTEGER DEFAULT 0)",
+    "CREATE INDEX IF NOT EXISTS open ON deliveries(plugin, state, due)",
+    // Where each plugin's program was when it last said so. All its work runs with that one.
+    "CREATE TABLE IF NOT EXISTS plugins(name TEXT PRIMARY KEY, program TEXT)",
+]
+
+/// Adds to the trace of an event that came at `at`.
+fn trace(
+    home: str,
+    key: str,
+    session: str,
+    at: i64,
+    data: std.json.Value,
+    step: str,
+    code: str,
+    said: str,
+) needs { std.sys.Clock, std.sys.Fs } {
+    let parts = std.text.split_once(key, "/") ?? { return }
+    let (now, old) = (std.sys.Clock.now(), std.sys.Clock.wall().ns - at * 1000000)
+    let began = if old > 0 && old.to_u64() < now { now - old.to_u64() } else { now }
+    provide {
+        logs.Tracing(home, daemon_client.of_event(parts.before, parts.after, session, data))
+    } {
+        let (about, input, output) = match step {
+            "start" => ("", data.encode(), ""),
+            "end" => ("", "", said.clone()),
+            _ => (said.clone(), "", ""),
+        }
+        logs.Trace.add(step, about, code, began, 0, input, output) ?? {}
+    }
+}
+
+/// The same for one that is already saved.
+fn retrace(
+    home: str,
+    mut db: bsqlite.Database,
+    event: i64,
+    step: str,
+    code: str,
+    said: str,
+) needs { std.sys.Clock, std.sys.Fs } fails { bsqlite.Error } {
+    let e = db.query_params(
+        "SELECT e.key, d.session, e.at, e.data FROM events e JOIN deliveries d ON d.event = e.id WHERE e.id = ?",
+        [.Int(event)],
+    )?
+    trace(
+        home,
+        cell(e, 0, 0),
+        cell(e, 0, 1),
+        number(e, 0, 2),
+        json(cell(e, 0, 3)),
+        step,
+        code,
+        said,
+    )
+}
+
+fn text(s: str) -> bsqlite.OwnedVal { bsqlite.OwnedVal.text(s) }
+
+fn cell(rows: bsqlite.RowSet, row: u64, column: u64) -> str {
+    match rows.cell(row, column) { .Some(v) => v.as_str() ?? "", .None => "" }
+}
+
+fn number(rows: bsqlite.RowSet, row: u64, column: u64) -> i64 {
+    match rows.cell(row, column) { .Some(v) => v.as_i64() ?? 0, .None => 0 }
+}
+
+fn json(s: str) -> std.json.Value { std.json.Value.parse(s) ?? .Null }
+
+/// The running works with a key from `first` to `last`.
+fn works(
+    mut db: bsqlite.Database,
+    first: str,
+    last: str,
+) -> Vec<daemon.Work> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let rows = db.query_params(
+        "SELECT work, state, problem FROM works WHERE running AND key BETWEEN ? AND ? ORDER BY key",
+        [text(first), text(last)],
+    )?
+    let found: Vec<daemon.Work> = []
+
+    for i in 0..rows.len() {
+        let work = std.json.decode<daemon.Work>(cell(rows, i, 0)) ?? continue
+        work.state = json(cell(rows, i, 1))
+        work.problem = cell(rows, i, 2)
+        found.push(work)
+    }
+
+    found
+}
+
+const EVENT: str = "SELECT e.id, e.key, e.at, e.data, w.work, coalesce(d.state, 'kept'), coalesce(d.why, ''), coalesce(d.session, '')"
+const EVENTS: str = "FROM events e CROSS JOIN works w ON w.key = e.key LEFT JOIN deliveries d ON d.event = e.id WHERE e.id >= ? AND e.key BETWEEN ? AND ? AND e.data != '' ORDER BY e.id"
+const LETTER: str = "SELECT d.event, e.at, d.session, e.key, d.text, d.quiet"
+const LETTERS: str = "FROM deliveries d CROSS JOIN events e ON e.id = d.event WHERE d.event > ? AND d.state = 'waiting' AND d.plugin = ? AND d.session BETWEEN ? AND ? ORDER BY d.event"
+
+fn event(rows: bsqlite.RowSet, i: u64) -> daemon.Event {
+    let name = match try std.text.split_once(cell(rows, i, 1), "/") {
+        .Ok(parts) => parts.after.clone(),
+        .Err(_) => ""
+    }
+    daemon.Event {
+        id: number(rows, i, 0),
+        work: name,
+        folder: (json(cell(rows, i, 4)).get("folder") ?? .Null).as_str() ?? "",
+        at: number(rows, i, 2),
+        data: json(cell(rows, i, 3)),
+        state: cell(rows, i, 5),
+        why: cell(rows, i, 6),
+        session: cell(rows, i, 7)
+    }
+}
+
+/// How many rows one answer holds: a hundred, or one when the `column` of a hundred would be longer than PAGE.
+fn page(
+    mut db: bsqlite.Database,
+    column: str,
+    from: str,
+    params: [bsqlite.OwnedVal],
+) -> str needs { std.sys.Fs } fails { bsqlite.Error } {
+    let size = db.query_params(
+        "SELECT coalesce(sum(length(it)), 0) FROM (SELECT $column AS it $from LIMIT 100)",
+        params,
+    )?
+    if number(size, 0, 0) > PAGE { "LIMIT 1" } else { "LIMIT 100" }
+}
+
+/// Clears some of the events that are too old, and says whether there may be more. Their marks stay, or a source that tells of
+/// one again would bring it back.
+fn forget(
+    mut db: bsqlite.Database,
+) -> bool needs { std.sys.Clock, std.sys.Fs } fails { bsqlite.Error } {
+    let now = std.sys.Clock.wall().ns / 1000000
+    let old = db.query_params("SELECT id FROM events WHERE at < ? AND data != '' LIMIT 500", [
+        .Int(now - KEEP),
+    ])?
+
+    if old.is_empty() { return false }
+
+    db.transaction_immediate({ mut d =>
+        {
+            for i in 0..old.len() {
+                let id = number(old, i, 0)
+                let _ = d.exec_params("UPDATE events SET data = '' WHERE id = ?", [.Int(id)])?
+                let _ = d.exec_params(
+                    "UPDATE deliveries SET text = '', state = CASE state WHEN 'sent' THEN state ELSE 'dropped' END WHERE event = ?",
+                    [.Int(id)],
+                )?
+            }
+        }
+    })?
+    true
+}
