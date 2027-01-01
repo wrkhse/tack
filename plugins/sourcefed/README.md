@@ -91,7 +91,7 @@ stateDiagram-v2
 
 ## Your own source
 
-Save a Lua file in `~/.config/sourcefed/sources`, or in `.sourcefed/sources` of a project you trust. The nearest file with the name
+Save a Lua, JavaScript or Python file in `~/.config/sourcefed/sources`, or in `.sourcefed/sources` of a project you trust. The nearest file with the name
 counts, so you can also replace one of ours. Most sources only need `poll`:
 
 ```lua
@@ -118,7 +118,9 @@ function source(ctx, state)
 end
 ```
 
-- **`state` is a table that lasts.** Each time the source waits, its new events and its state are saved together, or neither is.
+- **In JavaScript or Python** a source is written the same way, with `poll` returning `{ cursor, events }` or `{ wait }`, and `fields`,
+  `settings` and `shared` as globals.
+- **`state` is a table that lasts,** an object in JavaScript and a dict in Python. Each time the source waits, its new events and its state are saved together, or neither is.
 - **Give the same thing the same id each time.** An event counts once for each id.
 - **A save takes effect while the source sleeps,** and it goes on from its saved state. A version that does not compile is not used.
 - **A source that fails is tried again** after 5 seconds, then after longer and longer waits up to about 5 minutes, or at once when you edit it.

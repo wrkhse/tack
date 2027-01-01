@@ -1,6 +1,6 @@
 # Chauffeur
 
-Chauffeur keeps agents to your rules. A rule is a small Lua file, and a save counts at the next call.
+Chauffeur keeps agents to your rules. A rule is a small Lua, JavaScript or Python file, and a save counts at the next call.
 
 ```bash
 chauffeur install claude      # or opencode, codex, pi
@@ -21,6 +21,25 @@ end
 function tool_after(ctx, call)    -- the text is told to the agent
 end
 ```
+
+The same rule in JavaScript (`.js`) or Python (`.py`):
+
+```js
+var cooldown = 120;
+function tool_before(ctx, call) {
+  if (call.input.command === "git push --force")
+    return "Ask before a force push.";
+}
+```
+
+```python
+cooldown = 120
+def tool_before(ctx, call):
+    if call["input"].get("command") == "git push --force":
+        return "Ask before a force push."
+```
+
+- **Helpers in `lib` go with rules in their own language.** Ours give `set("a b")` in Lua and JavaScript, and `words("a b")` in Python.
 
 - **To change or switch off a rule that comes with Chauffeur,** put a file with the same name in your own folder. An empty one switches it off.
 - **A project only adds rules.** It cannot replace yours, ours, or the helpers they use.

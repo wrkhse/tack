@@ -155,7 +155,8 @@ pub fn deliver(event: daemon.Event) -> daemon.Outcome needs { tack.Outside } fai
   that answers with something other than a verdict is reported in `problem`.
 - **Your own files answer them too.** Put a file named after the hook in `~/.config/tack/hooks/` or, after `tack trust`, in
   `.tack/hooks/` from the project folder up to its repository's root:
-  - `agent.before.lua` defines `function answer(ctx, seen)` and returns a table such as `{ refuse = "no" }`.
+  - `agent.before.lua` defines `function answer(ctx, seen)` and returns a table such as `{ refuse = "no" }`. `agent.before.js` and
+    `agent.before.py` do the same in JavaScript and Python, in a plugin that has their engines.
   - `agent.before.json` is a list of `{ "when": {...}, "then": {...} }` rules. `when` can have `tool` (its exact name),
     `input` or `text` (a substring of the call's input, result or text) and `pattern` (a case-insensitive regular expression
     over the same). `then` has one or more of `refuse`, `tell` and `allow`, each with its reason.
@@ -222,8 +223,8 @@ plugin's program for it until it is stopped.
 
 ## Scripts
 
-Lua files in your plugin's folders go into its program, except those in `tests`. `runtime.Scripts` finds them by name, without the `.lua`,
-and the nearest first:
+Lua, JavaScript and Python files in your plugin's folders go into its program, except those in `tests`. The ending says which language a file
+is in. `runtime.Scripts` finds them by name, without the ending, and the nearest first:
 
 1. `.PLUGIN/` in the folder where the work was started, then in each parent up to the repository's root. The person has to run
    `PLUGIN trust` there first.
@@ -232,6 +233,12 @@ and the nearest first:
 
 `runtime.ask` calls one of a script's functions, and `runtime.run` one that goes on and keeps its state. You choose which functions a script
 can call, with a layer of `tack.Functions`. A plugin that uses the runtime needs at least one script of its own.
+
+**JavaScript and Python run in engines built into the program,** QuickJS-ng and MicroPython, which make it about 3.6 MB larger. A
+plugin has them only when it ships a `.js` or `.py` file of its own. `build.sh` makes their C once, with tools and sources it fetches
+and checks against the checksums in `lib/plugins/runtime/native/make.sh`, and `tack build` takes it from there. Without them, people's files in those languages are ignored, as other unknown endings are. Scripts in each language
+get about as much work as a Lua script before they are stopped, the same memory, and no files, programs or sites except through
+the plugin's functions. Files in `lib` run before a script only when they are in its language.
 
 ## What every plugin's program can do
 
@@ -295,7 +302,7 @@ pub fn hello() -> str needs { std.Log } {
 }
 ```
 
-`logs ID` shows it under its call as `warn  hello was called times=1`. `print` in a Lua script or hook file does the same, as `info`. Such a line
+`logs ID` shows it under its call as `warn  hello was called times=1`. `print` in a script or hook file, in any language, does the same, as `info`. Such a line
 is never sent anywhere. A function that calls `runtime.ask` or `runtime.run` needs `std.Log` too. In `work` the lines wait with the poll's
 other steps: they are written under the event a poll finds, and dropped with the rest when it finds nothing.
 

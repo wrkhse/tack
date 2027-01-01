@@ -56,7 +56,14 @@
 - A hook file that is a symlink is followed too, and a project's hook file with the same name as one of the person's is ignored.
 - Pi's `pi.events` has no wildcard. Tack hears only event names a plugin lists in `hears` or a person's or trusted project's hook file names, read when a session starts and before each turn; events under other names, or before listening, are missed. Only a `change` to an object event's data is put back, in place; other data stays as sent.
 - OpenCode has no general plugin event bus: custom events are only its RPC events (`rpc.ID.EVENT`). Tack listens to those only, for declared names and hook files, and does not apply `change` to them.
-- Hook files in JavaScript and Python wait for #250; a file with an unknown ending is ignored.
+- Hook files and scripts in JavaScript and Python count only in plugins that ship one of their own, since only those have the engines. Elsewhere,
+  as any file with an unknown ending, they are ignored.
+- JavaScript and Python count the steps of their engine, not of the script, so "as much as Lua" is measured on simple loops: each runs about
+  4 million turns of one. Python's strings and calls cost more steps than Lua's, so some scripts stop sooner there.
+- Python is MicroPython: no `match`, and of the standard modules only `json`, `re`, `math`, `cmath`, `collections`, `struct`, `array` and
+  `io`, some with less in them. No `datetime`, `itertools`, `functools`, `typing`, `dataclasses`, `os` or `sys`. `open` fails. A script that
+  names something `json` hides the module from itself.
+- JavaScript has `eval` and `new Function`. They reach nothing more than the script itself does.
 - Your own hook files answer an agent hook only when an installed plugin hears that hook, since the agent starts only plugins for hooks they have.
 - A broken hook file is ignored, reported in `tack logs` and included in the hook's `problem`; a project's hook files count after `tack trust`.
 - Trust belongs to a folder's path. Another repository put there later is trusted too, and `trust` says so. `tack trust` trusts both scripts and hook files.
@@ -85,7 +92,7 @@
   stay `waiting` until they are 30 days old.
 - `sourcefed watching` shows what is wrong with a watch, but not when it polls next or whether it has polled yet.
 - A new rule with a mistake in it refuses every tool call until a person fixes it, since it never had a working version.
-- What a Lua file prints is not shown anywhere.
+- What a script prints is not shown anywhere but `logs`.
 - When a rule fails after a call, Claude Code and Pi show it. OpenCode only writes it to its log, since a notice needs a second kind of plugin.
 - A rule that only computes can take about 10 seconds before it is stopped.
 - The last working version of a trusted project's rules is saved for each folder an agent works in, and stays after that folder is gone.
