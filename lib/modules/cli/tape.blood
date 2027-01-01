@@ -1,0 +1,114 @@
+/// What a replay gives a plugin in place of the machine: the time a hook was heard, shared values in memory, the model's
+/// recorded answers, and nothing outside.
+namespace command
+
+/// What the replay of one hook goes by. `at` is when it was heard, in milliseconds. `judged` holds the model's
+/// recorded answers, by question and text, and `missed` what this hook reached for that a replay does not give.
+pub struct Tape {
+    at: i64 = 0,
+    model: bool = false,
+    judged: Map<str, (str, str)> = Map.new(),
+    shared: Map<str, std.json.Value> = Map.new(),
+    missed: Vec<str> = [],
+}
+
+pub fn tape() -> std.sync.Shared<std.sync.Mutex<Tape>> {
+    std.sync.Shared.new_mutex<Tape>(Tape {})
+}
+
+pub fn untape(move tape: std.sync.Shared<std.sync.Mutex<Tape>>) {
+    std.sync.Shared.release_mutex_with(move tape) { move _ => {} }
+}
+
+fn missed(tape: view std.sync.Shared<std.sync.Mutex<Tape>>, what: str) {
+    std.sync.Shared.with_mutex(tape) { t => t.missed.push(what.clone()) }
+}
+
+/// The time the hook was heard, so that a wait counts as it did then.
+pub layer Then(tape: view std.sync.Shared<std.sync.Mutex<Tape>>): tack.Clock needs { tack.Clock } {
+    fn now() -> str {
+        let ms = std.sync.Shared.with_mutex(tape) { t => t.at }
+        broker.stamp(std.time.Timestamp { ns: ms * 1000000 })
+    }
+    fn firings(
+        cron: str,
+        zone: str,
+        after: i64,
+        until: i64,
+    ) -> std.json.Value fails { tack.Refused } {
+        tack.Clock.firings(cron, zone, after, until)?
+    }
+}
+
+/// Starts with nothing shared, as a new home would, and keeps what is written until the replay ends.
+pub layer Kept(tape: view std.sync.Shared<std.sync.Mutex<Tape>>): tack.Shared {
+    fn get(name: str) -> std.json.Value {
+        std.sync.Shared.with_mutex(tape) { t => t.shared.get_cloned(name) ?? .Null }
+    }
+    fn set(name: str, value: std.json.Value) fails { tack.Refused } {
+        std.sync.Shared.with_mutex(tape) { t => t.shared.insert(name.clone(), value.clone()) }
+    }
+    fn turn(
+        name: str,
+        f: () -> Result<std.json.Value, tack.Refused>,
+    ) -> std.json.Value fails { tack.Refused } {
+        f()?
+    }
+}
+
+/// The model's answers as they were recorded. Only `--model` asks it what none says.
+pub layer Recorded(tape: view std.sync.Shared<std.sync.Mutex<Tape>>): tack.Model needs {
+    tack.Model,
+} {
+    fn judge(question: str, text: str) -> f64 fails { tack.Refused } {
+        // A step keeps only the start of a long text.
+        let key = "${core.cut(question, logs.KEPT)}\n${core.cut(text, logs.KEPT)}"
+        let (found, model) = std.sync.Shared.with_mutex(tape) { t =>
+            (t.judged.get_cloned(key), t.model)
+        }
+
+        if found is .Some((code, output)) {
+            if !code.is_empty() { fail tack.refuse(code, output) }
+
+            return std.num.parse_f64(output) ?? fail tack.refuse(
+                "no_model",
+                "the recorded answer is not a number",
+            )
+        }
+
+        if model { return tack.Model.judge(question, text)? }
+
+        missed(tape, "the model, on: ${question}")
+        fail tack.refuse(
+            "not_recorded",
+            "a replay asks no model, and none answered this before: $question",
+        )
+    }
+}
+
+/// Reaches no site, program or other plugin. The person's own hook files still answer, since they run in here and write nothing
+/// in a replay.
+pub layer Unreached(
+    tape: view std.sync.Shared<std.sync.Mutex<Tape>>,
+    home: str,
+): tack.Outside needs { std.sys.Fs, tack.Outside, tack.HookFiles } {
+    fn http(url: str, options: std.json.Value) -> std.json.Value fails { tack.Refused } {
+        missed(tape, "the site $url")
+        fail tack.refuse("not_recorded", "a replay reaches no site")
+    }
+    fn mcp(program: str, tool: str, args: std.json.Value) -> str fails { tack.Refused } {
+        missed(tape, "the program $program, for $tool")
+        fail tack.refuse("not_recorded", "a replay starts no program")
+    }
+    fn hook(name: str, seen: tack.Hook) -> tack.Verdict {
+        if !(std.sys.Fs.list("$home/answers") ?? []).is_empty() {
+            missed(tape, "the other plugins, on $name")
+        }
+
+        broker.merge_answers(tack.HookFiles.answers(name, seen, ""), true)
+    }
+    fn settings() -> std.json.Value fails { tack.Refused } { tack.Outside.settings()? }
+    fn signed(name: str, text: str, signature: str) -> bool {
+        tack.Outside.signed(name, text, signature)
+    }
+}
