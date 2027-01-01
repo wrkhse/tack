@@ -52,6 +52,61 @@ fn wrong(path: str, why: str) -> str {
     "${path}: ${why.strip_prefix("script_failed ") ?? why}"
 }
 
+/// What one hook file answers, written as a call of its own. None when it says nothing.
+fn answer_of(
+    home: str,
+    call: logs.Call,
+    script: runtime.Script,
+    input: str,
+    given: std.json.Value,
+) -> Option<tack.Answer> needs { std.sys.Clock, std.sys.Fs, runtime.Scripts } {
+    let began = std.sys.Clock.now()
+    let problem = if !script.problem.is_empty() {
+        wrong(script.path, script.problem)
+    } else {
+        ""
+    }
+
+    if problem.is_empty() {
+        match try runtime.check(script) {
+            .Ok(_) => {},
+            .Err(r) => problem = wrong(script.path, r.message),
+        }
+    }
+
+    if problem.is_empty() {
+        match try {
+            provide { runtime.NoFunctions, logs.Said(home, call) } {
+                runtime.ask(script, [], "answer", given, [])?
+            }
+        } {
+            .Ok(reply) => {
+                if !reply.found {
+                    problem = wrong(script.path, "it has no function answer")
+                } else if empty(reply.said) {
+                    return .None
+                } else {
+                    match try broker.verdict_of(reply.said) {
+                        .Ok(v) => {
+                            write(home, call, began, input, reply.said.encode(), code_of(v))
+                            return .Some(tack.Answer {
+                                by: script.path.clone(),
+                                value: reply.said,
+                                problem: "",
+                            })
+                        }
+                        .Err(r) => problem = wrong(script.path, r.message),
+                    }
+                }
+            }
+            .Err(r) => problem = wrong(script.path, r.message),
+        }
+    }
+
+    write(home, call, began, input, problem, "problem")
+    .Some(tack.Answer { by: script.path.clone(), value: .Null, problem })
+}
+
 pub layer HookFiles(home: str): tack.HookFiles needs {
     std.sys.Clock,
     std.sys.Fs,
@@ -81,58 +136,7 @@ pub layer HookFiles(home: str): tack.HookFiles needs {
         let given = std.json.Value.parse(input) ?? .Null
 
         for script in scripts {
-            let began = std.sys.Clock.now()
-            let problem = if !script.problem.is_empty() {
-                wrong(script.path, script.problem)
-            } else {
-                ""
-            }
-
-            if problem.is_empty() {
-                match try runtime.check(script) {
-                    .Ok(_) => {},
-                    .Err(r) => problem = wrong(script.path, r.message),
-                }
-            }
-
-            if !problem.is_empty() {
-                write(home, call, began, input, problem, "problem")
-                all.push(tack.Answer { by: script.path.clone(), value: .Null, problem })
-                continue
-            }
-
-            match try {
-                provide { runtime.NoFunctions, logs.Said(home, call) } {
-                    runtime.ask(script, [], "answer", given, [])?
-                }
-            } {
-                .Ok(reply) => {
-                    if !reply.found {
-                        problem = wrong(script.path, "it has no function answer")
-                    } else if empty(reply.said) {
-                        continue
-                    } else {
-                        match try broker.verdict_of(reply.said) {
-                            .Ok(v) => {
-                                let output = reply.said.encode()
-                                write(home, call, began, input, output, code_of(v))
-                                all.push(tack.Answer {
-                                    by: script.path.clone(),
-                                    value: reply.said,
-                                    problem: "",
-                                })
-                            }
-                            .Err(r) => problem = wrong(script.path, r.message),
-                        }
-                    }
-                }
-                .Err(r) => problem = wrong(script.path, r.message),
-            }
-
-            if !problem.is_empty() {
-                write(home, call, began, input, problem, "problem")
-                all.push(tack.Answer { by: script.path.clone(), value: .Null, problem })
-            }
+            if answer_of(home, call, script, input, given) is .Some(answer) { all.push(answer) }
         }
 
         all
