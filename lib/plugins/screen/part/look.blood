@@ -54,10 +54,17 @@ fn mark(path: str) -> str needs { std.sys.Fs } {
     }
 }
 
-fn marks(spec: str, read: Vec<str>, watched: Vec<str>) -> str needs { std.sys.Fs } {
+/// The files a screen was made from: those it read in the workspace, and those it always watches.
+fn paths(spec: str, read: Vec<str>, watched: Vec<str>) -> Vec<str> {
+    let all: Vec<str> = []
+    for path in read { all.push("$spec/$path") }
+    for path in watched { all.push(path.clone()) }
+    all
+}
+
+fn marks(paths: Vec<str>) -> str needs { std.sys.Fs } {
     let all = ""
-    for path in read { all.push(mark("$spec/$path")) }
-    for path in watched { all.push(mark(path)) }
+    for path in paths { all.push(mark(path)) }
     all
 }
 
@@ -193,16 +200,18 @@ fn view(
     // Until a look says that all is here, where a change can be seen.
     let far = true
     let (last, was, when, inbox) = ("", "", Option<u64>.None, std.bytes.Bytes.new())
+    let wake = Wake.open()
+    defer wake.close()
     loop {
         let read = std.sync.Shared.with_mutex(look.now) { n => n.read.clone() }
         let due = match when {
             .None => true,
             .Some(then) => far
-                && std.sys.Clock.now() - then > FAR
-                || marks(spec, read, watched) != was,
+                && std.sys.Clock.now() - then >= FAR
+                || marks(paths(spec, read, watched)) != was,
         }
         if due {
-            was = marks(spec, read, watched)
+            was = marks(paths(spec, read, watched))
             when = .Some(std.sys.Clock.now())
             std.sync.Shared.with_mutex(look.now) { n => n.read = [] }
             let line = match try looked(plugin, spec, at, look) {
@@ -219,8 +228,25 @@ fn view(
             if line != last && !say(line) { return 0 }
             last = line
         }
-        let batch = std.os.poll_batch(0, std.os.POLLIN)
-        if (std.os.Libc.poll(mut batch, std.ffi.CNfds.from_u64(1), 250) ?? 0) == 0 { continue }
+        // A change while the watch is set is in the marks; a screen on another machine is looked at on a timer.
+        let now = paths(spec, std.sync.Shared.with_mutex(look.now) { n => n.read.clone() }, watched)
+        wake.set(if far { [] } else { now.clone() }, due)
+        let ms: i64 = if far {
+            let passed = std.sys.Clock.now() - (when ?? 0u64)
+            if passed >= FAR { 0i64 } else { ((FAR - passed + 999_999u64) / 1_000_000u64).to_i64() }
+        } else if wake.whole {
+            -1i64
+        } else {
+            250i64
+        }
+        let woke = if !far && marks(now) != was { Awake.Files } else { wake.wait(ms) }
+        // A writer truncates and then writes: wait until it is quiet, so that a look does not read half a file.
+        let quiet: u8 = 0
+        while woke is .Files && quiet < 10 {
+            woke = wake.wait(10i64)
+            quiet += 1
+        }
+        if !(woke is .Input) { continue }
         if (std.sys.Stdio.read_in_max(mut inbox, core.MAX_FRAME) ?? 0) == 0 { return 0 }
         loop {
             let end = std.bytes.find_byte(inbox, 0, inbox.len(), 10)

@@ -4,7 +4,7 @@
 """
 import atexit, fcntl, json, os, pty, select, shlex, shutil, signal, struct, tempfile, termios, time
 from pathlib import Path
-from subprocess import PIPE, Popen, run
+from subprocess import DEVNULL, PIPE, Popen, run
 
 from checks import FILES, TODOS, Home
 
@@ -320,8 +320,13 @@ if __name__ == "__main__":
 
         with Popen([TODOS, "view", "--follow"], env=env, cwd=work, stdin=PIPE, stdout=PIPE, text=True) as p:
             assert "Buy paint" in p.stdout.readline()
+            # A look may come between emptying the file and writing it, as with any writer that does not rename.
             todo.write_text("- [ ] one\n- [ ] two\n")
-            assert "two" in p.stdout.readline(), "a change is told"
+            assert any("two" in p.stdout.readline() for _ in range(2)), "a change is told"
+            # Replacing the file in one step wakes the view too, as editors do.
+            (work / "next").write_text("- [ ] one\n- [ ] two\n- [ ] three\n")
+            (work / "next").replace(todo)
+            assert "three" in p.stdout.readline(), "a replaced file is told"
             p.stdin.write('{"tool": "finish_todo", "args": {"number": "2"}}\n'); p.stdin.flush()
             said = [json.loads(p.stdout.readline()) for _ in range(2)]
             assert {"said": "finished 2"} in said and any("view" in line for line in said), said
@@ -331,14 +336,18 @@ if __name__ == "__main__":
             assert "number is not the right kind" in json.loads(p.stdout.readline())["refused"], "a value adds an argument"
             p.stdin.close()
             assert p.wait(10) == 0
-        assert todo.read_text() == "- [ ] one\n- [x] two\n"
+        assert todo.read_text() == "- [ ] one\n- [x] two\n- [ ] three\n"
         print("ok one program tells of each change, and runs a tool for each key")
+
+        for given in (DEVNULL, open(todo)):
+            assert run([TODOS, "view", "--follow"], env=env, cwd=work, stdin=given, capture_output=True, timeout=10).returncode == 0
+        print("ok a program with no more to read ends, also when what it reads is not a pipe")
 
         s = Screen(env, work, TODOS)
         s.shows("Todos", "› ", "one", "f finish", "q quit")
         s.keys("f")
         s.shows("finished 1")
-        assert todo.read_text() == "- [x] one\n- [x] two\n"
+        assert todo.read_text() == "- [x] one\n- [x] two\n- [ ] three\n"
         todo.write_text("- [ ] one\n- [ ] later\n")
         s.shows("later")
         s.click("later")
