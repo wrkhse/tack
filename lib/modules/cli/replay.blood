@@ -6,11 +6,11 @@ namespace command
 pub struct Replay {
     /// Days such as 2026-12-31, the start of trace IDs, or files of traces or Claude Code transcripts; else the newest day
     @cli.Command(positional: true)
-    from: Vec<str>,
+    pub from: Vec<str>,
     /// Ask the model what the recording has no answer for
-    model: bool,
+    pub model: bool,
     /// Each hook as JSON
-    json: bool,
+    pub json: bool,
 }
 
 /// What the replay of one hook goes by. `at` is when it was heard, in milliseconds. `judged` holds the model's

@@ -17,6 +17,7 @@ enum Own {
     Rollback,
     /// Show what happened lately, or all of one trace
     Logs(logs.Wanted),
+    /// Run it again on recorded hooks, and show where it would answer otherwise
     Replay(Replay),
     /// Serve the tools over MCP
     Mcp {
