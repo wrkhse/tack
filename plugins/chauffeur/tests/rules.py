@@ -6,7 +6,7 @@ The cases are those of Chauffeur's own capabilities/rules/tests/shipped_code.rs.
 call per line, { tool, workspace, input, fired }, with the rules that Chauffeur itself fired on it; they are replayed with
 `chauffeur replay`.
 """
-import json, os, pty, socket, sys, tempfile, time
+import http.server, json, os, pty, shutil, socket, sys, tempfile, threading, time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -148,12 +148,16 @@ def replayed(d):
     got = replay(d, rows[0]["trace"][:6])
     assert got.returncode == 0 and "1 hooks of chauffeur replayed" in got.stdout, got
     assert files() == before, "a replay writes nothing, not even a trace"
-    # A recording where Chauffeur said otherwise then.
-    day = next((d.dir / "tack/traces").iterdir())
-    edited = d.dir / "edited.jsonl"
-    edited.write_text(day.read_text().replace("Read project files", "Read files"))
-    got = replay(d, str(edited))
-    assert got.returncode == 1 and "changed  cat src/a.rs" in got.stdout and "was: tells: Read files" in got.stdout and "1 answered otherwise" in got.stdout, got
+    # A rule added since says something where Chauffeur said nothing then.
+    mine = d.config / "tools/mine.lua"
+    mine.parent.mkdir(parents=True)
+    mine.write_text('function tool_after(ctx, call) if call.input.command == "ls" then return "mine" end end')
+    got = replay(d)
+    assert got.returncode == 1 and "changed  ls" in got.stdout and "was: nothing" in got.stdout and "now: tells: mine" in got.stdout, got
+    assert "1 answered otherwise" in got.stdout and "cat src/a.rs" not in got.stdout, got
+    mine.unlink()
+    mine.parent.rmdir()
+    mine.parent.parent.rmdir()
     # Claude Code's transcript has no answers, so what Chauffeur says to it is shown.
     line = lambda kind, at, content, **more: json.dumps({"type": kind, "sessionId": "c", "cwd": WORK, "timestamp": f"2027-01-01T10:00:0{at}.000Z", "message": {"role": kind, "content": content}, **more})
     transcript = d.dir / "claude.jsonl"
@@ -168,7 +172,60 @@ def replayed(d):
     got = run([BIN, "replay", "nowhere"], env=d.env, cwd=d.dir, capture_output=True, text=True)
     assert got.returncode == 1 and "neither a file" in got.stderr, got
     assert files() == before
+    # `tack replay` runs each installed program, and names one from before replay.
+    (d.dir / "tack/bin").mkdir()
+    shutil.copy(BIN, d.dir / "tack/bin/chauffeur")
+    (d.dir / "tack/bin/old").write_text("#!/bin/sh\nexit 2\n")
+    (d.dir / "tack/bin/old").chmod(0o755)
+    got = run([str(Path(BIN).parent / "tack"), "replay"], env=d.env, cwd=d.dir, capture_output=True, text=True, timeout=600)
+    assert got.returncode == 1 and "3 hooks of chauffeur replayed: 0 answered" in got.stdout and "old cannot replay" in got.stdout, got
     print("ok a replay of traces and of Claude Code's transcript changes nothing and shows what Chauffeur would say otherwise")
+
+
+class Model(http.server.BaseHTTPRequestHandler):
+    """A model that finds everything 0.9 likely, and keeps what it was asked."""
+    asked = []
+
+    def do_POST(self):
+        Model.asked.append(json.loads(self.rfile.read(int(self.headers["content-length"]))))
+        said = json.dumps({"answers": {"q": {"noul": 0.9}}}).encode()
+        self.send_response(200)
+        self.send_header("content-length", str(len(said)))
+        self.end_headers()
+        self.wfile.write(said)
+
+    def log_message(self, *_): pass
+
+
+def judged(d):
+    """A replay gives a rule the model's recorded answer, refuses one with none, and asks the model only with --model."""
+    model = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Model)
+    threading.Thread(target=model.serve_forever, daemon=True).start()
+    (d.dir / "tack/tokens").mkdir(parents=True)
+    (d.dir / "tack/tokens/model").write_text("secret")
+    (d.dir / "tack/model.json").write_text(json.dumps({"api": "systemone", "url": f"http://127.0.0.1:{model.server_address[1]}"}))
+    rule = d.config / "tools/judge.lua"
+    rule.parent.mkdir(parents=True)
+    rule.write_text('function tool_after(ctx, call) local ok, p = pcall(ctx.judge, "is it risky?", call.input.command) if ok then return "judged " .. p end end')
+    assert ask(d, "shell", json.dumps({"command": "make a", "workdir": WORK}))[1] == "judged 0.9" and len(Model.asked) == 1
+    model.shutdown()
+    model.server_close()
+    day = next((d.dir / "tack/traces").iterdir())
+    rows = [json.loads(line) for line in replay(d, str(day), "--json").stdout.splitlines()]
+    assert len(rows) == 1 and not rows[0]["changed"] and not rows[0]["missed"] and "judged 0.9" in rows[0]["now"]["output"], rows
+    # Never judged: refused without --model, asked of the model with it.
+    tape = d.dir / "unjudged.jsonl"
+    tape.write_text(step(0, "after", "shell", WORK, {"command": "make b", "workdir": WORK}) + "\n")
+    rows = [json.loads(line) for line in replay(d, str(tape), "--json").stdout.splitlines()]
+    assert rows[0]["missed"] == ["the model, on: is it risky?"] and "judged" not in rows[0]["now"]["output"], rows
+    model = http.server.ThreadingHTTPServer(("127.0.0.1", model.server_address[1]), Model)
+    threading.Thread(target=model.serve_forever, daemon=True).start()
+    rows = [json.loads(line) for line in replay(d, str(tape), "--json", "--model").stdout.splitlines()]
+    model.shutdown()
+    model.server_close()
+    assert not rows[0]["missed"] and "judged 0.9" in rows[0]["now"]["output"], rows
+    assert len(Model.asked) == 2 and Model.asked[1]["state"] == "make b" and Model.asked[1]["questions"]["q"]["instructions"] == "is it risky?", Model.asked
+    print("ok a replay reuses the model's recorded answers, refuses a question none answered, and asks the model with --model")
 
 
 def behaviour(d):
@@ -485,5 +542,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         user_hooks(Home(more))
     with tempfile.TemporaryDirectory(dir="/tmp") as more:
         replayed(Home(more))
+    with tempfile.TemporaryDirectory(dir="/tmp") as more:
+        judged(Home(more))
     claude(d)
     opencode(d)
