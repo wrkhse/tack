@@ -210,6 +210,46 @@ fn say(line: str) -> bool needs { std.sys.Stdio } {
     (try std.sys.Stdio.write_out("$line\n")) is .Ok(_)
 }
 
+/// What a wish to press a key says back: what the tool said, or why it refused.
+fn pressed(wish: Wish, at: broker.Place, look: Look) -> str needs { Takes } {
+    match try press(wish, at, look) {
+        .Ok(text) => "{\"said\":${std.json.encode(tack.clean(text, false))}}",
+        .Err(r) => "{\"refused\":${std.json.encode(tack.clean(r.message, false))}}",
+    }
+}
+
+/// Takes the folders and the file a wish opens, for the next look.
+fn opens(look: Look, wish: Wish) {
+    std.sync.Shared.with_mutex(look.now) { n =>
+        if wish.folders is .Some(all) { n.folders = all.clone() }
+        if wish.file is .Some(path) { n.file = path.clone() }
+    }
+}
+
+/// How many ms to wait for a change: until the next look at a far screen, or for as long as the watch holds.
+fn pause(far: bool, when: Option<u64>, whole: bool) -> i64 needs { std.sys.Clock } {
+    if far {
+        let passed = std.sys.Clock.now() - (when ?? 0u64)
+        if passed >= FAR { 0i64 } else { ((FAR - passed + 999_999u64) / 1_000_000u64).to_i64() }
+    } else if whole {
+        -1i64
+    } else {
+        250i64
+    }
+}
+
+/// Prints the screen as it is now.
+fn once(
+    plugin: str,
+    spec: str,
+    at: broker.Place,
+    look: Look,
+) -> u8 needs { Takes } fails { tack.Refused, std.sys.IoError } {
+    let line = std.json.Value.parse(looked(plugin, spec, at, look)?.0) ?? .Null
+    core.print((line.get("view") ?? .Null).encode())?
+    0
+}
+
 /// Prints the screen once, or a line for each change until our input ends, and then takes a line for each wish.
 fn view(
     plugin: str,
@@ -225,11 +265,7 @@ fn view(
         std.sync.Shared.release_mutex_with(move now) { move _ => {} }
     }
 
-    if !follow {
-        let line = std.json.Value.parse(looked(plugin, spec, at, look)?.0) ?? .Null
-        core.print((line.get("view") ?? .Null).encode())?
-        return 0
-    }
+    if !follow { return once(plugin, spec, at, look)? }
 
     // Until a look says that all is here, where a change can be seen.
     let far = true
@@ -279,14 +315,7 @@ fn view(
         // A change while the watch is set is in the marks; a screen on another machine is looked at on a timer.
         let now = paths(spec, std.sync.Shared.with_mutex(look.now) { n => n.read.clone() }, watched)
         wake.set(if far { [] } else { now.clone() }, due)
-        let ms: i64 = if far {
-            let passed = std.sys.Clock.now() - (when ?? 0u64)
-            if passed >= FAR { 0i64 } else { ((FAR - passed + 999_999u64) / 1_000_000u64).to_i64() }
-        } else if wake.whole {
-            -1i64
-        } else {
-            250i64
-        }
+        let ms = pause(far, when, wake.whole)
 
         if !far && marks(now) != was || !(wake.wait(ms) is .Input) { continue }
         if (std.sys.Stdio.read_in_max(mut inbox, core.MAX_FRAME) ?? 0) == 0 { return 0 }
@@ -299,10 +328,7 @@ fn view(
             let line = (inbox.to_str_range(0, end) ?? "").clone()
             inbox.consume(end + 1)
             let asked = std.json.decode<Wish>(line) ?? continue
-            std.sync.Shared.with_mutex(look.now) { n =>
-                if asked.folders is .Some(all) { n.folders = all.clone() }
-                if asked.file is .Some(path) { n.file = path.clone() }
-            }
+            opens(look, asked)
             when = .None
 
             // Whoever asks for a file waits for it, also when it is the same.
@@ -310,12 +336,7 @@ fn view(
 
             if asked.tool.is_empty() { continue }
 
-            let said = match try press(asked, at, look) {
-                .Ok(text) => "{\"said\":${std.json.encode(tack.clean(text, false))}}",
-                .Err(r) => "{\"refused\":${std.json.encode(tack.clean(r.message, false))}}",
-            }
-
-            if !say(said) { return 0 }
+            if !say(pressed(asked, at, look)) { return 0 }
         }
     }
 }

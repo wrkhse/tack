@@ -1,0 +1,59 @@
+/// Our side in OpenCode: it brings waiting messages into this project's sessions, after COMMON.
+namespace daemon_part
+
+const OPENCODE: str = r#"
+const WEEK = 7 * 24 * 3600 * 1000;
+
+/**
+ * Puts waiting events into this project's sessions, and returns in how many ms to look again. The one open in the
+ * session's own folder goes first; the others step in `later`. The same id again adds nothing, so two of them, or trying
+ * again, do no harm.
+ */
+async function bring(ctx, cwd, later) {
+  let next = Infinity;
+  const held = new Set();
+  const hold = (session, ms) => {
+    held.add(session);
+    next = Math.min(next, ms);
+  };
+  const at = server() ?? null;
+  const sent = (id, ...why) => orders(["sent", String(id), ...why], { cwd, at });
+  let page;
+
+  for (let after = 0; ; after = page.at(-1).id) {
+    page = await orders(["letters", "opencode", String(after)], { cwd, at });
+
+    if (!page.length) return next;
+
+    for (const { id, at: made, session, work, text, quiet } of page) {
+      if (held.has(session)) continue;
+
+      const sessionID = session.slice("opencode:".length);
+
+      try {
+        const info = await ctx.session.get({ sessionID }).catch((error) => {
+          if (error?._tag !== "SessionNotFoundError") throw error;
+        });
+
+        if (!info && Date.now() - made > WEEK) await sent(id, "its session is gone");
+
+        if (info?.projectID !== ctx.location.project.id) continue;
+
+        if (info.location.directory !== cwd && !later) {
+          hold(session, 2_000);
+          continue;
+        }
+
+        const message = { id: `msg_${PLUGIN}_${made}_${id}`, sessionID, text, description: work, metadata: { [PLUGIN]: { id, work } } };
+        await ctx.session.synthetic({ ...message, resume: !quiet });
+        await sent(id);
+      } catch (error) {
+        log(error.message);
+        hold(session, 10_000);
+      }
+    }
+  }
+}
+
+return (ctx, cwd) => receive((later) => bring(ctx, cwd, later));
+"#

@@ -104,6 +104,24 @@ function List({ ctx, now }) {
 /** Files with unsaved text, by folder. They outlive their panel, so that another tab in between loses nothing. */
 const unsaved = new Map();
 
+/** The files and folders beside the box, as a tree. */
+function Rows({ ctx, now, pick }) {
+  return (
+    <scrollbox width={28} flexShrink={0} padding={1}>
+      <For each={now().rows()}>
+        {({ props, branch }) => {
+          const here = () => props.id === now().chosen;
+          return (
+            <text fg={here() ? ctx.theme.text.base : ctx.theme.text.muted} attributes={here() ? 1 : 0} wrapMode="none" onMouseUp={() => pick(props.id)}>
+              {branch}
+            </text>
+          );
+        }}
+      </For>
+    </scrollbox>
+  );
+}
+
 function Files({ ctx, cwd, focused, focus, close }) {
   const it = unsaved.get(cwd) ?? {
     ...live(cwd, (text) => {
@@ -142,18 +160,7 @@ function Files({ ctx, cwd, focused, focus, close }) {
   return (
     <box flexDirection="column" width="100%" height="100%">
       <box flexDirection="row" flexGrow={1} minHeight={0}>
-        <scrollbox width={28} flexShrink={0} padding={1}>
-          <For each={now().rows()}>
-            {({ props, branch }) => {
-              const here = () => props.id === now().chosen;
-              return (
-                <text fg={here() ? ctx.theme.text.base : ctx.theme.text.muted} attributes={here() ? 1 : 0} wrapMode="none" onMouseUp={() => pick(props.id)}>
-                  {branch}
-                </text>
-              );
-            }}
-          </For>
-        </scrollbox>
+        <Rows ctx={ctx} now={now} pick={pick} />
         <box flexDirection="column" flexGrow={1} minWidth={0} padding={1} gap={1}>
           <text fg={now().shown ? ctx.theme.text.base : ctx.theme.text.muted} attributes={now().shown ? 1 : 0}>
             {now().shown ? now().name + (now().unsaved() ? " (unsaved)" : "") : (now().view?.props.empty ?? "")}

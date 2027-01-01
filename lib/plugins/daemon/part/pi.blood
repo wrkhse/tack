@@ -1,0 +1,47 @@
+/// Our side in Pi: it brings waiting messages into this session, after COMMON.
+namespace daemon_part
+
+const PI: str = r#"
+/** Puts waiting events into this session. One counts as sent once the session has it, so none is lost or comes twice. */
+async function bring(pi, ctx, handed) {
+  const session = "pi:" + ctx.sessionManager.getSessionId();
+  const there = new Set(ctx.sessionManager.getEntries().map((entry) => entry.customType === PLUGIN && entry.details?.event));
+  const where = { cwd: ctx.cwd, at: server() ?? null };
+  let next = Infinity;
+  let page;
+
+  for (let after = 0; ; after = page.at(-1).id) {
+    page = await orders(["letters", "pi", String(after)], where);
+
+    if (!page.length) return next;
+
+    for (const letter of page.filter((letter) => letter.session === session)) {
+      const event = `${letter.at}_${letter.id}`;
+
+      if (there.has(event)) {
+        await orders(["sent", String(letter.id)], where);
+        continue;
+      }
+
+      next = 1_000;
+
+      if (handed.has(event)) continue;
+
+      handed.add(event);
+      // Without a window Pi ends after its one prompt, and a turn of ours would be in the way of that.
+      const how = ctx.hasUI ? { triggerTurn: !letter.quiet, deliverAs: "steer" } : { deliverAs: "nextTurn" };
+      pi.sendMessage({ customType: PLUGIN, content: letter.text, display: true, details: { event } }, how);
+    }
+  }
+}
+
+return (pi) => {
+  let stop = () => {};
+  pi.on("session_start", (_, ctx) => {
+    stop();
+    const handed = new Set();
+    stop = receive(() => bring(pi, ctx, handed));
+  });
+  pi.on("session_shutdown", () => stop());
+};
+"#

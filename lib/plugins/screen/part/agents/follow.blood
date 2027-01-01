@@ -1,0 +1,45 @@
+/// The program behind an agent's panel, followed for as long as someone looks.
+namespace screen_part
+
+const FOLLOW: str = r#"
+/** The program, for as long as someone looks: it says a line for each change, and takes a line for each wish. */
+function program(cwd, hear) {
+  const open = {};
+  let child;
+  let timer;
+  let over = false;
+  const send = (wish) => {
+    if (!wish.tool) Object.assign(open, wish);
+    child.stdin.write(JSON.stringify(wish) + "\n");
+  };
+  const again = (problem) => {
+    if (over) return;
+
+    hear({ problem });
+    clearTimeout(timer);
+    timer = setTimeout(begin, 2_000);
+  };
+  const begin = () => {
+    let rest = "";
+    child = spawn(PROGRAM, [...PLACE, "view", "--follow"], { cwd, stdio: ["pipe", "pipe", "ignore"] });
+    child.stdin.on("error", () => {});
+    child.stdout.setEncoding("utf8").on("data", (chunk) => {
+      const said = (rest + chunk).split("\n");
+      rest = said.pop();
+      for (const line of said) if (!over) hear(JSON.parse(line));
+    });
+    child.on("error", (error) => again(`${PLUGIN}: ${error.message}`));
+    child.on("close", () => again(`${PLUGIN} has ended, and is started again`));
+
+    // One that was started again learns what is open.
+    if (Object.keys(open).length) send(open);
+  };
+  begin();
+  const stop = () => {
+    over = true;
+    clearTimeout(timer);
+    child.stdin.end();
+  };
+  return { send, stop };
+}
+"#

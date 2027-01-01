@@ -51,64 +51,81 @@ fn publishable(
     })?
     let made = "$work/release"
     let sums: Vec<str> = ["shasum", "-a", "256"]
+
     for (system, target) in SYSTEMS {
-        std.sys.Fs.make_dir_all("$made/$system")?
-        let lld = if system.starts_with("linux") { "; it needs lld: brew install lld" } else { "" }
-        let _ = run(
-            work,
-            [
-                "BLOOD_MUSL_SYSROOT=$shared/linux-13",
-                "BLOOD_CPU=generic",
-                "blood",
-                "build",
-                "${name}main.main",
-                "--release",
-                "--target=$target",
-                "-o",
-                "$made/$system/$name",
-            ],
-            "the program for $system cannot be made$lld",
-        )?
-        // Without the author's name, and without the files macOS adds.
-        let _ = run(
-            made,
-            [
-                "COPYFILE_DISABLE=1",
-                "tar",
-                "--uid",
-                "0",
-                "--gid",
-                "0",
-                "--uname",
-                "root",
-                "--gname",
-                "root",
-                "--no-xattrs",
-                "-czf",
-                "$name-$system.tar.gz",
-                "-C",
-                system.clone(),
-                name.clone(),
-            ],
-            "the archive for $system cannot be made",
-        )?
+        packed(name, work, shared, made, system, target)?
         sums.push("$name-$system.tar.gz")
     }
+
     put("$made/SHA256SUMS", run(made, sums, "the checksums cannot be made")?)?
     // Only once all are made, and with the old ones gone first, so that they are never of two versions.
     let names: Vec<str> = ["SHA256SUMS"]
     for (system, _) in SYSTEMS { names.push("$name-$system.tar.gz") }
     let paths = names.map({ file => std.os.shell_quote("$out/$file") })
+
     for old in names {
         if (try std.sys.Fs.lstat("$out/$old")) is .Ok(_) { std.sys.Fs.remove("$out/$old")? }
     }
+
     for (system, _) in SYSTEMS {
         core.put("$made/$name-$system.tar.gz", "$out/$name-$system.tar.gz")?
     }
+
     core.put("$made/SHA256SUMS", "$out/SHA256SUMS")?
     // By name, since a repository can bring more files that look like ours. Nobody is sent to that folder, where its files
     // could pass for a git repository with programs of its own to run.
     core.print(
         "made ${names.len()} files in $out\nnext, on GitHub: gh release create v1 ${std.text.join(paths, " ")}",
+    )?
+}
+
+/// Makes the program for one system, and its archive.
+fn packed(
+    name: str,
+    work: str,
+    shared: str,
+    made: str,
+    system: str,
+    target: str,
+) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, tack.Refused } {
+    std.sys.Fs.make_dir_all("$made/$system")?
+    let lld = if system.starts_with("linux") { "; it needs lld: brew install lld" } else { "" }
+    let _ = run(
+        work,
+        [
+            "BLOOD_MUSL_SYSROOT=$shared/linux-13",
+            "BLOOD_CPU=generic",
+            "blood",
+            "build",
+            "${name}main.main",
+            "--release",
+            "--target=$target",
+            "-o",
+            "$made/$system/$name",
+        ],
+        "the program for $system cannot be made$lld",
+    )?
+    // Without the author's name, and without the files macOS adds.
+    let _ = run(
+        made,
+        [
+            "COPYFILE_DISABLE=1",
+            "tar",
+            "--uid",
+            "0",
+            "--gid",
+            "0",
+            "--uname",
+            "root",
+            "--gname",
+            "root",
+            "--no-xattrs",
+            "-czf",
+            "$name-$system.tar.gz",
+            "-C",
+            system.clone(),
+            name.clone(),
+        ],
+        "the archive for $system cannot be made",
     )?
 }
