@@ -72,47 +72,7 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
 
     if core.Extra.run(argv.clone(), core.Extra.watched())? is .Some(code) { return code }
 
-    // What only programs ask: the far end of a link, other plugins and the agents.
-    if what == "reach" && argv.len() == 2 { return broker.reach(argv[1])? }
-
-    if what == "answer" && argv.len() == 2 {
-        let seen = std.json.decode<tack.Hook>(
-            std.sys.Stdio.read_all_bytes(core.MAX_FRAME)?.to_str()?,
-        ) ?? fail core.bad("the question is not a hook")
-        let answer = match try core.Plugin.answer(argv[1], seen) {
-            .Ok(value) => tack.Answer {
-                by: name.clone(),
-                value: std.json.Value.parse(std.json.encode(value)) ?? .Null,
-                problem: "",
-            },
-            .Err(r) => tack.Answer { by: name.clone(), value: .Null, problem: r.message.clone() },
-        }
-        core.print(std.json.encode(answer))?
-        return 0
-    }
-
-    if what == "command" && argv.len() == 2 {
-        std.sys.Stdio.write_out(core.Plugin.command(argv[1])?)?
-        return 0
-    }
-
-    if what == "hears" && argv.len() <= 2 {
-        core.print(std.json.encode(core.Plugin.hears(argv.get_cloned(1) ?? ".")?))?
-        return 0
-    }
-
-    if what == "hook" && argv.len() > 1 {
-        let given: Option<str> = try { std.sys.Stdio.read_all_bytes(core.MAX_FRAME)?.to_str()? }
-
-        if given is .Some(seen)
-            && core.Extra.elsewhere("hook", argv[1..].to_vec(), seen)? is .Some(said) {
-            if !said.is_empty() { core.print(said)? }
-            return 0
-        }
-
-        // What cannot be read counts as nothing, which the hook refuses.
-        return core.hook(argv[1], argv.get_cloned(2) ?? "", given ?? "")?
-    }
+    if from_programs(name, what, argv)? is .Some(code) { return code }
 
     let tools = described(name)?
     if what == "describe" { core.print(std.json.encode(tools))?; return 0 }
@@ -145,6 +105,66 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         return 0
     }
 
+    own(name, tools, on, line)?
+}
+
+/// What only programs ask: the far end of a link, other plugins and the agents.
+fn from_programs(
+    name: str,
+    what: str,
+    argv: Vec<str>,
+) -> Option<u8> needs { Machine } fails { tack.Refused, std.sys.IoError, std.Malformed } {
+    if what == "reach" && argv.len() == 2 { return .Some(broker.reach(argv[1])?) }
+
+    if what == "answer" && argv.len() == 2 {
+        let seen = std.json.decode<tack.Hook>(
+            std.sys.Stdio.read_all_bytes(core.MAX_FRAME)?.to_str()?,
+        ) ?? fail core.bad("the question is not a hook")
+        let answer = match try core.Plugin.answer(argv[1], seen) {
+            .Ok(value) => tack.Answer {
+                by: name.clone(),
+                value: std.json.Value.parse(std.json.encode(value)) ?? .Null,
+                problem: "",
+            },
+            .Err(r) => tack.Answer { by: name.clone(), value: .Null, problem: r.message.clone() },
+        }
+        core.print(std.json.encode(answer))?
+        return .Some(0)
+    }
+
+    if what == "command" && argv.len() == 2 {
+        std.sys.Stdio.write_out(core.Plugin.command(argv[1])?)?
+        return .Some(0)
+    }
+
+    if what == "hears" && argv.len() <= 2 {
+        core.print(std.json.encode(core.Plugin.hears(argv.get_cloned(1) ?? ".")?))?
+        return .Some(0)
+    }
+
+    if what == "hook" && argv.len() > 1 {
+        let given: Option<str> = try { std.sys.Stdio.read_all_bytes(core.MAX_FRAME)?.to_str()? }
+
+        if given is .Some(seen)
+            && core.Extra.elsewhere("hook", argv[1..].to_vec(), seen)? is .Some(said) {
+            if !said.is_empty() { core.print(said)? }
+            return .Some(0)
+        }
+
+        // What cannot be read counts as nothing, which the hook refuses.
+        return .Some(core.hook(argv[1], argv.get_cloned(2) ?? "", given ?? "")?)
+    }
+
+    .None
+}
+
+/// The commands every plugin's program has.
+fn own(
+    name: str,
+    tools: Vec<tack.Tool>,
+    on: str,
+    line: cli.Matches,
+) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoError, std.Malformed } {
     match cli.Command.decode<Own>(line, cli.ROOT_CMD) catch { said => return refused(said) } {
         .Install { agent, remove: false } => {
             let _ = core.installed(core.spot(agent, core.id_of(name, on))?)?
@@ -163,44 +183,51 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         .Logs(w) => logs.logs(core.home(), name, w)?,
         // The program's `main` runs it, with what a replay gives in place of the machine.
         .Replay(_) => fail core.bad("a replay cannot run here"),
-        .Mcp { agent } => {
-            let (spec, at) = here(name)?
-            defer at.close()
-            // They end when we do, since we hold the other end of their input.
-            let helpers: Vec<std.sys.IoChild> = Vec.new_linear()
-            defer Vec.drain_with(move helpers) { move c => std.sys.IoChild.abort(move c) }
-
-            for command in core.Extra.beside(agent ?? "") {
-                let cmd = std.sys.command(core.own_path()?)
-                cmd.args = [command.clone()]
-                helpers.push_linear(
-                    move std.sys.spawn_io(cmd, .{
-                        stdin: .Pipe,
-                        stdout: .Null,
-                        stderr: .Null,
-                        own_group: true,
-                        reset_sigpipe: true,
-                    })?,
-                )
-            }
-
-            try {
-                mcp_server.serve(name, tools, { tool, args, by =>
-                    match try elsewhere(tool.name, args, by) {
-                        .Ok(.Some(said)) => said.clone(),
-                        .Ok(.None) => broker.answer(name, spec, at, tool, args, by),
-                        .Err(r) => .Refused(r.clone()),
-                    }
-                })?
-            } catch {
-                std.io.TooLong { .. } => fail core.bad("a message is too long")
-                mcp.Error { message, .. } => fail tack.refuse("no_mcp", message)
-                _ => ?
-            }
-        }
+        .Mcp { agent } => serve(name, tools, agent ?? "")?,
     }
 
     0
+}
+
+/// Serves the tools over MCP, with the helpers the agent wants beside them.
+fn serve(
+    name: str,
+    tools: Vec<tack.Tool>,
+    agent: str,
+) needs { Machine } fails { tack.Refused, std.sys.IoError, std.Malformed } {
+    let (spec, at) = here(name)?
+    defer at.close()
+    // They end when we do, since we hold the other end of their input.
+    let helpers: Vec<std.sys.IoChild> = Vec.new_linear()
+    defer Vec.drain_with(move helpers) { move c => std.sys.IoChild.abort(move c) }
+
+    for command in core.Extra.beside(agent) {
+        let cmd = std.sys.command(core.own_path()?)
+        cmd.args = [command.clone()]
+        helpers.push_linear(
+            move std.sys.spawn_io(cmd, .{
+                stdin: .Pipe,
+                stdout: .Null,
+                stderr: .Null,
+                own_group: true,
+                reset_sigpipe: true,
+            })?,
+        )
+    }
+
+    try {
+        mcp_server.serve(name, tools, { tool, args, by =>
+            match try elsewhere(tool.name, args, by) {
+                .Ok(.Some(said)) => said.clone(),
+                .Ok(.None) => broker.answer(name, spec, at, tool, args, by),
+                .Err(r) => .Refused(r.clone()),
+            }
+        })?
+    } catch {
+        std.io.TooLong { .. } => fail core.bad("a message is too long")
+        mcp.Error { message, .. } => fail tack.refuse("no_mcp", message)
+        _ => ?
+    }
 }
 
 /// Says what is wrong with the command line, or gives the help. Never exits with 2, which has Claude Code block a call: an
