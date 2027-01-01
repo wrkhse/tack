@@ -32,18 +32,21 @@ fn wrap_command(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refu
     let std.meta.DefShape.Fn { sig, doc } = info.shape else {
         fail std.meta.Refused { field: "", reason: "only a function is a command" }
     }
+
     if doc.is_empty() {
         fail std.meta.Refused {
             field: "",
             reason: "a command needs a doc comment; agents show it in the slash menu",
         }
     }
+
     if !sig.params.is_empty() {
         fail std.meta.Refused {
             field: "",
             reason: "a command takes no arguments; what a person types follows its prompt",
         }
     }
+
     let b = std.meta.builder(s)
     let asked_t = std.meta.named_ty(mut b, std.meta.declared_use(s, "tack.Asked")?)
     let str_t = std.meta.push_ty(mut b, std.meta.TyNode.Str)
