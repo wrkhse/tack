@@ -88,7 +88,7 @@ fn ask(
     function: str,
     given: std.json.Value,
     also: [str],
-) -> runtime.Reply needs { std.Log, tack.Model } fails { tack.Refused } {
+) -> runtime.Reply needs { std.Log, tack.Model, runtime.Scripts } fails { tack.Refused } {
     let reached: Vec<runtime.Script> = []
 
     for lib in libs {
@@ -219,7 +219,10 @@ fn in_time(
     function: str,
     given: std.json.Value,
     also: [str],
-) -> runtime.Reply needs { std.Log, tack.Clock, tack.Model } fails { tack.Refused } {
+) -> runtime.Reply
+    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts }
+    fails { tack.Refused }
+{
     if seconds()? >= end { fail failed(rule.path, late().message) }
 
     provide { Until(end) } { ask(rule, libs, function, given, also)? }
