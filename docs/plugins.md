@@ -243,6 +243,7 @@ can call, with a layer of `tack.Functions`. A plugin that uses the runtime needs
 | `logs [ID]`                                      | Shows what happened lately, or all of one call        |
 | `replay [FROM...]`                               | Runs the hooks again, and shows what it says now      |
 | `mcp`                                            | Serves the tools to any MCP client                    |
+| `client`                                         | Prints a TypeScript module that calls the tools       |
 
 Every plugin has `trust [--remove]`, and `tack trust` does the same, which lets this project's own scripts and hook files count,
 for every plugin. One with background work has
@@ -265,6 +266,25 @@ A replay changes nothing and writes no trace. The plugin starts with nothing in 
 ends. `tack.Clock.now` is the time the hook was heard. A question to the model gets the answer recorded for it, and one with none is
 refused, unless `--model` is given. Sites, programs, other plugins and background work are not reached: those are refused, and the
 replay says so under the hook. Your own hook files still answer, as they do in the plugin.
+
+**To call the tools from a program,** save what `client` prints, such as `files client > files.ts`, and import it:
+
+```ts
+import { Files, Refused } from "./files.ts";
+
+const files = new Files({ cwd: "/home/me/site" }); // also `program`, `on` and `env`
+await files.writeFile({ path: "a.txt", content: "hi" }); // "wrote a.txt"
+await files.close();
+```
+
+- **Each tool is one method,** named in camelCase, with its comment as the doc comment and its arguments typed from its schema. It
+  returns the tool's text. There are no other methods: a program can do what an agent can, and no more, so every tool is a method
+  and a command, and nothing is only for programs.
+- **The calls go through `PLUGIN mcp`,** started once and kept until `close`, so a program gets the same answers, refusals and
+  trace as an agent, and many calls start one program. Calls made at once are answered in turn.
+- **A refusal is thrown as `Refused`,** with the `code` and `message` an agent gets, such as `fs_denied`. A program that cannot
+  be started or ends is `unreachable`.
+- **It needs only Node's own modules,** and runs in Node 22.18 or later, Bun and Deno (`deno run -A`). Print it again when the tools change.
 
 **To add a line of your own,** use Blood's `std.Log` in a tool, hook, `answer`, `work` or `deliver`, with `needs { std.Log }`:
 
