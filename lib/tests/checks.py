@@ -322,7 +322,39 @@ def everywhere(place):
         print(f"ok {place}: " + "; ".join(done))
 
 
+def lint(tmp):
+    """What .github/scripts/lint.py refuses, and that the code has none of it."""
+    script, repo = Path(__file__).resolve().parents[2] / ".github/scripts/lint.py", Path(__file__).resolve().parents[2]
+    fn = lambda *body: "fn f(x: u8) -> u8 {\n" + "".join(f"    {line}\n" for line in body) + "}\n"
+    program = lambda name: f'const {name}: str = r#"\n' + "text\n" * 21 + '"#\n'
+    cases = {
+        fn("let y = x", "if y == 0 { return 1 }", "", "y"): "3: no blank line before the guard",
+        fn("if x == 0 { return 1 }", "let y = x", "y"): "2: no blank line after the guard",
+        fn("for i in [1] {", "    log(i)", "}", "x"): "4: no blank line after the block",
+        fn("let y = x", "while y > 0 {", "    y = y - 1", "}", "", "y"): "3: no blank line before the block",
+        fn("", "x"): "2: blank line just inside an opening brace",
+        fn("x", ""): "3: blank line just before a closing brace",
+        "namespace a\n\n\nfn f() {}\n": "3: two blank lines in a row",
+        fn(*["let a = 1"] * 70, "x"): "1: function of 73 lines, over 70",
+        "x\n\n" * 401: "802: 401 lines, over 400",
+        program("A") + program("B"): "24: 2 programs in raw strings, over 1",
+        'const P: str = r#"\nfunction f(x) {\n  const y = x;\n  if (!y) return;\n  return y;\n}\n"#\n': "4: no blank line before the guard",
+    }
+    for n, (text, want) in enumerate(cases.items()):
+        (Path(tmp) / f"{n}.blood").write_text(text)
+        got = run([sys.executable, script, f"{n}.blood"], cwd=tmp, capture_output=True, text=True)
+        assert got.returncode == 1 and f"{n}.blood:{want}" in got.stdout, (want, got.stdout)
+    (Path(tmp) / "fine.blood").write_text(fn("let y = x", "", "if y == 0 { return 1 }", "", "for i in [1] {", "    log(i)", "}", "", "y"))
+    assert run([sys.executable, script, "fine.blood"], cwd=tmp, capture_output=True).returncode == 0
+    got = run([sys.executable, script, *(f"{n}.blood" for n in range(len(cases)))], cwd=tmp, capture_output=True, text=True)
+    assert f"./: {len(cases)} .blood files, over 8" in got.stdout, got.stdout
+    got = run([sys.executable, script], cwd=repo, capture_output=True, text=True)
+    assert got.returncode == 0, got.stdout[-3000:]
+
+
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp: lint(tmp)
+    print("ok lint: the shapes it refuses, and none in the code")
     with tempfile.TemporaryDirectory() as tmp: two_plugins(tmp)
     with tempfile.TemporaryDirectory() as tmp: unwritable_log(tmp)
     print("ok no log, no answer")

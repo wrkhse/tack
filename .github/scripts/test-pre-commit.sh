@@ -16,6 +16,8 @@ git config user.email precommit@example.invalid
 git config user.name precommit
 cp "$repo_root/.githooks/pre-commit" .githooks/pre-commit
 cp "$repo_root/.github/tidy.env" .github/tidy.env
+mkdir -p .github/scripts
+cp "$repo_root/.github/scripts/lint.py" .github/scripts/lint.py
 chmod +x .githooks/pre-commit
 git config core.hooksPath .githooks
 printf '# hook selftest\n' > README.md
@@ -41,6 +43,17 @@ printf 'namespace a\nfn one()->u8{1}\n' > input.blood
 git add input.blood
 git commit -qm 'fmt: badly formatted Blood'
 git show HEAD:input.blood | grep -q '^fn one() -> u8 {'
+
+printf 'namespace a\n\nfn two(x: u8) -> u8 {\n    let y = x\n    if y == 0 { return 1 }\n    y\n}\n' > cramped.blood
+git add cramped.blood
+if git commit -qm 'fmt: cramped Blood' > "$work/lint.out" 2>&1; then
+  echo 'cramped Blood commit unexpectedly succeeded' >&2
+  exit 1
+fi
+grep -q 'cramped.blood:5: no blank line before the guard' "$work/lint.out"
+grep -q 'FAILED at lint' "$work/lint.out"
+git restore --staged --worktree cramped.blood
+rm -f cramped.blood
 
 printf 'fn {\n' > parse.blood
 git add parse.blood

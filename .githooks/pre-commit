@@ -200,6 +200,7 @@ if ((${#blood_files[@]} > 0)); then
   unzip -q "$bloodier" 'extension/dist/*' -d "$unpacked" || fail 'bloodier extract'
   node "$unpacked/extension/dist/cli.mjs" --write "${blood_files[@]}" || fail 'bloodier format'
   git add -- "${blood_files[@]}"
+  python3 .github/scripts/lint.py "${blood_files[@]}" >&2 || fail 'lint'
 fi
 
 printf 'pre-commit: all checks passed\n'
