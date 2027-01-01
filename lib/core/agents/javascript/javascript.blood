@@ -1,0 +1,92 @@
+/// What our side shares in the agents that run JavaScript, OpenCode and Pi. It starts this program for each call and each hook, with JSON on its standard
+/// input.
+namespace core
+
+const COMMON: str = r#"
+import { execFile, execFileSync } from "node:child_process";
+
+const LIMITS = { timeout: 75_000, maxBuffer: 32 * 1024 * 1024 };
+
+async function raw(args, input, options) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(PROGRAM, [...PLACE, ...args], { ...LIMITS, ...options }, (error, stdout, stderr) =>
+      error ? reject(new Error(stderr.trim() || PLUGIN + ": " + error.message)) : resolve(stdout),
+    );
+    child.stdin.on("error", () => {});
+    child.stdin.end(input);
+  });
+}
+
+async function start(args, input, options) {
+  return JSON.parse(await raw(args, input, options));
+}
+
+async function call(tool, input, by, options) {
+  const order = { tool, args: JSON.stringify(input ?? {}), by };
+  const { Text, Refused } = await start(["call"], JSON.stringify(order), options);
+  if (Refused) throw Object.assign(new Error(Refused[0].message), { code: Refused[0].code });
+  return Text[0];
+}
+
+const log = (text) => console.error(`[${PLUGIN}] ${text}`);
+
+/** Without its tools, a plugin still has its hooks. */
+const describe = (options) => start(["describe"], "", options).catch((error) => (log(error.message), []));
+
+/** What the plugin says to this. One that cannot be asked does not hold up the agent. */
+async function ask(when, seen, warn = log) {
+  const said = await start(["hook", AGENT, when], JSON.stringify(seen), { timeout: 60_000 }).catch((error) => ({ problem: error.message }));
+  if (said.problem) warn(said.problem);
+  return said;
+}
+
+/** What the plugin says to this at once, for an agent that does not wait. */
+function now(when, seen, timeout, label = when) {
+  try {
+    const input = JSON.stringify(seen);
+    const said = JSON.parse(execFileSync(PROGRAM, [...PLACE, "hook", AGENT, when], { ...LIMITS, input, timeout, stdio: ["pipe", "pipe", "ignore"] }));
+    if (said.problem) log(said.problem);
+    return said;
+  } catch (error) {
+    log(`${label}: ${error.message}`);
+    return {};
+  }
+}
+
+const has = (...names) => names.some((name) => HOOKS.includes(name));
+
+/** The events a plugin or hook file names after `prefix`, without it. */
+async function hears(cwd, prefix) {
+  if (PLACE.length) return [];
+  const names = await start(["hears", cwd], "", { cwd }).catch((error) => (log(error.message), []));
+  return names.flatMap((name) => (typeof name === "string" && name.startsWith(prefix) ? [name.slice(prefix.length)] : []));
+}
+
+/** Counts that go up and down by key; a key at nought is forgotten. */
+function tally() {
+  const counts = new Map();
+  return {
+    has: (key) => counts.has(key),
+    add: (key) => counts.set(key, (counts.get(key) ?? 0) + 1),
+    take(key) {
+      const left = counts.get(key) ?? 0;
+      if (left <= 0) return false;
+      if (left === 1) counts.delete(key);
+      else counts.set(key, left - 1);
+      return true;
+    },
+  };
+}
+
+/** What the agent calls a command of the plugin. */
+const commandName = (name) => `${PLUGIN.replaceAll("_", "-")}:${name.replaceAll("_", "-")}`;
+
+/** The provider and model in "provider/model", or nothing. */
+function modelOf(name) {
+  const at = name.indexOf("/");
+  return at > 0 ? [name.slice(0, at), name.slice(at + 1)] : undefined;
+}
+
+/** What optional plugins of Tack add. Each gets what the agent gives us, and in OpenCode may return how to end it. */
+const PARTS = [];
+"#
