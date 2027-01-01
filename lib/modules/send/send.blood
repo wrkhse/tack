@@ -77,11 +77,14 @@ fn places(kept: logs.Settings) -> Vec<logs.Place> {
     for (_, own) in kept.plugins.entries() { all.append_cloned(own.send) }
     let seen: Vec<str> = []
     let unique: Vec<logs.Place> = []
+
     for p in all {
         if seen.contains(key_of(p)) { continue }
+
         seen.push(key_of(p))
         unique.push(p.clone())
     }
+
     unique
 }
 
@@ -92,6 +95,7 @@ fn span_id(text: str) -> Option<std.log.SpanId> {
 /// A call's end is its span, and each step a span inside it. A start is in its end.
 fn span_of(o: Out) -> Option<otel.SpanData> {
     if o.step == "start" { return .None }
+
     let call = "${o.trace}\n${o.plugin}\n${o.call}"
     let own = if o.step == "end" { call.clone() } else { "$call\n${o.step}\n${o.at}" }
     let context = std.log.SpanContext {
@@ -132,9 +136,13 @@ fn post(
 ) needs { std.sys.Fs, std.sys.Process } fails { tack.Refused } {
     let spans: Vec<otel.SpanData> = []
     for o in outs { if span_of(o) is .Some(s) { spans.push(s) } }
+
     if spans.is_empty() { return }
+
     let local = p.url.starts_with("http://127.0.0.1:")
+
     if !local && !p.url.starts_with("https://") { fail core.no("only https URLs can be sent to") }
+
     let body = "$home/traces/send.body"
     std.sys.Fs.write_atomic(
         body,
@@ -161,11 +169,14 @@ fn post(
     cmd.args.append_cloned(
         ["-H", "content-type: application/json", "--data-binary", "@$body"].to_vec(),
     )
+
     if !p.token.is_empty() {
         let file = "$home/tokens/${p.token}"
+
         if p.token.contains("/") || !(std.sys.Fs.exists(file) ?? false) {
             fail core.no("there is no token at $file")
         }
+
         cmd.args.append_cloned(
             [
                 "--variable",
@@ -175,16 +186,20 @@ fn post(
             ].to_vec(),
         )
     }
+
     for (name, value) in p.headers.entries() {
         let line = "$name: $value"
+
         if !core.plain(std.text.lower(name))
             || std.text.lower(name) == "host"
             || line.contains("\n")
             || line.contains("\r") {
             fail core.no("bad header $name")
         }
+
         cmd.args.append_cloned(["-H", line].to_vec())
     }
+
     cmd.args.append_cloned(["--url", url].to_vec())
     let said = try {
         std.sys.Process.run(cmd)?.stdout
@@ -194,12 +209,14 @@ fn post(
             "it cannot be reached (curl ${std.text.show(output.status)})",
         )
     }
+
     if !said.starts_with("2") { fail core.no("it answered $said") }
 }
 
 /// Gives the lines to a program on its standard input.
 fn pipe(p: logs.Place, outs: Vec<Out>) needs { std.sys.Process } fails { tack.Refused } {
     if outs.is_empty() { return }
+
     let text = ""
     for o in outs { text.push("${std.json.encode(o)}\n") }
     let cmd = std.sys.command(
@@ -210,11 +227,14 @@ fn pipe(p: logs.Place, outs: Vec<Out>) needs { std.sys.Process } fails { tack.Re
     cmd.stderr = .Null
     let child = std.sys.spawn_stdin(cmd) ?? fail core.no("it cannot run")
     let wrote: Option<()> = try { std.sys.PipeChild.write_all(mut child, std.bytes.of_str(text))? }
+
     if wrote is .None {
         std.sys.PipeChild.abort(move child)
         fail core.no("it took not all lines")
     }
+
     let ended = std.sys.PipeChild.close(move child) ?? fail core.no("it cannot be waited for")
+
     if !(ended.status is .Code { code: 0 }) {
         fail core.no("it ended with ${std.text.show(ended.status)}")
     }
@@ -236,8 +256,11 @@ fn one(
     now: i64,
 ) -> Option<logs.Sent> needs { std.sys.Fs, std.sys.Process } fails { tack.Refused } {
     let files = logs.days(home)
+
     if files.is_empty() { return .None }
+
     let s = was.clone()
+
     // A new place starts with the oldest day still kept. What was deleted before it was sent is lost.
     if s.file.is_empty() {
         let oldest = logs.day_of(now - kept.days * logs.DAY)
@@ -246,23 +269,29 @@ fn one(
         s.file = after(files, s.file) ?? files[files.len() - 1].clone()
         s.at = 0
     }
+
     let got = logs.found("$home/traces/${s.file}", s.at, "", "", BATCH) ?? fail core.no(
         "${s.file} cannot be read",
     )
     let floor: u64 = 0
     for n in 0..LEVELS.len() { if LEVELS[n] == p.level { floor = n } }
     let outs: Vec<Out> = []
+
     for l in got.lines {
         if level_of(l) >= floor && wants(kept, key_of(p), l.plugin) { outs.push(out(tokens, l)) }
     }
+
     for n in 0..(outs.len() + BATCH - 1) / BATCH {
         let part = outs[n * BATCH..std.num.min(outs.len(), (n + 1) * BATCH)].to_vec()
         if p.to == "program" { pipe(p, part)? } else { post(home, p, part)? }
     }
+
     if got.at == s.at && after(files, s.file) is .Some(next) {
         return .Some(logs.Sent { file: next.clone(), at: 0, ..s.clone() })
     }
+
     if got.at == s.at && was.file == s.file && was.why.is_empty() { return .None }
+
     .Some(logs.Sent { at: got.at, why: "", since: 0, ..s.clone() })
 }
 
@@ -271,16 +300,23 @@ fn rounds(home: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let next: Map<str, u64> = Map.new()
     let fails: Map<str, schedule.Driver> = Map.new()
     let quiet = std.sys.Clock.now()
+
     while std.sys.Clock.now() - quiet < IDLE {
         let kept = logs.settings(home)
+
         if kept.send.is_empty() && kept.plugins.is_empty() { return }
+
         let done = logs.sent(home)
         let tokens = logs.secrets(home) ?? []
+
         for p in places(kept) {
             let key = key_of(p)
             let now = std.sys.Clock.now()
+
             if (next.get_cloned(key) ?? 0) > now { continue }
+
             let was = done.get_cloned(key) ?? logs.Sent { name: name_of(p) }
+
             match try one(home, kept, p, was, tokens, std.sys.Clock.wall().ns) {
                 .Ok(.Some(s)) => {
                     done.insert(key.clone(), s)
@@ -292,9 +328,11 @@ fn rounds(home: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
                     let wait = fails.remove(key) ?? (schedule.exponential(1000000000).capped(
                         60000000000,
                     ) ?? schedule.spaced(60000000000)).start()
+
                     if wait.step(now, 0, .None) is .Continue { next_at_ns, .. } {
                         next.insert(key.clone(), next_at_ns)
                     }
+
                     fails.insert(key.clone(), wait)
                     let since = if was.why.is_empty() {
                         std.sys.Clock.wall().ns / 1000000
@@ -309,6 +347,7 @@ fn rounds(home: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
                 }
             }
         }
+
         std.sys.Fs.write_atomic(
             "$home/traces/sent.json",
             std.bytes.of_str(std.json.encode(done)),
@@ -327,13 +366,17 @@ pub fn run(home: str) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Process }
 /// Starts the sender when there is a place to send to and nobody is sending. It never waits for it.
 pub fn wake(home: str, program: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     if !(std.sys.Fs.exists("$home/traces.json") ?? false) { return }
+
     if !(std.sys.Fs.with_lock("$home/traces/send.lock", .ExclusiveNonBlocking, { =>
         true
     }) ?? false) {
         return
     }
+
     let env: Vec<str> = ["TACK_HOME=$home", "PATH=${std.sys.Env.var("PATH") ?? "/usr/bin:/bin"}"]
+
     if std.sys.Env.var("HOME") is .Some(folder) { env.push("HOME=$folder") }
+
     let cmd = std.sys.Command {
         program: program.clone(),
         args: ["send-traces"],
@@ -351,6 +394,7 @@ pub fn wake(home: str, program: str) needs { std.sys.Env, std.sys.Fs, std.sys.Pr
         reset_sigpipe: true,
         detached: true,
     }) ?? return
+
         match move std.sys.IoChild.detach(move child) {
             .Ok(_) => {},
             .Err(std.sys.IoDetachError { child: left, .. }) => std.sys.IoChild.abort(move left),

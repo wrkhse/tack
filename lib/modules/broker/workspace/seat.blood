@@ -11,6 +11,7 @@ pub fn place(spec: str) -> Place needs { std.os.Libc } fails { tack.Refused } {
     if (try std.text.strip_prefix(spec, "|")) is .Ok(command) {
         return .There { link: std.sync.Shared.new_mutex<Link>(dial(command)) }
     }
+
     try {
         .Here { root: std.os.DirFd.open_dir(spec)? }
     } catch {
@@ -98,11 +99,14 @@ pub layer At(at: view Place, seat: view Seat): tack.Workspace needs {
     }
     fn write(path: str, content: [u8]) fails { tack.Refused } {
         let began = std.sys.Clock.now()
+
         try {
             if !(seat.access is .Write) {
                 fail tack.refuse("read_only", "${seat.call.name} declared read access")
             }
+
             logs.Trace.ready()?
+
             match at {
                 .Here { root } => write_local(root.borrow_dir(), path, content)?,
                 .There { link } => match (std.sync.Shared.with_mutex(link) { l =>
@@ -115,6 +119,7 @@ pub layer At(at: view Place, seat: view Seat): tack.Workspace needs {
                 fail tack.Refused { code, message }
             }
         }
+
         logs.Trace.add("write", path, "", began, content.len(), "", "")?
     }
 }

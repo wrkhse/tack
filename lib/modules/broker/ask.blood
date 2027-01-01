@@ -19,10 +19,13 @@ fn piped(
         c.write_all(std.bytes.of_str(input)) ?? {}
         c.close_stdin()
         let said = std.bytes.Bytes.new()
+
         loop {
             let now = std.sys.Clock.now()
+
             if now >= end { fail tack.refuse("too_slow", "it took too long") }
             if said.len() > core.MAX_FRAME { fail tack.refuse("no_answer", "it said too much") }
+
             if c.read_stdout_within(mut said, end - now)? == 0 && std.sys.Clock.now() < end {
                 return said.to_str()?
             }
@@ -52,6 +55,7 @@ pub fn verdict_of(v: std.json.Value) -> tack.Verdict fails { tack.Refused } {
         }
         _ => fail tack.refuse("mismatch", "it answered something that is not a tack.Verdict"),
     }
+
     try {
         std.json.decode<tack.Verdict>(v.encode())?
     } catch {
@@ -65,27 +69,34 @@ pub fn merge_answers(answers: Vec<tack.Answer>, label: bool) -> tack.Verdict {
     let result = tack.Verdict {}
     let tells: Vec<str> = []
     let problems: Vec<str> = []
+
     for a in answers {
         let pre = if label && !a.by.is_empty() { "${a.by}: " } else { "" }
+
         if !a.problem.is_empty() {
             problems.push("$pre${a.problem}")
             continue
         }
+
         match try verdict_of(a.value) {
             .Ok(v) => {
                 if result.refuse.is_empty() && !v.refuse.is_empty() {
                     result.refuse = "$pre${v.refuse}"
                 }
+
                 if !v.tell.is_empty() { tells.push("$pre${v.tell}") }
                 if !v.problem.is_empty() { problems.push("$pre${v.problem}") }
                 if !(v.change is .Null) { result.change = v.change }
+
                 result.allow = result.allow || v.allow
                 result.stop = result.stop || v.stop
             }
             .Err(r) => problems.push("$pre${r.message}"),
         }
     }
+
     if !result.refuse.is_empty() { result.allow = false }
+
     result.tell = std.text.join(tells, "\n\n")
     result.problem = std.text.join(problems, "; ")
     result
@@ -101,15 +112,19 @@ fn ask_all(
 ) -> Vec<tack.Answer> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
     let all: Vec<tack.Answer> = []
     let env: Vec<str> = []
+
     for v in std.sys.Env.vars_bytes() {
         let name = std.text.from_utf8_lossy(v.key)
         if name != "TRACEPARENT" { env.push("$name=${std.text.from_utf8_lossy(v.value)}") }
     }
+
     // One trace, and as the step that asks the first half of its ID.
     if !trace.is_empty() { env.push("TRACEPARENT=00-$trace-${trace[0..16]}-01") }
+
     for entry in std.sys.Fs.list("$home/answers") ?? [] {
         let slow = "$home/slow-${entry.name}"
         let now = std.sys.Clock.wall().ns / 1000000000
+
         if now < (std.num.parse_i64(std.sys.Fs.read_text(slow) ?? "") ?? 0) {
             all.push(tack.Answer {
                 by: entry.name.clone(),
@@ -118,6 +133,7 @@ fn ask_all(
             })
             continue
         }
+
         let cmd = std.sys.command(std.sys.Fs.read_text("$home/answers/${entry.name}") ?? continue)
         cmd.args = ["answer", question.clone()]
         cmd.env = .Some(env.clone())
@@ -129,10 +145,12 @@ fn ask_all(
                 if r.code == "too_slow" {
                     std.sys.Fs.write(slow, std.bytes.of_str("${now + 360}")) ?? {}
                 }
+
                 tack.Answer { by: entry.name.clone(), value: .Null, problem: r.message.clone() }
             }
         })
     }
+
     all
 }
 
@@ -157,9 +175,11 @@ pub layer Judging(home: str): tack.Model needs { std.sys.Clock, std.sys.Fs, std.
         } catch {
             _ => fail tack.refuse("no_model", "$home/model.json cannot be read")
         }
+
         if !(std.sys.Fs.exists("$home/tokens/model") ?? false) {
             fail tack.refuse("no_model", "there is no key for the model in $home/tokens/model")
         }
+
         let google = set.api == "gemini"
         let local = set.url.starts_with("http://127.0.0.1:")
         let cmd = std.sys.command("curl")
