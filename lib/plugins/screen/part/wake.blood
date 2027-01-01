@@ -1,0 +1,184 @@
+/// Waits until input or a file that a screen was made from changes, without a timer.
+namespace screen_part
+
+/// What woke the screen.
+enum Awake { Input, Files, Timeout }
+
+/// The operating system's watch of the paths this screen depends on.
+///
+/// On macOS one kqueue watches standard input and the file descriptors. On Linux one inotify
+/// instance watches the paths and poll waits on it with standard input. A host that cannot watch
+/// files leaves the handles at -1, and the screen is looked at on a timer.
+struct Wake {
+    kq: i32 = -1,
+    ifd: i32 = -1,
+    ep: i32 = -1,
+    /// On macOS the watched file descriptors, on Linux the watch descriptors.
+    watched: Vec<i32> = [],
+    places: Vec<str> = [],
+    /// Whether every place is watched, so that a wait needs no timer.
+    whole: bool = false,
+}
+
+/// The most places watched: each is a file descriptor on macOS, where a process may open 256.
+const MOST: u64 = 64
+
+/// Inotify events: writes, metadata, renames, creates, deletes, and the watched path going away.
+const LINUX_IN: u32 = 0x00000002u32 | 0x00000004u32 | 0x00000008u32 | 0x00000040u32
+    | 0x00000080u32 | 0x00000100u32 | 0x00000200u32 | 0x00000400u32 | 0x00000800u32
+
+/// Darwin's O_EVTONLY and the vnode events kqueue reports.
+const DARWIN_O_EVTONLY: i32 = 0x8000
+const DARWIN_EVFILT_VNODE: i16 = -4
+const DARWIN_NOTE: u32 = 0x1u32 | 0x2u32 | 0x4u32 | 0x8u32 | 0x10u32 | 0x20u32 | 0x40u32
+
+fn add(kq: i32, change: std.os.Kevent64) -> bool needs { Takes } {
+    let receipt = std.os.Kevent64.zero()
+    provide { std.os.KqueueSys } {
+        (std.os.KqueueSys.kevent64_one(kq, change, 1, mut receipt, 0, 0, .None) ?? -1i32) >= 0i32
+    }
+}
+
+fn Wake.open() -> Wake needs { Takes } {
+    if std.os.target() is .MacOs {
+        // A kqueue tells of input on a pipe, socket or terminal, but never of the end of a file: that is polled.
+        let input = std.os.from_raw(0)
+        let kind = std.sys.stat_mode(input.borrow().fstat() ?? std.sys.zero_stat()) & 0xF000u16
+        let _ = std.os.into_raw(move input)
+        if kind != 0x1000u16 && kind != 0x2000u16 && kind != 0xC000u16 { return Wake {} }
+        let kq = provide { std.os.KqueueSys } { std.os.KqueueSys.kqueue() ?? -1i32 }
+        if kq < 0i32 { return Wake {} }
+        if !add(kq, std.os.Kevent64.change(0u64, std.os.EVFILT_READ, std.os.EV_ADD, 0u64)) {
+            std.os.close_quiet(std.os.from_raw(kq))
+            return Wake {}
+        }
+        return Wake { kq }
+    }
+    if std.os.target() is .Linux {
+        if (try std.sys.pal_watch_linux_open()) is .Ok(h) { return Wake { ifd: h.ifd, ep: h.ep } }
+    }
+    Wake {}
+}
+
+fn Wake.ok(w: Wake) -> bool { w.kq >= 0i32 || w.ifd >= 0i32 }
+
+fn Wake.unwatch(mut w: Wake) needs { Takes } {
+    for id in w.watched {
+        if w.kq >= 0i32 {
+            std.os.close_quiet(std.os.from_raw(id))
+        } else {
+            std.sys.pal_watch_linux_rm_watch(w.ifd, id)
+        }
+    }
+    w.watched.clear()
+}
+
+fn Wake.close(move w: Wake) needs { Takes } {
+    w.unwatch()
+    if w.kq >= 0i32 { std.os.close_quiet(std.os.from_raw(w.kq)) }
+    if w.ifd >= 0i32 { std.sys.pal_watch_linux_close(w.ifd, w.ep) }
+}
+
+/// Drops the inotify events that are there, which a wait has already told of.
+fn Wake.drain(w: Wake) needs { std.sys.Fs } {
+    let buf: [u8; 4096] = [0u8; 4096]
+    while w.ifd >= 0i32 && std.sys.pal_watch_linux_read(w.ifd, mut buf) > 0i64 {}
+}
+
+fn parent_of(path: str) -> str {
+    match try std.path.parent(path) {
+        .Ok(up) => up,
+        .Err(_) => "",
+    }
+}
+
+fn keep(mut all: Vec<str>, path: str) {
+    if !path.is_empty() && !all.contains(path) { all.push(path.clone()) }
+}
+
+/// The paths to watch for these files: the paths, or the nearest existing directory when one is
+/// not there yet. A file's directory is watched too, since it may be replaced by a rename.
+fn places(paths: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
+    let all: Vec<str> = []
+    for path in paths {
+        let at = path.clone()
+        while !at.is_empty() && !(std.sys.Fs.exists(at) ?? false) { at = parent_of(at) }
+        keep(mut all, at)
+        let file = at == path
+            && match try std.sys.Fs.stat(path) {
+                .Ok(s) => !(s.kind is .Dir),
+                .Err(_) => false,
+            }
+        if file { keep(mut all, parent_of(path)) }
+    }
+    all
+}
+
+fn Wake.watch(mut w: Wake, path: str) -> bool needs { Takes } {
+    if w.ifd >= 0i32 {
+        let wd = std.sys.pal_watch_linux_add_watch(w.ifd, std.bytes.of_str(path), LINUX_IN)
+        if wd >= 0i32 { w.watched.push(wd) }
+        return wd >= 0i32
+    }
+    let fd = std.os.open(path, DARWIN_O_EVTONLY, 0) ?? return false
+    let raw = fd.borrow().raw_fd()
+    let change = std.os.Kevent64 {
+        ident: raw.to_u64(),
+        filter: DARWIN_EVFILT_VNODE,
+        flags: std.os.EV_ADD | std.os.EV_ENABLE | std.os.EV_CLEAR,
+        fflags: DARWIN_NOTE,
+        data: 0i64,
+        udata: 1u64,
+        ext: [0u64; 2],
+    }
+    if !add(w.kq, change) {
+        std.os.close_quiet(move fd)
+        return false
+    }
+    w.watched.push(raw)
+    let _ = std.os.into_raw(move fd)
+    true
+}
+
+/// Watches the places of these paths when they are other places than before, or `again` since a
+/// file replaced by a rename is another file. A change while it does so is not heard: look at the marks after.
+fn Wake.set(mut w: Wake, paths: Vec<str>, again: bool) needs { Takes } {
+    if !w.ok() { return }
+    let all = places(paths)
+    if !again && all == w.places { return }
+    w.unwatch()
+    w.whole = all.len() <= MOST
+    if w.whole { for path in all { w.whole = w.watch(path) && w.whole } }
+    w.places = all
+    // Taking watches away queues events of their own.
+    w.drain()
+}
+
+/// Waits `ms`, or until a change or input when `ms` is below 0.
+fn Wake.wait(w: Wake, ms: i64) -> Awake needs { Takes } {
+    if w.kq >= 0i32 {
+        let timeout: Option<std.os.Timespec> = if ms < 0i64 {
+            .None
+        } else {
+            .Some(std.os.Timespec { sec: ms / 1000i64, nsec: (ms % 1000i64) * 1_000_000i64 })
+        }
+        let none = std.os.KeventBatch8 { items: [std.os.Kevent64.zero(); 8] }
+        let got = std.os.KeventBatch8 { items: [std.os.Kevent64.zero(); 8] }
+        let n = provide { std.os.KqueueSys } {
+            std.os.KqueueSys.kevent64_8(w.kq, none, 0, mut got, 8, 0, timeout) ?? 0i32
+        }
+        if n <= 0i32 { return .Timeout }
+        for i in 0..n.to_u64() { if got.items[i].udata == 0u64 { return .Input } }
+        return .Files
+    }
+    let batch = std.os.poll_batch(0, std.os.POLLIN)
+    batch.items[1] = std.os.PollFd { fd: w.ep, events: std.os.POLLIN, revents: 0 }
+    let count: u64 = if w.ifd >= 0i32 { 2 } else { 1 }
+    let timeout: i32 = if ms < 0i64 { -1i32 } else { ms.to_i32() }
+    if (std.os.Libc.poll(mut batch, std.ffi.CNfds.from_u64(count), timeout) ?? 0) <= 0 {
+        return .Timeout
+    }
+    if batch.items[0].revents != 0 { return .Input }
+    w.drain()
+    .Files
+}
