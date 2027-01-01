@@ -9,25 +9,32 @@ pub fn watch(
     input: Option<str>,
 ) -> str needs { std.Log, daemon.Works, tack.Plugin, runtime.Scripts } fails { tack.Refused } {
     let kind = source ?? "lines"
+
     if name.is_empty() || name.contains("/") || kind.contains("/") || kind.starts_with(".") {
         fail tack.refuse("invalid_args", "names have no / in them")
     }
+
     if name == WEBHOOKS || kind == WEBHOOKS {
         fail tack.refuse("invalid_args", "webhooks is the name of the listener; use another")
     }
+
     let given = std.json.Value.parse(input ?? "{}") ?? fail tack.refuse(
         "invalid_args",
         "input is not JSON",
     )
     let folder = tack.Plugin.folder()
     let script = code(kind, folder)?
+
     if !(given is .Object { .. }) {
         fail tack.refuse("invalid_args", "input must be a JSON object")
     }
+
     if ask(script, "check_fields", given)?.as_str() is .Some(wrong) {
         fail tack.refuse("invalid_args", "$kind: $wrong")
     }
+
     let session = tack.Plugin.session()
+
     for w in daemon.Works.list()? {
         if w.name == name && !w.session.is_empty() && w.session != session {
             fail tack.refuse(
@@ -36,6 +43,7 @@ pub fn watch(
             )
         }
     }
+
     daemon.Works.start(daemon.Work {
         name: name.clone(),
         kind: kind.clone(),
@@ -50,6 +58,7 @@ pub fn watch(
 @derive(tack.ReadTool)
 pub fn sources() -> str needs { std.Log, tack.Plugin, runtime.Scripts } fails { tack.Refused } {
     let rows: Map<str, str> = Map.new()
+
     for s in runtime.Scripts.all("sources", tack.Plugin.folder())? {
         let kind = runtime.name_of(s)
         let about = std.text.split(s.text, "\n")[0]
@@ -63,6 +72,7 @@ pub fn sources() -> str needs { std.Log, tack.Plugin, runtime.Scripts } fails { 
             "${tack.clean("$kind: ${about.replace("-- ", "")}", false)}${if takes.is_empty() { "" } else { "\n  ${tack.clean(takes, false)}" }}",
         )
     }
+
     std.text.join(rows.values(), "\n")
 }
 
@@ -74,7 +84,9 @@ fn ask(
     try {
         provide { runtime.NoFunctions } {
             let reply = runtime.ask(source.script, source.libs, function, given, [])?
+
             if !reply.found { fail tack.refuse("script_failed", "it has no function $function") }
+
             reply.said
         }
     }
@@ -98,9 +110,11 @@ pub fn try_source(source: str, input: str, state: Option<str>, now: Option<str>)
         input: std.json.Value.parse(input) ?? fail tack.refuse("invalid_args", "input is not JSON"),
         state: std.json.Value.parse(state ?? "{}") ?? .Null,
     }
+
     if ask(found, "check_fields", trial.input)?.as_str() is .Some(wrong) {
         fail tack.refuse("invalid_args", "$source: $wrong")
     }
+
     provide { ForTrying(now ?? "") } {
         runtime.run(found.script, found.libs, "source", given(trial, ""))?.encode()
     }
@@ -110,6 +124,7 @@ pub fn try_source(source: str, input: str, state: Option<str>, now: Option<str>)
 @derive(tack.ReadTool)
 pub fn watching() -> str needs { daemon.Works } fails { tack.Refused } {
     let rows: Vec<str> = []
+
     for w in daemon.Works.list()? {
         rows.push(
             tack.clean(
@@ -118,6 +133,7 @@ pub fn watching() -> str needs { daemon.Works } fails { tack.Refused } {
             ),
         )
     }
+
     if rows.is_empty() { "nothing is watched" } else { std.text.join(rows, "\n") }
 }
 
@@ -139,6 +155,7 @@ pub fn send(name: str, line: str) -> str needs { daemon.Works } fails { tack.Ref
 @derive(tack.ReadTool)
 pub fn events() -> str needs { daemon.Works } fails { tack.Refused } {
     let rows: Vec<str> = []
+
     for e in daemon.Works.events()? {
         let why = if e.why.is_empty() { "" } else { ": ${e.why}" }
         rows.push(
@@ -148,6 +165,7 @@ pub fn events() -> str needs { daemon.Works } fails { tack.Refused } {
             ),
         )
     }
+
     if rows.is_empty() { "no events" } else { std.text.join(rows, "\n") }
 }
 
@@ -162,15 +180,21 @@ pub fn deliver(
     event: daemon.Event,
 ) -> daemon.Outcome needs { tack.Outside } fails { tack.Refused } {
     let text = "${event.work}: ${said(event.data, "summary")}"
+
     if (event.data.get("body") ?? .Null) is .Str { value } { text.push("\n\n$value") }
+
     let verdict = tack.Outside.hook("sourcefed.event", tack.Hook {
         folder: event.folder.clone(),
         session: event.session.clone(),
         text: said(event.data, "summary"),
         input: event.data.clone(),
     })
+
     if !verdict.refuse.is_empty() { return .Drop { why: verdict.refuse } }
+
     let why = verdict.problem
+
     if !why.is_empty() { text.push("\n\n(Not checked fully. $why)") }
+
     .Send { text, quiet: (event.data.get("quiet") ?? .Null) is .Bool { value: true }, why }
 }

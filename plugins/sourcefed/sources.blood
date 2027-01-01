@@ -9,10 +9,13 @@ fn code(kind: str, folder: str) -> Code needs { runtime.Scripts } fails { tack.R
     let script = runtime.Scripts.nearest("sources/$kind", folder)?
     let libs = runtime.Scripts.all("lib", folder)?
     let mark = "${script.path}\n"
+
     for l in libs {
         if !l.problem.is_empty() { fail tack.refuse("no_script", "${l.path}: ${l.problem}") }
+
         mark.push("${l.text}\n")
     }
+
     mark.push(script.text)
     Code { script, libs, mark }
 }
@@ -27,17 +30,23 @@ fn look(
 ) needs { daemon.Job, runtime.Scripts } fails { tack.Refused } {
     let found = try code(work.kind, work.folder)
     let mark = if found is .Ok(c) { c.mark.clone() } else { "" }
+
     if mark == running { daemon.Job.problem(problem)?; return }
+
     daemon.Job.sleep(0.3)?
     let again = try code(work.kind, work.folder)
+
     if (if again is .Ok(c) { c.mark.clone() } else { "" }) != mark { return }
+
     let seen = match found {
         .Ok(c) => c.clone(),
         .Err(_) => fail tack.refuse("changed", ""),
     }
+
     if running.starts_with("${seen.script.path}\n") {
         let all = seen.libs.clone()
         all.push(seen.script.clone())
+
         for s in all {
             if (try runtime.check(s)) is .Err(e) {
                 daemon.Job.problem("${seen.script.path}: ${e.message}")?
@@ -45,6 +54,7 @@ fn look(
             }
         }
     }
+
     fail tack.refuse("changed", seen.script.path)
 }
 
@@ -60,8 +70,10 @@ fn wait(
     wakes: Option<std.json.Value>,
 ) needs { daemon.Job, runtime.Scripts } fails { tack.Refused } {
     let left = seconds
+
     while left > 0.0 {
         look(work, running, problem)?
+
         if wakes is .Some(state) && seconds - left >= REST {
             if daemon.Job.receive()? is .Some(_) {
                 // Lines that come together count as one.
@@ -69,9 +81,11 @@ fn wait(
                 let _ = daemon.Job.save([], state)?
                 return
             }
+
             // Looking for a line took this long.
             left -= 0.2
         }
+
         daemon.Job.sleep(if left < 1.0 { left } else { 1.0 })?
         left -= 1.0
     }
@@ -92,9 +106,11 @@ fn given(work: daemon.Work, running: str) -> std.json.Value {
 
 fn events_in(got: std.json.Value) -> Vec<std.json.Value> {
     let events: Vec<std.json.Value> = []
+
     if (got.get("events") ?? .Null) is .List { items } {
         for i in 0..items.len() { events.push(items[i].clone()) }
     }
+
     events
 }
 
@@ -124,15 +140,20 @@ pub fn work()
     fails { tack.Refused }
 {
     let pause = 5.0f64
+
     while true {
         let work = daemon.Job.work()?
+
         if work.kind == WEBHOOKS {
             daemon.Job.problem("")?
             let went = try daemon.Web.serve((work.input.as_i64() ?? 0).to_u16(), SIGNED_BY.to_vec())
+
             if went is .Err(r) { daemon.Job.problem(r.message)? }
+
             daemon.Job.sleep(5.0)?
             continue
         }
+
         let source = match try code(work.kind, work.folder) {
             .Ok(found) => found,
             .Err(r) => { daemon.Job.problem(r.message)?; daemon.Job.sleep(1.0)?; continue }
@@ -150,7 +171,9 @@ pub fn work()
             let _ = daemon.Job.save(events_in(got), got.get("state") ?? .Null)?
             got
         }
+
         if daemon.Job.work()?.state != work.state { pause = 5.0 }
+
         let (got, problem) = match went {
             .Ok(got) => (
                 got.clone(),
@@ -159,10 +182,12 @@ pub fn work()
             .Err(e) => (std.json.Value.Null, "${source.script.path}: ${e.message}"),
         }
         let next = got.get("got") ?? .Null
+
         if (next.get("done") ?? .Null).as_bool() == .Some(true) {
             daemon.Works.stop(work.name)?
             return
         }
+
         let asked = (next.get("wait") ?? .Null).as_f64().map({ move s =>
             if s < 1.0 { 1.0 } else { s }
         })
@@ -171,6 +196,7 @@ pub fn work()
         } else {
             .None
         }
+
         match try wait(work, asked ?? pause, source.mark, problem, wakes) {
             .Ok(_) => {
                 if asked is .Some(_) { pause = 5.0 } else if pause < 300.0 { pause *= 2.0 }
@@ -189,6 +215,7 @@ fn reach(
 ) -> std.json.Value needs { tack.Clock, tack.Outside, tack.Shared } fails { tack.Refused } {
     let first = if args.is_empty() { "" } else { args[0].as_str() ?? "" }
     let second = args.get_cloned(1) ?? .Null
+
     match name {
         "firings" => tack.Clock.firings(
             first,
@@ -243,6 +270,7 @@ layer ForSources(work: daemon.Work): tack.Functions needs {
     fn names() -> Vec<str> { names() }
     fn call(name: str, args: Vec<std.json.Value>) -> std.json.Value fails { tack.Refused } {
         let first = args.get_cloned(0) ?? .Null
+
         match name {
             "save" => { let _ = daemon.Job.save(events_in(first), first.get("state") ?? .Null)? },
             "sleep" => wait(
@@ -259,10 +287,12 @@ layer ForSources(work: daemon.Work): tack.Functions needs {
                         return .Str { value: line }
                     }
                 }
+
                 look(work, first.as_str() ?? "", "")?
             },
             _ => { return reach(name, args)? }
         }
+
         .Null
     }
 }

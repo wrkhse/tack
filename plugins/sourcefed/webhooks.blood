@@ -14,9 +14,11 @@ const SIGNED_BY: [str; 3] = [
 @derive(tack.WriteTool)
 pub fn webhooks(port: Option<str>) -> str needs { daemon.Works } fails { tack.Refused } {
     let at = std.num.parse_i64(port ?? "8788") ?? 0
+
     if at < 1024 || at > 65535 {
         fail tack.refuse("invalid_args", "a port is a number from 1024 to 65535")
     }
+
     daemon.Works.start(daemon.Work {
         name: WEBHOOKS,
         kind: WEBHOOKS,
@@ -33,26 +35,34 @@ pub fn webhook(request: daemon.Request) -> daemon.Response
 {
     let kind = request.path[1..].clone()
     let given = std.json.Value.parse(std.json.encode(request)) ?? .Null
+
     try {
         let source = code(kind, ".")?
         let reply = provide { ForTrying("") } {
             runtime.ask(source.script, source.libs, "webhook", given, [])?
         }
+
         if !reply.found { fail tack.refuse("no_script", kind) }
+
         let said = reply.said
+
         if (said.get("refused") ?? .Null).as_str() is .Some(why) {
             return daemon.Response { status: 401, text: why }
         }
+
         if said.get_view("reply") is .Some(reply) {
             return daemon.Response { status: 200, text: reply.encode() }
         }
+
         let count: u64 = 0
+
         for w in daemon.Works.list()? {
             if concerns(said.get("wake") ?? .Null, w.input) {
                 daemon.Works.send(w.name, "")?
                 count += 1
             }
         }
+
         daemon.Response { status: if count > 0 { 200 } else { 202 }, text: "$count woken" }
     } catch {
         tack.Refused { code, .. } => daemon.Response {
@@ -65,13 +75,17 @@ pub fn webhook(request: daemon.Request) -> daemon.Response
 /// Whether a watch's input has one of the fields, and none with another value.
 fn concerns(wake: std.json.Value, input: std.json.Value) -> bool {
     let any = false
+
     if wake is .Object { keys, values } {
         for i in 0..keys.len() {
             let mine = input.get(keys[i]) ?? continue
+
             if std.text.lower(mine.encode()) != std.text.lower(values[i].encode()) { return false }
+
             any = true
         }
     }
+
     any
 }
 
