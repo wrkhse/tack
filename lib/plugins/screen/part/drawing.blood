@@ -1,0 +1,125 @@
+/// How the terminal draws a screen: the list of rows, and beside it the box with a file's text.
+namespace screen_part
+
+fn list(s: Screen, mut v: tui.View<Msg>) {
+    let th = v.theme()
+    let row = ""
+    let base: u64 = 0
+
+    for p in s.all {
+        match p.kind {
+            "Tree" => { base = p.depth + 1 }
+            "List" => {
+                v.text(p.get("title"), foreground: th.title.foreground, bold: true)
+                if s.rows().is_empty() { v.text(p.get("empty"), foreground: th.quiet.foreground) }
+            }
+            "Section" => {
+                v.text("")
+                v.text(
+                    "${p.get("title")} ${p.get("note")}",
+                    foreground: th.quiet.foreground,
+                    bold: true,
+                )
+            }
+            "Row" => {
+                row = p.get("id")
+                let color = match p.get("tone") {
+                    "error" => th.warn.foreground,
+                    "muted" => th.quiet.foreground,
+                    _ => th.text.foreground,
+                }
+                let sign = match p.get("folder") { "open" => "▾ ", "closed" => "▸ ", _ => "  " }
+                let icon = if p.get("icon").is_empty() { "" } else { "${p.get("icon")} " }
+                let deep = if base > 0 { "  ".repeat(p.depth - base) } else { "" }
+                let here = row == s.chosen
+                v.row_keyed(row, tui.Box {
+                    width: .Fill,
+                    background: if here { th.selected } else { th.base },
+                }) { mut v =>
+                    v.text(
+                        "${if here { "›" } else { " " }}$deep$sign$icon${p.get("text")}  ${p.get("note")}",
+                        foreground: color,
+                    )
+                }
+                v.on_click(.Choose { id: row.clone() })
+            }
+            "Detail" if row == s.chosen => v.text(
+                "     ${p.get("name")}: ${p.get("value")}",
+                foreground: th.quiet.foreground,
+            ),
+            _ => {}
+        }
+    }
+}
+
+fn draw(mut s: Screen, mut v: tui.View<Msg>) {
+    let th = v.theme()
+    let tree = s.find("Tree") is .Some(_)
+    let hint = ""
+    v.col(tui.Box { width: .Fill, height: .Fill, background: th.base }) { mut v =>
+        v.row(tui.Box { width: .Fill, height: .Fill }) { mut v =>
+            v.scroll("rows", tui.Scroll {
+                width: if tree { .fixed(LIST) } else { .Fill },
+                height: .Fill,
+                padding: .all(1),
+            }) { mut v => list(s, mut v) }
+
+            if !tree { return }
+
+            v.col(tui.Box { width: .Fill, height: .Fill, padding: .all(1), gap: 1 }) { mut v =>
+                if s.shown.is_empty() {
+                    v.text(s.all[0].get("empty"), foreground: th.quiet.foreground)
+                } else {
+                    v.text(
+                        "${tack.clean(s.shown, false)}${if s.unsaved() { " (unsaved)" } else { "" }}",
+                        foreground: th.title.foreground,
+                        bold: true,
+                    )
+                    // Around it are the list, a margin, the file's name with a line below it, and the status bar.
+                    let (width, height) = (
+                        v.width().to_u64().saturating_sub(LIST.to_u64() + 2),
+                        v.height().to_u64().saturating_sub(5),
+                    )
+                    s.text.sync_scroll_with(width.to_u16(), height.to_u16(), v.width_method)
+                    tui.text_input_themed(
+                        mut v,
+                        "editor",
+                        mut s.text,
+                        "Empty file",
+                        tui.TextInputOptions {
+                            height: .Fill,
+                            background: th.base,
+                            disabled: !s.typing,
+                        },
+                    )
+                    let part = v.decl.inputs[v.decl.inputs.len() - 1]
+                    s.box = Pane {
+                        x: LIST.to_u64() + 1,
+                        y: 3,
+                        width,
+                        height,
+                        left: part.scroll_x.to_u64(),
+                        top: part.scroll_y.to_u64(),
+                        widths: v.width_method,
+                    }
+                }
+            }
+        }
+
+        if tree && !s.typing { hint = "enter open   " }
+        if !s.shown.is_empty() { hint.push("ctrl-s save   ") }
+
+        if s.typing {
+            hint.push("escape files   ")
+        } else {
+            for k in s.keys() { hint.push("${k.get("press")} ${k.get("title")}   ") }
+        }
+
+        tui.kit.status_bar(
+            mut v,
+            "foot",
+            s.note,
+            "${hint}${if tree { "ctrl-q" } else { "q" }} quit",
+        )
+    }
+}
