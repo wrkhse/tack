@@ -68,6 +68,22 @@ fn marks(paths: Vec<str>) -> str needs { std.sys.Fs } {
     all
 }
 
+/// The marks once they stay the same for 10 ms, or after 100 ms: a writer empties a file and then fills it.
+fn steady(paths: Vec<str>) -> str needs { std.sys.Fs, std.sys.Clock } {
+    let (was, began) = (marks(paths), std.sys.Clock.now())
+    let since = began
+    while std.sys.Clock.now() - since < 10_000_000u64
+        && std.sys.Clock.now() - began < 100_000_000u64 {
+        std.sys.Clock.sleep(std.time.millis(2))
+        let now = marks(paths)
+        if now != was {
+            was = now
+            since = std.sys.Clock.now()
+        }
+    }
+    was
+}
+
 /// The screen as one line for whoever draws it, and whether all of it was made here. The file that is open comes beside it,
 /// since it is not in `view`.
 fn looked(
@@ -211,7 +227,9 @@ fn view(
                 || marks(paths(spec, read, watched)) != was,
         }
         if due {
-            was = marks(paths(spec, read, watched))
+            let files = paths(spec, read, watched)
+            // A change is looked at once the files are still.
+            was = if when is .Some(_) { steady(files) } else { marks(files) }
             when = .Some(std.sys.Clock.now())
             std.sync.Shared.with_mutex(look.now) { n => n.read = [] }
             let line = match try looked(plugin, spec, at, look) {
@@ -220,6 +238,11 @@ fn view(
                     far = true
                     "{\"problem\":${std.json.encode(tack.clean(r.message, false))}}"
                 }
+            }
+            // A file that changed during the look may have been read half written.
+            if marks(files) != was {
+                was = ""
+                continue
             }
             // Made from other files than the last: those had no mark yet, so it looks once more.
             if std.sync.Shared.with_mutex(look.now, { n => n.read != read }) {
@@ -239,14 +262,7 @@ fn view(
         } else {
             250i64
         }
-        let woke = if !far && marks(now) != was { Awake.Files } else { wake.wait(ms) }
-        // A writer truncates and then writes: wait until it is quiet, so that a look does not read half a file.
-        let quiet: u8 = 0
-        while woke is .Files && quiet < 10 {
-            woke = wake.wait(10i64)
-            quiet += 1
-        }
-        if !(woke is .Input) { continue }
+        if !far && marks(now) != was || !(wake.wait(ms) is .Input) { continue }
         if (std.sys.Stdio.read_in_max(mut inbox, core.MAX_FRAME) ?? 0) == 0 { return 0 }
         loop {
             let end = std.bytes.find_byte(inbox, 0, inbox.len(), 10)

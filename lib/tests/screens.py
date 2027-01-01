@@ -320,9 +320,9 @@ if __name__ == "__main__":
 
         with Popen([TODOS, "view", "--follow"], env=env, cwd=work, stdin=PIPE, stdout=PIPE, text=True) as p:
             assert "Buy paint" in p.stdout.readline()
-            # A look may come between emptying the file and writing it, as with any writer that does not rename.
+            # Writing empties the file first: no look shows it half written.
             todo.write_text("- [ ] one\n- [ ] two\n")
-            assert any("two" in p.stdout.readline() for _ in range(2)), "a change is told"
+            assert "two" in p.stdout.readline(), "a change is told"
             # Replacing the file in one step wakes the view too, as editors do.
             (work / "next").write_text("- [ ] one\n- [ ] two\n- [ ] three\n")
             (work / "next").replace(todo)
