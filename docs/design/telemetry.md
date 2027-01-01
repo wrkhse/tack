@@ -97,7 +97,7 @@ Without `~/.tack/traces.json`, traces stay on this machine for 7 days, or up to 
 }
 ```
 
-- **`otlp`** is the standard that Axiom, Grafana, Honeycomb and most others take. `token` names a file in `~/.tack/tokens`.
+- **`otlp`** is the standard that Axiom, Grafana, Honeycomb and most others take. `token` names a token kept with `tack token`.
 - **`program`** gets the lines on its standard input. This is how to add a transport that Tack does not have.
 - `level` is `debug`, `info`, `warn` or `error`. A step is `debug`, a call `info`, a refusal `warn` and a failure `error`. An author's line has its own.
 - `plugins` replaces the settings for one plugin.
@@ -130,7 +130,7 @@ Blood has an `otel` package, and it does the OpenTelemetry part. We write none o
 | The shared file, and who sends when             | Tack                                                                                    |
 | The request itself                              | `curl`, as for every other site                                                         |
 
-**Why `curl`, when `otel` can send too:** `curl` reads the token for a request from its file, so it is never among ours to pass on. Blood's own
+**Why `curl`, when `otel` can send too:** `curl` is given the token on its input, or reads it from its file, so it is never among ours to pass on. Blood's own
 sender would need the network in our program, and Blood says that its TLS has not been audited. Once it has, this is one function to replace.
 Two things do read tokens themselves: the check of a webhook's signature, as today, and hiding them in `logs` and in what is sent.
 

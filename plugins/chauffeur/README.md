@@ -44,4 +44,4 @@ end
 - **`chauffeur try-event` shows what the rules would do,** without sending anything.
 - **When a rule or the model fails, the event is still delivered,** with a warning.
 - **`ctx.judge` asks a model** and returns how likely yes is, from 0 to 1. It is Google's `gemini-decision-2` unless
-  `~/.tack/model.json` names another. Its key goes in `~/.tack/tokens/model`.
+  `~/.tack/model.json` names another. Keep its key with `tack token model`.

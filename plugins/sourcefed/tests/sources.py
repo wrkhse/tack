@@ -27,9 +27,12 @@ if sys.argv[0].endswith("curl"):
         flag = args.pop(0)
         if flag in ("-q", "-sg"): continue
         value = args.pop(0)
-        if flag == "--variable":
-            name, file = value.split("@", 1)
-            files[name] = Path(file).read_text()
+        if flag == "--config":
+            # Each token as tack gives it: its file, or itself from Keychain.
+            for line in sys.stdin:
+                given = json.loads(line.split(" = ", 1)[1])
+                name, how, rest = min((given.partition(c) for c in "@=" if c in given), key=lambda p: len(p[0]))
+                files[name] = Path(rest).read_text() if how == "@" else rest
         elif flag in ("-H", "--expand-header"):
             name, text = value.split(": ", 1)
             asked["headers"][name.lower()] = text.replace("{{token:trim}}", files.get("token", "").strip())

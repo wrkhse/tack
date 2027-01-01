@@ -8,7 +8,7 @@ shift
 cd "$(dirname "$0")"
 
 # The longest go first.
-[ $# -gt 0 ] || set -- author background deliver server agents:claude agents:opencode agents:codex agents:pi watch upgrade panels checks windows older screens rules traces sources places client
+[ $# -gt 0 ] || set -- author background deliver server agents:claude agents:opencode agents:codex agents:pi watch upgrade panels checks windows older screens rules traces sources places client keychain
 printf '%s\n' "$@" | xargs -P "${JOBS:-8}" -n 1 sh -c '
     began=$(date +%s)
     name=${1%%:*}

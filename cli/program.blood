@@ -175,10 +175,11 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Proc
 $shipped    if what == "replay" {
         // What the plugin is given here changes nothing, asks no model and reaches nothing outside.
         let tape = command.tape()
+        let tokens = logs.secrets(home) ?? []
         let code = provide { std.os.Libc, Me(""), broker.Judging(home), broker.Wall, core.Extra.Nothing, std.Log.Null } {
             provide { command.Then(tape), command.Recorded(tape), command.Kept(tape) } {
                 provide { $again${extra}broker.Reach("$name", home) } {
-                    provide { command.Unreached(tape, home), Again } { command.replay("$name", tape) }
+                    provide { command.Unreached(tape, home), Again } { command.replay("$name", tape, tokens) }
                 }
             }
         }

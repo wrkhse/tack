@@ -59,23 +59,26 @@ pub fn found(
 }
 
 /// Each token as it can stand in a step, with its name. The longest come first, as one may hold another.
-/// Fails when one cannot be read, since it could then not be hidden.
-pub fn secrets(home: str) -> Vec<(str, str)> needs { std.sys.Fs } fails { std.sys.IoError } {
+/// Fails when a file of one cannot be read, since it could then not be hidden.
+pub fn secrets(
+    home: str,
+) -> Vec<(str, str)> needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
     let all: Vec<(str, str)> = []
 
-    if !std.sys.Fs.exists("$home/tokens")? { return all }
-
-    for entry in std.sys.Fs.list("$home/tokens")? {
-        let token = std.text.from_utf8_lossy(
-            std.sys.Fs.read("$home/tokens/${entry.name}")?,
-        ).trim().clone()
+    for name in names(home) {
+        let file = "$home/tokens/$name"
+        let token = kept(home, name) ?? if std.sys.Fs.exists(file)? {
+            std.text.from_utf8_lossy(std.sys.Fs.read(file)?).trim().clone()
+        } else {
+            ""
+        }
 
         if token.is_empty() { continue }
 
         let quoted = std.json.encode(token)
         let inner = quoted[1..quoted.len() - 1].clone()
-        if inner != token { all.push((inner, entry.name.clone())) }
-        all.push((token, entry.name.clone()))
+        if inner != token { all.push((inner, name.clone())) }
+        all.push((token, name.clone()))
     }
 
     all.sort_by({ a, b => b.0.len().cmp(a.0.len()) })
@@ -261,11 +264,10 @@ fn gist_of_end(output: str) -> str {
 }
 
 /// Shows them, for one plugin or, when that is empty, for all.
-pub fn logs(
-    home: str,
-    plugin: str,
-    w: Wanted,
-) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+pub fn logs(home: str, plugin: str, w: Wanted)
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError }
+{
     let files = days(home)
     let tokens = secrets(home)?
     let open: Map<str, Line> = Map.new()

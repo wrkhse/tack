@@ -1,0 +1,206 @@
+/// Where tokens are kept: in macOS Keychain, as the generic password of service `tack` and account NAME, or else in the
+/// private file `~/.tack/tokens/NAME`. `~/.tack/keychain` names those in Keychain, one to a line, so that no other is
+/// looked for there and logs knows what to hide.
+namespace logs
+
+const SERVICE: str = "tack"
+
+/// The Keychain to use: none off macOS or when `TACK_KEYCHAIN` is `none`, else the file it names or, empty, the person's own.
+fn keychain() -> Option<str> needs { std.sys.Env } {
+    let named = std.sys.Env.var("TACK_KEYCHAIN") ?? ""
+    if !(std.os.target() is .MacOs) || named == "none" { .None } else { .Some(named) }
+}
+
+fn security(args: Vec<str>, chain: str) -> std.sys.Command {
+    let cmd = std.sys.command("/usr/bin/security")
+    cmd.args = args.clone()
+    if !chain.is_empty() { cmd.args.push(chain.clone()) }
+    // Keychain may ask the person first.
+    cmd.timeout_ns = 30000000000
+    cmd
+}
+
+fn listed(home: str) -> Vec<str> needs { std.sys.Fs } {
+    let all: Vec<str> = []
+
+    for line in (std.sys.Fs.read_text("$home/keychain") ?? "").split("\n") {
+        if !line.is_empty() { all.push(line.clone()) }
+    }
+
+    all
+}
+
+fn list(home: str, names: Vec<str>) needs { std.sys.Fs } fails { tack.Refused } {
+    let text = ""
+    for n in names { text.push("$n\n") }
+    std.sys.Fs.write_atomic("$home/keychain", std.bytes.of_str(text)) ?? fail tack.refuse(
+        "fs_failed",
+        "$home/keychain cannot be written",
+    )
+}
+
+/// The token Keychain has by this name, when it is one of ours.
+fn kept(home: str, name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if !listed(home).contains(name) { return .None }
+
+    let args = ["find-generic-password", "-s", SERVICE, "-a", name.clone(), "-w"].to_vec()
+    let said = std.sys.Process.run(security(args, keychain()?)) ?? return .None
+    let token = said.stdout.trim().clone()
+    if token.is_empty() { .None } else { .Some(token) }
+}
+
+/// A token by its name, for what must hold it itself.
+pub fn token(
+    home: str,
+    name: str,
+) -> Option<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if name.is_empty() || name.contains("/") { return .None }
+
+    if kept(home, name) is .Some(token) { return .Some(token) }
+
+    let token = (std.sys.Fs.read_text("$home/tokens/$name") ?? return .None).trim().clone()
+    if token.is_empty() { .None } else { .Some(token) }
+}
+
+/// Text as curl's settings quote it.
+pub fn for_curl(text: str) -> str {
+    "\"${text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")}\""
+}
+
+/// A line for curl's `--config -` that gives it the token under `variable`, so that it is in neither its arguments nor its
+/// environment: the token from Keychain, or its file, which curl reads itself.
+pub fn lent(
+    home: str,
+    variable: str,
+    name: str,
+) -> Option<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if name.is_empty() || name.contains("/") { return .None }
+
+    if kept(home, name) is .Some(token) {
+        return .Some("variable = ${for_curl("$variable=$token")}\n")
+    }
+
+    let file = "$home/tokens/$name"
+
+    if !(std.sys.Fs.exists(file) ?? false) { return .None }
+
+    .Some("variable = ${for_curl("$variable@$file")}\n")
+}
+
+/// Runs a program with `input` on its standard input, and gives all it said.
+pub fn fed(
+    cmd: std.sys.Command,
+    input: str,
+) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
+    let c = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+    c.write_all(std.bytes.of_str(input)) ?? {}
+    c.close_stdin()
+    std.sys.IoChild.close(move c)?
+}
+
+/// Every token's name, once.
+pub fn names(home: str) -> Vec<str> needs { std.sys.Fs } {
+    let all = listed(home)
+
+    for entry in std.sys.Fs.list("$home/tokens") ?? [] {
+        if !all.contains(entry.name) { all.push(entry.name.clone()) }
+    }
+
+    all.sort_by({ a, b => a.cmp(b) })
+    all
+}
+
+/// Keeps a token in Keychain, and then nowhere else, or else in its private file.
+fn put(
+    home: str,
+    name: str,
+    token: str,
+) needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process } fails { tack.Refused } {
+    if keychain() is .Some(chain) {
+        let hex: Vec<u8> = []
+        for b in std.bytes.of_str(token) { hex.push_hex(b.to_u64(), 2, .Lower) }
+        let to = if chain.is_empty() { "" } else { " \"$chain\"" }
+        let all = listed(home)
+        if !all.contains(name) { all.push(name.clone()); list(home, all)? }
+        // On its input, so that the token is in no program's arguments.
+        let _ = fed(
+            security(["-i"].to_vec(), ""),
+            "add-generic-password -U -s $SERVICE -a $name -X ${std.text.from_utf8_lossy(hex)}$to\n",
+        ) ?? fail tack.refuse("no_keychain", "security cannot run")
+
+        if kept(home, name) != .Some(token.clone()) {
+            fail tack.refuse("no_keychain", "Keychain did not keep the token")
+        }
+
+        std.sys.Fs.remove("$home/tokens/$name") ?? {}
+        return
+    }
+
+    let file = "$home/tokens/$name"
+    try {
+        if !std.sys.Fs.exists("$home/tokens")? { std.sys.Fs.create_dir_mode("$home/tokens", 448)? }
+
+        let fd = std.os.open("$file.new", std.sys.open_flags(.ReadWriteCreateTrunc), 384)?
+        defer std.os.close_quiet(move fd)
+        std.os.fchmod(fd.borrow().raw_fd(), 384)?
+        std.os.write_all(fd, std.bytes.of_str("$token\n"))?
+        std.sys.Fs.rename("$file.new", file)?
+    } catch {
+        _ => fail tack.refuse("fs_failed", "$file cannot be written")
+    }
+}
+
+/// Takes a token away from wherever it is kept.
+fn take(
+    home: str,
+    name: str,
+) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { tack.Refused } {
+    let had = (try std.sys.Fs.remove("$home/tokens/$name")) is .Ok(_)
+    let all = listed(home)
+
+    if all.contains(name) && keychain() is .Some(chain) {
+        let args = ["delete-generic-password", "-s", SERVICE, "-a", name.clone()].to_vec()
+        // Once for each keychain that has it.
+        loop { let _ = std.sys.Process.run(security(args, chain)) ?? break }
+    }
+
+    if all.contains(name) {
+        had = true
+        list(home, all.filter({ n => n != name }))?
+    }
+
+    if !had { fail tack.refuse("no_token", "there is no token $name") }
+}
+
+/// `tack token`: keeps the token on standard input, takes it away, or without a name lists the names and where each is.
+pub fn tokens(home: str, name: str, remove: bool) -> u8
+    needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { tack.Refused, std.sys.IoError, std.Malformed }
+{
+    if name.is_empty() {
+        for n in names(home) {
+            core.print(
+                "$n  ${if kept(home, n) is .Some(_) { "Keychain" } else { "$home/tokens/$n" }}",
+            )?
+        }
+
+        return 0
+    }
+
+    if !core.plain(name) { fail core.bad("a token's name is lowercase letters, digits, - and _") }
+
+    if remove { take(home, name)?; return 0 }
+
+    let token = std.sys.Stdio.read_all_bytes(65536)?.to_str()?.trim().clone()
+
+    for b in std.bytes.of_str(token) {
+        if b < 32 || b > 126 {
+            fail core.bad("a token is letters, digits and punctuation on one line")
+        }
+    }
+
+    if token.is_empty() { fail core.bad("give the token on standard input") }
+
+    put(home, name, token)?
+    0
+}

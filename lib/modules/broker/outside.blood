@@ -1,9 +1,9 @@
-/// The sites and programs a plugin may reach. No plugin sees a token: curl reads it from its own file.
+/// The sites and programs a plugin may reach. No plugin sees a token: only curl is given it, on its input.
 namespace broker
 
 const CURL_LIMITS: [str; 6] = ["--max-time", "30", "--max-filesize", "8388608", "--proto", "=https"]
 
-/// `token` and `user` name files in `~/.tack/tokens`. A site with both gets them as a user name and password.
+/// `token` and `user` name tokens. A site with both gets them as a user name and password.
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
 struct Site { token: str = "", user: str = "" }
@@ -37,21 +37,14 @@ fn site(access: Access, host: str, account: str) -> Site fails { tack.Refused } 
     access.sites.get(under) ?? fail core.no("requests to $host are not allowed")
 }
 
-/// Hands curl a token's file under a name to use in its arguments, so the token is in neither.
+/// Hands curl a token under a name to use in its arguments, so the token is in neither.
 fn lend(
-    mut cmd: std.sys.Command,
+    mut config: str,
     home: str,
     variable: str,
     name: str,
-) needs { std.sys.Fs } fails { tack.Refused } {
-    let file = "$home/tokens/$name"
-
-    if name.contains("/") || !(std.sys.Fs.exists(file) ?? false) {
-        fail core.no("there is no token at $file")
-    }
-
-    cmd.args.push("--variable")
-    cmd.args.push("$variable@$file")
+) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { tack.Refused } {
+    config.push(logs.lent(home, variable, name) ?? fail core.no("there is no token $name"))
 }
 
 @derive(std.Json)
@@ -65,7 +58,7 @@ fn request(
     access: Access,
     url: str,
     options: std.json.Value,
-) -> std.json.Value needs { std.sys.Fs, std.sys.Process } fails { tack.Refused } {
+) -> std.json.Value needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { tack.Refused } {
     let local = url.starts_with("http://127.0.0.1:")
     let rest = url.strip_prefix(if local { "http://" } else { "https://" }) ?? fail core.no(
         "only https URLs can be requested",
@@ -74,20 +67,22 @@ fn request(
     let to = site(access, host, core.field(options, "account"))?
     let cmd = std.sys.command("curl")
     cmd.args = ["-q", "-sg", "-w", "%{stderr}{\"status\":%{http_code},\"headers\":%{header_json}}"]
+    let config = ""
 
     for limit in CURL_LIMITS {
         cmd.args.push(if local && limit == "=https" { "=http" } else { limit.clone() })
     }
 
     if !to.token.is_empty() {
-        lend(mut cmd, home, "token", to.token)?
+        lend(mut config, home, "token", to.token)?
+        cmd.args.append_cloned(["--config", "-"].to_vec())
 
         if to.user.is_empty() {
             cmd.args.append_cloned(
                 ["--expand-header", "authorization: Bearer {{token:trim}}"].to_vec(),
             )
         } else {
-            lend(mut cmd, home, "user", to.user)?
+            lend(mut config, home, "user", to.user)?
             cmd.args.append_cloned(["--expand-user", "{{user:trim}}:{{token:trim}}"].to_vec())
         }
     }
@@ -118,12 +113,10 @@ fn request(
     if !body.is_empty() { cmd.args.append_cloned(["--data-raw", body].to_vec()) }
 
     cmd.args.append_cloned(["--url", url.clone()].to_vec())
-    let out = try {
-        std.sys.Process.run(cmd)?
-    } catch {
-        std.sys.IoError { .. } => fail core.no("curl cannot run")
-        std.sys.Nonzero { .. } => fail core.no("the request to $host failed")
-    }
+    let out = logs.fed(cmd, config) ?? fail core.no("curl cannot run")
+
+    if !(out.status is .Code { code: 0 }) { fail core.no("the request to $host failed") }
+
     let head = std.json.decode<Said>(out.stderr) ?? fail core.no("curl 8.3 or newer is needed")
     let headers: Map<str, str> = Map.new()
 
@@ -193,9 +186,7 @@ pub layer Reach(plugin: str, home: str): tack.Outside needs {
     }
     fn settings() -> std.json.Value fails { tack.Refused } { access(plugin, home)?.settings }
     fn signed(name: str, text: str, signature: str) -> bool {
-        let secret = (std.sys.Fs.read_text("$home/tokens/$name") ?? "").trim().clone()
-
-        if secret.is_empty() || name.contains("/") { return false }
+        let secret = logs.token(home, name) ?? { return false }
 
         let mac = std.crypto.HmacSha256.new(std.bytes.of_str(secret))
         mac.update(std.bytes.of_str(text))

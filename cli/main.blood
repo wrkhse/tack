@@ -23,6 +23,13 @@ enum Tack {
     Logs(logs.Wanted),
     /// Run each installed plugin again on recorded hooks, as PLUGIN replay does
     Replay(command.Replay),
+    /// Keep the token NAME for plugins, from standard input: in Keychain on macOS, else in ~/.tack/tokens. Without NAME, list them
+    Token {
+        @cli.Command(positional: true)
+        name: str = "",
+        /// Take it away
+        remove: bool,
+    },
     /// Let this project's own scripts and hooks count
     Trust {
         /// No longer let them
@@ -43,6 +50,7 @@ pub fn main() -> u8
                     .Release { folder } => build(folder, true)?,
                     .Logs(w) => { logs.logs(core.home(), "", w)?; 0 }
                     .Replay(w) => replay_all(core.home(), w)?,
+                    .Token { name, remove } => logs.tokens(core.own_home()?, name, remove)?,
                     .Trust { remove } => core.trust(core.own_home()?, ".", !remove)?
                 }
             }

@@ -97,12 +97,14 @@ fn shown_of(r: Replayed) -> Option<str> needs { std.sys.Clock } {
 }
 
 /// Runs the plugin again on each recorded hook, with a replay's services in place of the machine's. 1 when any answer changed.
+/// `tokens` are hidden in what it shows.
 pub fn replay(
     name: str,
     tape: view std.sync.Shared<std.sync.Mutex<Tape>>,
+    tokens: Vec<(str, str)>,
 ) -> u8 needs { core.Plugin, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     try {
-        replayed(name, tape)?
+        replayed(name, tape, tokens)?
     } catch {
         tack.Refused { code, message } => {
             let said = core.plainly(name, tack.Refused { code, message })
@@ -117,7 +119,11 @@ pub fn replay(
     }
 }
 
-fn replayed(name: str, tape: view std.sync.Shared<std.sync.Mutex<Tape>>) -> u8
+fn replayed(
+    name: str,
+    tape: view std.sync.Shared<std.sync.Mutex<Tape>>,
+    tokens: Vec<(str, str)>,
+) -> u8
     needs { core.Plugin, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
     fails { tack.Refused, std.sys.IoError, std.Malformed }
 {
@@ -134,7 +140,6 @@ fn replayed(name: str, tape: view std.sync.Shared<std.sync.Mutex<Tape>>) -> u8
     let judged: Map<str, (str, str)> = Map.new()
     let heard = recording(home, name, w.from, mut judged)?
     std.sync.Shared.with_mutex(tape) { t => { t.judged = judged.clone(); t.model = w.model } }
-    let tokens = logs.secrets(home) ?? []
     let (changed, fresh) = (0u64, 0u64)
 
     for h in heard {

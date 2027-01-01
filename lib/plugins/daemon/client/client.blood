@@ -153,7 +153,7 @@ pub fn stamp(program: str) -> str needs { std.sys.Fs } {
     }
 }
 
-/// Starts a program as the daemon, on its own and with nothing of the caller's environment but where the person's folders are.
+/// Starts a program as the daemon, on its own and with nothing of the caller's environment but where the person's folders and Keychain are.
 /// It is told the stamp from before it began: one it takes itself could be that of a version that came in the meantime.
 pub fn launch(
     home: str,
@@ -161,7 +161,7 @@ pub fn launch(
 ) needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
     let env: Vec<str> = ["TACK_HOME=$home", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"]
 
-    for name in ["HOME", "XDG_CONFIG_HOME"] {
+    for name in ["HOME", "XDG_CONFIG_HOME", "TACK_KEYCHAIN"] {
         if std.sys.Env.var(name) is .Some(folder) { env.push("$name=$folder") }
     }
 

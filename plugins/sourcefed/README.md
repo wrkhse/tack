@@ -17,7 +17,7 @@ An agent has the same commands as tools, so you can also just ask it to watch so
 
 ## What it may reach
 
-Sourcefed reaches nothing until you say so in `~/.tack/access/sourcefed.json`. `token` names a file in `~/.tack/tokens`:
+Sourcefed reaches nothing until you say so in `~/.tack/access/sourcefed.json`. `token` names a token kept with `tack token NAME`:
 
 ```json
 {
@@ -67,7 +67,7 @@ They are optional, and only save waiting for the next poll:
 
 1. Run `sourcefed webhooks`.
 2. Point a tunnel at `http://127.0.0.1:8788`. The paths are `/github` and `/slack`.
-3. Put the secrets in `~/.tack/tokens/github-webhook` and `~/.tack/tokens/slack-webhook`.
+3. Keep the secrets with `tack token github-webhook` and `tack token slack-webhook`.
 
 **A webhook brings no event itself.** It wakes the watches it is about, and they ask the site as usual. So a forged or repeated delivery
 cannot invent an event, and a lost one loses none. A watch that asked less than 15 seconds ago waits until those are over.

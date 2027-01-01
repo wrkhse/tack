@@ -78,6 +78,23 @@ A `.lua` file in its place defines `function answer(ctx, seen)` and returns a ta
 A broken file is ignored and reported in `tack logs`, and every answer from a file shows there too. A project can add answers,
 but cannot replace yours.
 
+## Tokens
+
+A plugin's keys are kept with `tack token NAME`, which takes the key on standard input:
+
+```bash
+pbpaste | tack token model
+```
+
+- **On macOS the key goes in your Keychain,** as the password of service `tack` and account `NAME`, and nowhere else. Keychain may ask
+  you once whether tack can read it.
+- **On Linux, or with `TACK_KEYCHAIN=none`, it is the file `~/.tack/tokens/NAME`,** which only you can read. A key you put there
+  yourself still works on macOS.
+- **No plugin or script is given a key.** Tack hands it to `curl` on its input, never in arguments or the environment, and hides it
+  in `logs` and in traces that are sent.
+
+`tack token` lists the names and where each is kept, and `tack token NAME --remove` takes one away.
+
 ## Build it
 
 You need Blood, a C compiler, and on Linux also `musl-dev` and `lld`.

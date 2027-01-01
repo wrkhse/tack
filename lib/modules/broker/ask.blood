@@ -163,8 +163,13 @@ struct Judge {
     model: str = "gemini-decision-2"
 }
 
-/// The person's model, with the key in `~/.tack/tokens/model`, which only curl reads.
-pub layer Judging(home: str): tack.Model needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+/// The person's model, with the token `model`, which only curl is given.
+pub layer Judging(home: str): tack.Model needs {
+    std.sys.Clock,
+    std.sys.Env,
+    std.sys.Fs,
+    std.sys.Process,
+} {
     fn judge(question: str, text: str) -> f64 fails { tack.Refused } {
         let set = try {
             if std.sys.Fs.exists("$home/model.json")? {
@@ -176,10 +181,10 @@ pub layer Judging(home: str): tack.Model needs { std.sys.Clock, std.sys.Fs, std.
             _ => fail tack.refuse("no_model", "$home/model.json cannot be read")
         }
 
-        if !(std.sys.Fs.exists("$home/tokens/model") ?? false) {
-            fail tack.refuse("no_model", "there is no key for the model in $home/tokens/model")
-        }
-
+        let key = logs.lent(home, "key", "model") ?? fail tack.refuse(
+            "no_model",
+            "there is no key for the model: give it with tack token model",
+        )
         let google = set.api == "gemini"
         let local = set.url.starts_with("http://127.0.0.1:")
         let cmd = std.sys.command("curl")
@@ -191,8 +196,8 @@ pub layer Judging(home: str): tack.Model needs { std.sys.Clock, std.sys.Fs, std.
             "262144",
             "--proto",
             if local { "=http" } else { "=https" },
-            "--variable",
-            "key@$home/tokens/model",
+            "--config",
+            "-",
             "--expand-header",
             if google {
                 "x-goog-api-key: {{key:trim}}"
@@ -201,13 +206,15 @@ pub layer Judging(home: str): tack.Model needs { std.sys.Clock, std.sys.Fs, std.
             },
             "-H",
             "content-type: application/json",
-            "--data-binary",
-            "@-",
             "--url",
             "${set.url}${if google { "/v1beta/decisions" } else { "/v1/systemone" }}"
         ]
         let asked = "{\"model\":${std.json.encode(set.model)},\"${if google { "input" } else { "state" }}\":${std.json.encode(text)},\"questions\":{\"q\":{\"type\":\"noul\",\"instructions\":${std.json.encode(question)}}}}"
-        let said = piped(mut cmd, asked, 12000000000) ?? ""
+        let said = piped(
+            mut cmd,
+            "${key}data-binary = ${logs.for_curl(asked)}\n",
+            12000000000,
+        ) ?? ""
         let answer = (((std.json.Value.parse(said) ?? .Null).get("answers") ?? .Null).get(
             "q",
         ) ?? .Null).get("noul") ?? .Null

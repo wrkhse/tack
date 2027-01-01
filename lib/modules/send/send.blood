@@ -128,12 +128,12 @@ fn span_of(o: Out) -> Option<otel.SpanData> {
     })
 }
 
-/// Posts OTLP with curl, which reads the token from its file.
+/// Posts OTLP with curl, which alone is given the token.
 fn post(
     home: str,
     p: logs.Place,
     outs: Vec<Out>,
-) needs { std.sys.Fs, std.sys.Process } fails { tack.Refused } {
+) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { tack.Refused } {
     let spans: Vec<otel.SpanData> = []
     for o in outs { if span_of(o) is .Some(s) { spans.push(s) } }
 
@@ -170,33 +170,24 @@ fn post(
         ["-H", "content-type: application/json", "--data-binary", "@$body"].to_vec(),
     )
 
+    let config = ""
+
     if !p.token.is_empty() {
-        let file = "$home/tokens/${p.token}"
-
-        if p.token.contains("/") || !(std.sys.Fs.exists(file) ?? false) {
-            fail core.no("there is no token at $file")
-        }
-
+        config = logs.lent(home, "token", p.token) ?? fail core.no("there is no token ${p.token}")
         cmd.args.append_cloned(
-            [
-                "--variable",
-                "token@$file",
-                "--expand-header",
-                "authorization: Bearer {{token:trim}}",
-            ].to_vec(),
+            ["--config", "-", "--expand-header", "authorization: Bearer {{token:trim}}"].to_vec(),
         )
     }
 
     cmd.args.append_cloned(headers(p)?)
     cmd.args.append_cloned(["--url", url].to_vec())
-    let said = try {
-        std.sys.Process.run(cmd)?.stdout
-    } catch {
-        std.sys.IoError { .. } => fail core.no("curl cannot run")
-        std.sys.Nonzero { output } => fail core.no(
-            "it cannot be reached (curl ${std.text.show(output.status)})",
-        )
+    let out = logs.fed(cmd, config) ?? fail core.no("curl cannot run")
+
+    if !(out.status is .Code { code: 0 }) {
+        fail core.no("it cannot be reached (curl ${std.text.show(out.status)})")
     }
+
+    let said = out.stdout
 
     if !said.starts_with("2") { fail core.no("it answered $said") }
 }
@@ -262,7 +253,7 @@ fn one(
     was: logs.Sent,
     tokens: Vec<(str, str)>,
     now: i64,
-) -> Option<logs.Sent> needs { std.sys.Fs, std.sys.Process } fails { tack.Refused } {
+) -> Option<logs.Sent> needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { tack.Refused } {
     let files = logs.days(home)
 
     if files.is_empty() { return .None }
@@ -304,7 +295,7 @@ fn one(
 }
 
 /// Rounds until nothing was sent for a minute. A place that is down is tried again later, and the others go on.
-fn rounds(home: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+fn rounds(home: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
     let next: Map<str, u64> = Map.new()
     let fails: Map<str, schedule.Driver> = Map.new()
     let quiet = std.sys.Clock.now()
@@ -365,7 +356,7 @@ fn rounds(home: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
 }
 
 /// Sends until there is nothing new for a minute, unless another program already does.
-pub fn run(home: str) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+pub fn run(home: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
     std.sys.Fs.make_dir_all("$home/traces") ?? {}
     std.sys.Fs.with_lock("$home/traces/send.lock", .ExclusiveNonBlocking, { => rounds(home) }) ?? {}
     0
@@ -383,7 +374,9 @@ pub fn wake(home: str, program: str) needs { std.sys.Env, std.sys.Fs, std.sys.Pr
 
     let env: Vec<str> = ["TACK_HOME=$home", "PATH=${std.sys.Env.var("PATH") ?? "/usr/bin:/bin"}"]
 
-    if std.sys.Env.var("HOME") is .Some(folder) { env.push("HOME=$folder") }
+    for name in ["HOME", "TACK_KEYCHAIN"] {
+        if std.sys.Env.var(name) is .Some(value) { env.push("$name=$value") }
+    }
 
     let cmd = std.sys.Command {
         program: program.clone(),

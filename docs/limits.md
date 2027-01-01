@@ -81,6 +81,10 @@
 - One Pi session that is open in two windows can get an event in both.
 - `pi -p` and `codex exec` end after one turn, so an event waits until that session is opened again.
 - What a rule hands to `ctx.judge` goes to the model as it is, secrets included.
+- A token in Keychain is read by tack's own program to hand it to `curl`, and to check a webhook's signature, so it is in that program's
+  memory for a moment. One in a file is read by `curl` itself. Keychain is looked in only for names kept with `tack token`, listed in
+  `~/.tack/keychain`; one added with `security` alone is not found.
+- Keychain is macOS only. On Linux tokens stay in `~/.tack/tokens`.
 - Events for a session that was deleted stay `waiting` for a week, since the session may belong to another copy of OpenCode. In Pi they
   stay `waiting` until they are 30 days old.
 - `sourcefed watching` shows what is wrong with a watch, but not when it polls next or whether it has polled yet.
