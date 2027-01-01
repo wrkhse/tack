@@ -24,6 +24,8 @@ enum Own {
         @cli.Command(positional: true)
         agent: Option<str>,
     },
+    /// Print a TypeScript module that calls the tools through `mcp`
+    Client,
 }
 
 /// The whole command line. A tool's arguments go by name or in their order.

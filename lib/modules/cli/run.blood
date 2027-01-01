@@ -184,6 +184,7 @@ fn own(
         // The program's `main` runs it, with what a replay gives in place of the machine.
         .Replay(_) => fail core.bad("a replay cannot run here"),
         .Mcp { agent } => serve(name, tools, agent ?? "")?,
+        .Client => core.print(client(name, tools))?,
     }
 
     0

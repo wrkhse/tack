@@ -1,0 +1,189 @@
+/// `client`: a TypeScript module with one method per tool, which calls them through `PLUGIN mcp` as an agent does.
+namespace command
+
+const RUNTIME: str = r#"
+import { spawn } from "node:child_process";
+
+/** A call the plugin refused, with the code and message an agent gets. */
+export class Refused extends Error {
+  code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = "Refused";
+    this.code = code;
+  }
+}
+
+/** How to start the plugin's program. */
+export interface Options {
+  /** The program; else the plugin's name, found on PATH. */
+  program?: string;
+  /** Use the folder on another machine, as --on does. */
+  on?: string;
+  /** Where the program starts, which is the workspace unless TACK_WORKSPACE names another. */
+  cwd?: string;
+  env?: Record<string, string | undefined>;
+}
+
+type Waiting = { resolve: (result: any) => void; reject: (error: Error) => void };
+
+/** One running `PLUGIN mcp`, which answers the calls in turn. Call `close` when done. */
+class Plugin {
+  #child: ReturnType<typeof spawn>;
+  #waiting = new Map<number, Waiting>();
+  #next = 0;
+  #ended?: Refused;
+  #ready: Promise<void>;
+
+  constructor(name: string, options: Options) {
+    const args = [...(options.on ? ["--on", options.on] : []), "mcp"];
+    const child = spawn(options.program ?? name, args, { cwd: options.cwd, env: options.env ?? process.env, stdio: ["pipe", "pipe", "inherit"] });
+    let buffered = "";
+    this.#child = child;
+    child.stdout!.setEncoding("utf8");
+    child.stdout!.on("data", (chunk: string) => {
+      buffered += chunk;
+
+      for (let end = buffered.indexOf("\n"); end >= 0; end = buffered.indexOf("\n")) {
+        this.#heard(buffered.slice(0, end));
+        buffered = buffered.slice(end + 1);
+      }
+    });
+    child.stdin!.on("error", () => {});
+    child.on("error", (error: Error) => this.#end(`unreachable ${name}: ${error.message}`));
+    child.on("close", (code: number | null) => this.#end(`unreachable ${name} mcp ended with ${code}`));
+    const hello = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: `${name} client`, version: "1" } };
+    this.#ready = this.#ask("initialize", hello).then(() => this.#send({ method: "notifications/initialized" }));
+    this.#ready.catch(() => {});
+  }
+
+  #heard(line: string) {
+    const reply = JSON.parse(line);
+    const waiting = this.#waiting.get(reply.id);
+
+    if (!waiting) return;
+
+    this.#waiting.delete(reply.id);
+    if (reply.error) waiting.reject(new Refused("no_mcp", `no_mcp ${reply.error.message}`));
+    else waiting.resolve(reply.result);
+  }
+
+  #end(message: string) {
+    this.#ended ??= new Refused("unreachable", message);
+    for (const waiting of this.#waiting.values()) waiting.reject(this.#ended);
+    this.#waiting.clear();
+  }
+
+  #send(message: object) {
+    this.#child.stdin!.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
+  }
+
+  #ask(method: string, params: object): Promise<any> {
+    if (this.#ended) return Promise.reject(this.#ended);
+
+    const id = ++this.#next;
+    return new Promise((resolve, reject) => {
+      this.#waiting.set(id, { resolve, reject });
+      this.#send({ id, method, params });
+    });
+  }
+
+  /** Calls one tool by its own name. A refusal is thrown as `Refused`. */
+  protected async call(tool: string, args: object): Promise<string> {
+    await this.#ready;
+    const result = await this.#ask("tools/call", { name: tool, arguments: args });
+    const text: string = result.content.map((part: { text?: string }) => part.text ?? "").join("");
+
+    if (result.isError) throw new Refused(text.split(" ")[0], text);
+
+    return text;
+  }
+
+  /** Ends the program once the calls made are answered. */
+  close(): Promise<void> {
+    return new Promise((resolve) => {
+      if (this.#ended) return resolve();
+
+      this.#child.once("close", () => resolve());
+      this.#child.stdin!.end();
+    });
+  }
+}
+"#
+
+/// The module: the runtime, and a class named after the plugin with one method per tool.
+fn client(name: str, tools: Vec<tack.Tool>) -> str {
+    let methods: Vec<str> = []
+
+    for t in tools {
+        let schema = std.json.Value.parse(t.schema) ?? .Null
+        let given = if (schema.get("required") ?? .Null).len() == 0 { " = {}" } else { "" }
+        let doc = t.description.replace("*/", "*\\/").replace("\n", "\n   * ")
+        methods.push(
+            "\n  /** $doc */\n  ${camel(t.name, false)}(args: ${typed(schema)}$given): Promise<string> {\n    return this.call(${std.json.encode(t.name)}, args);\n  }\n",
+        )
+    }
+
+    let head = "// Made by `$name client` from the plugin's tools. Each call goes through `$name mcp`, as an agent's does.\n"
+    let class = "\nexport class ${camel(name, true)} extends Plugin {\n  constructor(options: Options = {}) {\n    super(${std.json.encode(name)}, options);\n  }\n"
+    "$head$RUNTIME$class${std.text.join(methods, "")}}"
+}
+
+/// The TypeScript type of a JSON schema, of the kinds a tool's arguments have.
+fn typed(schema: std.json.Value) -> str {
+    match (schema.get("type") ?? .Null).as_str() ?? "" {
+        "string" => "string",
+        "boolean" => "boolean",
+        "integer" | "number" => "number",
+        "array" => "${typed(schema.get("items") ?? .Null)}[]",
+        "object" => fields(schema),
+        _ => "unknown",
+    }
+}
+
+fn fields(schema: std.json.Value) -> str {
+    let needed = std.json.decode<Vec<str>>((schema.get("required") ?? .Null).encode()) ?? []
+    let parts: Vec<str> = []
+
+    if (schema.get("properties") ?? .Null) is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let mark = if needed.contains(keys[i]) { "" } else { "?" }
+            parts.push("${keys[i]}$mark: ${typed(values[i])}")
+        }
+    }
+
+    if parts.is_empty() { "{}" } else { "{ ${std.text.join(parts, "; ")} }" }
+}
+
+/// `read_text_file` as `readTextFile`, or as `ReadTextFile` for a class.
+fn camel(name: str, capital: bool) -> str {
+    let out = ""
+    let up = capital
+
+    for c in name.chars() {
+        if c == '_' { up = true; continue }
+
+        if up { out.push(std.text.upper(std.text.from_scalar(c))) } else { out.push_char(c) }
+        up = false
+    }
+
+    out
+}
+
+test "a method per tool, typed by its schema" {
+    let tool = tack.tool("read_text_file", "Read */ it", .Read, [
+        tack.field<str>("path"),
+        tack.field<Option<u64>>("head"),
+        tack.field<Vec<bool>>("flags"),
+    ])
+    let made = client("my_files", [tool, tack.tool("list_all", "All", .Read, [])])
+    assert std.text.contains(made, "export class MyFiles extends Plugin")
+    assert std.text.contains(made, "/** Read *\\/ it */")
+    assert std.text.contains(
+        made,
+        "readTextFile(args: { path: string; head?: number; flags: boolean[] }): Promise<string>",
+    )
+    assert std.text.contains(made, r#"return this.call("read_text_file", args);"#)
+    assert std.text.contains(made, "listAll(args: {} = {}): Promise<string>")
+}
