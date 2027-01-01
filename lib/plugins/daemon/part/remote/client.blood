@@ -47,6 +47,7 @@ fn greet(
 fn here(home: str) -> Vec<str> needs { std.sys.Fs, daemon.Works } fails { tack.Refused } {
     // Asking would start the daemon.
     if !(std.sys.Fs.exists("$home/daemon.db") ?? true) { return [] }
+
     daemon.Works.list()?.map({ w => w.name.clone() })
 }
 
@@ -76,9 +77,13 @@ fn tell(at: Where, plugin: str, method: str, args: Vec<str>, input: str, patienc
     } catch {
         _ => fail unreachable(plugin, at)
     }
+
     if status != 200 { fail tack.refuse("unreachable", "${at.url}: $said") }
+
     let reply = std.json.decode<Reply>(said) ?? fail unreachable(plugin, at)
+
     if reply.error is .Some(e) { fail tack.refuse("failed", e.message) }
+
     reply.result ?? fail unreachable(plugin, at)
 }
 
@@ -109,6 +114,7 @@ pub fn listen(home: str, plugin: str)
                     { e =>
                         // The first time also for what came while nobody listened.
                         if fresh || e.data == plugin { hand(home, plugin, at) ?? {} }
+
                         fresh = false
                         watched()
                     },
@@ -117,6 +123,7 @@ pub fn listen(home: str, plugin: str)
         } catch {
             _ => {}
         }
+
         std.sys.Clock.sleep(std.time.millis(1000))
     }
 }
@@ -139,15 +146,18 @@ fn hand(home: str, plugin: str, at: Where)
     let file = "$home/servers/$plugin.taken"
     let taken = std.sys.Fs.read_text(file) ?? ""
     let after: i64 = 0
+
     loop {
         let page = std.json.decode<Vec<Letter>>(
             tell(at, plugin, "letters", [FAR_CODEX, "$after"], "", PATIENCE_MS)?,
         ) ?? []
+
         if page.is_empty() {
             // By now the server heard of all of them.
             if !taken.is_empty() { std.sys.Fs.remove(file)? }
             return
         }
+
         for l in page {
             after = l.id
             let thread = std.text.strip_prefix(l.session, "${FAR_CODEX}:") ?? continue

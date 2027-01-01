@@ -24,9 +24,11 @@ pub bundle Takes = {
 /// Whether the plugin is on a server. That has its own folders, so `--on` has no meaning then.
 fn moved(home: str, plugin: str) -> bool needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } {
     let there = on(home, plugin)
+
     if there && !core.on().is_empty() {
         fail core.bad("$plugin runs on a server, which has its own folders; leave out --on")
     }
+
     there
 }
 
@@ -45,6 +47,7 @@ pub layer Part(home: str, plugin: str): core.Extra needs { Takes } {
     ) -> Option<u8> fails { tack.Refused, std.sys.IoError, std.Malformed } {
         let _ = moved(home, plugin)?
         let first = argv.get_cloned(1) ?? ""
+
         match argv.get_cloned(0) ?? "" {
             "server" => {
                 core.only_here("server")?
@@ -63,6 +66,7 @@ pub layer Part(home: str, plugin: str): core.Extra needs { Takes } {
                 }) {
                     return .None
                 }
+
                 fail tack.refuse(
                     "invalid_args",
                     "install only connects an agent; to use a server or be one, see: $plugin server --help",
@@ -79,11 +83,14 @@ pub layer Part(home: str, plugin: str): core.Extra needs { Takes } {
             "letters" | "sent" => core.print(daemon_client.post(argv)?)?,
             _ => { return .None }
         }
+
         .Some(0)
     }
     fn elsewhere(method: str, args: Vec<str>, input: str) -> Option<str> fails { tack.Refused } {
         if !moved(home, plugin)? { return .None }
+
         let asked = input.clone()
+
         if method == "call" && (try std.json.decode<command.Order>(input)) is .Ok(order) {
             // `codex queue` only works beside Codex.
             if order.by is .Some(b) && b.harness == "codex" {
@@ -93,6 +100,7 @@ pub layer Part(home: str, plugin: str): core.Extra needs { Takes } {
                 })
             }
         }
+
         .Some(provide { http.DnsLookup } { have(home, plugin, method, args, asked)? })
     }
     fn beside(agent: str) -> Vec<str> {
