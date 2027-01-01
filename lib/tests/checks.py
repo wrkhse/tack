@@ -347,7 +347,7 @@ def lint(tmp):
     (Path(tmp) / "fine.blood").write_text(fn("let y = x", "", "if y == 0 { return 1 }", "", "for i in [1] {", "    log(i)", "}", "", "y"))
     assert run([sys.executable, script, "fine.blood"], cwd=tmp, capture_output=True).returncode == 0
     got = run([sys.executable, script, *(f"{n}.blood" for n in range(len(cases)))], cwd=tmp, capture_output=True, text=True)
-    assert "./: 12 .blood files, over 8" in got.stdout or ".: 12 .blood files, over 8" in got.stdout, got.stdout
+    assert f"./: {len(cases)} .blood files, over 8" in got.stdout, got.stdout
     got = run([sys.executable, script], cwd=repo, capture_output=True, text=True)
     assert got.returncode == 0, got.stdout[-3000:]
 
