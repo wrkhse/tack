@@ -118,9 +118,12 @@ The Chauffeur and Sourcefed features themselves are built in their own repositor
 - **A hook does what it can, and says so.** In Claude Code and Codex, `on_context` adds its text at session start and with each prompt, and the plugin's logs say that it did less there.
 - **`tack:ask` waits** until an extension wants to use it.
 - **A replay is a command of each plugin's program** (#247), like `logs`, since only the program has the plugin's code. `tack replay` runs each
-  installed one. The program's `main` gives the plugin other services for it: a clock at the hook's time, `tack.Shared` in memory, the
+  installed one, and names one whose program is from before `replay`. The program's `main` gives the plugin other services for it: a clock at the hook's time, `tack.Shared` in memory, the
   model's recorded answers, and `tack.Outside` that reaches nothing but the person's hook files. An optional plugin names the layers a replay
   replaces in its `join.json`, under `replay`: the runtime's hook files write no trace, and background work is not reached.
+- **A replay starts with nothing in `tack.Shared`**, not with what the plugin had saved at the time, which no trace keeps. A rule that remembers,
+  such as Chauffeur's cooldown on what it told, may then answer otherwise partway through a day: it tells again what it had already told
+  before the recording starts. Replaying a whole day from its start gives the fewest such changes.
 - **A recording is what `logs` reads, or a Claude Code transcript.** From traces, each hook's start gives what the plugin heard, its end what
   it said, and its `judge` steps what the model answered. A transcript gives each prompt and each tool call before and after it ran, made
   into what Claude Code's hooks would have sent. Only an answer that differs from the recorded one counts as changed, so a transcript shows
