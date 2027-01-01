@@ -15,6 +15,7 @@ fn once(
     by: Option<logs.By>,
 ) -> broker.Answer needs { Machine } fails { tack.Refused } {
     if elsewhere(tool.name, args, by)? is .Some(said) { return said }
+
     match try here(name) {
         .Ok((spec, at)) => {
             defer at.close()
@@ -47,6 +48,7 @@ fn elsewhere(
 
 pub fn main(name: str) -> u8 needs { Machine } {
     if std.os.args().get_cloned(0) == .Some("send-traces") { return send.run(core.home()) }
+
     defer send.wake(core.home(), core.own_path() ?? "")
     try {
         start(name)?
@@ -67,9 +69,12 @@ pub fn main(name: str) -> u8 needs { Machine } {
 fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoError, std.Malformed } {
     let core.Typed { argv, on, .. } = core.asked(name)?
     let what = argv.get_cloned(0) ?? ""
+
     if core.Extra.run(argv.clone(), core.Extra.watched())? is .Some(code) { return code }
+
     // What only programs ask: the far end of a link, other plugins and the agents.
     if what == "reach" && argv.len() == 2 { return broker.reach(argv[1])? }
+
     if what == "answer" && argv.len() == 2 {
         let seen = std.json.decode<tack.Hook>(
             std.sys.Stdio.read_all_bytes(core.MAX_FRAME)?.to_str()?,
@@ -85,26 +90,33 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         core.print(std.json.encode(answer))?
         return 0
     }
+
     if what == "command" && argv.len() == 2 {
         std.sys.Stdio.write_out(core.Plugin.command(argv[1])?)?
         return 0
     }
+
     if what == "hears" && argv.len() <= 2 {
         core.print(std.json.encode(core.Plugin.hears(argv.get_cloned(1) ?? ".")?))?
         return 0
     }
+
     if what == "hook" && argv.len() > 1 {
         let given: Option<str> = try { std.sys.Stdio.read_all_bytes(core.MAX_FRAME)?.to_str()? }
+
         if given is .Some(seen)
             && core.Extra.elsewhere("hook", argv[1..].to_vec(), seen)? is .Some(said) {
             if !said.is_empty() { core.print(said)? }
             return 0
         }
+
         // What cannot be read counts as nothing, which the hook refuses.
         return core.hook(argv[1], argv.get_cloned(2) ?? "", given ?? "")?
     }
+
     let tools = described(name)?
     if what == "describe" { core.print(std.json.encode(tools))?; return 0 }
+
     if what == "call" {
         let order = std.json.decode<Order>(
             std.sys.Stdio.read_all_bytes(core.MAX_FRAME)?.to_str()?,
@@ -116,18 +128,23 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         core.print(std.json.encode(once(name, tool, order.args, order.by)?))?
         return 0
     }
+
     let line = cli.matches(commands(name, tools, core.Extra.commands()), argv) catch {
         said => return refused(said)
     }
     let called = chosen(line)
+
     if tools.find({ t => t.name == called }) is .Some(tool) {
         let given = from_line(tool, line)?
+
         match once(name, tool, given, .None)? {
             .Text(text) => core.print(text)?,
             .Refused(r) => fail r
         }
+
         return 0
     }
+
     match cli.Command.decode<Own>(line, cli.ROOT_CMD) catch { said => return refused(said) } {
         .Install { agent, remove: false } => {
             let _ = core.installed(core.spot(agent, core.id_of(name, on))?)?
@@ -135,6 +152,7 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         }
         .Install { agent, .. } => {
             core.disconnect(agent, core.id_of(name, on))?
+
             if !core.connected(name)? {
                 core.listed(core.home(), name, false)?
                 core.print("no agent has $name now; its program stays in ${core.kept(name)}")?
@@ -151,6 +169,7 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
             // They end when we do, since we hold the other end of their input.
             let helpers: Vec<std.sys.IoChild> = Vec.new_linear()
             defer Vec.drain_with(move helpers) { move c => std.sys.IoChild.abort(move c) }
+
             for command in core.Extra.beside(agent ?? "") {
                 let cmd = std.sys.command(core.own_path()?)
                 cmd.args = [command.clone()]
@@ -164,6 +183,7 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
                     })?,
                 )
             }
+
             try {
                 mcp_server.serve(name, tools, { tool, args, by =>
                     match try elsewhere(tool.name, args, by) {
@@ -179,6 +199,7 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
             }
         }
     }
+
     0
 }
 
@@ -205,10 +226,12 @@ fn described(name: str) -> Vec<tack.Tool>
     let at = broker.place("/")?
     defer at.close()
     let tools: Vec<tack.Tool> = []
+
     for n in broker.Tools.names() {
         let seat = broker.Seat { call: logs.call_of(name, n, "/", .None), access: .Read }
         let about = broker.Tools.run(n, .Describe, at, seat)?
         tools.push(std.json.decode<tack.Tool>(about) ?? fail tack.refuse("no_tool", n))
     }
+
     tools
 }

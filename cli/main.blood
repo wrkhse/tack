@@ -80,8 +80,10 @@ fn replay_all(
     let worst: u8 = 0
     let programs = std.sys.Fs.list("$home/bin") ?? []
     programs.sort_by({ a, b => a.name.cmp(b.name) })
+
     for p in programs {
         if !core.plain(p.name) { continue }
+
         let cmd = std.sys.command("$home/bin/${p.name}")
         cmd.args = ["replay"]
         cmd.args.append_cloned(from)
@@ -97,5 +99,6 @@ fn replay_all(
         let exit = std.sys.IoChild.wait(std.sys.spawn_io(cmd, options)?)?
         if !(exit is .Code { code: 0 }) { worst = 1 }
     }
+
     worst
 }

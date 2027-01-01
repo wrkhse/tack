@@ -15,32 +15,40 @@ fn program(
 ) -> str {
     let names: Vec<str> = []
     let arms: Vec<str> = []
+
     for t in tools {
         names.push(std.json.encode(t.name))
         arms.push("        \"${t.name}\" => $name.${t.access}Tool_for_${t.name}(asked)?,")
     }
+
     let given = "${joined.gives.map({ g => "$g, " }).fold("", { a, g => "$a$g" })}tack.Clock, tack.Model, tack.Outside, tack.Plugin, tack.Shared, std.Log"
     let answer = defined.any({ d => d.name == "$name.answer" })
     let hears_call = "[]"
+
     for d in defined {
         if d.name == "$name.hears" && d.sig.contains("fn $name.hears") {
             hears_call = "$name.hears()${if d.sig.contains(" fails ") { "?" } else { "" }}"
         }
     }
+
     let hooks: Vec<str> = []
     let hears: Vec<str> = []
+
     for when in core.HOOKS {
         for d in defined {
             if d.name != "$name.on_$when" || !d.sig.contains("fn $name.on_") { continue }
+
             hooks.push(std.json.encode(when))
             hears.push(
                 "        \"$when\" => $name.on_$when(seen)${if d.sig.contains(" fails ") { "?" } else { "" }},\n",
             )
         }
     }
+
     let nothing = "fail tack.refuse(\"no_tool\", \"$name has no such function\")"
     let arms_of: Vec<str> = []
     let found: Vec<str> = []
+
     for i in 0..commands.len() {
         let c = commands[i]
         arms_of.push("        \"$c\" => $name.Command_for_$c(tack.Asked.Run(.Null))?,\n")
@@ -48,6 +56,7 @@ fn program(
             "    let meta$i = match try $name.Command_for_$c(tack.Asked.Describe) {\n        .Ok(text) => text,\n        .Err(_) => \"\",\n    }\n    let info$i = std.json.decode<tack.CommandInfo>(meta$i) ?? tack.CommandInfo { name: \"\", description: \"\" }\n    if !info$i.name.is_empty() { commands.push(info$i) }\n",
         )
     }
+
     let takes = joined.takes.map({ t => ", $t" }).fold("", { a, t => "$a$t" })
     // What a program.txt defines may use all that is given, so it comes after what gives it.
     let ordered = joined.layers.filter({ l => l.contains(".") })
@@ -78,6 +87,7 @@ fn answer(name: str, seen: tack.Hook) -> tack.Verdict needs { $given } fails { t
 
 fn hook(when: str, seen: tack.Hook, trace: str) -> tack.Verdict needs { $given, tack.HookFiles } fails { tack.Refused } {
     if when.contains(":") { return tack.Outside.hook(when, seen) }
+
     let own: tack.Verdict = match when {
 ${std.text.join(hears, "")}        _ => $nothing,
     }
@@ -122,9 +132,11 @@ ${std.text.join(arms_of, "")}            _ => fail tack.refuse("no_command", nam
     }
     fn hears(folder: str) -> Vec<str> fails { tack.Refused } {
         let all: Vec<str> = $hears_call
+
         for n in runtime.Scripts.hook_names(folder)? {
             if !all.contains(n.clone()) { all.push(n.clone()) }
         }
+
         all
     }
     fn hook(agent: str, when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
@@ -145,9 +157,11 @@ layer Again: core.Plugin needs { std.sys.Env, std.sys.Fs, tack.HookFiles, $given
     }
     fn hears(folder: str) -> Vec<str> fails { tack.Refused } {
         let all: Vec<str> = $hears_call
+
         for n in runtime.Scripts.hook_names(folder)? {
             if !all.contains(n.clone()) { all.push(n.clone()) }
         }
+
         all
     }
     fn hook(agent: str, when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {

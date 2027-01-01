@@ -34,20 +34,27 @@ pub fn found(
     defer std.sys.Fs.close_quiet(move fd)
     let all = Steps { lines: [], at: from }
     let inbox = std.bytes.Bytes.new()
+
     while all.lines.len() < most
         && std.sys.Fs.read_at(fd, all.at + inbox.len(), 1048576, mut inbox)? > 0 {
         let start: u64 = 0
+
         loop {
             let end = std.bytes.find_byte(inbox, start, inbox.len(), 10)
+
             if end >= inbox.len() { break }
+
             if of(plugin, id, std.text.from_utf8_lossy(inbox.view_range(start, end))) is .Some(l) {
                 all.lines.push(l)
             }
+
             start = end + 1
         }
+
         inbox.consume(start)
         all.at += start
     }
+
     all
 }
 
@@ -55,17 +62,22 @@ pub fn found(
 /// Fails when one cannot be read, since it could then not be hidden.
 pub fn secrets(home: str) -> Vec<(str, str)> needs { std.sys.Fs } fails { std.sys.IoError } {
     let all: Vec<(str, str)> = []
+
     if !std.sys.Fs.exists("$home/tokens")? { return all }
+
     for entry in std.sys.Fs.list("$home/tokens")? {
         let token = std.text.from_utf8_lossy(
             std.sys.Fs.read("$home/tokens/${entry.name}")?,
         ).trim().clone()
+
         if token.is_empty() { continue }
+
         let quoted = std.json.encode(token)
         let inner = quoted[1..quoted.len() - 1].clone()
         if inner != token { all.push((inner, entry.name.clone())) }
         all.push((token, entry.name.clone()))
     }
+
     all.sort_by({ a, b => b.0.len().cmp(a.0.len()) })
     all
 }
@@ -80,15 +92,19 @@ pub fn hidden(tokens: Vec<(str, str)>, text: str) -> str {
     let safe = respelled(text)
     for (token, name) in tokens { safe = safe.replace(token, "[$name]") }
     let end = std.text.rfind(safe, core.CUT) ?? { return safe }
+
     for (token, name) in tokens {
         let n = std.num.min(token.len() - 1, end)
+
         while n > 3 {
             if token.is_char_boundary(n) && safe[0..end].ends_with(token[0..n]) {
                 return "${safe[0..end - n]}[$name]${safe[end..]}"
             }
+
             n -= 1
         }
     }
+
     safe
 }
 
@@ -100,9 +116,11 @@ pub fn gist(input: str) -> str {
     let asked = all.get("input") ?? .Null
     if !(asked is .Object { .. }) { asked = all.clone() }
     let best = core.field(all, "text")
+
     for key in ["command", "filePath", "file_path", "path", "url", "name", "summary"] {
         if best.is_empty() { best = core.field(asked, key) }
     }
+
     if best.is_empty() { best = asked.as_str() ?? asked.encode() }
     let short = std.text.from_utf8_lossy(std.bytes.of_str(best)[0..std.num.min(best.len(), 70)])
     tack.clean(short, false)
@@ -153,17 +171,21 @@ struct Row { line: Line, end: Option<Line> }
 /// What to show of these steps. Calls that have not ended stay in `open`.
 fn wanted(lines: Vec<Line>, w: Wanted, mut open: Map<str, Line>) -> Vec<Row> {
     let rows: Vec<Row> = []
+
     for l in lines {
         let start = l.clone()
         if l.step == "start" { open.insert(key(l), l.clone()) }
         if l.step == "end" { start = open.remove(key(l)) ?? start }
+
         if w.problems && l.code.is_empty() { continue }
+
         if w.json || !w.id.is_empty() {
             rows.push(Row { line: l.clone(), end: .None })
         } else if l.step == "end" {
             rows.push(Row { line: start, end: .Some(l.clone()) })
         }
     }
+
     rows
 }
 
@@ -193,8 +215,11 @@ fn of(plugin: str, id: str, text: str) -> Option<Line> {
     } else {
         ""
     }
+
     if !text.contains(mark) { return .None }
+
     let l = std.json.decode<Line>(text) ?? { return .None }
+
     if l.trace.starts_with(id) && (!id.is_empty() || plugin.is_empty() || l.plugin == plugin) {
         .Some(l)
     } else {
@@ -214,9 +239,11 @@ fn told_step(l: Line, full: bool) -> str needs { std.sys.Clock } {
     }
     let more = ""
     if full && !l.input.is_empty() { more.push("\n    in:  ${l.input.replace("\n", "\n    ")}") }
+
     if full && !l.output.is_empty() && l.step != "said" {
         more.push("\n    out: ${l.output.replace("\n", "\n    ")}")
     }
+
     "$line$more"
 }
 
@@ -244,10 +271,12 @@ pub fn logs(
     let open: Map<str, Line> = Map.new()
     let rows: Vec<Row> = []
     let (last, at) = ("", 0u64)
+
     // The end of the newest two is enough for a list, unless nothing in there is wanted. One trace can be anywhere.
     for all in if w.id.is_empty() { [false, true].to_vec() } else { [true].to_vec() } {
         for n in 0..files.len() {
             if !all && n + 2 < files.len() { continue }
+
             last = files[n].clone()
             let size = std.sys.Fs.stat("$home/traces/$last")?.len
             let from = if !all && size > RECENT { size - RECENT } else { 0 }
@@ -255,26 +284,33 @@ pub fn logs(
             at = got.at
             rows.append_cloned(wanted(got.lines, w, mut open))
         }
+
         if !rows.is_empty() || !open.is_empty() || w.follow { break }
     }
+
     if !w.follow && (w.problems || w.id.is_empty() && !w.json) {
         for (_, l) in open.entries() {
             rows.push(Row { line: Line { code: "no_end", ..l.clone() }, end: .None })
         }
     }
+
     if w.id.is_empty() && !w.json {
         rows.sort_by({ a, b => a.line.at.cmp(b.line.at) })
         rows = rows[(if rows.len() > ROWS { rows.len() - ROWS } else { 0 })..].to_vec()
     }
+
     if rows.is_empty() && !w.follow && !w.json { core.print("nothing was recorded")? }
     for r in rows { show(r, w, tokens)? }
+
     if w.id.is_empty() && !w.json && !w.follow {
         for (_, s) in sent(home).entries() {
             if s.why.is_empty() { continue }
+
             let said = "sending to ${hidden(tokens, s.name)} is behind since ${clock(s.since)}: ${hidden(tokens, s.why)}"
             core.print(tack.clean(said, true))?
         }
     }
+
     while w.follow {
         std.sys.Clock.sleep(std.time.millis(500))
         // Yesterday's to its end before today's.
@@ -285,6 +321,7 @@ pub fn logs(
         at = got.at
         for r in wanted(got.lines, w, mut open) { show(r, w, tokens)? }
         let all = days(home)
+
         if !all.is_empty() && all[all.len() - 1] != last {
             last = all[all.len() - 1].clone()
             at = 0

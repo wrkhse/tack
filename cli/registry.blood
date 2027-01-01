@@ -4,12 +4,14 @@ namespace tack_cli
 fn registry(part: str, languages: Vec<str>) -> str {
     let names: Vec<str> = []
     let (check, ask, run) = ("", "", "")
+
     for l in languages {
         names.push(std.json.encode(l))
         check.push("        \"$l\" => ${part}_$l.check(text)?,\n")
         ask.push("        \"$l\" => ${part}_$l.ask(texts, function, given, also)?,\n")
         run.push("        \"$l\" => ${part}_$l.run(texts, function, given)?,\n")
     }
+
     """
 namespace $part
 

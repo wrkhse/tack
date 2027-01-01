@@ -77,14 +77,18 @@ pub layer Recorded(tape: view std.sync.Shared<std.sync.Mutex<Tape>>): tack.Model
         let (found, model) = std.sync.Shared.with_mutex(tape) { t =>
             (t.judged.get_cloned(key), t.model)
         }
+
         if found is .Some((code, output)) {
             if !code.is_empty() { fail tack.refuse(code, output) }
+
             return std.num.parse_f64(output) ?? fail tack.refuse(
                 "no_model",
                 "the recorded answer is not a number",
             )
         }
+
         if model { return tack.Model.judge(question, text)? }
+
         missed(tape, "the model, on: ${question}")
         fail tack.refuse(
             "not_recorded",
@@ -111,6 +115,7 @@ pub layer Unreached(
         if !(std.sys.Fs.list("$home/answers") ?? []).is_empty() {
             missed(tape, "the other plugins, on $name")
         }
+
         broker.merge_answers(tack.HookFiles.answers(name, seen, ""), true)
     }
     fn settings() -> std.json.Value fails { tack.Refused } { tack.Outside.settings()? }
@@ -133,13 +138,18 @@ struct Heard {
 fn from_traces(plugin: str, lines: Vec<logs.Line>, mut judged: Map<str, (str, str)>) -> Vec<Heard> {
     let all: Vec<Heard> = []
     let open: Map<str, u64> = Map.new()
+
     for l in lines {
         if l.plugin != plugin { continue }
+
         let key = "${l.trace} ${l.call}"
+
         if l.step == "start" {
             let when = l.call.split(" ")[0].clone()
+
             // A tool's call has the agent's IDs too, but no hook's name.
             if l.agent.is_empty() || !core.HOOKS.to_vec().contains(when) { continue }
+
             let seen = std.json.decode<tack.Hook>(l.input) ?? continue
             open.insert(key, all.len())
             all.push(Heard {
@@ -158,6 +168,7 @@ fn from_traces(plugin: str, lines: Vec<logs.Line>, mut judged: Map<str, (str, st
             }
         }
     }
+
     all
 }
 
@@ -180,22 +191,29 @@ fn event(line: std.json.Value, name: str, more: Vec<(str, std.json.Value)>) -> s
 fn from_claude(text: str) -> Vec<Heard> needs { core.Plugin, std.sys.Env } {
     let all: Vec<Heard> = []
     let asked: Map<str, (str, std.json.Value)> = Map.new()
+
     for row in std.text.split(text, "\n") {
         let line = std.json.Value.parse(row) ?? continue
         let kind = core.field(line, "type")
+
         if kind != "user" && kind != "assistant" { continue }
+
         let meta = (line.get("isMeta") ?? .Null).as_bool() == .Some(true)
         let content = (line.get("message") ?? .Null).get("content") ?? .Null
         let events: Vec<std.json.Value> = []
+
         if kind == "user" && !meta && content.as_str() is .Some(_) {
             events.push(event(line, "UserPromptSubmit", [("prompt", content.clone())]))
         }
+
         if content is .List { items } {
             let words: Vec<str> = []
             let results = false
+
             for i in 0..items.len() {
                 let item = items[i].clone()
                 let id = core.field(item, if kind == "user" { "tool_use_id" } else { "id" })
+
                 match core.field(item, "type") {
                     "text" => words.push(core.field(item, "text")),
                     "tool_use" => {
@@ -230,18 +248,22 @@ fn from_claude(text: str) -> Vec<Heard> needs { core.Plugin, std.sys.Env } {
                     _ => {},
                 }
             }
+
             if kind == "user" && !meta && !results && !words.is_empty() {
                 let prompt = std.text.join(words, "\n")
                 events.push(event(line, "UserPromptSubmit", [("prompt", .Str { value: prompt })]))
             }
         }
+
         let at = (std.time.parse_rfc3339(core.field(line, "timestamp")) ?? std.time.Timestamp {
             ns: 0,
         }).ns / 1000000
+
         for given in events {
             let seen = core.seen_of("claude", given)
             // Not the folder that this program was started in.
             seen.folder = core.field(line, "cwd")
+
             for when in core.whens(core.field(given, "hook_event_name"), seen) {
                 all.push(Heard {
                     at,
@@ -254,6 +276,7 @@ fn from_claude(text: str) -> Vec<Heard> needs { core.Plugin, std.sys.Env } {
             }
         }
     }
+
     all
 }
 
@@ -269,10 +292,13 @@ fn recording(home: str, plugin: str, from: Vec<str>, mut judged: Map<str, (str, 
 {
     let days = logs.days(home)
     let named = from.clone()
+
     if named.is_empty() && !days.is_empty() {
         named.push(days[days.len() - 1].replace(".jsonl", ""))
     }
+
     let all: Vec<Heard> = []
+
     for name in named {
         if !name.contains("/") && std.sys.Fs.exists("$home/traces/$name.jsonl")? {
             let got = logs.found("$home/traces/$name.jsonl", 0, plugin, "", std.u64.MAX)?
@@ -292,16 +318,19 @@ fn recording(home: str, plugin: str, from: Vec<str>, mut judged: Map<str, (str, 
         } else if !name.is_empty()
             && std.bytes.of_str(name).all({ b => b >= '0' && b <= '9' || b >= 'a' && b <= 'f' }) {
             let lines: Vec<logs.Line> = []
+
             for day in days {
                 lines.append_cloned(
                     logs.found("$home/traces/$day", 0, "", name, std.u64.MAX)?.lines,
                 )
             }
+
             all.append_cloned(from_traces(plugin, lines, mut judged))
         } else {
             fail core.bad("$name is neither a file, a day of traces nor the start of a trace's ID")
         }
     }
+
     all.sort_by({ a, b => a.at.cmp(b.at) })
     all
 }
@@ -382,6 +411,7 @@ fn replayed(name: str, tape: view std.sync.Shared<std.sync.Mutex<Tape>>) -> u8
     std.sync.Shared.with_mutex(tape) { t => { t.judged = judged.clone(); t.model = w.model } }
     let tokens = logs.secrets(home) ?? []
     let (changed, fresh) = (0u64, 0u64)
+
     for h in heard {
         std.sync.Shared.with_mutex(tape) { t => { t.at = h.at; t.missed = [] } }
         let (code, output) = logs.ended(try core.Plugin.hook(h.agent, h.when, h.seen))
@@ -395,6 +425,7 @@ fn replayed(name: str, tape: view std.sync.Shared<std.sync.Mutex<Tape>>) -> u8
         if h.was is .None { fresh += 1 }
         let call = "${h.when} ${h.seen.tool}".trim().clone()
         let input = std.json.encode(h.seen)
+
         if w.json {
             core.print(std.json.encode(Replayed {
                 at: h.at,
@@ -416,8 +447,11 @@ fn replayed(name: str, tape: view std.sync.Shared<std.sync.Mutex<Tape>>) -> u8
             }))?
             continue
         }
+
         let now = gist_of(code, output)
+
         if !differs && (h.was is .Some(_) || now == "nothing") { continue }
+
         let short = if h.trace.is_empty() { "-" } else { h.trace[0..std.num.min(h.trace.len(), 8)] }
         let rows: Vec<str> = [
             "${logs.clock(h.at)}  $short  ${h.agent}  $call  ${if differs { "changed" } else { "said" }}  ${logs.gist(input)}",
@@ -427,6 +461,7 @@ fn replayed(name: str, tape: view std.sync.Shared<std.sync.Mutex<Tape>>) -> u8
         for m in missed { rows.push("    not reached: ${tack.clean(m, false)}") }
         core.print(tack.clean(logs.hidden(tokens, std.text.join(rows, "\n")), true))?
     }
+
     if !w.json {
         core.print(if heard.is_empty() {
             "nothing of $name was recorded there"
@@ -434,5 +469,6 @@ fn replayed(name: str, tape: view std.sync.Shared<std.sync.Mutex<Tape>>) -> u8
             "${heard.len()} hooks of $name replayed: $changed answered otherwise, $fresh had no answer recorded"
         })?
     }
+
     if changed > 0 { 1 } else { 0 }
 }
