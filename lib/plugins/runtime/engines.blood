@@ -1,0 +1,63 @@
+/// Runs scripts in the engines that the program has in C, as JavaScript and Python are run.
+namespace runtime
+
+/// Runs texts one after another in a machine for `language`, and answers the functions they call with the plugin's. What
+/// they hand `=` is the answer, and what they hand `print` goes to the log.
+pub fn engine(
+    language: str,
+    steps: u64,
+    texts: [str],
+) -> std.json.Value needs { std.Log, tack.Functions, Scripts } fails { tack.Refused } {
+    let machine = Scripts.open(language, steps)
+
+    if machine == 0 { fail unknown(language) }
+
+    defer Scripts.close(machine)
+    let answer: std.json.Value = .Null
+
+    for text in texts {
+        let turn = Scripts.turn(machine, 0, text)
+
+        while turn.kind == 2 {
+            let call = std.json.Value.parse(turn.said) ?? .Null
+            let args: Vec<std.json.Value> = []
+            for i in 1..call.len() { args.push(call.at(i) ?? .Null) }
+            let name = (call.at(0) ?? .Null).as_str() ?? ""
+            let (how, reply): (u64, str) = match name {
+                "=" => {
+                    answer = args.get_cloned(0) ?? .Null
+                    (2, "null")
+                },
+                "print" => {
+                    std.Log.info(word(args, 0))
+                    (2, "null")
+                },
+                _ => try {
+                    (2, tack.Functions.call(name, args)?.encode())
+                } catch {
+                    tack.Refused { code, message } => (
+                        3,
+                        message.strip_prefix("$code ") ?? message
+                    ),
+                },
+            }
+            turn = Scripts.turn(machine, how, reply)
+        }
+
+        if turn.kind == 1 { fail tack.refuse("script_failed", turn.said) }
+    }
+
+    answer
+}
+
+/// Refuses a text that the engine for `language` cannot compile.
+pub fn engine_check(language: str, steps: u64, text: str) needs { Scripts } fails { tack.Refused } {
+    let machine = Scripts.open(language, steps)
+
+    if machine == 0 { fail unknown(language) }
+
+    defer Scripts.close(machine)
+    let turn = Scripts.turn(machine, 1, text)
+
+    if turn.kind != 0 { fail tack.refuse("script_failed", turn.said) }
+}

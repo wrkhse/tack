@@ -3,6 +3,7 @@
 __pycache__/
 node_modules/
 /out/
+/lib/plugins/runtime/**/gen/
 .env
 .env.*
 *.log

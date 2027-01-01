@@ -1,15 +1,25 @@
 /// The code that `tack build` writes to tell the runtime which languages a plugin ships.
 namespace tack_cli
 
-fn registry(part: str, languages: Vec<str>) -> str {
+/// Those in `engines` give the texts that an engine in C runs, and say how many steps they may take.
+fn registry(part: str, languages: Vec<str>, engines: Vec<str>) -> str {
     let names: Vec<str> = []
     let (check, ask, run) = ("", "", "")
 
     for l in languages {
+        let p = "${part}_$l"
         names.push(std.json.encode(l))
-        check.push("        \"$l\" => ${part}_$l.check(text)?,\n")
-        ask.push("        \"$l\" => ${part}_$l.ask(texts, function, given, also)?,\n")
-        run.push("        \"$l\" => ${part}_$l.run(texts, function, given)?,\n")
+
+        if engines.contains(l) {
+            let start = "        \"$l\" => runtime.engine(\"$l\", $p.STEPS, "
+            check.push("        \"$l\" => runtime.engine_check(\"$l\", $p.STEPS, text)?,\n")
+            ask.push("$start$p.ask(texts, function, given, also))?,\n")
+            run.push("$start$p.run(texts, function, given))?,\n")
+        } else {
+            check.push("        \"$l\" => $p.check(text)?,\n")
+            ask.push("        \"$l\" => $p.ask(texts, function, given, also)?,\n")
+            run.push("        \"$l\" => $p.run(texts, function, given)?,\n")
+        }
     }
 
     """
@@ -18,19 +28,19 @@ namespace $part
 /// Of the files that can be scripts here.
 pub fn endings() -> Vec<str> { [${std.text.join(names, ", ")}] }
 
-fn check_in(ending: str, text: str) fails { tack.Refused } {
+fn check_in(ending: str, text: str) needs { Scripts } fails { tack.Refused } {
     match ending {
 $check        _ => fail unknown(ending),
     }
 }
 
-fn ask_in(ending: str, texts: [str], function: str, given: std.json.Value, also: [str]) -> std.json.Value needs { std.Log, tack.Functions } fails { tack.Refused } {
+fn ask_in(ending: str, texts: [str], function: str, given: std.json.Value, also: [str]) -> std.json.Value needs { std.Log, tack.Functions, Scripts } fails { tack.Refused } {
     match ending {
 $ask        _ => fail unknown(ending),
     }
 }
 
-fn run_in(ending: str, texts: [str], function: str, given: std.json.Value) -> std.json.Value needs { std.Log, tack.Functions } fails { tack.Refused } {
+fn run_in(ending: str, texts: [str], function: str, given: std.json.Value) -> std.json.Value needs { std.Log, tack.Functions, Scripts } fails { tack.Refused } {
     match ending {
 $run        _ => fail unknown(ending),
     }

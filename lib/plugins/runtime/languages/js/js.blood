@@ -1,0 +1,74 @@
+/// Runs JavaScript files, in QuickJS-ng built into the program from C.
+namespace runtime_js
+
+/// Steps of QuickJS itself, not of the script: about as much work as the 20 million that a Lua script may take.
+pub const STEPS: u64 = 60000000
+
+/// `tack_durable` holds what a script emits, and saves it with the script's state each time it waits.
+const OURS: str = r#"
+function tack_call(name, ...args) {
+  const got = tack_host(JSON.stringify([name, ...args]));
+  return got === "" ? undefined : JSON.parse(got);
+}
+function print(...args) { tack_call("print", args.map(String).join(" ")) }
+var console = { log: print, info: print, warn: print, error: print };
+function tack_begin(names) {
+  const ctx = {};
+  for (const n of names) globalThis[n] = ctx[n] = (...args) => tack_call(n, ...args);
+  return ctx;
+}
+function tack_durable(f, ctx) {
+  let state = ctx.state ?? {}, events = [];
+  const { sleep, receive } = ctx;
+  const save = () => { ctx.save({ events, state }); events = []; };
+  ctx.emit = (event) => { events.push(event) };
+  ctx.sleep = (seconds) => { save(); sleep(seconds, ctx.script) };
+  ctx.receive = () => { save(); return receive(ctx.script) };
+  const got = f(ctx, state);
+  return { events, state, got };
+}
+function tack_ask(name, given, wanted) {
+  const f = globalThis[name], got = { found: f !== undefined, also: {} };
+  if (got.found) got.said = f(tack_ctx, given);
+
+  for (const n of wanted) {
+    const v = globalThis[n];
+    got.also[n] = typeof v === "function" ? true : v;
+  }
+
+  return got;
+}
+"#
+
+fn list(names: [str]) -> str {
+    "[${std.text.join(names.to_vec().map({ n => std.json.encode(n) }), ", ")}]"
+}
+
+/// Ours, then the texts, then one that hands `=` what `call` gives.
+fn with_ours(texts: [str], call: str) -> Vec<str> needs { tack.Functions } {
+    let all: Vec<str> = ["$OURS\nvar tack_ctx = tack_begin(${list(tack.Functions.names())});"]
+    all.append_cloned(texts.to_vec())
+    all.push("tack_call(\"=\", $call)")
+    all
+}
+
+fn parsed(given: std.json.Value) -> str { "JSON.parse(${std.json.encode(given.encode())})" }
+
+/// The texts that answer `function`, for `runtime.engine`.
+pub fn ask(
+    texts: [str],
+    function: str,
+    given: std.json.Value,
+    also: [str],
+) -> Vec<str> needs { tack.Functions } {
+    with_ours(texts, "tack_ask(${std.json.encode(function)}, ${parsed(given)}, ${list(also)})")
+}
+
+/// The texts that run `function` as a source, for `runtime.engine`.
+pub fn run(
+    texts: [str],
+    function: str,
+    given: std.json.Value,
+) -> Vec<str> needs { tack.Functions } {
+    with_ours(texts, "tack_durable($function, Object.assign(${parsed(given)}, tack_ctx))")
+}

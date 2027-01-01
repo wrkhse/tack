@@ -1,0 +1,17 @@
+// Written by make.sh: tells the machine that the ENGINE engine is here, when engines.c calls tack_add_ENGINE.
+#include "engine.h"
+#include "ENGINE.h"
+
+static void make(void *e, struct w2c_tack *tack, struct w2c_wasi__snapshot__preview1 *wasi) {
+    wasm2c_ENGINE_instantiate(e, tack, wasi);
+}
+static void drop(void *e) { wasm2c_ENGINE_free(e); }
+static wasm_rt_memory_t *memory(void *e) { return w2c_ENGINE_memory(e); }
+static void start(void *e) { w2c_ENGINE_0x5Finitialize(e); }
+static u32 alloc(void *e, u32 n) { return w2c_ENGINE_tack_alloc(e, n); }
+static u32 eval(void *e, u32 text, u32 n, u32 check) { return w2c_ENGINE_tack_eval(e, text, n, check); }
+
+void tack_add_ENGINE(void) {
+    static const struct tack_engine engine = {"ENGINE", sizeof(w2c_ENGINE), make, drop, memory, start, alloc, eval};
+    tack_engine_add(&engine);
+}

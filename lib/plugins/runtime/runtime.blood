@@ -10,6 +10,10 @@
 ///
 /// `ask` returns `{ found, said, also }`. `run` returns `{ events, state, got }`, and calls `save` with what there is of the
 /// first two before each `sleep` and `receive`. Each language keeps its own limits on steps and memory.
+///
+/// A language whose package has `pub const STEPS: u64` runs in an engine in C instead, from `native`: its `ask` and `run`
+/// return the texts to run, and `runtime.engine` runs them. `tack build` adds the engines only to a plugin that ships
+/// such scripts.
 namespace runtime
 
 /// `problem` says why a file could not be read. `level` is 0 for the plugin's own, 1 for the person's, and more
@@ -29,6 +33,29 @@ pub service Scripts {
     fn hooks(hook: str, folder: str) -> Vec<Script> fails { tack.Refused }
     /// The names of hook files in the same folders, without their endings.
     fn hook_names(folder: str) -> Vec<str> fails { tack.Refused }
+    /// What `Engines` does, for the scripts that need one.
+    fn open(language: str, steps: u64) -> u64
+    fn turn(machine: u64, how: u64, text: str) -> Turn
+    fn close(machine: u64)
+}
+
+/// What a machine did with its turn: `kind` is 0 when it is done, 1 when it failed and `said` says why, and 2 when it calls
+/// a function, with `said` the JSON `[name, args...]`.
+pub struct Turn { pub kind: u64, pub said: str }
+
+/// The engines that the program has in C, each for a language whose scripts run in it a step at a time.
+pub service Engines {
+    /// A machine for `language` that stops after `steps`, or 0 when the program has none.
+    fn open(language: str, steps: u64) -> u64
+    /// Runs a text when `how` is 0 and checks it when 1. Answers the function that it calls when 2, and refuses it when 3.
+    fn turn(machine: u64, how: u64, text: str) -> Turn
+    fn close(machine: u64)
+}
+
+pub layer NoEngines: Engines {
+    fn open(language: str, steps: u64) -> u64 { 0 }
+    fn turn(machine: u64, how: u64, text: str) -> Turn { Turn { kind: 1, said: "" } }
+    fn close(machine: u64) {}
 }
 
 /// What a script answered. `found` is false when it has no such function. `also` has the plain values asked for.
@@ -58,7 +85,7 @@ fn unknown(ending: str) -> tack.Refused {
 }
 
 /// Refuses a script with a mistake in it, without running it.
-pub fn check(script: Script) fails { tack.Refused } {
+pub fn check(script: Script) needs { Scripts } fails { tack.Refused } {
     check_in(ending(script.path), script.text)?
 }
 
@@ -77,7 +104,7 @@ pub fn ask(
     function: str,
     given: std.json.Value,
     also: [str],
-) -> Reply needs { std.Log, tack.Functions } fails { tack.Refused } {
+) -> Reply needs { std.Log, tack.Functions, Scripts } fails { tack.Refused } {
     let got = provide { Own } {
         ask_in(ending(script.path), texts(script, libs), function, given, also)?
     }
@@ -92,7 +119,7 @@ pub fn has(
     script: Script,
     libs: Vec<Script>,
     function: str,
-) -> bool needs { std.Log, tack.Functions } fails { tack.Refused } {
+) -> bool needs { std.Log, tack.Functions, Scripts } fails { tack.Refused } {
     let reply = ask(script, libs, "", .Null, [function.clone()])?
     !((reply.also.get(function) ?? .Null) is .Null)
 }
@@ -105,7 +132,7 @@ pub fn run(
     libs: Vec<Script>,
     function: str,
     given: std.json.Value,
-) -> std.json.Value needs { std.Log, tack.Functions } fails { tack.Refused } {
+) -> std.json.Value needs { std.Log, tack.Functions, Scripts } fails { tack.Refused } {
     provide { Own } { run_in(ending(script.path), texts(script, libs), function, given)? }
 }
 
