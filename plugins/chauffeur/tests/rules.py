@@ -3,9 +3,10 @@
     python3 plugins/chauffeur/tests/rules.py <folder from build.sh> [recorded.jsonl]
 
 The cases are those of Chauffeur's own capabilities/rules/tests/shipped_code.rs. A recorded file has one
-call per line, { tool, workspace, input, fired }, with the rules that Chauffeur itself fired on it.
+call per line, { tool, workspace, input, fired }, with the rules that Chauffeur itself fired on it; they are replayed with
+`chauffeur replay`.
 """
-import json, os, pty, socket, sys, tempfile, time
+import http.server, json, os, pty, shutil, socket, sys, tempfile, threading, time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -100,19 +101,131 @@ def verdicts(d):
     print(f"ok {count} of Chauffeur's own cases")
 
 
+def step(n, when, tool, workspace, given, session="", step="start", output="", code=""):
+    """A line of a file of traces, as a hook writes it: compact, since lines are found by their text."""
+    seen = {"tool": tool, "folder": workspace, "session": session, "helper": "", "call": "", "input": given, "result": None, "text": "", "turns": 0, "nudged": False}
+    return json.dumps({"at": 1798761600000 + n, "trace": f"{n:032x}", "plugin": "chauffeur", "call": f"{when} {tool}", "folder": workspace, "agent": "opencode",
+                       "session": session, "step": step, "about": "", "code": code, "ms": 0, "bytes": 0, "input": json.dumps(seen) if step == "start" else "", "output": output}, separators=(",", ":"))
+
+
+def replay(d, *args):
+    got = run([BIN, "replay", *args], env=d.env, cwd=d.dir, capture_output=True, text=True, timeout=600)
+    assert got.returncode in (0, 1) and not got.stderr, got
+    return got
+
+
 def recorded(d, file):
-    wrong, took, hits = [], [], Counter()
-    for line in open(file):
-        call = json.loads(line)
-        begun = time.perf_counter()
-        refuse, said, problem = ask(d, call["tool"], call["input"], workspace=call["workspace"])
-        took.append(time.perf_counter() - begun)
-        hits.update(call["fired"])
-        if refuse or problem or fired(said) != sorted(call["fired"]): wrong.append((call["input"][:300], call["fired"], problem, said[:100]))
-    took.sort()
+    """Each recorded call replayed, with the rules Chauffeur fired on it then."""
+    calls = [json.loads(line) for line in open(file)]
+    tape = d.dir / "recorded.jsonl"
+    tape.write_text("".join(step(n, "after", c["tool"], c["workspace"], json.loads(c["input"])) + "\n" for n, c in enumerate(calls)))
+    begun = time.perf_counter()
+    rows = [json.loads(line) for line in replay(d, str(tape), "--json").stdout.splitlines()]
+    took = time.perf_counter() - begun
+    assert len(rows) == len(calls), (len(rows), len(calls))
+    wrong = []
+    for call, row in zip(calls, rows):
+        said = json.loads(row["now"]["output"]) if not row["now"]["code"] else {"refuse": "", "tell": "", "problem": row["now"]["output"]}
+        if said["refuse"] or said["problem"] or fired(said["tell"]) != sorted(call["fired"]): wrong.append((call["input"][:300], call["fired"], said["problem"], said["tell"][:100]))
     for w in wrong[:10]: print(w)
-    assert not wrong, f"{len(wrong)} of {len(took)} differ"
-    print(f"ok {len(took)} recorded calls, {sum(hits.values())} nudges; median {took[len(took) // 2] * 1e3:.1f} ms, 99% {took[len(took) * 99 // 100] * 1e3:.1f} ms, worst {took[-1] * 1e3:.0f} ms")
+    assert not wrong, f"{len(wrong)} of {len(calls)} differ"
+    print(f"ok {len(calls)} recorded calls replayed, {sum(len(c['fired']) for c in calls)} nudges; {took * 1e3 / max(len(calls), 1):.2f} ms each")
+
+
+def replayed(d):
+    """What Chauffeur heard, replayed: nothing changes and nothing is written, and an answer that differs is shown."""
+    command = lambda text: {"command": text, "workdir": WORK}
+    assert ask(d, "shell", json.dumps(command("cat src/a.rs")), session="r")[1].startswith("Read project files")
+    ask(d, "shell", json.dumps(command("ls")), session="r")
+    assert ask(d, "shell", json.dumps(command("grep -rn x .")), "Before", session="r") == ("", "", "")
+    files = lambda: sorted((str(p), p.read_bytes()) for p in d.dir.rglob("*") if p.is_file() and p.parent != d.dir)
+    before = files()
+    got = replay(d)
+    assert got.returncode == 0 and got.stdout.strip() == "3 hooks of chauffeur replayed: 0 answered otherwise, 0 had no answer recorded", got
+    rows = [json.loads(line) for line in replay(d, "--json").stdout.splitlines()]
+    assert [r["call"] for r in rows] == ["after shell", "after shell", "before shell"] and not any(r["changed"] for r in rows), rows
+    assert rows[0]["was"] == rows[0]["now"] and "Read project files" in rows[0]["now"]["output"], rows[0]
+    got = replay(d, rows[0]["trace"][:6])
+    assert got.returncode == 0 and "1 hooks of chauffeur replayed" in got.stdout, got
+    assert files() == before, "a replay writes nothing, not even a trace"
+    # A rule added since says something where Chauffeur said nothing then.
+    mine = d.config / "tools/mine.lua"
+    mine.parent.mkdir(parents=True)
+    mine.write_text('function tool_after(ctx, call) if call.input.command == "ls" then return "mine" end end')
+    got = replay(d)
+    assert got.returncode == 1 and "changed  ls" in got.stdout and "was: nothing" in got.stdout and "now: tells: mine" in got.stdout, got
+    assert "1 answered otherwise" in got.stdout and "cat src/a.rs" not in got.stdout, got
+    mine.unlink()
+    mine.parent.rmdir()
+    mine.parent.parent.rmdir()
+    # Claude Code's transcript has no answers, so what Chauffeur says to it is shown.
+    line = lambda kind, at, content, **more: json.dumps({"type": kind, "sessionId": "c", "cwd": WORK, "timestamp": f"2027-01-01T10:00:0{at}.000Z", "message": {"role": kind, "content": content}, **more})
+    transcript = d.dir / "claude.jsonl"
+    transcript.write_text("\n".join([
+        line("user", 0, "look at a.rs"),
+        line("assistant", 1, [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "cat src/a.rs"}}]),
+        line("user", 2, [{"type": "tool_result", "tool_use_id": "t1", "content": "fn main() {}"}], toolUseResult={"stdout": "fn main() {}", "stderr": ""}),
+    ]) + "\n")
+    rows = [json.loads(line) for line in replay(d, str(transcript), "--json").stdout.splitlines()]
+    assert [(r["agent"], r["call"], r["was"]) for r in rows] == [("claude", "before shell", None), ("claude", "after shell", None)], rows
+    assert "Read project files" in rows[1]["now"]["output"], rows[1]
+    got = run([BIN, "replay", "nowhere"], env=d.env, cwd=d.dir, capture_output=True, text=True)
+    assert got.returncode == 1 and "neither a file" in got.stderr, got
+    assert files() == before
+    # `tack replay` runs each installed program, and names one from before replay.
+    (d.dir / "tack/bin").mkdir()
+    shutil.copy(BIN, d.dir / "tack/bin/chauffeur")
+    (d.dir / "tack/bin/old").write_text("#!/bin/sh\nexit 2\n")
+    (d.dir / "tack/bin/old").chmod(0o755)
+    got = run([str(Path(BIN).parent / "tack"), "replay"], env=d.env, cwd=d.dir, capture_output=True, text=True, timeout=600)
+    assert got.returncode == 1 and "3 hooks of chauffeur replayed: 0 answered" in got.stdout and "old cannot replay" in got.stdout, got
+    print("ok a replay of traces and of Claude Code's transcript changes nothing and shows what Chauffeur would say otherwise")
+
+
+class Model(http.server.BaseHTTPRequestHandler):
+    """A model that finds everything 0.9 likely, and keeps what it was asked."""
+    asked = []
+
+    def do_POST(self):
+        Model.asked.append(json.loads(self.rfile.read(int(self.headers["content-length"]))))
+        said = json.dumps({"answers": {"q": {"noul": 0.9}}}).encode()
+        self.send_response(200)
+        self.send_header("content-length", str(len(said)))
+        self.end_headers()
+        self.wfile.write(said)
+
+    def log_message(self, *_): pass
+
+
+def judged(d):
+    """A replay gives a rule the model's recorded answer, refuses one with none, and asks the model only with --model."""
+    model = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Model)
+    threading.Thread(target=model.serve_forever, daemon=True).start()
+    (d.dir / "tack/tokens").mkdir(parents=True)
+    (d.dir / "tack/tokens/model").write_text("secret")
+    (d.dir / "tack/model.json").write_text(json.dumps({"api": "systemone", "url": f"http://127.0.0.1:{model.server_address[1]}"}))
+    rule = d.config / "tools/judge.lua"
+    rule.parent.mkdir(parents=True)
+    rule.write_text('function tool_after(ctx, call) local ok, p = pcall(ctx.judge, "is it risky?", call.input.command) if ok then return "judged " .. p end end')
+    assert ask(d, "shell", json.dumps({"command": "make a", "workdir": WORK}))[1] == "judged 0.9" and len(Model.asked) == 1
+    model.shutdown()
+    model.server_close()
+    day = next((d.dir / "tack/traces").iterdir())
+    rows = [json.loads(line) for line in replay(d, str(day), "--json").stdout.splitlines()]
+    assert len(rows) == 1 and not rows[0]["changed"] and not rows[0]["missed"] and "judged 0.9" in rows[0]["now"]["output"], rows
+    # Never judged: refused without --model, asked of the model with it.
+    tape = d.dir / "unjudged.jsonl"
+    tape.write_text(step(0, "after", "shell", WORK, {"command": "make b", "workdir": WORK}) + "\n")
+    rows = [json.loads(line) for line in replay(d, str(tape), "--json").stdout.splitlines()]
+    assert rows[0]["missed"] == ["the model, on: is it risky?"] and "judged" not in rows[0]["now"]["output"], rows
+    model = http.server.ThreadingHTTPServer(("127.0.0.1", model.server_address[1]), Model)
+    threading.Thread(target=model.serve_forever, daemon=True).start()
+    rows = [json.loads(line) for line in replay(d, str(tape), "--json", "--model").stdout.splitlines()]
+    model.shutdown()
+    model.server_close()
+    assert not rows[0]["missed"] and "judged 0.9" in rows[0]["now"]["output"], rows
+    assert len(Model.asked) == 2 and Model.asked[1]["state"] == "make b" and Model.asked[1]["questions"]["q"]["instructions"] == "is it risky?", Model.asked
+    print("ok a replay reuses the model's recorded answers, refuses a question none answered, and asks the model with --model")
 
 
 def behaviour(d):
@@ -420,10 +533,16 @@ def user_hooks(d):
 with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
     d = Home(tmp)
     verdicts(d)
-    if RECORDED: recorded(d, RECORDED)
+    if RECORDED:
+        with tempfile.TemporaryDirectory(dir="/tmp") as more:
+            recorded(Home(more), RECORDED)
     behaviour(d)
     reviewed(d)
     with tempfile.TemporaryDirectory(dir="/tmp") as more:
         user_hooks(Home(more))
+    with tempfile.TemporaryDirectory(dir="/tmp") as more:
+        replayed(Home(more))
+    with tempfile.TemporaryDirectory(dir="/tmp") as more:
+        judged(Home(more))
     claude(d)
     opencode(d)

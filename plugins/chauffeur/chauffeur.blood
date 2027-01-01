@@ -15,11 +15,13 @@ namespace chauffeur
 @derive(tack.ReadTool)
 pub fn rules() -> str needs { tack.Plugin, runtime.Scripts } fails { tack.Refused } {
     let rows: Vec<str> = []
+
     for inner in ["events", "tools"] {
         for rule in counting(inner, tack.Plugin.folder())? {
             rows.push(tack.clean(rule.path, false))
         }
     }
+
     std.text.join(rows, "\n")
 }
 
@@ -39,6 +41,7 @@ pub fn answer(name: str, seen: tack.Hook) -> tack.Verdict
     fails { tack.Refused }
 {
     if name != "sourcefed.event" { return tack.Verdict {} }
+
     judged(seen.input, if seen.folder.is_empty() { "." } else { seen.folder.clone() })?
 }
 
@@ -50,13 +53,17 @@ fn judged(event: std.json.Value, folder: str) -> tack.Verdict
 {
     let wrong: Vec<str> = []
     let end = seconds()? + PATIENCE
+
     for (reach, project) in [("", false), (folder.clone(), true)] {
         let libs = working("lib", reach)?
+
         for rule in working("events", reach)? {
             if (rule.level > 1) != project { continue }
+
             match try in_time(end, rule, libs, "event", event, []) {
                 .Ok(reply) => {
                     if !reply.found { wrong.push("${rule.path} has no function event"); continue }
+
                     match reply.said {
                         .Str { value } => return tack.Verdict { refuse: "$value (${rule.path})" },
                         .Null => {},
@@ -68,6 +75,7 @@ fn judged(event: std.json.Value, folder: str) -> tack.Verdict
             }
         }
     }
+
     tack.Verdict { problem: std.text.join(wrong, "; ") }
 }
 
@@ -76,6 +84,7 @@ layer ForRules: tack.Functions needs { tack.Model } {
     fn names() -> Vec<str> { ["judge"] }
     fn call(name: str, args: Vec<std.json.Value>) -> std.json.Value fails { tack.Refused } {
         if args.len() < 2 { fail tack.refuse("invalid_args", "$name needs a question and a text") }
+
         let chance = tack.Model.judge(args[0].as_str() ?? "", args[1].as_str() ?? args[1].encode())?
         .Number { value: std.json.Number { text: "$chance" } }
     }

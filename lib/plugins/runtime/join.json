@@ -7,5 +7,8 @@
   "layers": [
     "runtime_part.Nearest(\"$name\", home, shipped)",
     "runtime_part.HookFiles(home)"
-  ]
+  ],
+  "replay": {
+    "runtime_part.HookFiles(home)": "runtime_part.HookFiles(core.NOWHERE)"
+  }
 }

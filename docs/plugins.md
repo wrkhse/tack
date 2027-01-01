@@ -241,6 +241,7 @@ can call, with a layer of `tack.Functions`. A plugin that uses the runtime needs
 | `upgrade`                                        | Puts this version in place in every agent that has it |
 | `rollback`                                       | Goes back to the version before                       |
 | `logs [ID]`                                      | Shows what happened lately, or all of one call        |
+| `replay [FROM...]`                               | Runs the hooks again, and shows what it says now      |
 | `mcp`                                            | Serves the tools to any MCP client                    |
 
 Every plugin has `trust [--remove]`, and `tack trust` does the same, which lets this project's own scripts and hook files count,
@@ -253,6 +254,17 @@ run `~/.tack/bin/NAME.before rollback`.
 **When something went wrong,** `logs` shows each call and hook with its time and result, and `logs ID --full` what went in and came out. You
 write nothing for it. `tack logs` does the same for all plugins. The files are in `~/.tack/traces`, for 7 days. Tokens are hidden in what `logs`
 shows, but other secrets are not, so look before you share it.
+
+**To see what a change would have done,** `replay` runs the plugin's hooks again on what it heard before, and shows each hook where it
+answers otherwise now, with what it said then. It takes days such as `2026-12-31`, the start of trace IDs, a file of traces, or a Claude
+Code transcript (`~/.claude/projects/.../SESSION.jsonl`), which has no answers, so what the plugin says to it is shown; with none, the
+newest day. `--json` gives each hook replayed, changed or not, and the program exits with 1 when any answer changed. `tack replay` runs
+every installed plugin's own `replay`.
+
+A replay changes nothing and writes no trace. The plugin starts with nothing in `tack.Shared`, and keeps what it sets until the replay
+ends. `tack.Clock.now` is the time the hook was heard. A question to the model gets the answer recorded for it, and one with none is
+refused, unless `--model` is given. Sites, programs, other plugins and background work are not reached: those are refused, and the
+replay says so under the hook. Your own hook files still answer, as they do in the plugin.
 
 **To add a line of your own,** use Blood's `std.Log` in a tool, hook, `answer`, `work` or `deliver`, with `needs { std.Log }`:
 

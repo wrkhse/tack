@@ -1,0 +1,165 @@
+/// `replay`: what a plugin would say now to hooks it heard before. A replay changes nothing and asks no model unless told to.
+namespace command
+
+/// Run the plugin again on recorded hooks, and show where it would answer otherwise
+@derive(cli.Command)
+pub struct Replay {
+    /// Days such as 2026-12-31, the start of trace IDs, or files of traces or Claude Code transcripts; else the newest day
+    @cli.Command(positional: true)
+    pub from: Vec<str>,
+    /// Ask the model what the recording has no answer for
+    pub model: bool,
+    /// Each hook as JSON
+    pub json: bool,
+}
+
+@derive(std.Json)
+struct Said { code: str, output: str }
+
+/// One hook replayed, for `--json`. `was` is null when the recording has no answer.
+@derive(std.Json)
+struct Replayed {
+    at: i64,
+    trace: str,
+    plugin: str,
+    agent: str,
+    call: str,
+    input: str,
+    was: Option<Said>,
+    now: Said,
+    changed: bool,
+    missed: Vec<str>,
+}
+
+/// An answer on one line.
+fn gist_of(code: str, output: str) -> str {
+    let said = if code != "" && code != "refused" && code != "problem" {
+        "failed: $output"
+    } else {
+        let v = std.json.decode<tack.Verdict>(output) ?? tack.Verdict { problem: output.clone() }
+        let parts: Vec<str> = []
+        if !v.refuse.is_empty() { parts.push("refuses: ${v.refuse}") }
+        if !v.tell.is_empty() { parts.push("tells: ${v.tell}") }
+        if !v.problem.is_empty() { parts.push("problem: ${v.problem}") }
+        if !(v.change is .Null) { parts.push("changes: ${v.change.encode()}") }
+        if v.allow { parts.push("allows") }
+        if v.stop { parts.push("stops") }
+        if parts.is_empty() { "nothing" } else { std.text.join(parts, "; ") }
+    }
+    tack.clean(core.cut(said, 160), false)
+}
+
+/// One hook replayed, with the tokens in it hidden.
+fn replayed_of(
+    name: str,
+    h: Heard,
+    now: Said,
+    missed: Vec<str>,
+    tokens: Vec<(str, str)>,
+) -> Replayed {
+    // What was written keeps only the start of a long answer.
+    let changed = match h.was {
+        .Some((c, o)) => c != now.code || o != core.cut(now.output, logs.KEPT),
+        .None => false,
+    }
+
+    Replayed {
+        at: h.at,
+        trace: h.trace.clone(),
+        plugin: name.clone(),
+        agent: h.agent.clone(),
+        call: "${h.when} ${h.seen.tool}".trim().clone(),
+        input: logs.hidden(tokens, std.json.encode(h.seen)),
+        was: match h.was {
+            .Some((c, o)) => .Some(Said { code: c.clone(), output: logs.hidden(tokens, o) }),
+            .None => .None,
+        },
+        now: Said { code: now.code.clone(), output: logs.hidden(tokens, now.output) },
+        changed,
+        missed: missed.clone(),
+    }
+}
+
+/// A hook replayed as a person reads it: only when it answers otherwise, or says something to a recording without answers.
+fn shown_of(r: Replayed) -> Option<str> needs { std.sys.Clock } {
+    let now = gist_of(r.now.code, r.now.output)
+
+    if !r.changed && (r.was is .Some(_) || now == "nothing") { return .None }
+
+    let short = if r.trace.is_empty() { "-" } else { r.trace[0..std.num.min(r.trace.len(), 8)] }
+    let rows: Vec<str> = [
+        "${logs.clock(r.at)}  $short  ${r.agent}  ${r.call}  ${if r.changed { "changed" } else { "said" }}  ${logs.gist(r.input)}",
+    ]
+    if r.was is .Some(was) { rows.push("    was: ${gist_of(was.code, was.output)}") }
+    rows.push("    now: $now")
+    for m in r.missed { rows.push("    not reached: ${tack.clean(m, false)}") }
+    .Some(tack.clean(std.text.join(rows, "\n"), true))
+}
+
+/// Runs the plugin again on each recorded hook, with a replay's services in place of the machine's. 1 when any answer changed.
+pub fn replay(
+    name: str,
+    tape: view std.sync.Shared<std.sync.Mutex<Tape>>,
+) -> u8 needs { core.Plugin, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    try {
+        replayed(name, tape)?
+    } catch {
+        tack.Refused { code, message } => {
+            let said = core.plainly(name, tack.Refused { code, message })
+            std.sys.Stdio.eprintln("Error: ${tack.clean(said, true)}")
+            1
+        }
+        std.sys.IoError { path, .. } => {
+            std.sys.Stdio.eprintln("Error: input or output failed ${tack.clean(path, true)}")
+            1
+        }
+        std.Malformed { .. } => { std.sys.Stdio.eprintln("Error: input is not UTF-8"); 1 }
+    }
+}
+
+fn replayed(name: str, tape: view std.sync.Shared<std.sync.Mutex<Tape>>) -> u8
+    needs { core.Plugin, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { tack.Refused, std.sys.IoError, std.Malformed }
+{
+    let line = cli.matches(commands(name, [], []), std.os.args()) catch {
+        said => return refused(said)
+    }
+    let w = match cli.Command.decode<Own>(line, cli.ROOT_CMD) catch {
+        said => return refused(said)
+    } {
+        .Replay(w) => w,
+        _ => fail core.bad("this is not a replay"),
+    }
+    let home = core.home()
+    let judged: Map<str, (str, str)> = Map.new()
+    let heard = recording(home, name, w.from, mut judged)?
+    std.sync.Shared.with_mutex(tape) { t => { t.judged = judged.clone(); t.model = w.model } }
+    let tokens = logs.secrets(home) ?? []
+    let (changed, fresh) = (0u64, 0u64)
+
+    for h in heard {
+        std.sync.Shared.with_mutex(tape) { t => { t.at = h.at; t.missed = [] } }
+        let (code, output) = logs.ended(try core.Plugin.hook(h.agent, h.when, h.seen))
+        let missed = std.sync.Shared.with_mutex(tape) { t => t.missed.clone() }
+        let r = replayed_of(name, h, Said { code, output }, missed, tokens)
+
+        if r.changed { changed += 1 }
+        if r.was is .None { fresh += 1 }
+
+        if w.json {
+            core.print(std.json.encode(r))?
+        } else if shown_of(r) is .Some(text) {
+            core.print(text)?
+        }
+    }
+
+    if !w.json {
+        core.print(if heard.is_empty() {
+            "nothing of $name was recorded there"
+        } else {
+            "${heard.len()} hooks of $name replayed: $changed answered otherwise, $fresh had no answer recorded"
+        })?
+    }
+
+    if changed > 0 { 1 } else { 0 }
+}

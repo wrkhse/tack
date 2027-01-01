@@ -1,0 +1,220 @@
+/// Recordings to replay: days and files of traces, and Claude Code's transcripts.
+namespace command
+
+/// A hook as it was heard. `was` is the code and output of its end, when the recording has one.
+struct Heard {
+    at: i64,
+    trace: str,
+    agent: str,
+    when: str,
+    seen: tack.Hook,
+    was: Option<(str, str)>,
+}
+
+/// This plugin's hooks in steps of traces, and the model's answers in them.
+fn from_traces(plugin: str, lines: Vec<logs.Line>, mut judged: Map<str, (str, str)>) -> Vec<Heard> {
+    let all: Vec<Heard> = []
+    let open: Map<str, u64> = Map.new()
+
+    for l in lines {
+        if l.plugin != plugin { continue }
+
+        let key = "${l.trace} ${l.call}"
+
+        if l.step == "start" {
+            let when = l.call.split(" ")[0].clone()
+
+            // A tool's call has the agent's IDs too, but no hook's name.
+            if l.agent.is_empty() || !core.HOOKS.to_vec().contains(when) { continue }
+
+            let seen = std.json.decode<tack.Hook>(l.input) ?? continue
+            open.insert(key, all.len())
+            all.push(Heard {
+                at: l.at,
+                trace: l.trace.clone(),
+                agent: l.agent.clone(),
+                when,
+                seen,
+                was: .None,
+            })
+        } else if l.step == "judge" && open.get_cloned(key) is .Some(_) {
+            judged.insert("${l.about}\n${l.input}", (l.code.clone(), l.output.clone()))
+        } else if l.step == "end" {
+            if open.remove(key) is .Some(n) {
+                all[n].was = .Some((l.code.clone(), l.output.clone()))
+            }
+        }
+    }
+
+    all
+}
+
+/// What Claude Code would have told the plugin, with what the line has of the session.
+fn event(line: std.json.Value, name: str, more: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let side = (line.get("isSidechain") ?? .Null).as_bool() == .Some(true)
+    let agent = if side { core.field(line, "agentId") } else { "" }
+    let rows: Vec<str> = [
+        "\"hook_event_name\":${std.json.encode(name)}",
+        "\"session_id\":${std.json.encode(core.field(line, "sessionId"))}",
+        "\"cwd\":${std.json.encode(core.field(line, "cwd"))}",
+        "\"agent_id\":${std.json.encode(agent)}",
+    ]
+    for (key, value) in more { rows.push("${std.json.encode(key)}:${value.encode()}") }
+    std.json.Value.parse("{${std.text.join(rows, ",")}}") ?? .Null
+}
+
+/// What Claude Code's hooks would have sent for one line of its transcript. `asked` keeps each tool call until its result.
+fn events_of(
+    line: std.json.Value,
+    kind: str,
+    mut asked: Map<str, (str, std.json.Value)>,
+) -> Vec<std.json.Value> {
+    let meta = (line.get("isMeta") ?? .Null).as_bool() == .Some(true)
+    let content = (line.get("message") ?? .Null).get("content") ?? .Null
+    let events: Vec<std.json.Value> = []
+
+    if kind == "user" && !meta && content.as_str() is .Some(_) {
+        events.push(event(line, "UserPromptSubmit", [("prompt", content.clone())]))
+    }
+
+    let .List { items } = content else { return events }
+    let words: Vec<str> = []
+    let results = false
+
+    for i in 0..items.len() {
+        let item = items[i].clone()
+        let id = core.field(item, if kind == "user" { "tool_use_id" } else { "id" })
+
+        match core.field(item, "type") {
+            "text" => words.push(core.field(item, "text")),
+            "tool_use" => {
+                let tool = core.field(item, "name")
+                let input = item.get("input") ?? .Null
+                asked.insert(id.clone(), (tool.clone(), input.clone()))
+                events.push(event(line, "PreToolUse", [
+                    ("tool_name", .Str { value: tool }),
+                    ("tool_input", input),
+                    ("tool_use_id", .Str { value: id }),
+                ]))
+            }
+            "tool_result" => {
+                results = true
+                let (tool, input) = asked.get_cloned(id) ?? continue
+                let said = item.get("content") ?? .Null
+                let failed = (item.get("is_error") ?? .Null).as_bool() == .Some(true)
+                let last: (str, std.json.Value) = if failed {
+                    ("error", .Str { value: said.as_str() ?? said.encode() })
+                } else {
+                    ("tool_response", line.get("toolUseResult") ?? said)
+                }
+                events.push(event(line, if failed { "PostToolUseFailure" } else { "PostToolUse" }, [
+                    ("tool_name", .Str { value: tool }),
+                    ("tool_input", input),
+                    ("tool_use_id", .Str { value: id }),
+                    last,
+                ]))
+            }
+            _ => {},
+        }
+    }
+
+    if kind == "user" && !meta && !results && !words.is_empty() {
+        events.push(event(line, "UserPromptSubmit", [
+            ("prompt", .Str { value: std.text.join(words, "\n") }),
+        ]))
+    }
+
+    events
+}
+
+/// The hooks of a Claude Code transcript: each prompt, and each tool call before and after it ran. The plugin's functions that
+/// would have heard them are named.
+fn from_claude(text: str) -> Vec<Heard> needs { core.Plugin, std.sys.Env } {
+    let all: Vec<Heard> = []
+    let asked: Map<str, (str, std.json.Value)> = Map.new()
+
+    for row in std.text.split(text, "\n") {
+        let line = std.json.Value.parse(row) ?? continue
+        let kind = core.field(line, "type")
+
+        if kind != "user" && kind != "assistant" { continue }
+
+        let at = (std.time.parse_rfc3339(core.field(line, "timestamp")) ?? std.time.Timestamp {
+            ns: 0,
+        }).ns / 1000000
+
+        for given in events_of(line, kind, mut asked) {
+            let seen = core.seen_of("claude", given)
+            // Not the folder that this program was started in.
+            seen.folder = core.field(line, "cwd")
+
+            for when in core.whens(core.field(given, "hook_event_name"), seen) {
+                all.push(Heard {
+                    at,
+                    trace: "",
+                    agent: "claude",
+                    when: when.clone(),
+                    seen: seen.clone(),
+                    was: .None,
+                })
+            }
+        }
+    }
+
+    all
+}
+
+/// Whether this is a file of traces: its first line is a step.
+fn traced(file: str) -> bool needs { std.sys.Fs } {
+    !(logs.found(file, 0, "", "", 1) ?? logs.Steps { lines: [], at: 0 }).lines.is_empty()
+}
+
+/// The hooks of the recordings named, as they were heard.
+fn recording(home: str, plugin: str, from: Vec<str>, mut judged: Map<str, (str, str)>) -> Vec<Heard>
+    needs { core.Plugin, std.sys.Env, std.sys.Fs }
+    fails { tack.Refused, std.sys.IoError, std.Malformed }
+{
+    let days = logs.days(home)
+    let named = from.clone()
+
+    if named.is_empty() && !days.is_empty() {
+        named.push(days[days.len() - 1].replace(".jsonl", ""))
+    }
+
+    let all: Vec<Heard> = []
+
+    for name in named {
+        if !name.contains("/") && std.sys.Fs.exists("$home/traces/$name.jsonl")? {
+            let got = logs.found("$home/traces/$name.jsonl", 0, plugin, "", std.u64.MAX)?
+            all.append_cloned(from_traces(plugin, got.lines, mut judged))
+        } else if std.sys.Fs.exists(name)? {
+            if traced(name) {
+                all.append_cloned(
+                    from_traces(
+                        plugin,
+                        logs.found(name, 0, plugin, "", std.u64.MAX)?.lines,
+                        mut judged,
+                    ),
+                )
+            } else {
+                all.append_cloned(from_claude(std.sys.Fs.read_text(name)?))
+            }
+        } else if !name.is_empty()
+            && std.bytes.of_str(name).all({ b => b >= '0' && b <= '9' || b >= 'a' && b <= 'f' }) {
+            let lines: Vec<logs.Line> = []
+
+            for day in days {
+                lines.append_cloned(
+                    logs.found("$home/traces/$day", 0, "", name, std.u64.MAX)?.lines,
+                )
+            }
+
+            all.append_cloned(from_traces(plugin, lines, mut judged))
+        } else {
+            fail core.bad("$name is neither a file, a day of traces nor the start of a trace's ID")
+        }
+    }
+
+    all.sort_by({ a, b => a.at.cmp(b.at) })
+    all
+}

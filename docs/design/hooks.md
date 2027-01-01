@@ -101,7 +101,7 @@ The Chauffeur and Sourcefed features themselves are built in their own repositor
 | ----- | -------------------------------------------------------------------------- | ------------------------------------------------------ |
 | #245  | How a plugin describes a view, and how a view hears that something changed | Sourcefed's sidebar, `/sourcefed`, status line         |
 | #246  | `tell` in `on_prompt`, `allow` in `on_ask`, `on_error`                     | Skills, `load_skill`, permission gates, model failover |
-| #247  | A way to run a plugin against recorded calls                               | The bench and its tasks                                |
+| #247  | A way to run a plugin against recorded calls: `replay`, built              | The bench and its tasks                                |
 | #249  | Commands, `on_tools` descriptions                                          | The small OpenCode plugins themselves                  |
 
 ## Order of work
@@ -117,4 +117,18 @@ The Chauffeur and Sourcefed features themselves are built in their own repositor
 - **A refusal wins.** When one answer allows and another refuses, the call is refused, and the agent hears the refusal's reason.
 - **A hook does what it can, and says so.** In Claude Code and Codex, `on_context` adds its text at session start and with each prompt, and the plugin's logs say that it did less there.
 - **`tack:ask` waits** until an extension wants to use it.
+- **A replay is a command of each plugin's program** (#247), like `logs`, since only the program has the plugin's code. `tack replay` runs each
+  installed one, and names one whose program is from before `replay`. The program's `main` gives the plugin other services for it: a clock at the hook's time, `tack.Shared` in memory, the
+  model's recorded answers, and `tack.Outside` that reaches nothing but the person's hook files. An optional plugin names the layers a replay
+  replaces in its `join.json`, under `replay`: the runtime's hook files write no trace, and background work is not reached.
+- **A replay starts with nothing in `tack.Shared`**, not with what the plugin had saved at the time, which no trace keeps. A rule that remembers,
+  such as Chauffeur's cooldown on what it told, may then answer otherwise partway through a day: it tells again what it had already told
+  before the recording starts. Replaying a whole day from its start gives the fewest such changes.
+- **A recording is what `logs` reads, or a Claude Code transcript.** From traces, each hook's start gives what the plugin heard, its end what
+  it said, and its `judge` steps what the model answered. A transcript gives each prompt and each tool call before and after it ran, made
+  into what Claude Code's hooks would have sent. Only an answer that differs from the recorded one counts as changed, so a transcript shows
+  what the plugin says and changes nothing. A call that reaches for something the replay does not give is refused as it would be when that
+  fails, so the answer may differ; the replay names what was not reached.
+- **Chauffeur's recorded calls are compared with `replay --json`**: `tests/rules.py` writes them as a file of traces and reads back the rules
+  that fired.
 - **`on_subagent` names the subagent by its agent ID** where the agent gives one: OpenCode's `subagent` tool's `agent`, Claude Code and Codex's `agent_id`. A child session known only by its session ID uses that, as OpenCode's fallback for children not started by the tool.

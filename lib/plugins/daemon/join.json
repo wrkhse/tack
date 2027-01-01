@@ -22,5 +22,6 @@
   "first": [
     "if what == \"door\" { return match (provide { std.tasks.PoolTasks } { try daemon_part.door(home) }) { .Ok(_) => 0, .Err(r) => { std.sys.Stdio.eprintln(r.message); 1 } } }"
   ],
-  "layers": ["daemon_client.Shared", "OwnWork(home)"]
+  "layers": ["daemon_client.Shared", "OwnWork(home)"],
+  "replay": { "daemon_client.Shared": "daemon_client.Still" }
 }

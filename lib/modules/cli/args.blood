@@ -17,6 +17,8 @@ enum Own {
     Rollback,
     /// Show what happened lately, or all of one trace
     Logs(logs.Wanted),
+    /// Run it again on recorded hooks, and show where it would answer otherwise
+    Replay(Replay),
     /// Serve the tools over MCP
     Mcp {
         @cli.Command(positional: true)
@@ -37,10 +39,12 @@ fn commands(name: str, tools: Vec<tack.Tool>, added: Vec<core.Added>) -> cli.Spe
         })
     }
     for a in added { let _ = cli.sub(mut all, cli.ROOT_CMD, a.name.clone(), a.about.clone()) }
+
     for t in tools {
         let at = cli.sub(mut all, cli.ROOT_CMD, t.name.replace("_", "-"), t.description.clone())
         let schema = std.json.Value.parse(t.schema) ?? .Null
         let needed = std.json.decode<Vec<str>>((schema.get("required") ?? .Null).encode()) ?? []
+
         if (schema.get("properties") ?? .Null) is .Object { keys, .. } {
             for i in 0..keys.len() {
                 let help = if needed.contains(keys[i]) { "Needed" } else { "" }
@@ -51,6 +55,7 @@ fn commands(name: str, tools: Vec<tack.Tool>, added: Vec<core.Added>) -> cli.Spe
             }
         }
     }
+
     all
 }
 
@@ -63,34 +68,41 @@ fn chosen(line: cli.Matches) -> str {
 fn from_line(tool: tack.Tool, line: cli.Matches) -> str fails { tack.Refused } {
     let at = cli.chosen(line, cli.ROOT_CMD)
     let parts: Vec<str> = []
+
     if ((std.json.Value.parse(tool.schema) ?? .Null).get(
         "properties",
     ) ?? .Null) is .Object { keys, values } {
         for i in 0..keys.len() {
             let texts = cli.texts(line, at, keys[i])
             texts.append_cloned(cli.texts(line, at, "${keys[i]} in order"))
+
             for text in texts {
                 let value = if (values[i].get("type") ?? .Null).as_str() == .Some("string") {
                     std.json.encode(text)
                 } else {
                     text.clone()
                 }
+
                 if (try std.json.Value.parse(value)) is .Err(_) {
                     fail core.bad("${keys[i]} is not the right kind")
                 }
+
                 parts.push("${std.json.encode(keys[i])}:$value")
             }
         }
     }
+
     "{${std.text.join(parts, ",")}}"
 }
 
 test "only the tool's own arguments, once each" {
     let tool = tack.tool("t", "", .Read, [tack.field<str>("path"), tack.field<Option<u64>>("head")])
+
     for argv in [["t", "a", "--head=3"].to_vec(), ["t", "--path", "a"].to_vec()] {
         let line = cli.matches(commands("x", [tool.clone()], []), argv)?
         assert broker.arguments(tool, from_line(tool, line)?)?.get("path")?.as_str() == .Some("a")
     }
+
     for wrong in [
         r#"{"path":"a","more":1}"#,
         r#"{"path":"a","pa\u0074h":"b"}"#,

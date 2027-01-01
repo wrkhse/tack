@@ -11,6 +11,7 @@ fn counting(
 ) -> Vec<runtime.Script> needs { runtime.Scripts } fails { tack.Refused } {
     let all = runtime.Scripts.all(inner, folder)?
     let kept: Vec<runtime.Script> = []
+
     for rule in all {
         if rule.level > 0
             || inner == "lib"
@@ -18,6 +19,7 @@ fn counting(
             kept.push(rule.clone())
         }
     }
+
     kept
 }
 
@@ -28,6 +30,7 @@ fn working(
     folder: str,
 ) -> Vec<runtime.Script> needs { runtime.Scripts, tack.Shared } fails { tack.Refused } {
     let rules = counting(inner, folder)?
+
     for yours in [true, false] {
         let note = if yours {
             inner.clone()
@@ -37,18 +40,23 @@ fn working(
         let was = tack.Shared.get(note)
         let known = std.json.decode<Map<str, str>>(was.encode()) ?? Map.new()
         let now: Map<str, str> = Map.new()
+
         for i in 0..rules.len() {
             if rules[i].level == 0 || (rules[i].level == 1) != yours { continue }
+
             let old = known.get_cloned(rules[i].path)
+
             if rules[i].problem.is_empty() {
                 if (try runtime.check(rules[i])) is .Err(r) {
                     rules[i].problem = r.message
                 }
             }
+
             if !rules[i].problem.is_empty() {
                 rules[i].text = old.clone() ?? continue
                 rules[i].problem = ""
             }
+
             // Some editors empty a file before they fill it.
             now.insert(rules[i].path.clone(), if rules[i].text.trim().is_empty() {
                 old ?? ""
@@ -56,10 +64,12 @@ fn working(
                 rules[i].text.clone()
             })
         }
+
         let next = std.json.Value.parse(std.json.encode(now)) ?? .Null
         // The rules count all the same when this cannot be saved.
         if next != was && !(now.is_empty() && was is .Null) { tack.Shared.set(note, next) ?? {} }
     }
+
     rules
 }
 
@@ -80,12 +90,16 @@ fn ask(
     also: [str],
 ) -> runtime.Reply needs { std.Log, tack.Model } fails { tack.Refused } {
     let reached: Vec<runtime.Script> = []
+
     for lib in libs {
         if lib.level > rule.level { continue }
         if !lib.problem.is_empty() { fail failed(lib.path, lib.problem) }
+
         reached.push(lib.clone())
     }
+
     if !rule.problem.is_empty() { fail failed(rule.path, rule.problem) }
+
     try {
         provide { ForRules } { runtime.ask(rule, reached, function, given, also)? }
     }
@@ -101,6 +115,7 @@ const PATIENCE: i64 = 20
 layer Until(end: i64): tack.Model needs { tack.Clock, tack.Model } {
     fn judge(question: str, text: str) -> f64 fails { tack.Refused } {
         if seconds()? >= end { fail late() }
+
         tack.Model.judge(question, text)?
     }
 }
@@ -147,10 +162,13 @@ fn checked(seen: tack.Hook, before: bool) -> tack.Verdict
     )
     let told: Vec<str> = []
     let wrong: Vec<str> = []
+
     for (folder, project) in [("", false), (seen.folder.clone(), true)] {
         let libs = working("lib", folder)?
+
         for rule in working("tools", folder)? {
             if (rule.level > 1) != project { continue }
+
             let (said, problem) = match try in_time(
                 begun + PATIENCE,
                 rule,
@@ -171,11 +189,14 @@ fn checked(seen: tack.Hook, before: bool) -> tack.Verdict
                 .Bool { value: false } => "",
                 _ => { problem = "${rule.path}: it returned something other than text"; "" }
             }
+
             if !problem.is_empty() {
                 if before { return tack.Verdict { refuse: "a rule failed: $problem" } }
+
                 wrong.push(problem)
             } else if !text.is_empty() {
                 if before { return tack.Verdict { refuse: text } }
+
                 if seen.session.is_empty()
                     || due(
                         "${seen.session} ${seen.helper} ${rule.path} $text",
@@ -187,6 +208,7 @@ fn checked(seen: tack.Hook, before: bool) -> tack.Verdict
             }
         }
     }
+
     tack.Verdict { tell: std.text.join(told, "\n\n"), problem: std.text.join(wrong, "; ") }
 }
 
@@ -199,12 +221,14 @@ fn in_time(
     also: [str],
 ) -> runtime.Reply needs { std.Log, tack.Clock, tack.Model } fails { tack.Refused } {
     if seconds()? >= end { fail failed(rule.path, late().message) }
+
     provide { Until(end) } { ask(rule, libs, function, given, also)? }
 }
 
 /// Whether to say it: not within the cooldown, which is a week at most. When that cannot be saved, it is said again.
 fn due(key: str, now: i64, cooldown: i64) -> bool needs { tack.Shared } {
     if cooldown <= 0 { return true }
+
     match try tack.Shared.turn("told", { =>
         try told(key, now, if cooldown < 604800 { cooldown } else { 604800 })
     }) {
@@ -219,12 +243,15 @@ fn told(
     cooldown: i64,
 ) -> std.json.Value needs { tack.Shared } fails { tack.Refused } {
     let left: Map<str, i64> = Map.new()
+
     for (words, until) in (std.json.decode<Map<str, i64>>(
         tack.Shared.get("told").encode(),
     ) ?? Map.new()).entries() {
         if until > now { left.insert(words.clone(), until) }
     }
+
     if left.contains(key) { return .Bool { value: false } }
+
     left.insert(key.clone(), now + cooldown)
     tack.Shared.set("told", std.json.Value.parse(std.json.encode(left)) ?? .Null)?
     .Bool { value: true }
