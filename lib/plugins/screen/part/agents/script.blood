@@ -25,6 +25,65 @@ const signs = (text, also = "") =>
 const signed = (text, all) => all.reduce((text, [c, sign]) => text.replaceAll(c, sign), text);
 const unsigned = (text, all) => all.reduce((text, [c, sign]) => text.replaceAll(sign, c), text);
 
+/** Takes a new view, and keeps the chosen row, or the one now in its place. */
+function seen(s, view) {
+  const at = s.rows().findIndex(({ props }) => props.id === s.chosen);
+  s.view = grown(view);
+
+  // Beside the one for this machine.
+  if (PLACE[1]) s.view.props.title += " on " + PLACE[1];
+  if (!s.row()) s.chosen = s.rows()[Math.max(0, Math.min(at, s.rows().length - 1))]?.props.id;
+}
+
+/** Gives a screen all that needs only what is on it: its rows and keys, choosing, typing and taking the file again. */
+function moves(s, send, draw, undo) {
+  s.part = (type) => s.view?.children.find(of(type))?.props;
+  s.lines = () => lines(s.view);
+  s.rows = () => s.lines().filter(of("Row"));
+  s.row = () => s.rows().find(({ props }) => props.id === s.chosen);
+  s.keys = () => [...(s.row()?.children ?? []), ...(s.view?.children ?? [])].filter(of("Key")).map(({ props }) => props);
+  /** What can be done now: the key for it, its name, and what does it. */
+  s.actions = () => (s.asked ? [["y", "yes", () => s.answer(true)], ["n", "no", () => s.answer(false)]] : s.keys().map((key) => [key.press, key.title, () => s.press(key)]));
+  s.step = (by) => {
+    const at = s.rows().findIndex(({ props }) => props.id === s.chosen) + by;
+    s.asked = undefined;
+    s.chosen = s.rows()[Math.max(0, Math.min(at, s.rows().length - 1))]?.props.id;
+    draw();
+  };
+  /** Chooses a row, and in a tree also opens it. */
+  s.choose = (id) => {
+    s.asked = undefined;
+    s.chosen = id;
+    const folder = s.row()?.props.folder;
+
+    if (folder) {
+      s.folders = folder === "open" ? s.folders.filter((f) => f !== id) : [...s.folders, id];
+      send({ folders: s.folders });
+    } else if (s.part("Editor") && id !== s.file) {
+      if (s.unsaved()) s.note = `Save first, or ${undo} to undo`;
+
+      else {
+        s.note = "";
+        send({ file: (s.file = id) });
+      }
+    }
+
+    draw();
+  };
+  s.type = (text) => {
+    if (text === s.text) return;
+
+    s.text = text;
+    draw();
+  };
+  /** Takes the file as it is now, for what was typed. */
+  s.undo = () => {
+    s.note = "";
+    s.shown = "";
+    send({ file: s.file });
+  };
+}
+
 /**
  * What is on a screen. A file is `shown`, and has a `name` to draw. `send` tells the program what is wished, and
  * `draw` comes after each change. `put` fills the box with a file's text, and returns what the box made of it. `undo`
@@ -60,13 +119,7 @@ function screen(send, draw, put = (text) => text, undo = "Ctrl-R") {
     s.note = "…";
     send({ tool, args });
   };
-  s.part = (type) => s.view?.children.find(of(type))?.props;
-  s.lines = () => lines(s.view);
-  s.rows = () => s.lines().filter(of("Row"));
-  s.row = () => s.rows().find(({ props }) => props.id === s.chosen);
-  s.keys = () => [...(s.row()?.children ?? []), ...(s.view?.children ?? [])].filter(of("Key")).map(({ props }) => props);
-  /** What can be done now: the key for it, its name, and what does it. */
-  s.actions = () => (s.asked ? [["y", "yes", () => s.answer(true)], ["n", "no", () => s.answer(false)]] : s.keys().map((key) => [key.press, key.title, () => s.press(key)]));
+  moves(s, send, draw, undo);
   s.unsaved = () => s.shown !== "" && s.text !== filled;
   s.hear = ({ view, file, problem, said, refused }) => {
     if (said !== undefined) {
@@ -87,42 +140,9 @@ function screen(send, draw, put = (text) => text, undo = "Ctrl-R") {
 
     lost = Boolean(problem) || (lost && !view);
 
-    if (view) {
-      const at = s.rows().findIndex(({ props }) => props.id === s.chosen);
-      s.view = grown(view);
-
-      // Beside the one for this machine.
-      if (PLACE[1]) s.view.props.title += " on " + PLACE[1];
-      if (!s.row()) s.chosen = s.rows()[Math.max(0, Math.min(at, s.rows().length - 1))]?.props.id;
-    }
+    if (view) seen(s, view);
 
     if (file) opened(file);
-
-    draw();
-  };
-  s.step = (by) => {
-    const at = s.rows().findIndex(({ props }) => props.id === s.chosen) + by;
-    s.asked = undefined;
-    s.chosen = s.rows()[Math.max(0, Math.min(at, s.rows().length - 1))]?.props.id;
-    draw();
-  };
-  /** Chooses a row, and in a tree also opens it. */
-  s.choose = (id) => {
-    s.asked = undefined;
-    s.chosen = id;
-    const folder = s.row()?.props.folder;
-
-    if (folder) {
-      s.folders = folder === "open" ? s.folders.filter((f) => f !== id) : [...s.folders, id];
-      send({ folders: s.folders });
-    } else if (s.part("Editor") && id !== s.file) {
-      if (s.unsaved()) s.note = `Save first, or ${undo} to undo`;
-
-      else {
-        s.note = "";
-        send({ file: (s.file = id) });
-      }
-    }
 
     draw();
   };
@@ -139,12 +159,6 @@ function screen(send, draw, put = (text) => text, undo = "Ctrl-R") {
 
     draw();
   };
-  s.type = (text) => {
-    if (text === s.text) return;
-
-    s.text = text;
-    draw();
-  };
   s.save = () => {
     if (!s.unsaved() || saving) return;
 
@@ -153,12 +167,6 @@ function screen(send, draw, put = (text) => text, undo = "Ctrl-R") {
     saving = { typed: s.text, content: ends ? s.text.replaceAll("\n", "\r\n") : s.text };
     wish(s.part("Editor").tool, { path: s.shown, content: saving.content, was });
     draw();
-  };
-  /** Takes the file as it is now, for what was typed. */
-  s.undo = () => {
-    s.note = "";
-    s.shown = "";
-    send({ file: s.file });
   };
   return s;
 }
