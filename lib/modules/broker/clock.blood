@@ -25,6 +25,7 @@ fn firings(
     let tz = time.load_system(zone) ?? fail core.no("unknown time zone $zone")
     let at = after
     let count: u64 = 0
+
     while count < MAX_FIRINGS {
         let .Some(next) = times.next_after_with_offset(
             at * 1000000000,
@@ -32,10 +33,13 @@ fn firings(
             .ShiftForward,
             .First,
         ) else { break }
+
         if next / 1000000000 > until { break }
+
         at = next / 1000000000
         count += 1
     }
+
     let offset = tz.offset_at(at).offset_secs
     let civil = std.time.format_civil(
         std.time.at_offset(std.time.Timestamp { ns: at * 1000000000 }, offset.to_i64()),

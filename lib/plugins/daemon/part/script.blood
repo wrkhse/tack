@@ -29,9 +29,13 @@ async function far({ url, token, folder }, [method, ...args], input, { signal, t
   }).catch(() => {
     throw new Error(`${PLUGIN} is on ${url}, which does not answer`);
   });
+
   if (!response.ok) throw new Error(`${url}: ${await response.text()}`);
+
   const { result, error } = await response.json();
+
   if (error) throw new Error(error.message);
+
   return result;
 }
 
@@ -50,6 +54,7 @@ function receive(bring) {
   // Never puts off a look that is already due sooner.
   const again = (ms) => {
     if (stopped || Date.now() + ms >= due) return;
+
     clearTimeout(timer);
     due = Date.now() + ms;
     timer = setTimeout(() => {
@@ -80,6 +85,7 @@ function receive(bring) {
 /** The same for a server, which says something every 5 s. After a break or a move, `heard` looks for what came in the meantime. */
 async function follow(signal, heard) {
   let was;
+
   while (!signal.aborted) {
     const quiet = new AbortController();
     let timer;
@@ -87,22 +93,33 @@ async function follow(signal, heard) {
       clearTimeout(timer);
       timer = setTimeout(() => quiet.abort(), 15_000);
     };
+
     try {
       const at = server();
+
       if (was && !at) heard();
+
       was = at;
+
       if (!at) continue;
+
       const { url, token } = at;
       alive();
       const headers = { authorization: `Bearer ${token}` };
       const response = await fetch(`${url}/events`, { headers, signal: AbortSignal.any([signal, quiet.signal]) });
+
       if (response.ok) heard();
+
       let rest = "";
+
       for await (const chunk of response.ok ? response.body.pipeThrough(new TextDecoderStream()) : []) {
         alive();
+
         if (server()?.url !== url) break;
+
         const lines = (rest + chunk).split("\n");
         rest = lines.pop();
+
         if (lines.includes(`data: ${PLUGIN}`)) heard();
       }
     } catch {
@@ -132,22 +149,31 @@ async function bring(ctx, cwd, later) {
   const at = server() ?? null;
   const sent = (id, ...why) => orders(["sent", String(id), ...why], { cwd, at });
   let page;
+
   for (let after = 0; ; after = page.at(-1).id) {
     page = await orders(["letters", "opencode", String(after)], { cwd, at });
+
     if (!page.length) return next;
+
     for (const { id, at: made, session, work, text, quiet } of page) {
       if (held.has(session)) continue;
+
       const sessionID = session.slice("opencode:".length);
+
       try {
         const info = await ctx.session.get({ sessionID }).catch((error) => {
           if (error?._tag !== "SessionNotFoundError") throw error;
         });
+
         if (!info && Date.now() - made > WEEK) await sent(id, "its session is gone");
+
         if (info?.projectID !== ctx.location.project.id) continue;
+
         if (info.location.directory !== cwd && !later) {
           hold(session, 2_000);
           continue;
         }
+
         const message = { id: `msg_${PLUGIN}_${made}_${id}`, sessionID, text, description: work, metadata: { [PLUGIN]: { id, work } } };
         await ctx.session.synthetic({ ...message, resume: !quiet });
         await sent(id);
@@ -170,17 +196,24 @@ async function bring(pi, ctx, handed) {
   const where = { cwd: ctx.cwd, at: server() ?? null };
   let next = Infinity;
   let page;
+
   for (let after = 0; ; after = page.at(-1).id) {
     page = await orders(["letters", "pi", String(after)], where);
+
     if (!page.length) return next;
+
     for (const letter of page.filter((letter) => letter.session === session)) {
       const event = `${letter.at}_${letter.id}`;
+
       if (there.has(event)) {
         await orders(["sent", String(letter.id)], where);
         continue;
       }
+
       next = 1_000;
+
       if (handed.has(event)) continue;
+
       handed.add(event);
       // Without a window Pi ends after its one prompt, and a turn of ours would be in the way of that.
       const how = ctx.hasUI ? { triggerTurn: !letter.quiet, deliverAs: "steer" } : { deliverAs: "nextTurn" };

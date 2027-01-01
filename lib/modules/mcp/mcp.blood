@@ -7,11 +7,13 @@ fn caller(line: [u8]) -> Option<logs.By> needs { std.sys.Env } fails { std.json.
     let .Some(meta) = std.json.Cursor.new(line).field("params")?.opt_field("_meta")? else {
         return .None
     }
+
     if meta.opt_field("x-codex-turn-metadata")? is .Some(_) {
         let .Some(session) = meta.opt_str("sessionId")? else { return .None }
         let .Some(id) = meta.opt_str("callId")? else { return .None }
         return .Some(logs.By { harness: "codex", session, id })
     }
+
     let .Some(id) = meta.opt_str("claudecode/toolUseId")? else { return .None }
     let .Some(session) = std.sys.Env.var("CLAUDE_CODE_SESSION_ID") else { return .None }
     .Some(logs.By { harness: "claude", session, id })
@@ -24,6 +26,7 @@ pub fn serve(
     run: |tack.Tool, str, Option<logs.By>| -> broker.Answer,
 ) needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.io.TooLong, mcp.Error } {
     let listed: Vec<mcp.Tool> = []
+
     for t in tools {
         listed.push(
             mcp.Tool.new(
@@ -33,6 +36,7 @@ pub fn serve(
             ).with_annotations(mcp.Tool.Annotations { read_only_hint: .Some(t.access is .Read) }),
         )
     }
+
     let session = mcp.Session.new(
         mcp.Session.Config {
             server: mcp.Implementation { name: name.clone(), version: "0.2.0" },
@@ -41,6 +45,7 @@ pub fn serve(
         mcp.Catalog.new(tools: listed)?,
     )?
     let lines = std.io.StdinLineReader.new(std.io.Options.bounded(core.MAX_FRAME))
+
     while lines.next_line_bytes()? is .Some(line) {
         if session.feed(line) is .Some(.CallTool(call))
             && tools.find({ t => t.name == call.name }) is .Some(tool) {
@@ -52,6 +57,7 @@ pub fn serve(
                 },
             )
         }
+
         for said in session.take_outbound() {
             std.sys.Stdio.write_out(said.bytes)?
             std.sys.Stdio.write_out("\n")?

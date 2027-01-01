@@ -7,10 +7,13 @@ layer Hooks(wanted: Vec<str>): http.App needs { daemon_client.Hears } {
     }
     fn handle(mut req: http.Request) -> http.Response {
         if http.unmatched_response(req) is .Some(answer) { return answer }
+
         let headers: Map<str, str> = Map.new()
+
         for name in wanted {
             if req.header(name) is .Some(value) { headers.insert(name.clone(), value) }
         }
+
         let body = std.text.from_utf8_slice(req.body_bytes()) ?? {
             return http.Response.text(400, "not text")
         }

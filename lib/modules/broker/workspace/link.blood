@@ -38,8 +38,10 @@ struct Pace { by: u64, done: u64 }
 
 fn Pace.keep(mut p: Pace, done: u64) needs { std.sys.Clock } fails { Lost } {
     let now = std.sys.Clock.now()
+
     if now < p.by { return }
     if p.by > 0 && done < p.done + LEAST { fail Lost {} }
+
     p.by = now + SPAN
     p.done = done
 }
@@ -51,6 +53,7 @@ fn send(
 ) needs { std.sys.Clock } fails { std.sys.IoError, Lost } {
     let pace = Pace { by: 0, done: 0 }
     let sent: u64 = 0
+
     while sent < all.len() {
         pace.keep(sent)?
         sent += try {
@@ -73,29 +76,40 @@ fn talk(
     body: [u8],
 ) -> std.bytes.Bytes needs { std.sys.Clock } fails { tack.Refused, Lost } {
     let pace = Pace { by: 0, done: 0 }
+
     try {
         send(mut c, frame(head, body))?
         // Much of a large message may still be on its way, more than a slow link carries within our patience.
         let wait = if body.len() > 32768 { SPAN } else { PATIENCE }
         let end = std.bytes.find_byte(inbox, 0, inbox.len(), 10)
+
         while end >= inbox.len() {
             pace.keep(inbox.len())?
+
             if inbox.len() > core.MAX_FRAME || c.read_stdout_within(mut inbox, wait)? == 0 {
                 fail Lost {}
             }
+
             end = std.bytes.find_byte(inbox, 0, inbox.len(), 10)
         }
+
         let answer = std.json.decode<Head>(inbox.to_str_range(0, end)?)?
         inbox.consume(end + 1)
+
         if answer.len > core.MAX_FRAME { fail Lost {} }
+
         while inbox.len() < answer.len {
             pace.keep(inbox.len())?
+
             if c.read_stdout_within(mut inbox, PATIENCE)? == 0 { fail Lost {} }
         }
+
         let got = std.bytes.Bytes.new()
         got.push_bytes(inbox.view_range(0, answer.len))
         inbox.consume(answer.len)
+
         if !answer.code.is_empty() { fail tack.refuse(answer.code, head.path) }
+
         got
     } catch {
         std.sys.IoError { .. } => fail Lost {}
@@ -117,8 +131,10 @@ fn exchange(
         .Some(c) => c,
         .None => {
             if head.op != "lock" { fail gone }
+
             let cmd = std.sys.command("/bin/sh")
             cmd.args = ["-c", l.command.clone()]
+
             try {
                 std.sys.spawn_io(cmd, .{ stderr: .Null, ..std.sys.SpawnOptions.piped() })?
             }
@@ -137,7 +153,9 @@ fn exchange(
         }
         tack.Refused { code, message } => .Err(tack.Refused { code, message })
     }
+
     if std.mem.replace(mut l.child, .Some(move c)) is .Some(old) { std.sys.IoChild.abort(move old) }
+
     match got { .Ok(bytes) => bytes, .Err(r) => fail r }
 }
 
@@ -209,15 +227,20 @@ fn next_line(
     mut inbox: std.bytes.Bytes,
 ) -> Result<str, u8> needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
     let from: u64 = 0
+
     loop {
         let end = std.bytes.find_byte(inbox, from, inbox.len(), 10)
+
         if end < inbox.len() {
             let line = inbox.to_str_range(0, end)?
             inbox.consume(end + 1)
             return .Ok(line)
         }
+
         from = inbox.len()
+
         if from >= core.MAX_FRAME { return .Err(2) }
+
         if std.sys.Stdio.read_in_max(mut inbox, core.MAX_FRAME - from)? == 0 {
             return .Err(if inbox.is_empty() { 0 } else { 2 })
         }
@@ -231,13 +254,17 @@ pub fn reach(
     let root = try { std.os.DirFd.open_dir(folder)? } catch { std.os.Errno { .. } => { return 1 } }
     defer std.os.DirFd.close_quiet(move root)
     let inbox = std.bytes.Bytes.new()
+
     loop {
         let line = match next_line(mut inbox)? { .Ok(l) => l, .Err(code) => { return code } }
         let head = std.json.decode<Head>(line) ?? { return 2 }
+
         if head.len > core.MAX_FRAME { return 2 }
+
         while inbox.len() < head.len {
             if std.sys.Stdio.read_in_max(mut inbox, core.MAX_FRAME)? == 0 { return 2 }
         }
+
         let body = std.bytes.Bytes.new()
         body.push_bytes(inbox.view_range(0, head.len))
         inbox.consume(head.len)

@@ -11,19 +11,28 @@ fn reply_to(
     until: u64,
 ) -> std.json.Value needs { std.sys.Clock } fails { tack.Refused, std.sys.IoError, std.Malformed } {
     let from: u64 = 0
+
     loop {
         let end = std.bytes.find_byte(inbox, from, inbox.len(), 10)
+
         if end < inbox.len() {
             let said = std.json.Value.parse(inbox.to_str_range(0, end)?) ?? .Null
             inbox.consume(end + 1)
             from = 0
+
             if (said.get("id") ?? .Null).as_i64() == .Some(id) { return said }
+
             continue
         }
+
         from = inbox.len()
+
         if from > MAX_FRAME { fail no("answered too much") }
+
         let now = std.sys.Clock.now()
+
         if now >= until { fail no("did not answer in 45 s") }
+
         if c.read_stdout_within(mut inbox, until - now)? == 0 {
             fail no(if std.sys.Clock.now() >= until {
                 "did not answer in 45 s"
@@ -57,6 +66,7 @@ pub fn converse(
             "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"tack\",\"version\":\"0.2.0\"}}}\n",
         )?
         let hello = reply_to(mut c, mut inbox, 1, until)?
+
         if hello.get_view("error") is .None {
             c.write_all("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")?
             c.write_all(
@@ -70,8 +80,10 @@ pub fn converse(
         tack.Refused { message, .. } => fail no(message)
         _ => fail no("stopped before answering")
     }
+
     if answer.get_view("error") is .Some(e) {
         fail no("answered with an error (code ${(e.get("code") ?? .Null).encode()})")
     }
+
     answer.get("result") ?? .Null
 }

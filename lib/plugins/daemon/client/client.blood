@@ -91,11 +91,16 @@ pub fn line_from(fd: std.os.Fd, patience: u64, most: u64) -> str
     let end = std.sys.Clock.now() + patience
     let inbox = std.bytes.Bytes.new()
     let from: u64 = 0
+
     loop {
         let stop = std.bytes.find_byte(inbox, from, inbox.len(), 10)
+
         if stop < inbox.len() { return inbox.to_str_range(0, stop)? }
+
         from = inbox.len()
+
         if from > most { fail tack.refuse("too_big", "the answer is too big") }
+
         if std.sys.read_fd_within(fd.borrow().raw_fd(), "tack", mut inbox, left(end), false)? == 0 {
             fail std.Malformed { at: from }
         }
@@ -113,14 +118,18 @@ pub fn line_to(fd: std.os.Fd, line: str, patience: u64)
     all.push_str("\n")
     std.sys.Net.set_nonblocking(fd, true)?
     let sent: u64 = 0
+
     while sent < all.len() {
         let ready = std.os.poll_batch_fd(fd.borrow(), std.os.POLLOUT)
+
         if std.os.Libc.poll(mut ready, std.ffi.CNfds.from_u64(1), (left(end) / 1000000).to_i32())?
             == 0 {
             fail std.Malformed { at: sent }
         }
+
         sent += std.sys.Net.send_from(fd, all, sent)?
     }
+
     std.sys.Net.set_nonblocking(fd, false)?
 }
 
@@ -151,9 +160,11 @@ pub fn launch(
     program: str,
 ) needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
     let env: Vec<str> = ["TACK_HOME=$home", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"]
+
     for name in ["HOME", "XDG_CONFIG_HOME"] {
         if std.sys.Env.var(name) is .Some(folder) { env.push("$name=$folder") }
     }
+
     let cmd = std.sys.Command {
         program: program.clone(),
         args: ["daemon", stamp(program)],
@@ -172,6 +183,7 @@ pub fn launch(
         reset_sigpipe: true,
         detached: true,
     })?
+
     match move std.sys.IoChild.detach(move child) {
         .Ok(_) => {},
         .Err(std.sys.IoDetachError { child: left, .. }) => std.sys.IoChild.abort(move left),
@@ -185,12 +197,14 @@ fn ask(
     order: Order,
 ) -> Reply needs { Host, tack.Plugin } fails { tack.Refused } {
     let home = core.home()
+
     if socket_of(home).len() > 103 {
         fail tack.refuse(
             "no_daemon",
             "$home is too long a path for a socket; set TACK_HOME to a shorter one",
         )
     }
+
     let id = std.enc.hex_str_in(
         std.sys.Random.bytes(16) ?? fail tack.refuse(
             "no_daemon",
@@ -207,11 +221,14 @@ fn ask(
         token: token.clone(),
         order: order.clone(),
     })
+
     if message.len() > MOST {
         fail tack.refuse("too_big", "at most 4 MB can be saved or sent at once")
     }
+
     let end = std.sys.Clock.now() + 15000000000
     let tries: u64 = 0
+
     while left(end) > 0 {
         let got: Option<Reply> = try {
             .Some(tell(home, message)?)
@@ -219,11 +236,13 @@ fn ask(
             tack.Refused { code, message } => fail tack.Refused { code, message },
             _ => .None
         }
+
         match got {
             .Some(.Refused(r)) => fail r.clone(),
             .Some(reply) => { return reply.clone() },
             .None => {},
         }
+
         if tries % 40 == 0 {
             try {
                 launch(home, core.lasting_path()?)?
@@ -235,9 +254,11 @@ fn ask(
                 _ => ?
             }
         }
+
         tries += 1
         std.sys.Clock.sleep(std.time.millis(10))
     }
+
     let log = std.text.split((std.sys.Fs.read_text("$home/daemon.log") ?? "").trim(), "\n")
     fail tack.refuse(
         "no_daemon",
@@ -254,6 +275,7 @@ pub fn alone(
         std.hash.blake3(std.bytes.of_str("${tack.Plugin.name()}/$name")),
         .Lower,
     )
+
     try {
         let lock = std.sys.Fs.open("${core.home()}/work-$key.lock", .ReadWriteCreate)?
         let held = try std.sys.Fs.lock(lock, .Exclusive)
@@ -262,6 +284,7 @@ pub fn alone(
     } catch {
         std.sys.IoError { .. } => fail tack.refuse("fs_failed", "the work cannot be locked")
     }
+
     daemon.Job.sleep(0.0)?
 }
 
@@ -280,13 +303,16 @@ pub layer Shared: daemon.Works needs { Host, tack.Plugin } {
     fn events() -> Vec<daemon.Event> fails { tack.Refused } {
         let all: Vec<daemon.Event> = []
         let after: Option<i64> = .Some(0)
+
         while after is .Some(id) {
             after = .None
+
             if ask("", "", .Events { after: id })? is .Events { events, next } {
                 all.append_cloned(events)
                 after = next
             }
         }
+
         all
     }
 }
@@ -312,11 +338,14 @@ pub fn deliver(token: str) needs { Host, Own, tack.Plugin } fails { tack.Refused
         let settled = try {
             let outcome = Own.deliver(events[0])?
             let sends = outcome is .Send { .. } && !thread.is_empty()
+
             if outcome is .Send { text, .. } && sends {
                 core.queue(core.home(), tack.Plugin.name(), thread, text)?
             }
+
             let _ = ask("", token, .Settle { event: id, outcome, sent: sends })?
         }
+
         if settled is .Err(r) {
             let _ = ask("", token, if r.code == "no_session" {
                 .Settle { event: id, outcome: .Drop { why: r.message.clone() } }
@@ -348,6 +377,7 @@ pub layer Worker(name: str, token: str): daemon.Job needs { Host, tack.Plugin } 
     }
     fn receive() -> Option<str> fails { tack.Refused } {
         if ask(name, token, .Receive)? is .Line(line) { return .Some(line) }
+
         std.sys.Clock.sleep(std.time.millis(200))
         .None
     }
@@ -357,9 +387,11 @@ pub layer Worker(name: str, token: str): daemon.Job needs { Host, tack.Plugin } 
     ) -> Vec<std.json.Value> fails { tack.Refused } {
         let said = ask(name, token, .Save { events: events.clone(), state: state.clone() })?
         let new: Vec<std.json.Value> = []
+
         if said is .Line(places) {
             for i in std.json.decode<Vec<u64>>(places) ?? [] { new.push(events[i].clone()) }
         }
+
         new
     }
     fn sleep(seconds: f64) fails { tack.Refused } {

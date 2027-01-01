@@ -65,6 +65,7 @@ fn Callers.send(mut c: Callers, i: u64) needs { std.sys.Net, std.sys.Poll } {
         _ => { c.drop(i); return }
     }
     c.calls[i].from += sent
+
     if c.calls[i].from == c.calls[i].bytes.len() { c.drop(i) }
 }
 
@@ -98,6 +99,7 @@ fn Callers.hear(
     let got = std.sys.read_fd_within(raw, "tack", mut c.calls[i].bytes, 0, false) ?? 0
     let (from, len) = (c.calls[i].from, c.calls[i].bytes.len())
     let end = std.bytes.find_byte(c.calls[i].bytes, from, len, 10)
+
     if end < len {
         if (try c.calls[i].bytes.to_str_range(0, end)) is .Ok(line) {
             c.calls[i].asked = true
@@ -105,8 +107,11 @@ fn Callers.hear(
             return .Some(line)
         }
     }
+
     c.calls[i].from = len
+
     if got == 0 || end < len || len > daemon_client.MOST { c.drop(i) }
+
     .None
 }
 
@@ -118,25 +123,32 @@ fn Callers.wait(mut c: Callers, due: u64) -> Vec<Asked>
     let now = std.sys.Clock.now()
     let end = due
     let i: u64 = 0
+
     while i < c.calls.len() {
         if now >= c.calls[i].until {
             c.drop(i)
         }
+
         else {
             end = std.num.min(end, c.calls[i].until)
             i += 1
         }
     }
+
     let room = c.calls.len() < AT_ONCE
+
     if room != c.open {
         let raw = c.door.borrow().raw_fd()
+
         if room {
             std.sys.Poll.register(mut c.poller, raw, SOCKET, std.sys.Interest.of(.Readable))?
         } else {
             std.sys.Poll.deregister(mut c.poller, raw)?
         }
+
         c.open = room
     }
+
     let events: Vec<std.sys.PollEvent> = []
     let _ = std.sys.Poll.wait(mut c.poller, mut events, .Some(if end > now {
         end - now
@@ -144,6 +156,7 @@ fn Callers.wait(mut c: Callers, due: u64) -> Vec<Asked>
         0
     }))?
     let asked: Vec<Asked> = []
+
     for e in events {
         if e.token == SOCKET {
             let fd = std.sys.Net.accept_nonblocking(c.door)?
@@ -167,10 +180,12 @@ fn Callers.wait(mut c: Callers, due: u64) -> Vec<Asked>
             if c.calls[i].asked {
                 if !c.calls[i].bytes.is_empty() { c.send(i) }
             }
+
             else if c.hear(i) is .Some(line) {
                 asked.push(Asked { id: e.token.raw, line })
             }
         }
     }
+
     asked
 }

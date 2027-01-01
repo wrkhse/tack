@@ -3,6 +3,7 @@ namespace files
 /// The first or the last lines, or all of the text as it is.
 fn select_lines(text: str, head: Option<u64>, tail: Option<u64>) -> str {
     if head is .None && tail is .None { return text.clone() }
+
     let lines = std.text.lines(text)
     let end = std.num.min(head ?? lines.len(), lines.len())
     let from = end - std.num.min(tail ?? end, end)

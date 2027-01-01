@@ -103,8 +103,10 @@ pub layer TracedJob(
             h.problem = ""
             (if new.is_empty() { [] } else { std.mem.take(mut h.lines) }, h.session.clone())
         }
+
         for i in 0..new.len() {
             let call = of_event(plugin, name, session ?? "", new[i])
+
             for l in lines {
                 // Once is enough for what can be large.
                 let line = if i == 0 {
@@ -114,6 +116,7 @@ pub layer TracedJob(
                 }
                 logs.append(home, call, line) ?? {}
             }
+
             // One for an agent ends when the agent has it.
             if session == .Some("") {
                 let said = "kept; it goes to no agent"
@@ -124,6 +127,7 @@ pub layer TracedJob(
                 ) ?? {}
             }
         }
+
         new
     }
     fn problem(text: str) fails { tack.Refused } {
@@ -136,8 +140,10 @@ pub layer TracedJob(
             }
             (lines, std.mem.replace(mut h.problem, text.clone()))
         }
+
         // It is told again every second while it lasts.
         if text.is_empty() || lines.is_empty() && text == before { return }
+
         let call = logs.call_of(plugin, "work $name", "", .None)
         provide { logs.Tracing(home, call) } {
             let began = logs.begin("")

@@ -43,12 +43,14 @@ fn settings(harness: str, run: str, rest: str) -> str needs { Plugin } {
     let events: Vec<str> = []
     let hooks = Plugin.has().hooks
     let lacks = missing(harness)
+
     for (when, name) in EVENTS {
         if harness == "claude"
             && name == "PostModelRequest"
             || harness == "codex" && name == "StopFailure" {
             continue
         }
+
         let extra = if harness == "claude"
             && (name == "PreToolUse" || name == "UserPromptSubmit" || name == "PermissionRequest") {
             ",\"onFailure\":\"block\""
@@ -61,6 +63,7 @@ fn settings(harness: str, run: str, rest: str) -> str needs { Plugin } {
             ""
         }
         let row = "\"$name\":[{\"hooks\":[${run}${name}${rest}${extra}}]}]"
+
         if hooks.contains(when)
             && !lacks.contains(when)
             && !events.contains(row)
@@ -68,12 +71,14 @@ fn settings(harness: str, run: str, rest: str) -> str needs { Plugin } {
             events.push(row)
         }
     }
+
     if events.is_empty() { "" } else { "\"hooks\":{${std.text.join(events, ",")}}" }
 }
 
 /// Plugins know each tool by one name, whichever agent calls it.
 fn common(tool: str, input: std.json.Value) -> str {
     let name = std.text.lower(tool)
+
     if name == "bash" || tool == "Monitor" && !field(input, "command").is_empty() {
         "shell"
     } else {
@@ -92,26 +97,33 @@ fn told(text: str) -> std.json.Value fails { tack.Refused } {
 /// The object with another value under this key.
 fn having(v: std.json.Value, key: str, value: std.json.Value) -> std.json.Value {
     let rows: Vec<str> = ["${std.json.encode(key)}:${value.encode()}"]
+
     if v is .Object { keys, values } {
         for i in 0..keys.len() {
             if keys[i] != key { rows.push("${std.json.encode(keys[i])}:${values[i].encode()}") }
         }
     }
+
     std.json.Value.parse("{${std.text.join(rows, ",")}}") ?? .Null
 }
 
 /// A text in place of a result, in the form this agent has for it. `.Null` when there is none.
 fn worded(harness: str, result: std.json.Value, text: std.json.Value) -> std.json.Value {
     let parts = std.json.Value.parse("[{\"type\":\"text\",\"text\":${text.encode()}}]") ?? .Null
+
     if harness == "pi" {
         return having(having(.Null, "content", parts), "isError", .Bool { value: false })
     }
+
     if harness == "opencode" { return having(.Null, "content", parts) }
     if result is .List { .. } { return parts }
+
     if result.get_view("stdout") is .Some(_) {
         return having(having(result, "stdout", text), "stderr", .Str { value: "" })
     }
+
     let file = result.get("file") ?? .Null
+
     if file.get_view("content") is .Some(_) {
         having(result, "file", having(file, "content", text))
     } else if harness == "claude" && result is .Str { .. } {
@@ -124,10 +136,13 @@ fn worded(harness: str, result: std.json.Value, text: std.json.Value) -> std.jso
 /// Whether a failed model call's change names only a model and a wait this agent can do.
 fn retrying(harness: str, change: std.json.Value) -> bool {
     let .Object { keys, values } = change else { return false }
+
     if keys.len() == 0 { return false }
+
     for i in 0..keys.len() {
         if keys[i] == "model" {
             let name = values[i].as_str() ?? ""
+
             if !name.contains("/") || harness == "claude" || harness == "codex" { return false }
         } else if keys[i] == "wait" {
             if harness != "opencode" || (values[i].as_f64() ?? -1.0) < 0.0 { return false }
@@ -135,12 +150,14 @@ fn retrying(harness: str, change: std.json.Value) -> bool {
             return false
         }
     }
+
     true
 }
 
 /// What the plugin says, with only a change that this agent can make. Any other would be ignored or break the result.
 pub fn fitting(harness: str, when: str, seen: tack.Hook, move said: tack.Verdict) -> tack.Verdict {
     if when.contains(":") { return said }
+
     let less = if when == "context"
         && (harness == "claude" || harness == "codex")
         && !said.tell.is_empty() {
@@ -162,12 +179,15 @@ pub fn fitting(harness: str, when: str, seen: tack.Hook, move said: tack.Verdict
     } else {
         ""
     }
+
     if said.change is .Null {
         if !less.is_empty() {
             said.problem = "${if said.problem.is_empty() { "" } else { "${said.problem}; " }}$less"
         }
+
         return said
     }
+
     let fits = match when {
         "before" => said.change is .Object { .. },
         "after" if harness == "codex" => true,
@@ -175,7 +195,9 @@ pub fn fitting(harness: str, when: str, seen: tack.Hook, move said: tack.Verdict
             if said.change is .Str { .. } {
                 said.change = worded(harness, seen.result, said.change)
             }
+
             let content = said.change.get("content") ?? .Null
+
             match harness {
                 "pi" => content is .List { .. },
                 "opencode" => content is .List { .. } || content is .Str { .. },
@@ -202,14 +224,17 @@ pub fn fitting(harness: str, when: str, seen: tack.Hook, move said: tack.Verdict
         "error" => retrying(harness, said.change),
         _ => false,
     }
+
     if !fits {
         let what = if seen.tool.is_empty() { "" } else { " of ${seen.tool}" }
         said.change = .Null
         said.problem = "${if said.problem.is_empty() { "" } else { "${said.problem}; " }}on_$when: $harness cannot make this change$what, so it stays as it was"
     }
+
     if !less.is_empty() {
         said.problem = "${if said.problem.is_empty() { "" } else { "${said.problem}; " }}$less"
     }
+
     said
 }
 
@@ -227,7 +252,9 @@ fn turn_get(key: str) -> i64 needs { tack.Shared } {
 
 fn turn_set(key: str, next: i64) -> std.json.Value needs { tack.Shared } fails { tack.Refused } {
     let all = std.json.decode<Map<str, i64>>(tack.Shared.get("turns").encode()) ?? Map.new()
+
     if next == 0 { let _ = all.remove(key) } else { all.insert(key.clone(), next) }
+
     tack.Shared.set("turns", std.json.Value.parse(std.json.encode(all)) ?? .Null)?
     .Null
 }
@@ -246,6 +273,7 @@ pub fn hook(harness: str, event: str, text: str) -> u8
         .Ok(v) => v,
         .Err(r) => {
             let why = std.json.encode("this call cannot be checked: ${r.message}")
+
             match event {
                 "before" => print("{\"refuse\":$why}")?,
                 "PreToolUse" => print(
@@ -253,9 +281,11 @@ pub fn hook(harness: str, event: str, text: str) -> u8
                 )?,
                 _ => fail r,
             }
+
             return 0
         }
     }
+
     if scripted(harness) {
         let seen = std.json.decode<tack.Hook>(given.encode()) ?? fail bad(
             "this is not from $harness",
@@ -264,9 +294,12 @@ pub fn hook(harness: str, event: str, text: str) -> u8
         print(std.json.encode(Plugin.hook(harness, event, seen)?))?
         return 0
     }
+
     let name = field(given, "hook_event_name")
+
     if name.is_empty() { fail bad("this is not from $harness") }
     if name == "PostModelRequest" && field(given, "status") != "failed" { return 0 }
+
     let input = if name == "PreModelSwitch" {
         std.json.Value.parse(given.encode()) ?? .Null
     } else {
@@ -294,44 +327,56 @@ pub fn hook(harness: str, event: str, text: str) -> u8
         text: "${field(given, "prompt")}${field(given, "last_assistant_message")}${field(given, "compact_summary")}",
         nudged: (given.get("stop_hook_active") ?? .Null).as_bool() == .Some(true),
     }
+
     if name == "PostCompact" {
         seen.result = .Str { value: field(given, "compact_summary") }
     }
+
     if (name == "StopFailure" || name == "PostModelRequest") && seen.result is .Null {
         seen.result = .Str { value: "failed" }
     }
+
     if name == "UserPromptSubmit" {
         let key = turn_key(harness, seen)
         turn_write(key, 0)
     }
+
     if name == "Stop" || name == "SubagentStop" {
         let key = turn_key(harness, seen)
         let active = (given.get("stop_hook_active") ?? .Null).as_bool() == .Some(true)
         let now = if active { turn_get(key) } else { 0 }
+
         if !active { turn_write(key, 0) }
+
         seen.turns = now
         seen.nudged = now > 0
     }
+
     let problems: Vec<str> = []
     let parts: Vec<str> = []
     let own: Vec<str> = []
     let context: Vec<str> = []
     let pre_tell = ""
     let stopped = false
+
     for (when, event) in EVENTS {
         if event != name
             || !Plugin.has().hooks.contains(when)
             || when == "message" && seen.text.is_empty() {
             continue
         }
+
         // One that fails does not keep the next from its turn.
         let said = match try Plugin.hook(harness, when, seen) {
             .Ok(v) => v,
             .Err(r) => tack.Verdict { problem: r.message.clone() }
         }
+
         if !said.problem.is_empty() { problems.push(said.problem.clone()) }
+
         if when == "idle" {
             let key = turn_key(harness, seen)
+
             if said.tell.is_empty() {
                 turn_write(key, 0)
             } else if seen.turns >= MAX_TURNS {
@@ -341,6 +386,7 @@ pub fn hook(harness: str, event: str, text: str) -> u8
                 turn_write(key, seen.turns + 1)
             }
         }
+
         let took_turn = when == "idle" && !said.tell.is_empty() && seen.turns < MAX_TURNS
         let tell = if when == "idle" && !took_turn {
             ""
@@ -352,9 +398,11 @@ pub fn hook(harness: str, event: str, text: str) -> u8
         let refuse = if said.refuse.is_empty() { "" } else { std.json.encode(said.refuse) }
         let change = if said.change is .Null { "" } else { said.change.encode() }
         let codex = harness == "codex"
+
         if said.stop && !(harness == "codex" && when == "before") && when != "subagent" {
             stopped = true
         }
+
         match when {
             "before" => {
                 if !refuse.is_empty() {
@@ -363,12 +411,15 @@ pub fn hook(harness: str, event: str, text: str) -> u8
                     if said.allow || codex && !change.is_empty() {
                         own.push("\"permissionDecision\":\"allow\"")
                     }
+
                     if !change.is_empty() { own.push("\"updatedInput\":$change") }
                 }
+
                 if !tell.is_empty() { context.push(said.tell.clone()) }
             }
             "after" => {
                 if !tell.is_empty() { context.push(said.tell.clone()) }
+
                 if !change.is_empty() {
                     if codex {
                         parts.push(
@@ -412,6 +463,7 @@ pub fn hook(harness: str, event: str, text: str) -> u8
             "start" => {
                 if !tell.is_empty() { context.push(said.tell.clone()) }
                 if harness == "claude" && said.change is .Str { .. }
+
                     && !change.is_empty() {
                         own.push("\"sessionTitle\":$change")
                     }
@@ -440,22 +492,29 @@ pub fn hook(harness: str, event: str, text: str) -> u8
             _ => {},
         }
     }
+
     if !pre_tell.is_empty() && parts.is_empty() && own.is_empty() && context.is_empty() {
         print(pre_tell)?
         return 0
     }
+
     if stopped { parts.push("\"continue\":false") }
+
     if !context.is_empty() {
         own.push("\"additionalContext\":${std.json.encode(std.text.join(context, "\n"))}")
     }
+
     if !own.is_empty() {
         parts.push(
             "\"hookSpecificOutput\":{\"hookEventName\":${std.json.encode(name)},${std.text.join(own, ",")}}",
         )
     }
+
     if !problems.is_empty() {
         parts.push("\"systemMessage\":${std.json.encode(std.text.join(problems, "; "))}")
     }
+
     if !parts.is_empty() { print("{${std.text.join(parts, ",")}}")? }
+
     0
 }

@@ -16,6 +16,7 @@ pub struct Tool {
 /// Text from outside without what would steer a terminal, turn text around or, unless `lines`, look like another line.
 pub fn clean(text: str, lines: bool) -> str {
     let safe = ""
+
     for c in text.chars() {
         let kept = lines && (c == '\n' || c == '\t')
         let odd = c < ' '
@@ -26,6 +27,7 @@ pub fn clean(text: str, lines: bool) -> str {
             || c >= '\u{2066}' && c <= '\u{2069}'
         if odd && !kept { safe.push(" ") } else { safe.push_char(c) }
     }
+
     safe
 }
 
@@ -69,10 +71,12 @@ pub fn field<T: Arg>(name: str) -> Field {
 pub fn tool(name: str, description: str, access: Access, fields: Vec<Field>) -> Tool {
     let props: Vec<str> = []
     let required: Vec<str> = []
+
     for f in fields {
         props.push("${std.json.encode(f.name)}:${f.schema}")
         if f.required { required.push(f.name.clone()) }
     }
+
     let body = std.text.join(props, ",")
     Tool {
         name: name.clone(),
@@ -126,9 +130,11 @@ fn wrap(s: std.meta.Schema, access: str) -> std.meta.DerivePlan fails { std.meta
     let std.meta.DefShape.Fn { sig, doc } = info.shape else {
         fail std.meta.Refused { field: "", reason: "only a function is a tool" }
     }
+
     if doc.is_empty() {
         fail std.meta.Refused { field: "", reason: "a tool needs a doc comment; agents read it" }
     }
+
     let b = std.meta.builder(s)
     let asked_t = std.meta.named_ty(mut b, std.meta.declared_use(s, "tack.Asked")?)
     let str_t = std.meta.push_ty(mut b, std.meta.TyNode.Str)
@@ -137,12 +143,14 @@ fn wrap(s: std.meta.Schema, access: str) -> std.meta.DerivePlan fails { std.meta
     let arg = std.meta.declared_use(s, "tack.arg")?
     let fields: Vec<std.meta.ListItem> = []
     let args: Vec<std.meta.CallArg> = []
+
     for p in sig.params {
         let name = p.name
         let ty = p.ty
         fields.push(.Value { expr: quote { $field::<$(ty)>($name) } })
         args.push(std.meta.read_arg(quote { $arg::<$(ty)>($asked, $name)? }))
     }
+
     let rows = std.meta.push_expr(mut b, .List { items: move fields, clause: .None })
     let name = info.name
     let level = std.meta.enum_unit(mut b, std.meta.declared_use(s, "tack.Access")?, access)

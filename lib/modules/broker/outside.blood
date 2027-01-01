@@ -24,12 +24,15 @@ fn site(access: Access, host: str, account: str) -> Site fails { tack.Refused } 
             fail core.no("requests to $host are not allowed")
         }
     }
+
     if !account.is_empty() {
         return access.sites.get("$account@$host") ?? fail core.no(
             "requests to $host as $account are not allowed",
         )
     }
+
     if access.sites.get_cloned(host) is .Some(s) { return s }
+
     let under = "*.${std.text.join(host.split(".")[1..].to_vec(), ".")}"
     access.sites.get(under) ?? fail core.no("requests to $host are not allowed")
 }
@@ -42,9 +45,11 @@ fn lend(
     name: str,
 ) needs { std.sys.Fs } fails { tack.Refused } {
     let file = "$home/tokens/$name"
+
     if name.contains("/") || !(std.sys.Fs.exists(file) ?? false) {
         fail core.no("there is no token at $file")
     }
+
     cmd.args.push("--variable")
     cmd.args.push("$variable@$file")
 }
@@ -69,11 +74,14 @@ fn request(
     let to = site(access, host, core.field(options, "account"))?
     let cmd = std.sys.command("curl")
     cmd.args = ["-q", "-sg", "-w", "%{stderr}{\"status\":%{http_code},\"headers\":%{header_json}}"]
+
     for limit in CURL_LIMITS {
         cmd.args.push(if local && limit == "=https" { "=http" } else { limit.clone() })
     }
+
     if !to.token.is_empty() {
         lend(mut cmd, home, "token", to.token)?
+
         if to.user.is_empty() {
             cmd.args.append_cloned(
                 ["--expand-header", "authorization: Bearer {{token:trim}}"].to_vec(),
@@ -83,14 +91,18 @@ fn request(
             cmd.args.append_cloned(["--expand-user", "{{user:trim}}:{{token:trim}}"].to_vec())
         }
     }
+
     let body = core.field(options, "body")
+
     if options.get_view("json") is .Some(json) {
         body = json.encode()
         cmd.args.append_cloned(["-H", "content-type: application/json"].to_vec())
     }
+
     if (options.get("headers") ?? .Null) is .Object { keys, values } {
         for i in 0..keys.len() {
             let line = "${keys[i]}: ${values[i].as_str() ?? values[i].encode()}"
+
             // A host of its own could take the token to another customer of the same server.
             if !core.plain(std.text.lower(keys[i]))
                 || std.text.lower(keys[i]) == "host"
@@ -98,10 +110,13 @@ fn request(
                 || line.contains("\r") {
                 fail core.no("bad header")
             }
+
             cmd.args.append_cloned(["-H", line].to_vec())
         }
     }
+
     if !body.is_empty() { cmd.args.append_cloned(["--data-raw", body].to_vec()) }
+
     cmd.args.append_cloned(["--url", url.clone()].to_vec())
     let out = try {
         std.sys.Process.run(cmd)?
@@ -111,9 +126,11 @@ fn request(
     }
     let head = std.json.decode<Said>(out.stderr) ?? fail core.no("curl 8.3 or newer is needed")
     let headers: Map<str, str> = Map.new()
+
     for (name, values) in head.headers.entries() {
         headers.insert(name.clone(), std.text.join(values, ", "))
     }
+
     let json = std.json.Value.parse(out.stdout) ?? .Null
     std.json.Value.parse(std.json.encode(Response {
         status: head.status,
@@ -133,15 +150,19 @@ fn mcp_text(
         "tools/call",
         "{\"name\":${std.json.encode(tool)},\"arguments\":${args.encode()}}",
     )?
+
     if (result.get("isError") ?? .Null).as_bool() == .Some(true) {
         fail core.no("reported the $tool failed")
     }
+
     let parts: Vec<str> = []
+
     if (result.get("content") ?? .Null) is .List { items } {
         for i in 0..items.len() {
             if (items[i].get("text") ?? .Null).as_str() is .Some(said) { parts.push(said) }
         }
     }
+
     std.text.join(parts, "\n")
 }
 
@@ -159,7 +180,9 @@ pub layer Reach(plugin: str, home: str): tack.Outside needs {
         let argv = access(plugin, home)?.programs.get(program) ?? fail core.no(
             "$program is not a program in $home/access/$plugin.json",
         )
+
         if argv.is_empty() { fail core.no("$program has no command") }
+
         mcp_text(argv, tool, args)?
     }
     fn hook(name: str, seen: tack.Hook) -> tack.Verdict {
@@ -171,7 +194,9 @@ pub layer Reach(plugin: str, home: str): tack.Outside needs {
     fn settings() -> std.json.Value fails { tack.Refused } { access(plugin, home)?.settings }
     fn signed(name: str, text: str, signature: str) -> bool {
         let secret = (std.sys.Fs.read_text("$home/tokens/$name") ?? "").trim().clone()
+
         if secret.is_empty() || name.contains("/") { return false }
+
         let mac = std.crypto.HmacSha256.new(std.bytes.of_str(secret))
         mac.update(std.bytes.of_str(text))
         std.crypto.ct_eq(
@@ -184,8 +209,10 @@ pub layer Reach(plugin: str, home: str): tack.Outside needs {
 /// Read again each time, so an edit counts at once.
 fn access(plugin: str, home: str) -> Access needs { std.sys.Fs } fails { tack.Refused } {
     let file = "$home/access/$plugin.json"
+
     try {
         if !std.sys.Fs.exists(file)? { return Access {} }
+
         std.json.decode<Access>(std.sys.Fs.read_text(file)?)?
     } catch {
         std.json.Bad { at, field, expected, .. } => {
@@ -221,6 +248,7 @@ pub layer Notes(plugin: str, home: str): tack.Shared needs { std.sys.Fs } {
             "fs_failed",
             "$home/shared cannot be written",
         )
+
         try {
             std.sys.Fs.with_lock("$home/shared/$plugin-$name.lock", .Exclusive, { => f()? })?
         } catch {

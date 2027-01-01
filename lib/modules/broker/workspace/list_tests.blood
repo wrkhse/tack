@@ -31,6 +31,7 @@ test "a list names what is there, stays inside and follows no link" {
                     == "a.txt false, b.txt false, out false, sub true"
                 assert (far.to_str() ?? "").contains(std.json.encode(all))
             }
+
             assert tack.Workspace.list("sub")?[0].name == "deep"
             for (path, code) in [
                 ("out", "fs_denied"),

@@ -20,6 +20,7 @@ pub layer Part(home: str, plugin: str): core.Extra needs { Takes } {
         watched: Vec<str>,
     ) -> Option<u8> fails { tack.Refused, std.sys.IoError, std.Malformed } {
         if argv.get_cloned(0) != .Some("trust") { return .None }
+
         core.only_here("trust")?
         let line = cli.matches(cli.describe<Trust>("$plugin trust"), argv[1..].to_vec()) catch {
             said => return .Some(command.refused(said))

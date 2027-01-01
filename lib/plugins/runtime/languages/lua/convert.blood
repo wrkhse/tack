@@ -13,9 +13,11 @@ pub fn to_lua(v: std.json.Value) -> lua.Value {
         .Str { value } => lua.Value.from_str(value),
         .List { items } => {
             let rows: Vec<lua.Entry> = []
+
             for i in 0..items.len() {
                 rows.push(lua.Entry { key: .Num((i + 1).to_f64()), value: to_lua(items[i]) })
             }
+
             .Table(move rows)
         },
         .Object { keys, values } => {
@@ -35,6 +37,7 @@ fn from_lua(v: lua.Value) -> std.json.Value fails { lua.Error } {
             if !(n > -9007199254740992.0 && n < 9007199254740992.0) {
                 fail lua.Error.host("number out of range")
             }
+
             let whole = n.to_i64()
             .Number {
                 value: std.json.Number { text: if whole.to_f64() == n { "$whole" } else { "$n" } },
@@ -44,14 +47,18 @@ fn from_lua(v: lua.Value) -> std.json.Value fails { lua.Error } {
             let keys = std.buf.new<str>()
             let values = std.buf.new<std.json.Value>()
             let list = !rows.is_empty()
+
             for i in 0..rows.len() {
                 if !(rows[i].key is .Num(n) && n == (i + 1).to_f64()) { list = false }
                 values.push(from_lua(rows[i].value)?)
             }
+
             if list { return .List { items: move values } }
+
             for r in rows {
                 keys.push(r.key.to_str() ?? fail lua.Error.host("table keys must be strings"))
             }
+
             .Object { keys: move keys, values: move values }
         },
         _ => .Str {

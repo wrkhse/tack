@@ -13,6 +13,7 @@ pub fn read_text_file(
     if head is .Some(_) && tail is .Some(_) {
         fail tack.refuse("invalid_args", "head and tail cannot both be given")
     }
+
     try {
         select_lines(tack.Workspace.read(path, MAX)?.to_str()?, head, tail)
     } catch {
@@ -31,6 +32,7 @@ pub fn write_file(
     if was is .Some(text) && tack.Workspace.read(path, MAX)? != std.bytes.of_str(text) {
         fail tack.refuse("changed", "$path has other text by now, so nothing was written")
     }
+
     tack.Workspace.write(path, content)?
     "wrote $path"
 }

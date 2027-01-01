@@ -41,6 +41,7 @@ pub layer Noting(look: view Look): logs.Trace {
         output: str,
     ) fails { tack.Refused } {
         if step != "read" && step != "list" { return }
+
         std.sync.Shared.with_mutex(look.now) { n =>
             if !n.read.contains(about) { n.read.push(about.clone()) }
         }
@@ -72,15 +73,18 @@ fn marks(paths: Vec<str>) -> str needs { std.sys.Fs } {
 fn steady(paths: Vec<str>) -> str needs { std.sys.Fs, std.sys.Clock } {
     let (was, began) = (marks(paths), std.sys.Clock.now())
     let since = began
+
     while std.sys.Clock.now() - since < 10_000_000u64
         && std.sys.Clock.now() - began < 100_000_000u64 {
         std.sys.Clock.sleep(std.time.millis(2))
         let now = marks(paths)
+
         if now != was {
             was = now
             since = std.sys.Clock.now()
         }
     }
+
     was
 }
 
@@ -96,6 +100,7 @@ fn looked(
     if core.Extra.elsewhere("view", [], "")? is .Some(there) {
         return ("{\"view\":${there.trim()}}", false)
     }
+
     let seat = broker.Seat { call: logs.call_of(plugin, "view", spec, .None), access: .Read }
     at.lock(true)?
     defer at.lock(false) ?? {}
@@ -103,7 +108,9 @@ fn looked(
     let file = std.sync.Shared.with_mutex(look.now) { n => n.file.clone() }
     let tool = ""
     for p in screen.heard(view) { if p.kind == "Tree" { tool = p.get("tool") } }
+
     if file.is_empty() || tool.is_empty() { return ("{\"view\":$view}", true) }
+
     let given = std.json.object()
     given.push("path", std.json.Value.Str { value: file.clone() })
     let (key, text) = match try Drawn.read(tool, .Run(given.finish()), at, seat, look) {
@@ -133,7 +140,9 @@ fn again(
     let cmd = std.sys.command(core.own_path()?)
     cmd.args = [order.clone()]
     let place = core.on()
+
     if !place.is_empty() { cmd.args = ["--on", place, order.clone()] }
+
     let out = try {
         let c = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
         c.write_all(std.bytes.of_str(input)) ?? {}
@@ -141,13 +150,16 @@ fn again(
     } catch {
         _ => fail tack.refuse("failed", "this program cannot be started again")
     }
+
     if out.status is .Code { code: 0 } { return out.stdout }
+
     fail tack.refuse("failed", std.text.strip_prefix(out.stderr.trim(), "Error: ") ?? out.stderr)
 }
 
 /// A screen says all as text; the tool's schema says which it is. What the tool does not name is the screen's own.
 fn typed(tool: tack.Tool, given: std.json.Value) -> str fails { tack.Refused } {
     let parts: Vec<str> = []
+
     if ((std.json.Value.parse(tool.schema) ?? .Null).get("properties") ?? .Null) is .Object {
         keys,
         values,
@@ -155,14 +167,17 @@ fn typed(tool: tack.Tool, given: std.json.Value) -> str fails { tack.Refused } {
         for i in 0..keys.len() {
             let text = ((given.get(keys[i]) ?? continue).as_str() ?? continue).clone()
             let word = (values[i].get("type") ?? .Null).as_str() == .Some("string")
+
             if !word && (try std.json.Value.parse(text)) is .Err(_) {
                 fail tack.refuse("invalid_args", "${keys[i]} is not the right kind")
             }
+
             parts.push(
                 "${std.json.encode(keys[i])}:${if word { std.json.encode(text) } else { text }}",
             )
         }
     }
+
     "{${std.text.join(parts, ",")}}"
 }
 
@@ -184,6 +199,7 @@ fn press(wish: Wish, at: broker.Place, look: Look) -> str needs { Takes } fails 
         args: typed(tool, wish.args)?,
         by,
     }
+
     match std.json.decode<broker.Answer>(again("call", std.json.encode(order))?) ?? fail odd {
         .Text(said) => said.clone(),
         .Refused(r) => fail r.clone(),
@@ -208,16 +224,19 @@ fn view(
         let Look { now } = move look
         std.sync.Shared.release_mutex_with(move now) { move _ => {} }
     }
+
     if !follow {
         let line = std.json.Value.parse(looked(plugin, spec, at, look)?.0) ?? .Null
         core.print((line.get("view") ?? .Null).encode())?
         return 0
     }
+
     // Until a look says that all is here, where a change can be seen.
     let far = true
     let (last, was, when, inbox) = ("", "", Option<u64>.None, std.bytes.Bytes.new())
     let wake = Wake.open()
     defer wake.close()
+
     loop {
         let read = std.sync.Shared.with_mutex(look.now) { n => n.read.clone() }
         let due = match when {
@@ -226,6 +245,7 @@ fn view(
                 && std.sys.Clock.now() - then >= FAR
                 || marks(paths(spec, read, watched)) != was,
         }
+
         if due {
             let files = paths(spec, read, watched)
             // A change is looked at once the files are still.
@@ -239,18 +259,23 @@ fn view(
                     "{\"problem\":${std.json.encode(tack.clean(r.message, false))}}"
                 }
             }
+
             // A file that changed during the look may have been read half written.
             if marks(files) != was {
                 was = ""
                 continue
             }
+
             // Made from other files than the last: those had no mark yet, so it looks once more.
             if std.sync.Shared.with_mutex(look.now, { n => n.read != read }) {
                 was = ""
             }
+
             if line != last && !say(line) { return 0 }
+
             last = line
         }
+
         // A change while the watch is set is in the marks; a screen on another machine is looked at on a timer.
         let now = paths(spec, std.sync.Shared.with_mutex(look.now) { n => n.read.clone() }, watched)
         wake.set(if far { [] } else { now.clone() }, due)
@@ -262,11 +287,15 @@ fn view(
         } else {
             250i64
         }
+
         if !far && marks(now) != was || !(wake.wait(ms) is .Input) { continue }
         if (std.sys.Stdio.read_in_max(mut inbox, core.MAX_FRAME) ?? 0) == 0 { return 0 }
+
         loop {
             let end = std.bytes.find_byte(inbox, 0, inbox.len(), 10)
+
             if end >= inbox.len() { break }
+
             let line = (inbox.to_str_range(0, end) ?? "").clone()
             inbox.consume(end + 1)
             let asked = std.json.decode<Wish>(line) ?? continue
@@ -275,13 +304,17 @@ fn view(
                 if asked.file is .Some(path) { n.file = path.clone() }
             }
             when = .None
+
             // Whoever asks for a file waits for it, also when it is the same.
             if asked.file is .Some(_) { last = "" }
+
             if asked.tool.is_empty() { continue }
+
             let said = match try press(asked, at, look) {
                 .Ok(text) => "{\"said\":${std.json.encode(tack.clean(text, false))}}",
                 .Err(r) => "{\"refused\":${std.json.encode(tack.clean(r.message, false))}}",
             }
+
             if !say(said) { return 0 }
         }
     }
