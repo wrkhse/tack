@@ -8,10 +8,12 @@ fn project(
 ) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let at = std.sys.Fs.resolve(folder)?
     let found: Vec<str> = [at.clone()]
+
     while !std.sys.Fs.exists("$at/.git")? {
         at = std.path.parent(at) ?? break
             found.push(at.clone())
     }
+
     if std.sys.Fs.exists("$at/.git")? && core.trusted(home)?.contains(at) {
         found
     } else if core.trusted(home)?.contains(found[0]) {
@@ -46,19 +48,25 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scrip
 } {
     fn all(inner: str, folder: str) -> Vec<runtime.Script> fails { tack.Refused } {
         let found: Vec<runtime.Script> = []
+
         for (path, text) in shipped.entries() {
             if path.starts_with("$inner/") {
                 found.push(runtime.Script { path: "$plugin's own $path", text: text.clone() })
             }
         }
+
         try {
             let folders = levels(plugin, home, folder)?
             // Of a project, which must not hold up the agent.
             let (count, size): (u64, u64) = (0, 0)
+
             for level in 1..folders.len() + 1 {
                 let f = folders[folders.len() - level]
+
                 if !std.sys.Fs.exists("$f/$inner")? { continue }
+
                 let names: Vec<str> = []
+
                 for entry in std.sys.Fs.list("$f/$inner")? {
                     if runtime.endings().contains(runtime.ending(entry.name))
                         && !entry.name.starts_with(".")
@@ -66,7 +74,9 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scrip
                         names.push(entry.name.clone())
                     }
                 }
+
                 names.sort()
+
                 for n in names {
                     if level > 1 && (count == 256 || size > 4194304) {
                         found.push(runtime.Script {
@@ -77,8 +87,11 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scrip
                         })
                         return found
                     }
+
                     let text: Option<str> = try script("$f/$inner/$n")
+
                     if level > 1 { count += 1; size += (text.clone() ?? "").len() }
+
                     let problem = if text is .None { "it cannot be read" } else { "" }
                     found.push(runtime.Script {
                         path: "$f/$inner/$n",
@@ -92,6 +105,7 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scrip
             tack.Refused { code, message } => fail tack.Refused { code, message },
             _ => fail tack.refuse("fs_failed", "the folder $inner cannot be read")
         }
+
         found
     }
 
@@ -100,22 +114,31 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scrip
         let start = if folder.is_empty() { "." } else { folder.clone() }
         let found: Vec<runtime.Script> = []
         let mine: Vec<str> = []
+
         try {
             let folders = levels("tack", home, start)?
             let (count, size): (u64, u64) = (0, 0)
+
             for level in 1..folders.len() + 1 {
                 let f = folders[folders.len() - level]
+
                 if !std.sys.Fs.exists("$f/hooks")? { continue }
+
                 let names: Vec<str> = []
+
                 for entry in std.sys.Fs.list("$f/hooks")? {
                     if entry.kind is .Dir || entry.name.starts_with(".") { continue }
+
                     for e in runtime.endings() {
                         if entry.name == "$hook.$e" { names.push(entry.name.clone()) }
                     }
                 }
+
                 names.sort()
+
                 for n in names {
                     if level > 1 && mine.contains(n) { continue }
+
                     if level > 1 && (count == 256 || size > 4194304) {
                         found.push(runtime.Script {
                             path: "$f/hooks",
@@ -125,8 +148,11 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scrip
                         })
                         return found
                     }
+
                     let text: Option<str> = try script("$f/hooks/$n")
+
                     if level > 1 { count += 1; size += (text.clone() ?? "").len() }
+
                     let problem = if text is .None { "it cannot be read" } else { "" }
                     found.push(runtime.Script {
                         path: "$f/hooks/$n",
@@ -134,6 +160,7 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scrip
                         problem,
                         level,
                     })
+
                     if level == 1 { mine.push(n.clone()) }
                 }
             }
@@ -141,17 +168,21 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scrip
             tack.Refused { code, message } => fail tack.Refused { code, message },
             _ => fail tack.refuse("fs_failed", "the hooks cannot be read"),
         }
+
         found
     }
 
     fn hook_names(folder: str) -> Vec<str> fails { tack.Refused } {
         let start = if folder.is_empty() { "." } else { folder.clone() }
         let found: Vec<str> = []
+
         try {
             for f in levels("tack", home, start)? {
                 if !std.sys.Fs.exists("$f/hooks")? { continue }
+
                 for entry in std.sys.Fs.list("$f/hooks")? {
                     if entry.kind is .Dir || entry.name.starts_with(".") { continue }
+
                     for e in runtime.endings() {
                         let base = std.text.strip_suffix(entry.name, ".$e") ?? continue
                         if !found.contains(base.clone()) { found.push(base) }
@@ -162,12 +193,14 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scrip
             tack.Refused { code, message } => fail tack.Refused { code, message },
             _ => fail tack.refuse("fs_failed", "the hooks cannot be read"),
         }
+
         found
     }
 
     fn nearest(path: str, folder: str) -> runtime.Script fails { tack.Refused } {
         let _ = broker.parts_of(path)?
         let known = runtime.endings()
+
         try {
             for f in levels(plugin, home, folder)? {
                 for e in known {
@@ -180,16 +213,21 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scrip
             tack.Refused { code, message } => fail tack.Refused { code, message },
             _ => fail tack.refuse("fs_failed", "$path cannot be read")
         }
+
         for e in known {
             if (try shipped.get("$path.$e")) is .Ok(text) {
                 return runtime.Script { path: "$plugin's own $path.$e", text: text.clone() }
             }
         }
+
         let order: Vec<str> = []
+
         if known.contains("lua") { order.push("lua") }
+
         for e in known {
             if e != "lua" { order.push(e.clone()) }
         }
+
         fail tack.refuse("no_script", "there is no $path.${std.text.join(order, " or .")}")
     }
 }
