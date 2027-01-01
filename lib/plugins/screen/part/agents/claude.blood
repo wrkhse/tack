@@ -28,7 +28,9 @@ function begin($) {
     };
     const mine = screen(send, draw, (text) => {
       field = { times: field.times + 1, text, signs: signs(text) };
+
       if (picked) void $.ui.focus({ requestId: PLUGIN, key: "text-" + field.times }).catch(() => {});
+
       picked = false;
       return text;
     }, "R");
@@ -40,14 +42,20 @@ function begin($) {
     };
     const once = async () => {
       ({ token } = await $.process.open({ argv: [PROGRAM, ...PLACE, "view", "--follow"] }));
+
       if (over) return $.process.close({ token });
+
       // One that was started again learns what is open.
       if (Object.keys(open).length) send(open);
+
       let rest = "";
+
       for (;;) {
         const piece = await $.process.read({ token });
+
         if (piece.exit) throw new Error("has ended, and is started again");
         if (piece.stream !== "stdout") continue;
+
         const said = (rest + piece.text).split("\n");
         rest = said.pop();
         for (const line of said) if (!over) mine.hear(JSON.parse(line));
@@ -57,7 +65,9 @@ function begin($) {
       while (!over) {
         const problem = await once().catch((error) => error.message);
         token = undefined;
+
         if (over) return;
+
         mine.hear({ problem: PLUGIN + ": " + problem });
         await $.clock.sleep(2_000);
       }
@@ -72,7 +82,9 @@ function list(ui) {
   const chosen = s.row();
   const body = s.lines().flatMap((one) => {
     const { id, text, tone, note, title, icon } = one.props;
+
     if (one.type === "Section") return [Text({ bold: true, children: [title + " " + (note ?? "")] })];
+
     const line = Box({
       flexDirection: "row",
       columnGap: 1,
@@ -142,11 +154,13 @@ export function register(on) {
     // Unsaved text outlives its pane.
     if (s) field = { ...field, times: field.times + 1, text: s.text };
     else await begin($);
+
     if (!s.view) {
       const text = s.note;
       stop();
       return { text };
     }
+
     const wide = s.view.type !== "List";
     await $.ui.open({ id: PLUGIN, title: s.view.props.title ?? PLUGIN, focus: true, closeOnEscape: true, columns: wide ? 90 : 56, rows: wide ? 26 : 18 });
     return {};
@@ -160,11 +174,14 @@ export function register(on) {
   on("ui.focus", { requestId: PLUGIN }, async (_, e, next) => {
     const done = await next(e);
     const id = e.element?.startsWith("row-") && e.element.slice(4);
+
     if (id && s?.view?.type === "List" && id !== s.chosen) s.choose(id);
+
     return done;
   });
   on("ui.render", { component: "Pane" }, async ($, e, next) => {
     if (e.requestId !== PLUGIN || !s?.view) return next(e);
+
     const ui = $.ui.resolve(e);
     return s.view.type === "List" ? list(ui) : files(ui, e);
   });

@@ -12,6 +12,7 @@ const lines = (element, depth = 0) =>
   (element?.children ?? []).flatMap((e) => {
     if (e.type === "Row") return [{ ...e, branch: "  ".repeat(depth) + ({ open: "▾ ", closed: "▸ " }[e.props.folder] ?? "  ") + e.props.text }, ...lines(e, depth + 1)];
     if (e.type === "Section") return [e, ...lines(e, depth)];
+
     return e.type === "Tree" ? lines(e, depth) : [];
   });
 
@@ -50,6 +51,7 @@ function screen(send, draw, put = (text) => text, undo = "Ctrl-R") {
     if (s.shown === path && text === saving?.content) return saved();
     if (s.shown === path && text === s.text) return void (was = filled = text);
     if (s.unsaved()) return void (s.note = `Changed outside. ${undo} takes that version`);
+
     s.shown = path;
     s.name = name;
     fill(text);
@@ -71,23 +73,31 @@ function screen(send, draw, put = (text) => text, undo = "Ctrl-R") {
       s.note = said;
       if (saving) saved();
     }
+
     if (refused) s.note = refused;
     if (said !== undefined || refused) saving = undefined;
+
     // What is on screen stays while the plugin cannot be asked.
     if (problem) {
       s.note = problem;
       saving = undefined;
     }
+
     if (view && lost) s.note = "";
+
     lost = Boolean(problem) || (lost && !view);
+
     if (view) {
       const at = s.rows().findIndex(({ props }) => props.id === s.chosen);
       s.view = grown(view);
+
       // Beside the one for this machine.
       if (PLACE[1]) s.view.props.title += " on " + PLACE[1];
       if (!s.row()) s.chosen = s.rows()[Math.max(0, Math.min(at, s.rows().length - 1))]?.props.id;
     }
+
     if (file) opened(file);
+
     draw();
   };
   s.step = (by) => {
@@ -101,16 +111,19 @@ function screen(send, draw, put = (text) => text, undo = "Ctrl-R") {
     s.asked = undefined;
     s.chosen = id;
     const folder = s.row()?.props.folder;
+
     if (folder) {
       s.folders = folder === "open" ? s.folders.filter((f) => f !== id) : [...s.folders, id];
       send({ folders: s.folders });
     } else if (s.part("Editor") && id !== s.file) {
       if (s.unsaved()) s.note = `Save first, or ${undo} to undo`;
+
       else {
         s.note = "";
         send({ file: (s.file = id) });
       }
     }
+
     draw();
   };
   s.press = (key) => {
@@ -121,16 +134,20 @@ function screen(send, draw, put = (text) => text, undo = "Ctrl-R") {
   s.answer = (yes) => {
     const { tool, ...args } = s.asked;
     s.asked = undefined;
+
     if (yes) wish(tool, args);
+
     draw();
   };
   s.type = (text) => {
     if (text === s.text) return;
+
     s.text = text;
     draw();
   };
   s.save = () => {
     if (!s.unsaved() || saving) return;
+
     // A box may know one way to end a line only.
     const ends = was.includes("\r\n") && !s.text.includes("\r");
     saving = { typed: s.text, content: ends ? s.text.replaceAll("\n", "\r\n") : s.text };
@@ -160,6 +177,7 @@ function program(cwd, hear) {
   };
   const again = (problem) => {
     if (over) return;
+
     hear({ problem });
     clearTimeout(timer);
     timer = setTimeout(begin, 2_000);
@@ -175,6 +193,7 @@ function program(cwd, hear) {
     });
     child.on("error", (error) => again(`${PLUGIN}: ${error.message}`));
     child.on("close", () => again(`${PLUGIN} has ended, and is started again`));
+
     // One that was started again learns what is open.
     if (Object.keys(open).length) send(open);
   };

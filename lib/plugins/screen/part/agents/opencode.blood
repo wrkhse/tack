@@ -193,14 +193,20 @@ export default {
       // The program's first line says which kind of screen it is.
       const wait = setInterval(() => {
         const { view, note } = now();
+
         if (!view && !note) return;
+
         clearInterval(wait);
+
         if (!view) return end(), ctx.ui.toast.show({ message: note, variant: "error" });
+
         if (view.type === "List") {
           ctx.ui.dialog.show(() => <List ctx={ctx} now={now} />, end);
           return ctx.ui.dialog.set({ size: "large" });
         }
+
         end();
+
         if (!ctx.ui.panel.open(PLUGIN)) ctx.ui.router.navigate({ type: "plugin", name: PLUGIN });
       }, 20);
     };
