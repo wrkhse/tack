@@ -21,6 +21,16 @@ enum Tack {
     },
     /// Show what happened lately, or all of one trace
     Logs(logs.Wanted),
+    /// Run each installed plugin again on recorded hooks, as PLUGIN replay does
+    Replay {
+        /// Days such as 2026-12-31, the start of trace IDs, or files of traces or Claude Code transcripts; else the newest day
+        @cli.Command(positional: true)
+        from: Vec<str>,
+        /// Ask the model what the recording has no answer for
+        model: bool,
+        /// Each hook as JSON
+        json: bool,
+    },
     /// Let this project's own scripts and hooks count
     Trust {
         /// No longer let them
@@ -40,6 +50,7 @@ pub fn main() -> u8
                     .Build { folder } => build(folder, false)?,
                     .Release { folder } => build(folder, true)?,
                     .Logs(w) => { logs.logs(core.home(), "", w)?; 0 }
+                    .Replay { from, model, json } => replay_all(core.home(), from, model, json)?,
                     .Trust { remove } => core.trust(core.own_home()?, ".", !remove)?
                 }
             }
@@ -56,4 +67,35 @@ pub fn main() -> u8
         }
     })
     if code == 0 { 0 } else { 1 }
+}
+
+/// Each plugin's own program replays what it heard, so that its code and services are the ones it runs with. 1 when any answer
+/// changed or a replay failed.
+fn replay_all(
+    home: str,
+    from: Vec<str>,
+    model: bool,
+    json: bool,
+) -> u8 needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let worst: u8 = 0
+    let programs = std.sys.Fs.list("$home/bin") ?? []
+    programs.sort_by({ a, b => a.name.cmp(b.name) })
+    for p in programs {
+        if !core.plain(p.name) { continue }
+        let cmd = std.sys.command("$home/bin/${p.name}")
+        cmd.args = ["replay"]
+        cmd.args.append_cloned(from)
+        if model { cmd.args.push("--model") }
+        if json { cmd.args.push("--json") }
+        let options = std.sys.SpawnOptions {
+            stdin: .Null,
+            stdout: .Inherit,
+            stderr: .Inherit,
+            own_group: false,
+            reset_sigpipe: true,
+        }
+        let exit = std.sys.IoChild.wait(std.sys.spawn_io(cmd, options)?)?
+        if !(exit is .Code { code: 0 }) { worst = 1 }
+    }
+    worst
 }

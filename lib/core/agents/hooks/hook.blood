@@ -24,6 +24,25 @@ const EVENTS: [(str, str); 19] = [
     ("models", "PreModelSwitch"),
 ]
 
+/// What a plugin can hear of an agent, each in a function `on_NAME`.
+pub const HOOKS: [str; 15] = [
+    "before",
+    "after",
+    "prompt",
+    "message",
+    "idle",
+    "ask",
+    "tools",
+    "models",
+    "start",
+    "end",
+    "context",
+    "compact",
+    "error",
+    "subagent",
+    "shell",
+]
+
 /// How many turns in a row `on_idle` may give before Tack stops it.
 const MAX_TURNS: i64 = 20
 
@@ -263,6 +282,63 @@ fn turn_write(key: str, next: i64) needs { tack.Shared, std.sys.Stdio } {
     let _ = try tack.Shared.turn("turns", { => try turn_set(key, next) })
 }
 
+/// What Claude Code or Codex said, as a hook. `given` has its `hook_event_name`.
+pub fn seen_of(harness: str, given: std.json.Value) -> tack.Hook needs { std.sys.Env } {
+    let name = field(given, "hook_event_name")
+    let input = if name == "PreModelSwitch" {
+        std.json.Value.parse(given.encode()) ?? .Null
+    } else {
+        given.get("tool_input") ?? .Null
+    }
+    let cwd = field(given, "cwd")
+    let seen = tack.Hook {
+        tool: common(field(given, "tool_name"), input),
+        session: field(given, "session_id"),
+        helper: field(given, "agent_id"),
+        call: field(given, "tool_use_id"),
+        input,
+        folder: if harness == "claude" {
+            std.sys.Env.var("CLAUDE_PROJECT_DIR") ?? cwd
+        } else {
+            cwd
+        },
+        result: if name == "SubagentStart" {
+            .Null
+        } else if name == "SubagentStop" {
+            given.get("last_assistant_message") ?? .Null
+        } else {
+            given.get("tool_response") ?? given.get("error") ?? .Null
+        },
+        text: "${field(given, "prompt")}${field(given, "last_assistant_message")}${field(given, "compact_summary")}",
+        nudged: (given.get("stop_hook_active") ?? .Null).as_bool() == .Some(true),
+    }
+
+    if name == "PostCompact" {
+        seen.result = .Str { value: field(given, "compact_summary") }
+    }
+
+    if (name == "StopFailure" || name == "PostModelRequest") && seen.result is .Null {
+        seen.result = .Str { value: "failed" }
+    }
+
+    seen
+}
+
+/// The functions of the plugin that hear this event of Claude Code or Codex.
+pub fn whens(name: str, seen: tack.Hook) -> Vec<str> needs { Plugin } {
+    let all: Vec<str> = []
+
+    for (when, event) in EVENTS {
+        if event == name
+            && Plugin.has().hooks.contains(when)
+            && !(when == "message" && seen.text.is_empty()) {
+            all.push(when.clone())
+        }
+    }
+
+    all
+}
+
 /// Answers in the agent's own way. When this fails, the agent goes on and shows why. But a call that cannot be read is
 /// refused, since no plugin could look at it. `event` is what the agent said when it started this program.
 pub fn hook(harness: str, event: str, text: str) -> u8
@@ -300,41 +376,7 @@ pub fn hook(harness: str, event: str, text: str) -> u8
     if name.is_empty() { fail bad("this is not from $harness") }
     if name == "PostModelRequest" && field(given, "status") != "failed" { return 0 }
 
-    let input = if name == "PreModelSwitch" {
-        std.json.Value.parse(given.encode()) ?? .Null
-    } else {
-        given.get("tool_input") ?? .Null
-    }
-    let cwd = field(given, "cwd")
-    let seen = tack.Hook {
-        tool: common(field(given, "tool_name"), input),
-        session: field(given, "session_id"),
-        helper: field(given, "agent_id"),
-        call: field(given, "tool_use_id"),
-        input,
-        folder: if harness == "claude" {
-            std.sys.Env.var("CLAUDE_PROJECT_DIR") ?? cwd
-        } else {
-            cwd
-        },
-        result: if name == "SubagentStart" {
-            .Null
-        } else if name == "SubagentStop" {
-            given.get("last_assistant_message") ?? .Null
-        } else {
-            given.get("tool_response") ?? given.get("error") ?? .Null
-        },
-        text: "${field(given, "prompt")}${field(given, "last_assistant_message")}${field(given, "compact_summary")}",
-        nudged: (given.get("stop_hook_active") ?? .Null).as_bool() == .Some(true),
-    }
-
-    if name == "PostCompact" {
-        seen.result = .Str { value: field(given, "compact_summary") }
-    }
-
-    if (name == "StopFailure" || name == "PostModelRequest") && seen.result is .Null {
-        seen.result = .Str { value: "failed" }
-    }
+    let seen = seen_of(harness, given)
 
     if name == "UserPromptSubmit" {
         let key = turn_key(harness, seen)
@@ -359,13 +401,7 @@ pub fn hook(harness: str, event: str, text: str) -> u8
     let pre_tell = ""
     let stopped = false
 
-    for (when, event) in EVENTS {
-        if event != name
-            || !Plugin.has().hooks.contains(when)
-            || when == "message" && seen.text.is_empty() {
-            continue
-        }
-
+    for when in whens(name, seen) {
         // One that fails does not keep the next from its turn.
         let said = match try Plugin.hook(harness, when, seen) {
             .Ok(v) => v,

@@ -317,6 +317,17 @@ pub layer Shared: daemon.Works needs { Host, tack.Plugin } {
     }
 }
 
+/// In a replay, which starts and stops nothing.
+pub layer Still: daemon.Works {
+    fn start(work: daemon.Work) fails { tack.Refused } { fail unreached() }
+    fn stop(name: str) fails { tack.Refused } { fail unreached() }
+    fn send(name: str, line: str) fails { tack.Refused } { fail unreached() }
+    fn list() -> Vec<daemon.Work> fails { tack.Refused } { fail unreached() }
+    fn events() -> Vec<daemon.Event> fails { tack.Refused } { fail unreached() }
+}
+
+fn unreached() -> tack.Refused { tack.refuse("not_recorded", "a replay does not reach the daemon") }
+
 /// The plugin's own functions for background work.
 pub service Own {
     /// Whether it has a `deliver`, so that messages can wait for an agent.

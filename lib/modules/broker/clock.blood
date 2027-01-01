@@ -53,12 +53,14 @@ fn firings(
     std.json.Value.parse(std.json.encode(Firings { count, zone, latest })) ?? .Null
 }
 
+/// A time as `tack.Clock.now` gives it.
+pub fn stamp(t: std.time.Timestamp) -> str {
+    let ms = "${1000 + t.ns / 1000000 % 1000}"
+    "${std.time.format_civil(std.time.utc(t), "%Y-%m-%dT%H:%M:%S")}.${ms[1..4]}Z"
+}
+
 pub layer Wall: tack.Clock needs { std.sys.Clock, std.sys.Fs } {
-    fn now() -> str {
-        let t = std.sys.Clock.wall()
-        let ms = "${1000 + t.ns / 1000000 % 1000}"
-        "${std.time.format_civil(std.time.utc(t), "%Y-%m-%dT%H:%M:%S")}.${ms[1..4]}Z"
-    }
+    fn now() -> str { stamp(std.sys.Clock.wall()) }
     fn firings(
         cron: str,
         zone: str,

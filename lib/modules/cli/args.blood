@@ -17,6 +17,7 @@ enum Own {
     Rollback,
     /// Show what happened lately, or all of one trace
     Logs(logs.Wanted),
+    Replay(Replay),
     /// Serve the tools over MCP
     Mcp {
         @cli.Command(positional: true)

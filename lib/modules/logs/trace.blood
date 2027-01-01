@@ -333,11 +333,8 @@ pub fn heard(plugin: str, agent: str, when: str, seen: tack.Hook) -> Call needs 
     call_of(plugin, "$when ${seen.tool}".trim().clone(), seen.folder, .Some(by))
 }
 
-/// The last line of a hook, where a refusal is an answer.
-pub fn answered(
-    began: u64,
-    got: Result<tack.Verdict, tack.Refused>,
-) -> tack.Verdict needs { Trace } fails { tack.Refused } {
+/// The `code` and `output` of a hook's last line.
+pub fn ended(got: Result<tack.Verdict, tack.Refused>) -> (str, str) {
     match got {
         .Ok(v) => {
             let code = if !v.refuse.is_empty() {
@@ -347,12 +344,21 @@ pub fn answered(
             } else {
                 ""
             }
-            let said = std.json.encode(v)
-            Trace.add("end", "", code, began, said.len(), "", said) ?? {}
-            v.clone()
+            (code.clone(), std.json.encode(v))
         }
-        .Err(r) => { note("end", "", began, "", .Err(r.clone())); fail r.clone() }
+        .Err(r) => (r.code.clone(), r.message.clone()),
     }
+}
+
+/// The last line of a hook, where a refusal is an answer.
+pub fn answered(
+    began: u64,
+    got: Result<tack.Verdict, tack.Refused>,
+) -> tack.Verdict needs { Trace } fails { tack.Refused } {
+    let (code, said) = ended(got)
+    let bytes = if got is .Ok(_) { said.len() } else { 0 }
+    Trace.add("end", "", code, began, bytes, "", said) ?? {}
+    match got { .Ok(v) => v.clone(), .Err(r) => fail r.clone() }
 }
 
 /// Writes the step, and gives what came of it.

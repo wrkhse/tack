@@ -4,7 +4,7 @@ namespace tack_cli
 const BLOOD: str = "0.0.28"
 
 /// What every plugin's command line already uses. Optional plugins name theirs in their `join.json`.
-const COMMANDS: [str; 14] = [
+const COMMANDS: [str; 15] = [
     "answer",
     "call",
     "command",
@@ -16,28 +16,10 @@ const COMMANDS: [str; 14] = [
     "logs",
     "mcp",
     "reach",
+    "replay",
     "rollback",
     "send-traces",
     "upgrade",
-]
-
-/// What a plugin can hear of an agent, each in a function `on_NAME`.
-const HOOKS: [str; 15] = [
-    "before",
-    "after",
-    "prompt",
-    "message",
-    "idle",
-    "ask",
-    "tools",
-    "models",
-    "start",
-    "end",
-    "context",
-    "compact",
-    "error",
-    "subagent",
-    "shell",
 ]
 
 /// In every folder we write in, so that we never touch someone else's. A repository can bring a folder with this in it, so
@@ -59,6 +41,7 @@ struct Tool { name: str, access: str }
 /// `gives` the services that the author's code may use, `layers` what stands behind those, and `takes` the system's services
 /// that only `main` can hand on. Its package `NAME_part` has the layer `Part`, which is its `core.Extra`, and the bundle
 /// `Takes`, which is what that needs. `first` is code for `main` itself, since Blood lets nothing else start threads.
+/// `replay` names layers that another takes the place of in a replay, which must change nothing.
 /// A `program.txt` is code for the program: there, `#if NAME`, `#else` and `#end` ask whether the author's code has that
 /// function.
 @derive(std.Json)
@@ -71,6 +54,7 @@ struct Join {
     grants: Vec<str> = [],
     first: Vec<str> = [],
     layers: Vec<str> = [],
+    replay: std.Map<str, str> = std.Map.new(),
 }
 
 /// Tells the compiler what each package may use: what the author's code names, and what the program around it needs.
@@ -352,6 +336,7 @@ fn build(given: str, release: bool) -> u8
         all.grants.append_cloned(join.grants)
         all.first.append_cloned(join.first)
         all.layers.append_cloned(join.layers)
+        for (was, now) in join.replay.entries() { all.replay.insert(was.clone(), now.clone()) }
         if std.sys.Fs.exists("$at/program.txt")? {
             parts.push(std.sys.Fs.read_text("$at/program.txt")?)
         }
@@ -359,11 +344,11 @@ fn build(given: str, release: bool) -> u8
     let tools: Vec<Tool> = []
     let commands: Vec<str> = []
     for d in defined {
-        let when = std.text.strip_prefix(d.name, "$name.on_") ?? HOOKS[0]
-        if d.sig.starts_with("pub fn ") && !HOOKS.to_vec().contains(when) {
+        let when = std.text.strip_prefix(d.name, "$name.on_") ?? core.HOOKS[0]
+        if d.sig.starts_with("pub fn ") && !core.HOOKS.to_vec().contains(when) {
             fail tack.refuse(
                 "bad_name",
-                "there is no hook on_$when, only on_${std.text.join(HOOKS.to_vec(), ", on_")}",
+                "there is no hook on_$when, only on_${std.text.join(core.HOOKS.to_vec(), ", on_")}",
             )
         }
         let command = std.text.strip_prefix(d.sig, "impl tack.Command for $name.") ?? ""
@@ -385,7 +370,7 @@ fn build(given: str, release: bool) -> u8
     if tools.is_empty()
         && commands.is_empty()
         && !defined.any({ d =>
-            HOOKS.to_vec().any({ when => d.name == "$name.on_$when" })
+            core.HOOKS.to_vec().any({ when => d.name == "$name.on_$when" })
         }) {
         fail no_tools(folder)
     }

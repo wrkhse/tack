@@ -93,7 +93,7 @@ pub fn hidden(tokens: Vec<(str, str)>, text: str) -> str {
 }
 
 /// The part of an input that says most about it, on one line.
-fn gist(input: str) -> str {
+pub fn gist(input: str) -> str {
     let all = std.json.Value.parse(input) ?? .Null
     // One that was cut can no longer be read.
     if all is .Null { all = .Str { value: input.clone() } }
@@ -116,7 +116,7 @@ fn took(ms: u64) -> str {
     if ms < 1 { "<1 ms" } else if ms < 10000 { "$ms ms" } else { "${ms / 1000} s" }
 }
 
-fn clock(ms: i64) -> str needs { std.sys.Clock } {
+pub fn clock(ms: i64) -> str needs { std.sys.Clock } {
     let at = std.time.Timestamp { ns: ms * 1000000 }
     std.time.format_civil(std.time.local(at) ?? std.time.utc(at), "%m-%d %H:%M:%S")
 }

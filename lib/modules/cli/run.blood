@@ -143,6 +143,8 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         .Upgrade => core.install("", name, tools, "")?,
         .Rollback => core.rollback(name)?,
         .Logs(w) => logs.logs(core.home(), name, w)?,
+        // The program's `main` runs it, with what a replay gives in place of the machine.
+        .Replay(_) => fail core.bad("a replay cannot run here"),
         .Mcp { agent } => {
             let (spec, at) = here(name)?
             defer at.close()

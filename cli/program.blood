@@ -29,7 +29,7 @@ fn program(
     }
     let hooks: Vec<str> = []
     let hears: Vec<str> = []
-    for when in HOOKS {
+    for when in core.HOOKS {
         for d in defined {
             if d.name != "$name.on_$when" || !d.sig.contains("fn $name.on_") { continue }
             hooks.push(std.json.encode(when))
@@ -53,6 +53,9 @@ fn program(
     let ordered = joined.layers.filter({ l => l.contains(".") })
     ordered.append_cloned(joined.layers.filter({ l => !l.contains(".") }))
     let layers = ordered.map({ l => "$l, " }).fold("", { a, l => "$a$l" }).replace("$$name", name)
+    let again = ordered.map({ l => "${joined.replay.get_cloned(l) ?? l}, " }).fold("", { a, l =>
+        "$a$l"
+    }).replace("$$name", name)
     let own = kept_lines(parts, { f =>
         defined.any({ d => d.name == "$name.$f" })
     }).replace("$$name", name).replace("$$given", given)
@@ -133,6 +136,25 @@ ${std.text.join(arms_of, "")}            _ => fail tack.refuse("no_command", nam
     }
 }
 
+/// Hears as `Hears` does, but writes no trace: the replay keeps what it would have written.
+layer Again: core.Plugin needs { std.sys.Env, std.sys.Fs, tack.HookFiles, $given } {
+    fn has() -> core.Has { core.Has { answer: $answer, hooks: [${std.text.join(hooks, ", ")}], commands: [] } }
+    fn command(name: str) -> str fails { tack.Refused } { fail tack.refuse("not_recorded", "a replay runs no command") }
+    fn answer(name: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
+        fail tack.refuse("not_recorded", "a replay answers no other plugin")
+    }
+    fn hears(folder: str) -> Vec<str> fails { tack.Refused } {
+        let all: Vec<str> = $hears_call
+        for n in runtime.Scripts.hook_names(folder)? {
+            if !all.contains(n.clone()) { all.push(n.clone()) }
+        }
+        all
+    }
+    fn hook(agent: str, when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
+        core.fitting(agent, when, seen, hook(when, seen, "")?)
+    }
+}
+
 pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio$takes } {
     let argv = std.os.args()
     let what = argv.get_cloned(0) ?? ""
@@ -141,7 +163,20 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Proc
         if what != "hook" { std.sys.Stdio.eprintln("Error: ${"$"}${"{"}r.message}"); return 1 }
         core.NOWHERE
     } }
-$shipped    provide { std.os.Libc, Me(""), broker.Judging(home), broker.Notes("$name", home), broker.Wall, core.Extra.Nothing, std.Log.Null } { provide { $layers${extra}Plugin(home), Hears(home), broker.Reach("$name", home) } {
+$shipped    if what == "replay" {
+        // What the plugin is given here changes nothing, asks no model and reaches nothing outside.
+        let tape = command.tape()
+        let code = provide { std.os.Libc, Me(""), broker.Judging(home), broker.Wall, core.Extra.Nothing, std.Log.Null } {
+            provide { command.Then(tape), command.Recorded(tape), command.Kept(tape) } {
+                provide { $again${extra}broker.Reach("$name", home) } {
+                    provide { command.Unreached(tape, home), Again } { command.replay("$name", tape) }
+                }
+            }
+        }
+        command.untape(move tape)
+        return code
+    }
+    provide { std.os.Libc, Me(""), broker.Judging(home), broker.Notes("$name", home), broker.Wall, core.Extra.Nothing, std.Log.Null } { provide { $layers${extra}Plugin(home), Hears(home), broker.Reach("$name", home) } {
 $first        command.main("$name")
     } }
 }

@@ -3,7 +3,8 @@
     python3 plugins/chauffeur/tests/rules.py <folder from build.sh> [recorded.jsonl]
 
 The cases are those of Chauffeur's own capabilities/rules/tests/shipped_code.rs. A recorded file has one
-call per line, { tool, workspace, input, fired }, with the rules that Chauffeur itself fired on it.
+call per line, { tool, workspace, input, fired }, with the rules that Chauffeur itself fired on it; they are replayed with
+`chauffeur replay`.
 """
 import json, os, pty, socket, sys, tempfile, time
 from collections import Counter
@@ -100,19 +101,74 @@ def verdicts(d):
     print(f"ok {count} of Chauffeur's own cases")
 
 
+def step(n, when, tool, workspace, given, session="", step="start", output="", code=""):
+    """A line of a file of traces, as a hook writes it: compact, since lines are found by their text."""
+    seen = {"tool": tool, "folder": workspace, "session": session, "helper": "", "call": "", "input": given, "result": None, "text": "", "turns": 0, "nudged": False}
+    return json.dumps({"at": 1798761600000 + n, "trace": f"{n:032x}", "plugin": "chauffeur", "call": f"{when} {tool}", "folder": workspace, "agent": "opencode",
+                       "session": session, "step": step, "about": "", "code": code, "ms": 0, "bytes": 0, "input": json.dumps(seen) if step == "start" else "", "output": output}, separators=(",", ":"))
+
+
+def replay(d, *args):
+    got = run([BIN, "replay", *args], env=d.env, cwd=d.dir, capture_output=True, text=True, timeout=600)
+    assert got.returncode in (0, 1) and not got.stderr, got
+    return got
+
+
 def recorded(d, file):
-    wrong, took, hits = [], [], Counter()
-    for line in open(file):
-        call = json.loads(line)
-        begun = time.perf_counter()
-        refuse, said, problem = ask(d, call["tool"], call["input"], workspace=call["workspace"])
-        took.append(time.perf_counter() - begun)
-        hits.update(call["fired"])
-        if refuse or problem or fired(said) != sorted(call["fired"]): wrong.append((call["input"][:300], call["fired"], problem, said[:100]))
-    took.sort()
+    """Each recorded call replayed, with the rules Chauffeur fired on it then."""
+    calls = [json.loads(line) for line in open(file)]
+    tape = d.dir / "recorded.jsonl"
+    tape.write_text("".join(step(n, "after", c["tool"], c["workspace"], json.loads(c["input"])) + "\n" for n, c in enumerate(calls)))
+    begun = time.perf_counter()
+    rows = [json.loads(line) for line in replay(d, str(tape), "--json").stdout.splitlines()]
+    took = time.perf_counter() - begun
+    assert len(rows) == len(calls), (len(rows), len(calls))
+    wrong = []
+    for call, row in zip(calls, rows):
+        said = json.loads(row["now"]["output"]) if not row["now"]["code"] else {"refuse": "", "tell": "", "problem": row["now"]["output"]}
+        if said["refuse"] or said["problem"] or fired(said["tell"]) != sorted(call["fired"]): wrong.append((call["input"][:300], call["fired"], said["problem"], said["tell"][:100]))
     for w in wrong[:10]: print(w)
-    assert not wrong, f"{len(wrong)} of {len(took)} differ"
-    print(f"ok {len(took)} recorded calls, {sum(hits.values())} nudges; median {took[len(took) // 2] * 1e3:.1f} ms, 99% {took[len(took) * 99 // 100] * 1e3:.1f} ms, worst {took[-1] * 1e3:.0f} ms")
+    assert not wrong, f"{len(wrong)} of {len(calls)} differ"
+    print(f"ok {len(calls)} recorded calls replayed, {sum(len(c['fired']) for c in calls)} nudges; {took * 1e3 / max(len(calls), 1):.2f} ms each")
+
+
+def replayed(d):
+    """What Chauffeur heard, replayed: nothing changes and nothing is written, and an answer that differs is shown."""
+    command = lambda text: {"command": text, "workdir": WORK}
+    assert ask(d, "shell", json.dumps(command("cat src/a.rs")), session="r")[1].startswith("Read project files")
+    ask(d, "shell", json.dumps(command("ls")), session="r")
+    assert ask(d, "shell", json.dumps(command("grep -rn x .")), "Before", session="r") == ("", "", "")
+    files = lambda: sorted((str(p), p.read_bytes()) for p in d.dir.rglob("*") if p.is_file() and p.parent != d.dir)
+    before = files()
+    got = replay(d)
+    assert got.returncode == 0 and got.stdout.strip() == "3 hooks of chauffeur replayed: 0 answered otherwise, 0 had no answer recorded", got
+    rows = [json.loads(line) for line in replay(d, "--json").stdout.splitlines()]
+    assert [r["call"] for r in rows] == ["after shell", "after shell", "before shell"] and not any(r["changed"] for r in rows), rows
+    assert rows[0]["was"] == rows[0]["now"] and "Read project files" in rows[0]["now"]["output"], rows[0]
+    got = replay(d, rows[0]["trace"][:6])
+    assert got.returncode == 0 and "1 hooks of chauffeur replayed" in got.stdout, got
+    assert files() == before, "a replay writes nothing, not even a trace"
+    # A recording where Chauffeur said otherwise then.
+    day = next((d.dir / "tack/traces").iterdir())
+    edited = d.dir / "edited.jsonl"
+    edited.write_text(day.read_text().replace("Read project files", "Read files"))
+    got = replay(d, str(edited))
+    assert got.returncode == 1 and "changed  cat src/a.rs" in got.stdout and "was: tells: Read files" in got.stdout and "1 answered otherwise" in got.stdout, got
+    # Claude Code's transcript has no answers, so what Chauffeur says to it is shown.
+    line = lambda kind, at, content, **more: json.dumps({"type": kind, "sessionId": "c", "cwd": WORK, "timestamp": f"2027-01-01T10:00:0{at}.000Z", "message": {"role": kind, "content": content}, **more})
+    transcript = d.dir / "claude.jsonl"
+    transcript.write_text("\n".join([
+        line("user", 0, "look at a.rs"),
+        line("assistant", 1, [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "cat src/a.rs"}}]),
+        line("user", 2, [{"type": "tool_result", "tool_use_id": "t1", "content": "fn main() {}"}], toolUseResult={"stdout": "fn main() {}", "stderr": ""}),
+    ]) + "\n")
+    rows = [json.loads(line) for line in replay(d, str(transcript), "--json").stdout.splitlines()]
+    assert [(r["agent"], r["call"], r["was"]) for r in rows] == [("claude", "before shell", None), ("claude", "after shell", None)], rows
+    assert "Read project files" in rows[1]["now"]["output"], rows[1]
+    got = run([BIN, "replay", "nowhere"], env=d.env, cwd=d.dir, capture_output=True, text=True)
+    assert got.returncode == 1 and "neither a file" in got.stderr, got
+    assert files() == before
+    print("ok a replay of traces and of Claude Code's transcript changes nothing and shows what Chauffeur would say otherwise")
 
 
 def behaviour(d):
@@ -420,10 +476,14 @@ def user_hooks(d):
 with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
     d = Home(tmp)
     verdicts(d)
-    if RECORDED: recorded(d, RECORDED)
+    if RECORDED:
+        with tempfile.TemporaryDirectory(dir="/tmp") as more:
+            recorded(Home(more), RECORDED)
     behaviour(d)
     reviewed(d)
     with tempfile.TemporaryDirectory(dir="/tmp") as more:
         user_hooks(Home(more))
+    with tempfile.TemporaryDirectory(dir="/tmp") as more:
+        replayed(Home(more))
     claude(d)
     opencode(d)
