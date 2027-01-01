@@ -3,7 +3,7 @@
 
     python3 .github/scripts/lint.py [FILE.blood ...]    (every tracked .blood file when none is named)
 
-- A file has at most 400 lines, and a folder at most 8 .blood files.
+- A file has at most 400 lines, not counting blank lines and comments, and a folder at most 8 .blood files.
 - A file holds at most one program in a raw string (a const of more than 20 lines).
 - A function has at most 70 lines, not counting blank lines and comments.
 - Blank lines: one around each block and each run of guards, none just inside braces, never two in a row.
@@ -31,7 +31,7 @@ def indent(text): return len(text) - len(text.lstrip(" "))
 def comment(text): return text.lstrip().startswith(("//", "/*", "*"))
 
 
-def opens(text): return text.rstrip().endswith(("{", "(", "[", ":"))
+def opens(text): return text.rstrip().endswith(("{", "(", "[", ":", "=>"))
 
 
 def closes(text): return text.lstrip().startswith(("}", ")", "]", "case ", "default:"))
@@ -65,7 +65,7 @@ def end_of(lines, at):
         if not text.strip(): continue
         if indent(text) < depth or (indent(text) == depth and not text.lstrip().startswith(("}", ")"))): return None
         if indent(text) == depth and text.lstrip().startswith("}"):
-            if re.search(r"\b(else|catch|finally)\b.*\{$", text): continue
+            if text.rstrip().endswith("{"): continue
             return k
     return None
 
@@ -111,7 +111,8 @@ def functions(lines, language):
 def check(path):
     lines = Path(path).read_text().split("\n")
     if lines[-1] == "": lines.pop()
-    said = [(len(lines), f"{len(lines)} lines, over {FILE_LINES}")] if len(lines) > FILE_LINES else []
+    length = sum(1 for t in lines if t.strip() and not comment(t))
+    said = [(len(lines), f"{length} lines, over {FILE_LINES}")] if length > FILE_LINES else []
     code, strings = split(lines)
     said += blanks(code, "blood") + functions(code, "blood")
     programs = [s for s in strings if s[0] and len(s[2]) > PROGRAM_LINES]

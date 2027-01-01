@@ -9,7 +9,7 @@ git config core.hooksPath .githooks
 ```
 
 It formats Markdown, JSON, YAML and JavaScript with [tidy](https://github.com/lukeed/tidy). Blood files are formatted with [Bloodier](https://github.com/onurceri/bloodier), a community project, which needs Node.js.
-Then `.github/scripts/lint.py` checks their shape, and the JavaScript they hold: a file has at most 400 lines and one program in a raw string, a folder at most 8 Blood files, and a function at most 70 lines without its blank lines and comments. A block, and a run of guards, has a blank line on each side unless it starts or ends a scope; there is no blank line just inside braces, and never two in a row. The `checks` suite runs it on every file.
+Then `.github/scripts/lint.py` checks their shape, and the JavaScript they hold: not counting blank lines and comments, a file has at most 400 lines and a function at most 70; a file holds one program in a raw string at most, and a folder at most 8 Blood files. A block, and a run of guards, has a blank line on each side unless it starts or ends a scope; there is no blank line just inside braces, and never two in a row. The `checks` suite runs it on every file.
 
 ## Where things are
 

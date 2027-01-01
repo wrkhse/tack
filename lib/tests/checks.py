@@ -336,7 +336,7 @@ def lint(tmp):
         fn("x", ""): "3: blank line just before a closing brace",
         "namespace a\n\n\nfn f() {}\n": "3: two blank lines in a row",
         fn(*["let a = 1"] * 70, "x"): "1: function of 73 lines, over 70",
-        "// x\n" * 401: "401: 401 lines, over 400",
+        "x\n\n" * 401: "802: 401 lines, over 400",
         program("A") + program("B"): "24: 2 programs in raw strings, over 1",
         'const P: str = r#"\nfunction f(x) {\n  const y = x;\n  if (!y) return;\n  return y;\n}\n"#\n': "4: no blank line before the guard",
     }
