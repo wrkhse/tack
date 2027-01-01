@@ -8,31 +8,44 @@ const queue = (queues, id, act) => queues.set(id, (queues.get(id) ?? Promise.res
 /** Hears of what OpenCode only tells everyone, whichever project it is in. Each session's turns come one after another. */
 async function listen(ctx, cwd, signal, queues, here) {
   const types = ["session.text.ended"];
+
   if (has("end")) types.push("session.created", "session.deleted");
   if (has("compact")) types.push("session.compaction.ended");
+
   for await (const ev of ctx.event.subscribe({ types, signal })) {
     const { type, data } = ev;
+
     if (!types.includes(type)) continue;
+
     const { sessionID } = data;
+
     if (type === "session.created") {
       if (ev.location?.directory === cwd) here.add(sessionID);
       continue;
     }
+
     const seen = { folder: cwd, session: sessionID };
     const act = async () => {
       if (type === "session.deleted") {
         if (!here.has(sessionID)) return;
+
         here.delete(sessionID);
+
         if (has("end")) await ask("end", seen);
+
         return;
       }
+
       if (type === "session.compaction.ended") {
         const text = data.text ?? "";
         if (has("compact")) await ask("compact", { ...seen, text, result: text });
         return;
       }
+
       const info = await ctx.session.get({ sessionID }).catch(() => {});
+
       if (info?.location.directory !== cwd) return;
+
       if (has("message") && data.text) await ask("message", { ...seen, text: data.text });
     };
     queue(queues, sessionID, act);
@@ -50,8 +63,10 @@ async function rpc(ctx, cwd, signal, hooks) {
 /** Hears children the subagent tool did not start, and tracks each child's last text until it goes idle. */
 async function subagents(ctx, cwd, signal, queues, children, starting) {
   const types = ["session.created", "session.text.ended", "session.execution.succeeded"];
+
   for await (const { type, data } of ctx.event.subscribe({ types, signal })) {
     if (!types.includes(type)) continue;
+
     const { sessionID } = data;
     const act = async () => {
       if (type === "session.text.ended") {
@@ -59,16 +74,23 @@ async function subagents(ctx, cwd, signal, queues, children, starting) {
         if (child) child.text = data.text ?? child.text;
         return;
       }
+
       if (type === "session.execution.succeeded") {
         const child = children.get(sessionID);
+
         if (!child) return;
+
         await ask("subagent", { folder: cwd, session: child.parent, helper: child.helper, result: child.text });
         return;
       }
+
       const info = await ctx.session.get({ sessionID }).catch(() => {});
+
       if (info?.location?.directory !== cwd || !info.parentID) return;
+
       // The subagent tool's execute.before heard this child start; wait for execute.after to remember it.
       if (starting.has(info.parentID) || children.has(sessionID)) return;
+
       const helper = info.agent || sessionID;
       children.set(sessionID, { parent: info.parentID, helper, text: null });
       const { tell } = await ask("subagent", { folder: cwd, session: info.parentID, helper });
@@ -82,10 +104,13 @@ async function subagents(ctx, cwd, signal, queues, children, starting) {
 /** Lets the plugin change a list while OpenCode waits: what it leaves out is removed. OpenCode drops a plugin that fails here. */
 function rewrite(when, cwd, items, remove, update) {
   const said = now(when, { folder: cwd, input: items }, 10_000, `on_${when}`);
+
   if (!said.change) return;
+
   try {
     const key = ({ provider, id }) => JSON.stringify([provider, id]);
     const wanted = new Map(said.change.map((item) => [key(item), item]));
+
     for (const item of items) {
       const want = wanted.get(key(item));
       if (!want) remove(item);
@@ -104,6 +129,7 @@ const named = (tool) => {
 function addTools(ctx, cwd, tools) {
   return ctx.tool.transform((editor) => {
     editor.namespace({ name: PLUGIN, description: PLUGIN });
+
     for (const { name, description, schema } of tools) {
       editor.add({
         name,
@@ -159,8 +185,10 @@ function hookShell(ctx, cwd) {
   return ctx.shell.hook("create.before", async (event) => {
     const input = { command: event.command, cwd: event.cwd, env: event.env, timeout: event.timeout };
     const { refuse, change } = await ask("shell", { tool: "shell", folder: cwd, input });
+
     if (refuse) throw new Error(refuse);
     if (!change) return;
+
     if (typeof change.command === "string") event.command = change.command;
     if (typeof change.cwd === "string") event.cwd = change.cwd;
     if (change.env && typeof change.env === "object") event.env = change.env;
@@ -201,43 +229,54 @@ const note = (s, sessionID, from, text) => s.told.set(sessionID, { ...s.told.get
 async function before(s, event) {
   if (has("before")) {
     const { refuse, allow, tell, change } = await ask("before", seen(s, event));
+
     if (refuse) throw new Error(refuse);
+
     if (allow) s.allowed.add(allowing(event.sessionID, event.tool));
     if (change) event.input = change;
     if (tell) await steer(s, event.sessionID, tell);
   }
+
   if (has("subagent") && event.tool === "subagent") {
     const input = event.input ?? {};
     const helper = String(input.agent ?? "");
     const { tell } = await ask("subagent", { folder: s.cwd, session: event.sessionID, helper, input });
     s.subcalls.set(event.id, { parent: event.sessionID, helper });
     s.starting.add(event.sessionID);
+
     if (tell) event.input = { ...input, prompt: `${input.prompt ?? ""}\n\n${tell}` };
   }
 }
 
 async function after(s, event) {
   const done = event.status === "completed";
+
   if (has("subagent") && event.tool === "subagent") {
     const begin = s.subcalls.get(event.id);
     s.subcalls.delete(event.id);
     const parent = begin?.parent ?? event.sessionID;
     s.starting.take(parent);
+
     if (done) {
       const result = event.result;
       const child = result?.metadata?.sessionID ?? result?.output?.sessionID;
+
       if (child) {
         const helper = begin?.helper ?? String(event.input?.agent ?? "");
         s.children.set(child, { parent, helper, text: s.children.get(child)?.text ?? null });
       }
     }
   }
+
   if (!has("after")) return;
+
   const { tell, change } = await ask("after", { ...seen(s, event), result: done ? event.result : { error: event.error } });
+
   if (change) {
     if (done) event.result = change;
     else event.error = change;
   }
+
   if (tell) await steer(s, event.sessionID, tell);
 }
 
@@ -249,15 +288,20 @@ async function remember(s) {
 async function context(s, event) {
   s.here.add(event.sessionID);
   for (const text of Object.values(s.told.get(event.sessionID) ?? {})) if (text) event.system.push({ type: "text", text });
+
   if (!has("context")) return;
+
   const { tell } = await ask("context", { folder: s.cwd, session: event.sessionID });
+
   if (tell) event.system.push({ type: "text", text: tell });
 }
 
 async function compaction(s, event) {
   s.here.add(event.sessionID);
   const { refuse, tell, change } = await ask("compact", { folder: s.cwd, session: event.sessionID });
+
   if (refuse) throw new Error(refuse);
+
   if (tell) event.system.push({ type: "text", text: tell });
   if (change) event.result = { summary: change };
 }
@@ -265,8 +309,11 @@ async function compaction(s, event) {
 async function retry(s, event) {
   s.here.add(event.sessionID);
   const { allow, change } = await ask("error", { folder: s.cwd, session: event.sessionID, result: event.error });
+
   if (change?.model) s.nextModel.set(event.sessionID, change.model);
+
   const wait = typeof change?.wait === "number" ? Math.max(0, change.wait) : null;
+
   if (allow || wait !== null) {
     const delay = wait !== null ? wait * 1000 : event.decision?.retry ? event.decision.delay : 0;
     event.decision = { retry: true, delay };
@@ -275,72 +322,96 @@ async function retry(s, event) {
 
 async function resolve(s, event) {
   if (event.kind !== "primary") return;
+
   const wanted = s.nextModel.get(event.sessionID);
+
   if (!wanted) return;
+
   s.nextModel.delete(event.sessionID);
   const model = modelOf(wanted);
+
   if (model) event.model = { providerID: model[0], id: model[1] };
 }
 
 async function prompted(s, { sessionID, prompt }) {
   s.turns.delete(sessionID);
   s.here.add(sessionID);
+
   if (has("start") && !s.started.has(sessionID)) {
     s.started.add(sessionID);
     const { tell, change } = await ask("start", { folder: s.cwd, session: sessionID });
+
     if (change) await s.ctx.session.update({ sessionID, title: change }).catch((error) => log(error.message));
     if (tell) note(s, sessionID, "start", tell);
   }
+
   if (!has("prompt")) return;
+
   const { refuse, change, tell } = await ask("prompt", { folder: s.cwd, session: sessionID, text: prompt.text });
+
   if (refuse) {
     // The person only sees that it failed.
     log(refuse);
     throw new Error(refuse);
   }
+
   if (change) prompt.text = change;
+
   note(s, sessionID, "prompt", tell);
 }
 
 async function idle(s, { sessionID, background }) {
   if (background?.some((task) => task.sessionID === sessionID)) return;
+
   const info = await s.ctx.session.get({ sessionID }).catch(() => {});
+
   if (info?.location.directory !== s.cwd || info.parentID) return;
+
   const count = s.turns.get(sessionID) ?? 0;
   const { tell } = await ask("idle", { folder: s.cwd, session: sessionID, turns: count, nudged: count > 0 });
+
   if (!tell) {
     s.turns.delete(sessionID);
     return;
   }
+
   if (count >= 20) return;
+
   s.turns.set(sessionID, count + 1);
   await s.ctx.session.synthetic({ sessionID, text: tell, description: PLUGIN });
 }
 
 async function evaluate(s, event) {
   if (event.effect !== "ask") return;
+
   const input = { resources: event.resources, metadata: event.metadata };
   const { refuse, allow, change } = await ask("ask", { folder: s.cwd, session: event.sessionID, tool: event.action, input });
+
   if (refuse) {
     event.effect = "deny";
     event.message = refuse;
     return;
   }
+
   if (change) {
     if (Array.isArray(change.resources)) event.resources = change.resources;
     if (change.metadata && typeof change.metadata === "object") event.metadata = change.metadata;
   }
+
   if (allow || change || s.allowed.take(allowing(event.sessionID, event.action))) event.effect = "allow";
 }
 
 async function hookSession(s) {
   const { session } = s.ctx;
+
   if (has("context", "start", "prompt")) await session.hook("context", (event) => context(s, event));
   if (has("compact")) await session.hook("compaction", (event) => compaction(s, event));
+
   if (has("error")) {
     await session.hook("retry", (event) => retry(s, event));
     await session.hook("experimental.model.resolve", (event) => resolve(s, event));
   }
+
   if (has("prompt", "idle", "start")) await session.hook("prompt", (event) => prompted(s, event));
   if (has("idle")) await session.hook("experimental.idle", (event) => idle(s, event));
 }
@@ -349,10 +420,14 @@ async function hookSession(s) {
 function watch(s, rpcs) {
   const over = new AbortController();
   const keep = (listening) => listening.catch((error) => over.signal.aborted || log(error.message));
+
   if (has("message", "end", "compact")) keep(listen(s.ctx, s.cwd, over.signal, s.queues, s.here));
   if (has("subagent")) keep(subagents(s.ctx, s.cwd, over.signal, s.queues, s.children, s.starting));
+
   const rpcHooks = new Map(rpcs.map((name) => [`rpc.${name}`, `opencode.rpc:${name}`]));
+
   if (rpcHooks.size) keep(rpc(s.ctx, s.cwd, over.signal, rpcHooks));
+
   return over;
 }
 
@@ -362,16 +437,22 @@ export default {
     const cwd = ctx.location.directory;
     const rpcs = await hears(cwd, "opencode.rpc:");
     await addTools(ctx, cwd, await describe({ cwd }));
+
     if (COMMANDS.length) await addCommands(ctx, cwd);
     if (has("tools")) await rewriteTools(ctx, cwd);
     if (has("models")) await rewriteModels(ctx, cwd);
     if (has("shell")) await hookShell(ctx, cwd);
+
     const s = state(ctx, cwd);
+
     if (has("before", "subagent")) await ctx.tool.hook("execute.before", (event) => before(s, event));
     if (has("after", "subagent")) await ctx.tool.hook("execute.after", (event) => after(s, event));
     if (has("end")) await remember(s);
+
     await hookSession(s);
+
     if (has("ask")) await ctx.permission.hook("evaluate", (event) => evaluate(s, event));
+
     const over = watch(s, rpcs);
     const stops = PARTS.map((part) => part(ctx, cwd));
     return async () => {

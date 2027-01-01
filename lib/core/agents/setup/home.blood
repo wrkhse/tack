@@ -6,6 +6,7 @@ pub const CUT: str = "… ("
 
 pub fn cut(text: str, most: u64) -> str {
     if text.len() <= most { return text.clone() }
+
     let start = text[0..text.floor_char_boundary(most)]
     "$start$CUT${text.len()} bytes)"
 }
@@ -17,13 +18,16 @@ pub const NOWHERE: str = "/dev/null/tack"
 /// stranger's.
 pub fn known(variable: str, inner: str) -> str needs { std.sys.Env } fails { tack.Refused } {
     let at = std.sys.Env.var(variable) ?? ""
+
     if at.is_empty() {
         let user = std.sys.Env.var("HOME") ?? ""
         at = if user.is_empty() { "" } else { "$user/$inner" }
     }
+
     if !at.starts_with("/") {
         fail tack.refuse("no_home", "set HOME, or $variable, to a full path")
     }
+
     at
 }
 
@@ -42,7 +46,9 @@ fn closed(at: str) -> bool needs { std.os.Libc } fails { std.os.Errno } {
     let found = folder.borrow_dir().as_fd().fstat()?
     let owner = std.sys.stat_uid(found)
     let me = std.os.current_euid() ?? owner
+
     if owner != 0 && owner != me && me != 0 { return false }
+
     let mode = std.sys.stat_mode(found)
     mode % 64 == 0
         || (try std.os.fchmod(folder.borrow_dir().raw_fd(), 0o700)) is .Ok(_)
@@ -53,17 +59,22 @@ fn closed(at: str) -> bool needs { std.os.Libc } fails { std.os.Errno } {
 pub fn own_home() -> str needs { std.os.Libc, std.sys.Env, std.sys.Fs } fails { tack.Refused } {
     let _ = known("TACK_HOME", ".tack")?
     let at = home()
+
     if !(closed(at) ?? false) {
         fail tack.refuse("no_home", "$at has to be a folder that only you can open")
     }
+
     at
 }
 
 /// The folder the person or agent is working in, as a name that stays the same.
 pub fn folder(name: str) -> str needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } {
     let place = on()
+
     if !place.is_empty() { return spec_of(name, place)? }
+
     let spec = std.sys.Env.var("TACK_WORKSPACE") ?? "."
+
     if spec.starts_with("|") {
         spec
     } else {
