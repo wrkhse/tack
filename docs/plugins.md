@@ -121,6 +121,52 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
 - **A plugin's tool has a name of its own in each agent,** such as `mcp__files__write_file` in Codex and `files_write_file` in Pi. Look at how
   `tool` ends.
 
+### What a tool call does
+
+Agents name the fields of their tools differently, and a misspelt name in `seen.input` only finds nothing. These give the common
+calls typed, so a misspelt field does not build:
+
+| Function         | What it gives                                                                            |
+| ---------------- | ---------------------------------------------------------------------------------------- |
+| `seen.shell()`   | `command` and `folder`, or none for another tool                                         |
+| `seen.read()`    | `path`, `offset` and `limit`, or none for another tool                                   |
+| `seen.changes()` | Each file that a write, an edit or a patch changes: its `path`, and `what` becomes of it |
+
+```blood
+pub fn on_before(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
+    try {
+        if seen.shell()? is .Some(call) && call.command.contains("rm -rf") {
+            return tack.Verdict { refuse: "Delete files one at a time." }
+        }
+
+        for change in seen.changes()? {
+            if change.path.ends_with(".env") { return tack.Verdict { refuse: "Leave .env alone." } }
+        }
+
+        tack.Verdict {}
+    } catch {
+        tack.Refused { message, .. } => tack.Verdict { refuse: message }
+    }
+}
+```
+
+For any other tool, such as an MCP server's, `input_as` gives the input as a type of your own:
+
+```blood
+@derive(std.Json)
+struct Issue { title: str, body: Option<str> }
+
+if seen.tool.ends_with("create_issue") {
+    let issue: Issue = seen.input_as()?
+    if issue.title.is_empty() { return tack.Verdict { refuse: "Give the issue a title." } }
+}
+```
+
+- **`input_as` fails when a field is missing or of another kind.** One with a default or an `Option` may be missing, so a misspelt name there only finds nothing.
+- **They fail when such a call cannot be read,** as when an agent renames a field. Without the `catch`, the agent shows why and goes on with the call.
+- **Paths are as the agent wrote them,** so some are relative to `seen.folder`.
+- **They are for `on_before` and `on_after`.** In OpenCode, `on_ask` has the permission as its input, not the call.
+
 ### Several hooks of one kind
 
 Put each in a file `NAME.WHEN.hook.blood`, as the function `NAME`. They run in the order of their paths, so `10_first/` comes before `20_then/`:

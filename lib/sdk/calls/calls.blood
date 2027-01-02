@@ -1,0 +1,243 @@
+/// The tools that agents have in common, typed: `seen.shell()`, `seen.read()` and `seen.changes()`. Each fails when the call is of
+/// such a tool but cannot be read. An agent goes on when a hook fails, so a guard catches that and refuses. Paths are as the agent
+/// wrote them: some are relative to `seen.folder`.
+namespace tack
+
+/// A command for a shell. `folder` is where it runs, when the call says so.
+@derive(std.Json)
+pub struct Shell { pub command: str, pub folder: Option<str> }
+
+/// A file to read, from line `offset`, which counts from 1, and at most `limit` lines.
+@derive(std.Json)
+pub struct Read { pub path: str, pub offset: Option<i64>, pub limit: Option<i64> }
+
+/// What becomes of one file. A file that moves is two: its old path is deleted, and its new one is an edit `from` the old.
+@derive(std.Json)
+pub struct Change { pub path: str, pub what: What }
+
+@derive(std.Json)
+pub enum What {
+    Write { content: str }
+    Edit { from: Option<str>, edits: Vec<Edit> }
+    Delete
+}
+
+/// `old` is none for a notebook, where the agent names a cell. In a patch, both are whole lines with those around them.
+@derive(std.Json)
+pub struct Edit { pub old: Option<str>, pub new: str, pub all: bool }
+
+const OLD: [str; 3] = ["old_string", "oldString", "oldText"]
+
+/// The command, when this is a shell: also PowerShell, and Claude Code's Monitor when it runs one.
+pub fn Hook.shell(seen: Hook) -> Option<Shell> fails { Refused } {
+    let monitors = seen.tool == "monitor" && has(seen.input, "command")
+
+    if seen.tool != "shell" && seen.tool != "powershell" && !monitors { return .None }
+
+    .Some(Shell {
+        command: given(seen, ["command"])?,
+        folder: given(seen, ["workdir", "cwd"])?,
+    })
+}
+
+/// What is read, when this is the tool for it. Codex has none, and reads with its shell.
+pub fn Hook.read(seen: Hook) -> Option<Read> fails { Refused } {
+    if seen.tool != "read" { return .None }
+
+    .Some(Read {
+        path: path(seen)?,
+        offset: given(seen, ["offset"])?,
+        limit: given(seen, ["limit"])?,
+    })
+}
+
+/// Every file that a write, an edit or a patch changes, and none for another tool.
+pub fn Hook.changes(seen: Hook) -> Vec<Change> fails { Refused } {
+    match seen.tool {
+        "write" => [
+            Change {
+                path: path(seen)?,
+                what: .Write {
+                    content: given(seen, ["content"])?,
+                },
+            },
+        ],
+        "edit" | "multiedit" => [
+            Change { path: path(seen)?, what: .Edit { from: .None, edits: edits(seen)? } },
+        ],
+        "notebookedit" => [
+            Change {
+                path: given(seen, ["notebook_path"])?,
+                what: .Edit {
+                    from: .None,
+                    edits: [
+                        Edit {
+                            old: .None,
+                            new: given(seen, ["new_source"])?,
+                            all: false,
+                        },
+                    ],
+                },
+            },
+        ],
+        "patch" | "apply_patch" => patched(seen)?,
+        _ => [],
+    }
+}
+
+/// The input of any tool, such as an MCP server's, as a type of the author's own. Look at `tool` first: this fails for an input
+/// that does not fit. A field that the type does not have is left out.
+pub fn Hook.input_as<T: std.Json>(seen: Hook) -> T fails { Refused } {
+    try {
+        std.json.decode<T>(seen.input.encode())?
+    } catch {
+        bad => fail unread(seen, "$bad")
+    }
+}
+
+fn unread(seen: Hook, why: str) -> Refused {
+    refuse("invalid_args", "this ${seen.tool} call cannot be read: $why")
+}
+
+fn has(input: std.json.Value, name: str) -> bool { !((input.get(name) ?? .Null) is .Null) }
+
+/// The one field that has any of these names. With two of them, the agent could go by the other.
+fn given<T: std.Json>(seen: Hook, names: [str]) -> T fails { Refused } {
+    let found: Vec<str> = []
+
+    for name in names {
+        if has(seen.input, name) { found.push(name.clone()) }
+    }
+
+    if found.len() > 1 { fail unread(seen, "it has both ${found[0]} and ${found[1]}") }
+
+    let value: std.json.Value = if found.is_empty() {
+        .Null
+    } else {
+        seen.input.get(found[0]) ?? .Null
+    }
+    std.json.decode<T>(value.encode()) ?? fail unread(
+        seen,
+        "${names[0]} is missing or not the right kind",
+    )
+}
+
+fn path(seen: Hook) -> str fails { Refused } {
+    given(seen, ["path", "file_path"])?
+}
+
+fn edits(seen: Hook) -> Vec<Edit> fails { Refused } {
+    let parts: Option<Vec<std.json.Value>> = given(seen, ["edits"])?
+    let all: Vec<Edit> = []
+
+    for part in parts ?? [] {
+        all.push(
+            edit(Hook { tool: seen.tool.clone(), folder: "", input: part.clone() })?,
+        )
+    }
+
+    if parts is .None || OLD.any({ name => has(seen.input, name) }) {
+        all.push(edit(seen)?)
+    }
+
+    all
+}
+
+fn edit(seen: Hook) -> Edit fails { Refused } {
+    let all: Option<bool> = given(seen, ["replace_all", "replaceAll"])?
+    Edit {
+        old: .Some(given(seen, OLD)?),
+        new: given(seen, ["new_string", "newString", "newText"])?,
+        all: all ?? false,
+    }
+}
+
+/// The files of a patch, as OpenCode and Codex write one. A line that has no place in it makes all of it unreadable.
+fn patched(seen: Hook) -> Vec<Change> fails { Refused } {
+    let text: str = given(seen, ["patchText", "command"])?
+    let lines = std.text.split(text.trim().replace("\r\n", "\n"), "\n")
+    let end = lines.len() - 1
+    let all: Vec<Change> = []
+    let at = 1
+
+    if lines[0].trim() != "*** Begin Patch" || lines[end].trim() != "*** End Patch" {
+        fail unread(seen, "it does not begin and end as a patch")
+    }
+
+    if lines[at].starts_with("*** Environment ID: ") { at += 1 }
+
+    while at < end {
+        let head = lines[at].trim()
+        at += 1
+
+        if (try head.strip_prefix("*** Delete File: ")) is .Ok(name) {
+            all.push(Change { path: name.trim(), what: .Delete })
+        } else if (try head.strip_prefix("*** Add File: ")) is .Ok(name) {
+            let content = ""
+
+            while at < end && lines[at].starts_with("+") {
+                content.push("${lines[at].strip_prefix("+") ?? ""}\n")
+                at += 1
+            }
+
+            all.push(Change { path: name.trim(), what: .Write { content } })
+        } else if (try head.strip_prefix("*** Update File: ")) is .Ok(name) {
+            let path = name.trim()
+            let from: Option<str> = .None
+
+            if (try lines[at].strip_prefix("*** Move to: ")) is .Ok(to) {
+                all.push(Change { path: path.clone(), what: .Delete })
+                from = .Some(path)
+                path = to.trim()
+                at += 1
+            }
+
+            let parts: Vec<(str, str)> = []
+
+            while at < end && placed(mut parts, lines[at]) { at += 1 }
+
+            let edits = parts.map({ part =>
+                Edit {
+                    old: .Some(part.0.clone()),
+                    new: part.1.clone(),
+                    all: false,
+                }
+            })
+            all.push(Change { path, what: .Edit { from, edits } })
+        } else {
+            fail unread(seen, "$head is not a line of a patch")
+        }
+    }
+
+    if all.is_empty() || all.any({ one => one.path.is_empty() }) {
+        fail unread(seen, "it does not name its files")
+    }
+
+    all
+}
+
+/// Adds a line to the old and the new text of an edit in a patch, if it belongs to one.
+fn placed(mut parts: Vec<(str, str)>, line: str) -> bool {
+    if line.trim_end() == "*** End of File" { return true }
+
+    if line.trim_end() == "@@" || line.starts_with("@@ ") {
+        parts.push(("", ""))
+        return true
+    }
+
+    let both = line.is_empty() || line.starts_with(" ")
+    let old = both || line.starts_with("-")
+    let new = both || line.starts_with("+")
+
+    if !old && !new { return false }
+
+    if parts.is_empty() { parts.push(("", "")) }
+
+    let last = parts.len() - 1
+    let text = if line.is_empty() { "\n" } else { "${line[1..]}\n" }
+
+    if old { parts[last].0.push(text) }
+    if new { parts[last].1.push(text) }
+
+    true
+}
