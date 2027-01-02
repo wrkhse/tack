@@ -31,6 +31,16 @@ pub fn clean(text: str, lines: bool) -> str {
     safe
 }
 
+/// What a plugin reads JSON with.
+pub trait Fields {
+    /// The value under `name`, or `.Null` when there is none.
+    fn field(v: Self, name: str) -> std.json.Value
+}
+
+impl Fields for std.json.Value {
+    fn field(v: std.json.Value, name: str) -> std.json.Value { v.get(name) ?? .Null }
+}
+
 /// A type usable as a tool argument.
 pub trait Arg {
     fn schema() -> str

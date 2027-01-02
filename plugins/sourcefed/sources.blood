@@ -106,7 +106,7 @@ fn given(work: daemon.Work, running: str) -> Given {
 fn events_in(got: std.json.Value) -> Vec<std.json.Value> {
     let events: Vec<std.json.Value> = []
 
-    if (got.get("events") ?? .Null) is .List { items } {
+    if got.field("events") is .List { items } {
         for i in 0..items.len() { events.push(items[i].clone()) }
     }
 
@@ -158,31 +158,28 @@ pub fn work()
             } else {
                 run(work, source)?
             }
-            let _ = daemon.Job.save(events_in(got), got.get("state") ?? .Null)?
+            let _ = daemon.Job.save(events_in(got), got.field("state"))?
             got
         }
 
         if daemon.Job.work()?.state != work.state { pause = 5.0 }
 
         let (got, problem) = match went {
-            .Ok(got) => (
-                got.clone(),
-                ((got.get("got") ?? .Null).get("why") ?? .Null).as_str() ?? ""
-            ),
+            .Ok(got) => (got.clone(), got.field("got").field("why").as_str() ?? ""),
             .Err(e) => (std.json.Value.Null, "${source.script.path}: ${e.message}"),
         }
-        let next = got.get("got") ?? .Null
+        let next = got.field("got")
 
-        if (next.get("done") ?? .Null).as_bool() == .Some(true) {
+        if next.field("done").as_bool() == .Some(true) {
             daemon.Works.stop(work.name)?
             return
         }
 
-        let asked = (next.get("wait") ?? .Null).as_f64().map({ move s =>
+        let asked = next.field("wait").as_f64().map({ move s =>
             if s < 1.0 { 1.0 } else { s }
         })
         let wakes: Option<std.json.Value> = if asked is .Some(_) {
-            .Some(got.get("state") ?? .Null)
+            .Some(got.field("state"))
         } else {
             .None
         }
@@ -259,7 +256,7 @@ layer ForSources(work: daemon.Work): tack.Functions needs { Reached, daemon.Job,
         let first = args.get_cloned(0) ?? .Null
 
         match name {
-            "save" => { let _ = daemon.Job.save(events_in(first), first.get("state") ?? .Null)? },
+            "save" => { let _ = daemon.Job.save(events_in(first), first.field("state"))? },
             "sleep" => wait(
                 work,
                 first.as_f64() ?? 60.0,

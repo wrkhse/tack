@@ -173,6 +173,7 @@ if seen.tool.ends_with("create_issue") {
 ```
 
 - **`input_as` fails when a field is missing or of another kind.** One with a default or an `Option` may be missing, so a misspelt name there only finds nothing.
+- **`seen.input.field("labels")` is one field as it came,** or `.Null` when there is none, as is `field` of any other JSON.
 - **They fail when such a call cannot be read,** as when an agent renames a field. Without the `catch`, the agent shows why and goes on with the call.
 - **Paths are as the agent wrote them,** so some are relative to `seen.folder`.
 - **They are for `on_before` and `on_after`.** In OpenCode, `on_ask` has the permission as its input, not the call.

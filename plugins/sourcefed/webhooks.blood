@@ -26,7 +26,7 @@ pub fn webhook(
 
         let said = reply.said
 
-        if (said.get("refused") ?? .Null).as_str() is .Some(why) {
+        if said.field("refused").as_str() is .Some(why) {
             return daemon.Response { status: 401, text: why }
         }
 
@@ -37,7 +37,7 @@ pub fn webhook(
         let count: u64 = 0
 
         for w in daemon.Works.list()? {
-            if concerns(said.get("wake") ?? .Null, w.input) {
+            if concerns(said.field("wake"), w.input) {
                 daemon.Works.send(w.name, "")?
                 count += 1
             }

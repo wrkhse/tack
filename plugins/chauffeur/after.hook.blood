@@ -30,7 +30,7 @@ pub fn on_after(seen: tack.Hook) -> tack.Verdict needs { Rules } fails { tack.Re
                 || due(
                     "${seen.session} ${seen.helper} ${rule.path} $text",
                     begun,
-                    (said.also.get("cooldown") ?? .Null).as_i64() ?? 0,
+                    said.also.field("cooldown").as_i64() ?? 0,
                 ) {
                 told.push(text)
             }

@@ -18,7 +18,7 @@ fn ask(
 }
 
 fn said(data: std.json.Value, name: str) -> str {
-    let value = data.get(name) ?? .Null
+    let value = data.field(name)
     value.as_str() ?? value.encode()
 }
 
@@ -29,7 +29,7 @@ pub fn deliver(
 ) -> daemon.Outcome needs { tack.Outside } fails { tack.Refused } {
     let text = "${event.work}: ${said(event.data, "summary")}"
 
-    if (event.data.get("body") ?? .Null) is .Str { value } { text.push("\n\n$value") }
+    if event.data.field("body") is .Str { value } { text.push("\n\n$value") }
 
     let verdict = tack.Outside.hook("sourcefed.event", tack.Hook {
         folder: event.folder.clone(),
@@ -44,5 +44,5 @@ pub fn deliver(
 
     if !why.is_empty() { text.push("\n\n(Not checked fully. $why)") }
 
-    .Send { text, quiet: (event.data.get("quiet") ?? .Null) is .Bool { value: true }, why }
+    .Send { text, quiet: event.data.field("quiet") is .Bool { value: true }, why }
 }
