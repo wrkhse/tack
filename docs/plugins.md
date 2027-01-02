@@ -453,6 +453,11 @@ tack release notes       # on a Mac, with lld from Homebrew
 ```
 
 - **It makes four archives and their checksums in `notes/build`,** and ends with the `gh` command that would publish them. It publishes nothing itself.
+- **Publish `NOTICES.txt` with them,** from the folder Tack is installed in. Your programs hold code of others, whose licences ask for it.
+  If the manifest names `js` or `py`, add the licences of QuickJS-ng or MicroPython and of wasi-libc and WABT, which are not in it.
+- **A repository can have its own Tack,** of the version it was tested with. This puts one in `.tack-cli` and leaves your own as it is:
+  `curl -fsSL https://github.com/wrkhse/tack/releases/download/v0.2.0/install.sh | TACK_VERSION=v0.2.0 TACK_DIR=.tack-cli sh`,
+  then `.tack-cli/tack release notes`.
 - **The first release fetches 6 MB from Debian's archive,** which Linux programs are linked with. Each file has a fixed checksum.
 - **The programs also run on older processors,** such as a Raspberry Pi 4's.
 - **All archives are of the same version.** A release that fails while they are put in place leaves no checksums.

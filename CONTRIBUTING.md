@@ -40,7 +40,7 @@ Each has its suites in `tests`.
 
 ```bash
 ./build.sh out
-./test.sh out                     # all but `live` and `owner`, eight at a time
+./test.sh out                     # all but `live`, `owner` and `install`, eight at a time
 ./test.sh out checks deliver      # only these
 ./test.sh out agents:pi           # one agent of the agents suite
 ```
@@ -50,6 +50,7 @@ Each has its suites in `tests`.
 | `checks`     | Tools, and attempts to leave the workspace                               |
 | `traces`     | What is recorded, what `logs` shows, and that tokens stay hidden         |
 | `author`     | `tack new`, `build` and `release`, and plugins that must not compile     |
+| `install`    | A release from `release.sh`, on a machine with nothing of ours           |
 | `rules`      | Chauffeur's rules                                                        |
 | `sources`    | Sourcefed's sources, against recorded answers                            |
 | `watch`      | Sources in the daemon, webhooks and hostile sources                      |
@@ -78,3 +79,13 @@ those your change touches before you merge, and `agents`, `panels` and `deliver`
 and `deliver` needs `--init`, or programs that ended pile up and slow it down.
 
 Moving to a newer Blood means changing its version in `workspace.blood` and `cli/build.blood`.
+
+## Release
+
+On a Mac with `lld`, from a clean checkout of `main`. The version is in `cli/main.blood`:
+
+```bash
+./release.sh made                   # publishes nothing
+./test.sh made install
+gh release create v0.2.0 made/*
+```

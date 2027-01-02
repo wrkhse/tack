@@ -5,7 +5,23 @@
 A plugin is one small program written in [Blood](https://github.com/anomalyco/blood). Tack is the library inside it, so the
 people who use a plugin install only the plugin.
 
-**Status:** early. Blood itself is still changing, and nothing here has been released yet.
+**Status:** early. Blood itself is still changing, so a plugin may need changes to build with a newer Tack.
+
+## Install
+
+```bash
+curl -fsSL https://github.com/wrkhse/tack/releases/latest/download/install.sh | sh
+```
+
+This puts Tack in `~/.local/share/tack` and links it in `~/.local/bin`; run it again for a newer one. To build plugins you also need
+[Blood](https://github.com/anomalyco/blood), which fetches the version Tack asks for, and a C compiler: on macOS
+`xcode-select --install`, on Linux `git`, `clang`, `lld` and `musl-dev`. It runs on macOS 15 or later and on Linux, on arm64 and x86_64.
+
+Know this first:
+
+- **A repository you clone can run scripts.** Once a plugin is installed, the hook files, rules and sources in a project's `.tack` folder run as
+  soon as an agent works there, without asking you. They can approve the agent's commands.
+- **The programs are not signed by Apple.** macOS stops one downloaded in a browser. One fetched with `curl` or `gh` runs.
 
 ## A plugin
 
@@ -75,16 +91,16 @@ A `.lua` file in its place defines `function answer(ctx, seen)` and returns a ta
 A broken file is ignored and reported in `tack logs`, and every answer from a file shows there too. A project can add answers,
 but cannot replace yours.
 
-## Build it
+## Build it from here
 
-You need Blood, a C compiler, and on Linux also `musl-dev` and `lld`.
+You need the same as for building plugins.
 
 ```bash
 ./build.sh out
 out/chauffeur install claude
 ```
 
-`out` then holds `tack` and the four plugins. They run on macOS 15 or later and on Linux, on arm64 and x86_64.
+`out` then holds `tack` and the four plugins.
 
 ## More
 

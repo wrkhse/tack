@@ -3,6 +3,7 @@ namespace tack_cli
 
 /// Makes plugins for coding agents
 @derive(cli.Command)
+@cli.Command(version: "0.2.0")
 enum Tack {
     /// Start a plugin, named after its folder
     New {

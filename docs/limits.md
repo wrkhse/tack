@@ -49,7 +49,7 @@
   deny rule stops it.
 - Released programs are not signed by Apple. One downloaded in a browser is stopped by macOS; one fetched with `curl` or `gh` runs. They
   need macOS 15 or later.
-- `tack release` is for plugins. `tack` itself still has to be built from this repository, with `build.sh`.
+- `tack release` is for plugins. `tack` itself is released with `release.sh` in this repository. Both need a Mac.
 - `tack build` leaves the archives of an earlier release where they are, so run `tack release` again before publishing.
 - An event is kept once for each id. A source has to give the same thing the same id each time.
 - A line that makes a script fail stays first in the queue, and the error is shown. Dropping it silently would lose an event.
