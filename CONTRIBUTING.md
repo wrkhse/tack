@@ -25,7 +25,7 @@ Then `.github/scripts/lint.py` checks their shape, and the JavaScript they hold:
 | `lib/plugins/daemon`  | Optional: background work, the shared daemon, and a plugin on another machine        |
 | `lib/plugins/runtime` | Optional: running scripts, with a package in `languages` for each language           |
 | `lib/plugins/screen`  | Optional: draws a plugin's `view`, in a terminal and inside the agents               |
-| `plugins`             | Sourcefed, Chauffeur, Files and Todos                                                |
+| `plugins`             | Files and Todos, two examples                                                        |
 
 Each package uses only those below it: `cli`, `mcp`, `broker`, `logs`, `core`, `sdk`. Optional plugins can use all of these, but not each other,
 and nothing else names them. The `author` suite checks this.
@@ -41,7 +41,7 @@ background work, a screen and sources, and `gate` has hooks that ask rules, also
 
 ```bash
 ./build.sh out
-./test.sh out                     # all but `live`, `owner` and `install`, eight at a time
+./test.sh out                     # all but `owner` and `install`, eight at a time
 ./test.sh out checks deliver      # only these
 ./test.sh out agents:pi           # one agent of the agents suite
 ```
@@ -52,10 +52,6 @@ background work, a screen and sources, and `gate` has hooks that ask rules, also
 | `traces`     | What is recorded, what `logs` shows, and that tokens stay hidden         |
 | `author`     | `tack new`, `build` and `release`, and plugins that must not compile     |
 | `install`    | A release from `release.sh`, on a machine with nothing of ours           |
-| `rules`      | Chauffeur's rules                                                        |
-| `sources`    | Sourcefed's sources, against recorded answers                            |
-| `watch`      | Sources in the daemon, webhooks and hostile sources                      |
-| `live`       | Sourcefed's sources against sites that change and fail. Needs Bun        |
 | `background` | The daemon: races, kills and newer versions                              |
 | `deliver`    | What becomes of events. Its part `agent` needs OpenCode                  |
 | `server`     | A plugin on another machine, and broken connections to it                |
@@ -65,15 +61,6 @@ background work, a screen and sources, and `gate` has hooks that ask rules, also
 | `panels`     | The same inside the real OpenCode, Claude Code and Pi. Needs tmux        |
 | `places`     | Folders on other machines, with `--on` and `--as`                        |
 | `owner`      | Another user's files. Needs root, so run it in a Linux container         |
-
-`live` is run in its own way. [emulate](https://github.com/vercel-labs/emulate) plays GitHub and Slack, and [Tear](https://github.com/anomalyco/tear) picks what
-happens there and which request fails. A failure comes with a command that repeats it:
-
-```bash
-cd plugins/sourcefed/tests/live
-bun install
-bun run test
-```
 
 The suites use scratch folders and stand-ins for models and sites, so they need no accounts. Nothing runs them for you on GitHub, so run
 those your change touches before you merge, and `agents`, `panels` and `deliver` when you change something an agent sees. After changing the commit hook, run `bash .github/scripts/test-pre-commit.sh`. In Docker, Codex needs `--security-opt seccomp=unconfined`,
@@ -90,3 +77,7 @@ On a Mac with `lld`, from a clean checkout of `main`. The version is in `cli/mai
 ./test.sh made install
 gh release create v0.2.0 made/*
 ```
+
+Before that, build and test [Sourcefed](https://github.com/wrkhse/sourcefed/tree/blood) and
+[Chauffeur](https://github.com/wrkhse/chauffeur/tree/blood) with the new version, since no suite here runs them. Each pins the
+Tack it is built with.

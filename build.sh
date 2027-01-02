@@ -13,7 +13,7 @@ blood build tack_cli.main --release $target -o "$out/tack"
 rm -rf "$out/lib"
 mkdir "$out/lib"
 cp -R lib/sdk lib/core lib/modules lib/plugins "$out/lib"
-for folder in plugins/files plugins/todos plugins/sourcefed plugins/chauffeur lib/tests/fixtures/feed lib/tests/fixtures/gate; do
+for folder in plugins/files plugins/todos lib/tests/fixtures/feed lib/tests/fixtures/gate; do
     plugin=${folder##*/}
     "$out/tack" build "$folder"
     # macOS kills a program that was written over while it ran, so this is a new file.

@@ -1,6 +1,6 @@
 # Services on another machine
 
-**Replaced:** a whole plugin now runs on a server instead, as [Sourcefed's page](../../plugins/sourcefed/README.md#on-a-server) shows. This stays as
+**Replaced:** a whole plugin now runs on a server instead, as [Sourcefed's page](https://github.com/wrkhse/sourcefed/blob/blood/sourcefed/README.md#on-a-server) shows. This stays as
 a record.
 
 A design, not built. **A plugin asks for everything through Tack's services, so another machine can answer any of them.** The plugin's

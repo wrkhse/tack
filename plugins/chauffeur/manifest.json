@@ -1,5 +1,0 @@
-{
-  "$schema": "build/manifest.schema.json",
-  "about": "Keeps agents to your Lua rules.",
-  "scripts": { "events": ["lua"], "tools": ["lua"], "lib": ["lua"] }
-}

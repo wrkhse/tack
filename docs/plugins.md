@@ -303,7 +303,7 @@ plugin's program for it until it is stopped.
 - **`answer` lets other plugins ask yours.** Sourcefed calls the named hook `sourcefed.event` about each event.
 - **`webhook` answers requests** that come in through `daemon.Web`.
 
-[Sourcefed](../plugins/sourcefed) uses all of these.
+[Sourcefed](https://github.com/wrkhse/sourcefed/tree/blood) uses all of these.
 
 ## Scripts
 

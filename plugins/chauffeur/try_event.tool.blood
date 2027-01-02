@@ -1,9 +1,0 @@
-/// Say what the event rules would do with an event, without sending it anywhere
-@derive(tack.ReadTool)
-pub fn try_event(
-    summary: str,
-    body: Option<str>,
-) -> str needs { Rules, tack.Plugin } fails { tack.Refused } {
-    let data = "{\"id\":\"try\",\"summary\":${std.json.encode(summary)},\"body\":${std.json.encode(body ?? "")}}"
-    std.json.encode(judged(std.json.Value.parse(data) ?? .Null, tack.Plugin.folder())?)
-}

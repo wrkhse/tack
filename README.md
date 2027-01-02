@@ -47,14 +47,14 @@ notes/build/notes install claude      # or opencode, codex, pi
 
 [Writing a plugin](docs/plugins.md) covers tools, hooks, screens, background work, scripts and releases.
 
-## Plugins in this repository
+## Plugins
 
-| Plugin                         | What it does                                                                     |
-| ------------------------------ | -------------------------------------------------------------------------------- |
-| [Sourcefed](plugins/sourcefed) | Watches GitHub, Jira, Slack, feeds and schedules, and brings events to the agent |
-| [Chauffeur](plugins/chauffeur) | Keeps agents to your rules, which are small Lua files                            |
-| `files`                        | Reads and writes text files in the project                                       |
-| `todos`                        | Keeps a to-do list in the project                                                |
+| Plugin                                                      | What it does                                                                                                       |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| [`files`](plugins/files)                                    | Reads and writes text files in the project                                                                         |
+| [`todos`](plugins/todos)                                    | Keeps a to-do list in the project                                                                                  |
+| [Sourcefed](https://github.com/wrkhse/sourcefed/tree/blood) | Watches GitHub, Jira, Slack, feeds and schedules, and brings events to the agent. A preview, in its own repository |
+| [Chauffeur](https://github.com/wrkhse/chauffeur/tree/blood) | Keeps agents to your rules, which are small Lua files. A preview, in its own repository                            |
 
 ## How it works
 
@@ -97,10 +97,10 @@ You need the same as for building plugins.
 
 ```bash
 ./build.sh out
-out/chauffeur install claude
+out/todos install claude
 ```
 
-`out` then holds `tack` and the four plugins.
+`out` then holds `tack`, `files` and `todos`, and two plugins that only the tests use.
 
 ## More
 

@@ -59,8 +59,7 @@
 - Pi's `pi.events` has no wildcard. Tack hears only event names a plugin lists in `hears` or a person's or project's hook file names, read when a session starts and before each turn; events under other names, or before listening, are missed. Only a `change` to an object event's data is put back, in place; other data stays as sent.
 - OpenCode has no general plugin event bus: custom events are only its RPC events (`rpc.ID.EVENT`). Tack listens to those only, for declared names and hook files, and does not apply `change` to them.
 - Hook files and scripts in JavaScript and Python count only in plugins whose manifest names `js` or `py`, and scripts
-  only in the folders that name them. Elsewhere, as any file with an unknown ending, they are ignored. Chauffeur and Sourcefed name
-  only `lua`, so their rules and sources are Lua only.
+  only in the folders that name them. Elsewhere, as any file with an unknown ending, they are ignored.
 - The engines are made only on arm64 macOS and arm64 or x86_64 Linux. Elsewhere a plugin that names them does not build.
 - JavaScript and Python count the steps of their engine, not of the script, so "as much as Lua" is measured on simple loops: one runs
   about 3.9 million turns in Lua and JavaScript, and 3.6 million in Python. Python's strings and calls cost more steps than Lua's, so
@@ -76,7 +75,7 @@
   numbers each time, as Lua's `math.random` does. Lua has no clock at all.
 - Your own hook files answer an agent hook only when an installed plugin hears that hook, since the agent starts only plugins for hooks they have.
 - A broken hook file is ignored, also before a call, reported in `tack logs` and included in the hook's `problem`.
-- A cloned repository's scripts run as soon as an agent or plugin works there, without asking you: its hook files can rewrite and approve the agent's commands, so they can run anything you can, its rules can refuse or change calls and tell the agent things, and its sources can use every site, token and program in `~/.tack/access/sourcefed.json`.
+- A cloned repository's scripts run as soon as an agent or plugin works there, without asking you: its hook files can rewrite and approve the agent's commands, so they can run anything you can, its rules can refuse or change calls and tell the agent things, and its sources can use every site, token and program in `~/.tack/access/PLUGIN.json`.
 - `tack build` keeps a work folder for each plugin in `~/.tack/build`, and nothing removes old ones.
 - A workspace on another machine has to send or take at least 256 KB a minute, or finish within one. After a large
   upload it has a minute to start its answer.
