@@ -1,5 +1,4 @@
-/// The screen: the project's files as a tree, beside a box to change one in.
-namespace files
+// The screen: the project's files as a tree, beside a box to change one in.
 
 pub fn view() -> screen.Ui needs { screen.Folders, tack.Workspace } fails { tack.Refused } {
     screen.Ui"""

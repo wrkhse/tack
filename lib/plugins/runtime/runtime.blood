@@ -177,6 +177,16 @@ pub fn ask<T: std.Json>(
     }
 }
 
+/// The same for a script that calls none of the plugin's functions.
+pub fn Script.ask<T: std.Json>(
+    script: Script,
+    function: str,
+    given: T,
+    libs: Vec<Script> = [],
+) -> Reply needs { std.Log, Scripts } fails { tack.Refused } {
+    provide { NoFunctions } { ask(script, libs, function, given, [])? }
+}
+
 pub fn has(
     script: Script,
     libs: Vec<Script>,

@@ -1,5 +1,5 @@
 /// What happens in an agent, for a plugin that wants to know. It has a function for each thing it wants to hear of, such as
-/// `pub fn on_before(seen: tack.Hook) -> tack.Verdict fails { tack.Refused }`:
+/// `pub fn on_before(seen: tack.Hook) -> tack.Verdict`:
 ///
 ///     on_before    A tool is about to run. `refuse` stops it, `allow` skips a person's permission, `change` replaces its input,
 ///                  `tell` adds context for the agent, and `stop` ends the turn.

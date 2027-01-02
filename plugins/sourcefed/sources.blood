@@ -1,5 +1,4 @@
-/// Runs the script behind a watch, and what that file can call.
-namespace sourcefed
+// Runs the script behind a watch, and what that file can call.
 
 /// A source with the files in `lib` before it, the plugin's own first so that yours can replace what they define. `mark`
 /// changes when any of them does.
@@ -107,17 +106,17 @@ fn given(work: daemon.Work, running: str) -> Given {
 fn events_in(got: std.json.Value) -> Vec<std.json.Value> {
     let events: Vec<std.json.Value> = []
 
-    if (got.get("events") ?? .Null) is .List { items } {
+    if got.field("events") is .List { items } {
         for i in 0..items.len() { events.push(items[i].clone()) }
     }
 
     events
 }
 
-fn run(work: daemon.Work, source: Code) -> std.json.Value
-    needs { std.Log, tack.Clock, daemon.Job, tack.Outside, runtime.Scripts, tack.Shared }
-    fails { tack.Refused }
-{
+fn run(
+    work: daemon.Work,
+    source: Code,
+) -> std.json.Value needs { Reached, std.Log, daemon.Job, runtime.Scripts } fails { tack.Refused } {
     provide { ForSources(work) } {
         runtime.run(source.script, source.libs, "source", given(work, source.mark))?
     }
@@ -127,16 +126,7 @@ fn run(work: daemon.Work, source: Code) -> std.json.Value
 /// is run again after that time, or when the watch is sent a line, and one that returns `{ done = true }` never again. One
 /// that fails or returns nothing is run again after a growing wait. An edit counts at once.
 pub fn work()
-    needs {
-        std.Log,
-        tack.Clock,
-        daemon.Works,
-        daemon.Job,
-        tack.Outside,
-        runtime.Scripts,
-        tack.Shared,
-        daemon.Web,
-    }
+    needs { Reached, std.Log, daemon.Works, daemon.Job, daemon.Web, runtime.Scripts }
     fails { tack.Refused }
 {
     let pause = 5.0f64
@@ -168,31 +158,28 @@ pub fn work()
             } else {
                 run(work, source)?
             }
-            let _ = daemon.Job.save(events_in(got), got.get("state") ?? .Null)?
+            let _ = daemon.Job.save(events_in(got), got.field("state"))?
             got
         }
 
         if daemon.Job.work()?.state != work.state { pause = 5.0 }
 
         let (got, problem) = match went {
-            .Ok(got) => (
-                got.clone(),
-                ((got.get("got") ?? .Null).get("why") ?? .Null).as_str() ?? ""
-            ),
+            .Ok(got) => (got.clone(), got.field("got").field("why").as_str() ?? ""),
             .Err(e) => (std.json.Value.Null, "${source.script.path}: ${e.message}"),
         }
-        let next = got.get("got") ?? .Null
+        let next = got.field("got")
 
-        if (next.get("done") ?? .Null).as_bool() == .Some(true) {
+        if next.field("done").as_bool() == .Some(true) {
             daemon.Works.stop(work.name)?
             return
         }
 
-        let asked = (next.get("wait") ?? .Null).as_f64().map({ move s =>
+        let asked = next.field("wait").as_f64().map({ move s =>
             if s < 1.0 { 1.0 } else { s }
         })
         let wakes: Option<std.json.Value> = if asked is .Some(_) {
-            .Some(got.get("state") ?? .Null)
+            .Some(got.field("state"))
         } else {
             .None
         }
@@ -206,13 +193,16 @@ pub fn work()
     }
 }
 
+/// What `reach` gives to every source.
+bundle Reached = { tack.Clock, tack.Outside, tack.Shared }
+
 /// What every source gets on `ctx`, and by the same names, that changes nothing in the daemon.
 const REACH: [str; 8] = ["firings", "http", "mcp", "now", "settings", "share", "shared", "signed"]
 
 fn reach(
     name: str,
     args: Vec<std.json.Value>,
-) -> std.json.Value needs { tack.Clock, tack.Outside, tack.Shared } fails { tack.Refused } {
+) -> std.json.Value needs { Reached } fails { tack.Refused } {
     let first = if args.is_empty() { "" } else { args[0].as_str() ?? "" }
     let second = args.get_cloned(1) ?? .Null
 
@@ -249,7 +239,7 @@ fn names() -> Vec<str> {
 }
 
 /// For a source that is only tried.
-layer ForTrying(now: str): tack.Functions needs { tack.Clock, tack.Outside, tack.Shared } {
+layer ForTrying(now: str): tack.Functions needs { Reached } {
     fn names() -> Vec<str> { names() }
     fn call(name: str, args: Vec<std.json.Value>) -> std.json.Value fails { tack.Refused } {
         if name == "now" && !now.is_empty() {
@@ -260,19 +250,13 @@ layer ForTrying(now: str): tack.Functions needs { tack.Clock, tack.Outside, tack
     }
 }
 
-layer ForSources(work: daemon.Work): tack.Functions needs {
-    tack.Clock,
-    daemon.Job,
-    tack.Outside,
-    runtime.Scripts,
-    tack.Shared,
-} {
+layer ForSources(work: daemon.Work): tack.Functions needs { Reached, daemon.Job, runtime.Scripts } {
     fn names() -> Vec<str> { names() }
     fn call(name: str, args: Vec<std.json.Value>) -> std.json.Value fails { tack.Refused } {
         let first = args.get_cloned(0) ?? .Null
 
         match name {
-            "save" => { let _ = daemon.Job.save(events_in(first), first.get("state") ?? .Null)? },
+            "save" => { let _ = daemon.Job.save(events_in(first), first.field("state"))? },
             "sleep" => wait(
                 work,
                 first.as_f64() ?? 60.0,

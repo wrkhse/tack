@@ -82,8 +82,6 @@ fn new_plugin(
     std.sys.Fs.make_dir_all(folder)?
     put("$folder/manifest.json", "{\n  \"about\": \"Say here what $name is for\"\n}\n")?
     put("$folder/hello.tool.blood", """
-namespace $name
-
 /// Say hello to someone
 @derive(tack.ReadTool)
 pub fn hello(name: str) -> str { "hello $$name" }

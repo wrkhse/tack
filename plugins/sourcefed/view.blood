@@ -1,5 +1,4 @@
-/// The screen: what is watched, and what is wrong with it.
-namespace sourcefed
+// The screen: what is watched, and what is wrong with it.
 
 pub fn view() -> screen.Ui needs { daemon.Works } fails { tack.Refused } {
     let rows = daemon.Works.list()?.map({ w => row(w) })

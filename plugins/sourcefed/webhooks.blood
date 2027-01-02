@@ -1,5 +1,4 @@
-/// Deliveries from the sites themselves. One only wakes the watches it is about; what they tell comes from their next poll.
-namespace sourcefed
+// Deliveries from the sites themselves. One only wakes the watches it is about; what they tell comes from their next poll.
 
 /// The kind and name of the work that listens.
 const WEBHOOKS: str = "webhooks"
@@ -12,9 +11,9 @@ const SIGNED_BY: [str; 3] = [
 
 /// The source named by the path says what a delivery is about, from its function `webhook`: `{ wake = fields }`,
 /// `{ reply = value }`, `{ refused = why }` or nothing.
-pub fn webhook(request: daemon.Request) -> daemon.Response
-    needs { std.Log, tack.Clock, daemon.Works, tack.Outside, runtime.Scripts, tack.Shared }
-{
+pub fn webhook(
+    request: daemon.Request,
+) -> daemon.Response needs { Reached, std.Log, daemon.Works, runtime.Scripts } {
     let kind = request.path[1..].clone()
 
     try {
@@ -27,7 +26,7 @@ pub fn webhook(request: daemon.Request) -> daemon.Response
 
         let said = reply.said
 
-        if (said.get("refused") ?? .Null).as_str() is .Some(why) {
+        if said.field("refused").as_str() is .Some(why) {
             return daemon.Response { status: 401, text: why }
         }
 
@@ -38,7 +37,7 @@ pub fn webhook(request: daemon.Request) -> daemon.Response
         let count: u64 = 0
 
         for w in daemon.Works.list()? {
-            if concerns(said.get("wake") ?? .Null, w.input) {
+            if concerns(said.field("wake"), w.input) {
                 daemon.Works.send(w.name, "")?
                 count += 1
             }
