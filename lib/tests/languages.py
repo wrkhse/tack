@@ -1,5 +1,5 @@
 """Rules and sources in JavaScript and Python do what the same ones in Lua do, within the same limits, in copies of
-Chauffeur and Sourcefed whose folders name those languages.
+the fixtures `gate` and `feed` whose folders name those languages.
 
     python3 lib/tests/languages.py <folder from build.sh>
 
@@ -19,9 +19,9 @@ def build(folder, home):
 
 
 def plugin(tmp, name):
-    """A copy of one of our plugins whose folders have JavaScript and Python too, with helpers in both."""
+    """A copy of a fixture whose folders have JavaScript and Python too, with helpers in both."""
     folder = Path(tmp) / "plugins" / name
-    shutil.copytree(HERE / "plugins" / name, folder, ignore=shutil.ignore_patterns("build", "tests"))
+    shutil.copytree(HERE / "lib/tests/fixtures" / name, folder, ignore=shutil.ignore_patterns("build"))
     shutil.copytree(HERE / "lib/tests/fixtures/languages" / name, folder, dirs_exist_ok=True)
     manifest = folder / "manifest.json"
     manifest.write_text(manifest.read_text().replace('["lua"]', '["lua", "js", "py"]'))
@@ -220,7 +220,7 @@ SAID = {"loop": "steps", "other_host": "requests to evil.example are not allowed
 def sources(d):
     """A poll source finds the same in each language, with the input checked, and one that misbehaves fails and reaches nothing."""
     (d.dir / "tack/access").mkdir(parents=True)
-    (d.dir / "tack/access/sourcefed.json").write_text(json.dumps({"sites": {"allowed.example": {}}, "settings": {"site": " here"}}))
+    (d.dir / "tack/access/feed.json").write_text(json.dumps({"sites": {"allowed.example": {}}, "settings": {"site": " here"}}))
     folder = d.config / "sources"
     folder.mkdir(parents=True)
     found = {}
@@ -316,7 +316,7 @@ def engines(tmp):
     """A plugin has the engines of the languages its manifest names, and no other: not for a mention in the code. Each
     folder is read in its own languages only. A download that is not what was pinned is refused, as is a computer with no
     pinned tools."""
-    assert not any(has(OUT / name, l) for name in ("chauffeur", "sourcefed", "files", "todos", "tack") for l in MARKS)
+    assert not any(has(OUT / name, l) for name in ("gate", "feed", "files", "todos", "tack") for l in MARKS)
     tmp = Path(tmp)
     folder = tmp / "two"
     for path, text in FILES.items():
@@ -377,11 +377,11 @@ def engines(tmp):
 
 with tempfile.TemporaryDirectory(dir="/tmp") as tmp: engines(tmp)
 with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
-    chauffeur = plugin(tmp, "chauffeur")
-    assert has(chauffeur)
-    rules(Home(tmp, chauffeur))
+    gate = plugin(tmp, "gate")
+    assert has(gate)
+    rules(Home(tmp, gate))
 with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
-    sourcefed = plugin(tmp, "sourcefed")
-    assert has(sourcefed)
-    sources(Home(tmp, sourcefed))
-    with tempfile.TemporaryDirectory(dir="/tmp") as again: watched(Home(again, sourcefed))
+    feed = plugin(tmp, "feed")
+    assert has(feed)
+    sources(Home(tmp, feed))
+    with tempfile.TemporaryDirectory(dir="/tmp") as again: watched(Home(again, feed))
