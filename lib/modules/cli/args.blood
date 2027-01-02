@@ -66,35 +66,13 @@ fn chosen(line: cli.Matches) -> str {
     name.replace("-", "_")
 }
 
-/// What was given for a tool, as JSON by the kinds in its schema.
 fn from_line(tool: tack.Tool, line: cli.Matches) -> str fails { tack.Refused } {
     let at = cli.chosen(line, cli.ROOT_CMD)
-    let parts: Vec<str> = []
-
-    if ((std.json.Value.parse(tool.schema) ?? .Null).get(
-        "properties",
-    ) ?? .Null) is .Object { keys, values } {
-        for i in 0..keys.len() {
-            let texts = cli.texts(line, at, keys[i])
-            texts.append_cloned(cli.texts(line, at, "${keys[i]} in order"))
-
-            for text in texts {
-                let value = if (values[i].get("type") ?? .Null).as_str() == .Some("string") {
-                    std.json.encode(text)
-                } else {
-                    text.clone()
-                }
-
-                if (try std.json.Value.parse(value)) is .Err(_) {
-                    fail core.bad("${keys[i]} is not the right kind")
-                }
-
-                parts.push("${std.json.encode(keys[i])}:$value")
-            }
-        }
-    }
-
-    "{${std.text.join(parts, ",")}}"
+    broker.from_texts(tool, { key =>
+        let texts = cli.texts(line, at, key)
+        texts.append_cloned(cli.texts(line, at, "$key in order"))
+        texts
+    })?
 }
 
 test "only the tool's own arguments, once each" {

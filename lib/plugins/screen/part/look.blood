@@ -162,31 +162,6 @@ fn again(
     fail tack.refuse("failed", std.text.strip_prefix(out.stderr.trim(), "Error: ") ?? out.stderr)
 }
 
-/// A screen says all as text; the tool's schema says which it is. What the tool does not name is the screen's own.
-fn typed(tool: tack.Tool, given: std.json.Value) -> str fails { tack.Refused } {
-    let parts: Vec<str> = []
-
-    if ((std.json.Value.parse(tool.schema) ?? .Null).get("properties") ?? .Null) is .Object {
-        keys,
-        values,
-    } {
-        for i in 0..keys.len() {
-            let text = ((given.get(keys[i]) ?? continue).as_str() ?? continue).clone()
-            let word = (values[i].get("type") ?? .Null).as_str() == .Some("string")
-
-            if !word && (try std.json.Value.parse(text)) is .Err(_) {
-                fail tack.refuse("invalid_args", "${keys[i]} is not the right kind")
-            }
-
-            parts.push(
-                "${std.json.encode(keys[i])}:${if word { std.json.encode(text) } else { text }}",
-            )
-        }
-    }
-
-    "{${std.text.join(parts, ",")}}"
-}
-
 @derive(std.Json)
 struct Order { tool: str, args: str, by: logs.By }
 
@@ -202,7 +177,10 @@ fn press(wish: Wish, at: broker.Place, look: Look) -> str needs { Takes } fails 
     let tool = std.json.decode<tack.Tool>(about) ?? fail odd
     let order = Order {
         tool: tool.name.clone(),
-        args: typed(tool, wish.args)?,
+        // What the tool does not name is the screen's own.
+        args: broker.from_texts(tool, { key =>
+            if (wish.args.get(key) ?? .Null) is .Str { value } { [value.clone()] } else { [] }
+        })?,
         by,
     }
 

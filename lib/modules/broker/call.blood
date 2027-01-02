@@ -64,6 +64,30 @@ pub fn arguments(tool: tack.Tool, json: str) -> std.json.Value fails { tack.Refu
     }
 }
 
+/// The arguments as JSON, from the texts given for each. What is more than text in the tool's schema has to be JSON itself.
+pub fn from_texts(tool: tack.Tool, given: |str| -> Vec<str>) -> str fails { tack.Refused } {
+    let parts: Vec<str> = []
+    let schema = std.json.Value.parse(tool.schema) ?? .Null
+
+    if (schema.get("properties") ?? .Null) is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let word = (values[i].get("type") ?? .Null).as_str() == .Some("string")
+
+            for text in given(keys[i]) {
+                let value = if word { std.json.encode(text) } else { text.clone() }
+
+                if (try std.json.Value.parse(value)) is .Err(_) {
+                    fail core.bad("${keys[i]} is not the right kind")
+                }
+
+                parts.push("${std.json.encode(keys[i])}:$value")
+            }
+        }
+    }
+
+    "{${std.text.join(parts, ",")}}"
+}
+
 /// What came of one call.
 @derive(std.Json)
 pub enum Answer { Text(str), Refused(tack.Refused) }
