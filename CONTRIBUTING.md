@@ -34,8 +34,8 @@ An optional plugin is a folder in `lib/plugins` and joins every program whose co
 may touch the machine, and `join.json` says how to join, as `Join` in `cli/build.blood` describes. A language is a folder in
 `lib/plugins/runtime/languages`, named after the ending of its files. `runtime.blood` says what it must have.
 
-Each has its suites in `tests`. Two small plugins in `lib/tests/fixtures` are only for these, and `build.sh` builds them too; `agents` builds others itself: `feed` has
-background work, a screen and sources, and `gate` has hooks that ask rules, also about the events of `feed`.
+Each has its suites in `tests`. Two small plugins in `lib/tests/fixtures` are only for these, and `build.sh` builds them too: `feed` has
+background work, a screen and sources, and `gate` has hooks that ask rules, also about the events of `feed`. Suites build the other fixtures themselves.
 
 ## Test
 
