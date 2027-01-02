@@ -1,4 +1,5 @@
 {
+  "$schema": "build/manifest.schema.json",
   "about": "Watches things outside and keeps what happens there as events.",
   "scripts": { "sources": ["lua"], "lib": ["lua"] }
 }

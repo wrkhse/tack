@@ -1,3 +1,4 @@
 {
+  "$schema": "build/manifest.schema.json",
   "about": "Reads and writes text files in the project."
 }
