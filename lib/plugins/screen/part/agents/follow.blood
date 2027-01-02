@@ -3,8 +3,9 @@ namespace screen_part
 
 const FOLLOW: str = r#"
 /** The program, for as long as someone looks: it says a line for each change, and takes a line for each wish. */
-function program(cwd, hear) {
-  const open = {};
+function program(cwd, hear, session) {
+  const named = (id) => (id ? `${AGENT}:${id}` : "");
+  const open = { session: named(session) };
   let child;
   let timer;
   let over = false;
@@ -21,7 +22,8 @@ function program(cwd, hear) {
   };
   const begin = () => {
     let rest = "";
-    child = spawn(PROGRAM, [...PLACE, "view", "--follow"], { cwd, stdio: ["pipe", "pipe", "ignore"] });
+    const { session, ...rows } = open;
+    child = spawn(PROGRAM, [...PLACE, "view", "--follow", ...(session ? [session] : [])], { cwd, stdio: ["pipe", "pipe", "ignore"] });
     child.stdin.on("error", () => {});
     child.stdout.setEncoding("utf8").on("data", (chunk) => {
       const said = (rest + chunk).split("\n");
@@ -32,7 +34,7 @@ function program(cwd, hear) {
     child.on("close", () => again(`${PLUGIN} has ended, and is started again`));
 
     // One that was started again learns what is open.
-    if (Object.keys(open).length) send(open);
+    if (Object.keys(rows).length) send(rows);
   };
   begin();
   const stop = () => {
@@ -40,6 +42,8 @@ function program(cwd, hear) {
     clearTimeout(timer);
     child.stdin.end();
   };
-  return { send, stop };
+  /** What is open goes on in another session. */
+  const move = (to) => named(to) !== open.session && send({ session: named(to) });
+  return { send, stop, move };
 }
 "#

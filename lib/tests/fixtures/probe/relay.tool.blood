@@ -1,0 +1,7 @@
+namespace probe
+
+/// Ask the MCP server for a tool
+@derive(tack.ReadTool)
+pub fn relay(tool: str) -> str needs { tack.Outside } fails { tack.Refused } {
+    tack.Outside.mcp("server", tool, std.json.object().finish())?
+}

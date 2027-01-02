@@ -4,8 +4,8 @@ namespace screen_part
 /// How long between two looks at another machine, where a change cannot be seen.
 const FAR: u64 = 2000000000
 
-/// What is open on the screen, and the files of the workspace that the last look read.
-struct Now { folders: Vec<str> = [], file: str = "", read: Vec<str> = [] }
+/// What is open on the screen, the agent's session it is in as `AGENT:ID`, and the files of the workspace that the last look read.
+struct Now { folders: Vec<str> = [], file: str = "", session: str = "", read: Vec<str> = [] }
 
 pub struct Look { now: std.sync.Shared<std.sync.Mutex<Now>> }
 
@@ -101,7 +101,12 @@ fn looked(
         return ("{\"view\":${there.trim()}}", false)
     }
 
-    let seat = broker.Seat { call: logs.call_of(plugin, "view", spec, .None), access: .Read }
+    let session = std.sync.Shared.with_mutex(look.now) { n => n.session.clone() }
+    let by: Option<logs.By> = match try std.text.split_once(session, ":") {
+        .Ok(s) => .Some(logs.By { harness: s.before.clone(), session: s.after.clone(), id: "" }),
+        .Err(_) => .None,
+    }
+    let seat = broker.Seat { call: logs.call_of(plugin, "view", spec, by), access: .Read }
     at.lock(true)?
     defer at.lock(false) ?? {}
     let view = Drawn.view(at, seat, look)?
@@ -123,11 +128,12 @@ fn looked(
     )
 }
 
-/// What the drawing side says: which folders and file are open, or a tool to run.
+/// What the drawing side says: which folders and file are open, the session it is in now, or a tool to run.
 @derive(std.Json)
 struct Wish {
     folders: Option<Vec<str>> = .None,
     file: Option<str> = .None,
+    session: Option<str> = .None,
     tool: str = "",
     args: std.json.Value = .Null,
 }
@@ -218,11 +224,12 @@ fn pressed(wish: Wish, at: broker.Place, look: Look) -> str needs { Takes } {
     }
 }
 
-/// Takes the folders and the file a wish opens, for the next look.
+/// Takes the folders, the file and the session of a wish, for the next look.
 fn opens(look: Look, wish: Wish) {
     std.sync.Shared.with_mutex(look.now) { n =>
         if wish.folders is .Some(all) { n.folders = all.clone() }
         if wish.file is .Some(path) { n.file = path.clone() }
+        if wish.session is .Some(id) { n.session = id.clone() }
     }
 }
 
@@ -255,11 +262,14 @@ fn view(
     plugin: str,
     watched: Vec<str>,
     follow: bool,
+    session: str,
 ) -> u8 needs { Takes } fails { tack.Refused, std.sys.IoError } {
     let spec = core.folder(plugin)?
     let at = broker.place(spec)?
     defer at.close()
-    let look = Look { now: std.sync.Shared.new_mutex<Now>(Now {}) }
+    let look = Look {
+        now: std.sync.Shared.new_mutex<Now>(Now { session: session.clone() }),
+    }
     defer {
         let Look { now } = move look
         std.sync.Shared.release_mutex_with(move now) { move _ => {} }

@@ -3,6 +3,9 @@ namespace broker
 
 const CURL_LIMITS: [str; 6] = ["--max-time", "30", "--max-filesize", "8388608", "--proto", "=https"]
 
+/// How many bytes of a failed MCP tool's own words a refusal repeats.
+const REASON: u64 = 500
+
 /// `token` and `user` name files in `~/.tack/tokens`. A site with both gets them as a user name and password.
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
@@ -151,10 +154,6 @@ fn mcp_text(
         "{\"name\":${std.json.encode(tool)},\"arguments\":${args.encode()}}",
     )?
 
-    if (result.get("isError") ?? .Null).as_bool() == .Some(true) {
-        fail core.no("reported the $tool failed")
-    }
-
     let parts: Vec<str> = []
 
     if (result.get("content") ?? .Null) is .List { items } {
@@ -163,7 +162,16 @@ fn mcp_text(
         }
     }
 
-    std.text.join(parts, "\n")
+    let text = std.text.join(parts, "\n")
+
+    if (result.get("isError") ?? .Null).as_bool() == .Some(true) {
+        let why = text.trim()
+        fail core.no(
+            "reported the $tool failed${if why.is_empty() { "" } else { ": ${core.cut(why, REASON)}" }}",
+        )
+    }
+
+    text
 }
 
 pub layer Reach(plugin: str, home: str): tack.Outside needs {

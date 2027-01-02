@@ -28,9 +28,14 @@ pub layer Part(home: str, plugin: str): core.Extra needs { Takes } {
         watched: Vec<str>,
     ) -> Option<u8> fails { tack.Refused, std.sys.IoError, std.Malformed } {
         match std.text.join(argv, " ") {
-            "view" => .Some(view(plugin, watched, false)?),
-            "view --follow" => .Some(view(plugin, watched, true)?),
-            _ => .None,
+            "view" => .Some(view(plugin, watched, false, "")?),
+            "view --follow" => .Some(view(plugin, watched, true, "")?),
+            // An agent's panel says which session it is in.
+            said => if argv.len() == 3 && said.starts_with("view --follow ") {
+                .Some(view(plugin, watched, true, argv[2])?)
+            } else {
+                .None
+            },
         }
     }
     fn script(agent: str) -> str { if agent == "pi" { "$PI$SCREEN$FOLLOW" } else { "" } }

@@ -1,0 +1,12 @@
+namespace probe
+
+pub fn view() -> screen.Ui needs { tack.Plugin } fails { tack.Refused } {
+    let id = tack.Plugin.session()
+    let text = if id.is_empty() { "no session" } else { "in $id" }
+
+    screen.Ui"""
+    <List title="Probe" empty="Nothing">
+        <Row id="session" text="$text"/>
+    </List>
+    """
+}

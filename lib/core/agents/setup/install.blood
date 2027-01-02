@@ -330,7 +330,7 @@ fn join(
     let args: Vec<str> = if here { [] } else { ["--on", on.clone()] }
     let before = std.json.encode(args)
     args.append_move(if harness == "codex" { ["mcp", "codex"] } else { ["mcp"] })
-    let head = "// $MARK $harness.\nconst PLUGIN = ${std.json.encode(id)};\nconst PROGRAM = $program;\nconst PLACE = $before;"
+    let head = "// $MARK $harness.\nconst PLUGIN = ${std.json.encode(id)};\nconst PROGRAM = $program;\nconst PLACE = $before;\nconst AGENT = ${std.json.encode(harness)};"
     let commands_json = std.json.encode(has.commands)
     let command_files: Vec<Written> = []
 

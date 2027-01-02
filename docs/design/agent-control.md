@@ -2,7 +2,7 @@
 
 The goal: **Tack gives a plugin information about the agent it is in, and ways to control it, and the plugin decides what to do with them.**
 
-This is a design; only step 1 of it is built. Checked on 2 January 2027 against OpenCode 2.7.0, Pi 1.12.0, Claude Code 2.1.358 and Codex 0.180.0. _Tried_ means seen in the real agent with fake model providers on this machine. _Read_ means only seen in its types, source or docs.
+This is a design; only steps 1 and 2 of it are built. Checked on 2 January 2027 against OpenCode 2.7.0, Pi 1.12.0, Claude Code 2.1.358 and Codex 0.180.0. _Tried_ means seen in the real agent with fake model providers on this machine. _Read_ means only seen in its types, source or docs.
 
 ## What an author writes
 
@@ -136,7 +136,7 @@ Each of those OpenCode runs also made five small requests on the idle session. E
 ## Two smaller gaps
 
 - **A failed MCP tool loses its reason.** `mcp_text` in `lib/modules/broker/outside.blood` says only `reported the TOOL failed`, while the reason is in the result's `content`. Read the text first, and add up to 500 characters of it to the refusal.
-- **A plugin's screen knows the folder but not the session.** In OpenCode's `live(folder(session))` the session is known and dropped. Pass it to `view --follow`, so that `tack.Plugin.session()` gives it, and start a new program when it changes. It stays empty on OpenCode's home screen.
+- **A plugin's screen knows the folder but not the session.** In OpenCode's `live(folder(session))` the session is known and dropped. Pass it to `view --follow`, so that `tack.Plugin.session()` gives it, and tell the same program when it changes, since a new one would lose a save that is under way. It stays empty on OpenCode's home screen.
 
 ## Not chosen
 

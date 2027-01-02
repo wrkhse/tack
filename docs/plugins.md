@@ -280,6 +280,9 @@ pub fn view() -> screen.Ui needs { tack.Workspace } fails { tack.Refused } {
 - **A key runs a tool, and then `view` is asked again.** It is also asked when a file that it read changes: the operating
   system wakes `view --follow` on a file or folder change, so there is no timer for local files. A folder on another
   machine is asked again every 2 seconds. You keep no state.
+- **In OpenCode and Pi the screen knows the agent's session,** as `tack.Plugin.session()`, and `view` is asked again when the person
+  goes to another one. It is empty elsewhere, and on OpenCode's home screen. A tool that a key runs has no session of its own, so
+  give it as an attribute of the `Key`.
 - **`confirm` on a `Key` asks the person first.**
 - **What you put in with `$` stays text,** whatever is written in it.
 - **Nobody's text is lost.** Saving a file that has changed meanwhile is refused, and unsaved text is still there when the screen is opened again. In a
@@ -293,7 +296,8 @@ pub fn view() -> screen.Ui needs { tack.Workspace } fails { tack.Refused } {
 | Pi          | What is not `muted` in a line above the prompt, with each `error` first, and `/PLUGIN` |
 | Codex       | Nothing, since a plugin cannot draw there                                              |
 
-`PLUGIN view` prints the screen as JSON, and `view --follow` prints it again on each change. It watches standard input and the
+`PLUGIN view` prints the screen as JSON, and `view --follow` prints it again on each change. An agent adds its
+session, as in `view --follow opencode:ID`. It watches standard input and the
 files the last view read, waking on their changes instead of asking again on a timer.
 
 ## Background work

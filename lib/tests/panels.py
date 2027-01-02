@@ -12,6 +12,7 @@ names = sys.argv[2:] or ["opencode", "claude", "pi"]
 sys.argv = sys.argv[:2]
 from checks import FILES, TODOS, Home
 from places import machine
+from probe import built
 from screens import BODY, ODD, Screen, until
 
 TACK = str(Path(FILES).parent / "tack")
@@ -305,7 +306,90 @@ def pi(home, env):
     print("ok pi: typed text outlives a new session and a reload, and no program outlives Pi")
 
 
+def opencode_session(home, env):
+    """Two sessions of one folder: the sidebar and `/probe` are in the one that shows."""
+    turn = home / "config/opencode/plugins/turn/tui.tsx"
+    turn.parent.mkdir(parents=True)
+    env = dict(env, OPENCODE_DB=str(home / "opencode.sqlite"), OPENCODE_PASSWORD="test")
+    (home / "config/opencode/opencode.json").write_text('{"update": "disable"}')
+    with Popen(["opencode", "serve", "--hostname", "127.0.0.1", "--port", "0"], env=env, cwd=home, stdin=DEVNULL, stdout=PIPE, stderr=STDOUT, start_new_session=True, text=True) as server:
+        try:
+            url = next(found[1] for line in server.stdout if (found := re.search(r"listening on (http:\S+)", line)))
+            head = {"Authorization": "Basic " + base64.b64encode(b"opencode:test").decode(), "Content-Type": "application/json"}
+
+            def session(title):
+                body = json.dumps({"title": title, "location": {"directory": str(home / "one")}}).encode()
+                with urllib.request.urlopen(urllib.request.Request(url + "/api/session", body, head), timeout=30) as got: return json.load(got)["data"]["id"]
+
+            first, second = session("first"), session("second")
+            goes = {"first": f'ctx.ui.tabs.focus("{first}")', "second": f'ctx.ui.tabs.focus("{second}")', "home": 'ctx.ui.router.navigate({ type: "home" })'}
+            commands = ", ".join(f'{{ id: "turn.{n}", title: "turn-{n}", palette: true, slash: {{ name: "turn-{n}" }}, run: () => void {go} }}' for n, go in goes.items())
+            turn.write_text(f'export default {{ id: "turn.tui", setup(ctx) {{ ctx.keymap.layer(() => ({{ mode: "global", commands: [{commands}] }})); }} }};\n')
+            s = Screen(env, home / "one", "opencode", "--server", url, "--session", first, size=(190, 40))
+
+            def slash(name):
+                s.keys("-l", "/" + name)
+                s.shows("/" + name)
+                until(s.text, lambda text: text.count(name) > 1)
+                s.keys("Enter")
+
+            # The sidebar cuts the middle out of a long line.
+            def beside(session): return session[-10:]
+
+            s.shows(beside(first))
+            slash("turn-second")
+            s.shows(beside(second))
+            gone(s, beside(first))
+            slash("probe")
+            s.shows("› in opencode:" + second)
+            s.keys("Escape")
+            gone(s, "› in")
+            slash("turn-first")
+            s.shows(beside(first))
+            slash("turn-home")
+            gone(s, beside(first))
+            slash("probe")
+            s.shows("› no session")
+            print("ok opencode: a screen knows its session in each tab, and has none at home")
+        finally:
+            os.killpg(server.pid, signal.SIGKILL)
+    s.do("kill-server")
+    until(lambda: following(home), lambda left: not left)
+
+
+def pi_session(home, env):
+    s = Screen(dict(env, PI_OFFLINE="1"), home / "one", "pi", "--offline", size=(150, 40))
+
+    def above():
+        return re.search(r"Probe: +\S* *in pi:(\S+)", until(s.text, lambda text: "in pi:" in text))[1]
+
+    first = above()
+    s.keys("-l", "/new"); s.shows("/new"); s.keys("Enter"); s.shows("New session started")
+    gone(s, first)
+    second = above()
+    s.keys("-l", "/probe"); s.shows("/probe", "probe: its screen"); s.keys("Enter")
+    s.shows("› in pi:" + second)
+    s.keys("Escape"); gone(s, "› in")
+    s.keys("C-d")
+    s.ended()
+    until(lambda: following(home), lambda left: not left)
+    print("ok pi: a screen knows its session, also after /new")
+
+
+def probed(home, agent):
+    """A home with only the plugin that shows its session."""
+    for folder in "one", "config/opencode", "state", "cache", "data", "tmp", "pi": (home / folder).mkdir(parents=True)
+    env = dict(Home(home).env, HOME=str(home), SHELL="/bin/sh", TERM="xterm-256color", COLORTERM="truecolor", TMPDIR=str(home / "tmp"), PI_CODING_AGENT_DIR=str(home / "pi"),
+               **{f"XDG_{k.upper()}_HOME": str(home / k) for k in ("config", "state", "cache", "data")})
+    run([built(home), "install", agent], env=env, cwd=home, check=True, capture_output=True)
+    return env
+
+
 for agent in names:
     with tempfile.TemporaryDirectory(dir="/tmp", ignore_cleanup_errors=True) as tmp:
         home = Path(tmp).resolve()
         globals()[agent](home, settle(home, agent))
+    if agent == "claude": continue
+    with tempfile.TemporaryDirectory(dir="/tmp", ignore_cleanup_errors=True) as tmp:
+        home = Path(tmp).resolve()
+        globals()[agent + "_session"](home, probed(home, agent))

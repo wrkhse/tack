@@ -9,7 +9,7 @@ const colour = (theme, tone, text) => theme.fg(tone === "error" ? "warning" : "d
 
 /** Above the prompt, what a list has now. What needs the person comes first. */
 function above(ctx) {
-  const link = program(ctx.cwd, (said) => s.hear(said));
+  const link = program(ctx.cwd, (said) => s.hear(said), sessionOf(ctx));
   const draw = () => {
     if (s.view && s.view.type !== "List") return link.stop();
 
@@ -62,9 +62,9 @@ function part(said, most) {
 /** Files with unsaved text, by folder. They outlive their screen, and this module, which Pi loads anew for each session. */
 const unsaved = (globalThis[Symbol.for("tack.unsaved." + PLUGIN)] ??= new Map());
 
-function live(cwd) {
-  const link = program(cwd, (said) => it.s.hear(said));
-  const it = { draw() {}, fill() {}, stop: link.stop };
+function live(cwd, session) {
+  const link = program(cwd, (said) => it.s.hear(said), session);
+  const it = { draw() {}, fill() {}, stop: link.stop, move: link.move };
   it.s = screen(link.send, () => it.draw(), (text) => {
     const plain = text.replace(/\r\n?/g, "\n");
     // The box turns a tab into spaces.
@@ -197,8 +197,9 @@ PARTS.push((pi) => {
     handler: async (_, ctx) => {
       if (ctx.mode !== "tui") return;
 
-      const it = unsaved.get(ctx.cwd) ?? live(ctx.cwd);
+      const it = unsaved.get(ctx.cwd) ?? live(ctx.cwd, sessionOf(ctx));
       unsaved.delete(ctx.cwd);
+      it.move(sessionOf(ctx));
       // The program's first line says which kind of screen it is.
       while (!it.s.view && !it.s.note) await new Promise((done) => setTimeout(done, 20));
 

@@ -8,18 +8,21 @@ import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 __HEAD__
 
 /** A screen for as long as a part of the window shows it. */
-function live(cwd, put) {
+function live(cwd, session, put) {
   const [changes, change] = createSignal(0);
-  const link = program(cwd, (said) => s.hear(said));
+  const link = program(cwd, (said) => s.hear(said), session);
   const s = screen(link.send, () => change((n) => n + 1), put);
-  return { now: () => (changes(), s), stop: link.stop };
+  return { now: () => (changes(), s), stop: link.stop, move: link.move };
 }
 
 const colour = ({ text }, tone) => (tone === "error" ? text.feedback.warning.base : text.muted);
 
-function Sidebar({ ctx, cwd }) {
-  const { now, stop } = live(cwd);
+function Sidebar(props) {
+  const { ctx, cwd } = props;
+  const { now, stop, move } = live(cwd, props.session);
   onCleanup(stop);
+  // Another tab of the same folder keeps the sidebar.
+  createEffect(() => move(props.session));
   const rows = () => {
     if (now().view && now().view.type !== "List") stop();
     return now().rows().filter(({ props }) => props.tone !== "muted" && now().view.type === "List");
@@ -122,14 +125,15 @@ function Rows({ ctx, now, pick }) {
   );
 }
 
-function Files({ ctx, cwd, focused, focus, close }) {
+function Files({ ctx, cwd, session, focused, focus, close }) {
   const it = unsaved.get(cwd) ?? {
-    ...live(cwd, (text) => {
+    ...live(cwd, session, (text) => {
       it.box.setText(text);
       return it.box.plainText;
     }),
   };
   unsaved.delete(cwd);
+  it.move(session);
   const { now } = it;
   const [typing, type] = createSignal(false);
   onCleanup(() => (now().unsaved() ? unsaved.set(cwd, it) : it.stop()));
@@ -195,7 +199,7 @@ export default {
     const folder = (session) => (ctx.data.session.get(session)?.location ?? ctx.location ?? ctx.data.location.default()).directory;
     const show = () => {
       const route = ctx.ui.router.current();
-      const { now, stop } = live(folder(route.sessionID));
+      const { now, stop } = live(folder(route.sessionID), route.sessionID);
       const end = () => (stop(), clearInterval(wait));
       // The program's first line says which kind of screen it is.
       const wait = setInterval(() => {
@@ -228,13 +232,13 @@ export default {
         append: "session.panel",
         render: (input) => (
           <Show when={input.name === PLUGIN && input.sessionID} keyed>
-            {(session) => <Files ctx={ctx} cwd={folder(session)} focused={() => input.focused} focus={input.focus} close={input.close} />}
+            {(session) => <Files ctx={ctx} cwd={folder(session)} session={session} focused={() => input.focused} focus={input.focus} close={input.close} />}
           </Show>
         ),
       }),
       ctx.ui.slot({
         append: "sidebar.content",
-        render: (input) => <Show when={input.sessionID && folder(input.sessionID)} keyed>{(cwd) => <Sidebar ctx={ctx} cwd={cwd} />}</Show>,
+        render: (input) => <Show when={input.sessionID && folder(input.sessionID)} keyed>{(cwd) => <Sidebar ctx={ctx} cwd={cwd} session={input.sessionID} />}</Show>,
       }),
     ];
     return () => {

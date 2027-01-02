@@ -80,7 +80,7 @@
 - A workspace on another machine has to send or take at least 256 KB a minute, or finish within one. After a large
   upload it has a minute to start its answer.
 - After going back to an older version, an agent that was open may have to be restarted. Its watches go on meanwhile.
-- A plugin can only run on a server if it has background work.
+- A plugin can only run on a server if it has background work. Its screen does not know the agent's session then.
 - Codex can get an event twice when the connection to the server breaks just as Codex takes it, and you move the plugin to another server
   and back before it is restored.
 - For a plugin on a server, the command line and Codex go by the tools of the version here. Keep both the same.
