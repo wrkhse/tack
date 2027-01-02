@@ -76,9 +76,7 @@ fn answer_of(
 
     if problem.is_empty() {
         match try {
-            provide { runtime.NoFunctions, logs.Said(home, call) } {
-                runtime.ask(script, [], "answer", seen, [])?
-            }
+            provide { logs.Said(home, call) } { script.ask("answer", seen)? }
         } {
             .Ok(reply) => {
                 if !reply.found {

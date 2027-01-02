@@ -6,13 +6,11 @@ fn ask(
     given: std.json.Value,
 ) -> std.json.Value needs { std.Log, runtime.Scripts } fails { tack.Refused } {
     try {
-        provide { runtime.NoFunctions } {
-            let reply = runtime.ask(source.script, source.libs, function, given, [])?
+        let reply = source.script.ask(function, given, source.libs)?
 
-            if !reply.found { fail tack.refuse("script_failed", "it has no function $function") }
+        if !reply.found { fail tack.refuse("script_failed", "it has no function $function") }
 
-            reply.said
-        }
+        reply.said
     }
     catch {
         tack.Refused { code, message } => fail tack.refuse(code, "${source.script.path}: $message")

@@ -321,11 +321,11 @@ Only the folders and languages you name are looked in, nearest first:
    except in `tests`.
 
 `all` gives every script in a folder, with its `level`: 0 for the plugin's own, 1 for the person's and more for a project's.
-`nearest` gives the one with that name, without its ending, in the order of the languages. `runtime.ask` calls one of a
-script's functions, and `runtime.run` one that goes on and keeps its state. You choose which functions a script can call, with a
-layer of `tack.Functions`.
+`nearest` gives the one with that name, without its ending, in the order of the languages. `SCRIPT.ask` calls one of a
+script's functions, and takes helpers to load before it as `libs`. `runtime.run` calls one that goes on and keeps its state.
+To choose functions of yours that a script can call, use `runtime.ask` with a layer of `tack.Functions`.
 
-Both take any value with `@derive(std.Json)`, or a `std.json.Value`, and the script gets its fields. This hook lets a script refuse a
+All take any value with `@derive(std.Json)`, or a `std.json.Value`, and the script gets its fields. This hook lets a script refuse a
 tool call, with `function tool_before(ctx, seen)` and `seen.input.command` in Lua:
 
 ```blood
@@ -333,8 +333,7 @@ pub fn on_before(
     seen: tack.Hook,
 ) -> tack.Verdict needs { std.Log, runtime.Scripts } fails { tack.Refused } {
     let rule = scripts.rules.nearest("tidy", seen.folder)?
-    let reply = provide { runtime.NoFunctions } { runtime.ask(rule, [], "tool_before", seen, [])? }
-    tack.Verdict { refuse: reply.said.as_str() ?? "" }
+    tack.Verdict { refuse: rule.ask("tool_before", seen)?.said.as_str() ?? "" }
 }
 ```
 
@@ -412,7 +411,7 @@ pub fn hello() -> str needs { std.Log } {
 ```
 
 `logs ID` shows it under its call as `warn  hello was called times=1`. `print` in a script or hook file, in any language, does the same, as `info`. Such a line
-is never sent anywhere. A function that calls `runtime.ask` or `runtime.run` needs `std.Log` too. In `work` the lines wait with the poll's
+is never sent anywhere. A function that asks or runs a script needs `std.Log` too. In `work` the lines wait with the poll's
 other steps: they are written under the event a poll finds, and dropped with the rest when it finds nothing.
 
 **In Codex,** `install` also approves the plugin's own hooks, because Codex skips the others without a word. `/hooks` in Codex shows them.
