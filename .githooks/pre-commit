@@ -39,29 +39,53 @@ hash_file() {
   fi
 }
 
-staged_list="$(mktemp)"
-if ! git diff --cached --name-only --diff-filter=ACMR -z > "$staged_list"; then
-  rm -f "$staged_list"
-  fail 'staged file list'
-fi
+# Checks a pinned file, and throws it away when it is another.
+checked() {
+  local name="$1" sha="$2" file="$3" got
+  got="$(hash_file "$file")"
+  if [[ "$got" != "$sha" ]]; then
+    printf 'pre-commit: %s checksum mismatch: expected %s, got %s\n' "$name" "$sha" "$got" >&2
+    rm -f "$file"
+    fail "$name checksum"
+  fi
+}
+
+# Downloads a pinned file unless the cache has it. What the cache has is checked each time.
+fetch() {
+  local name="$1" url="$2" sha="$3" file="$4"
+  [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || fail "$name pin"
+  if [[ ! -f "$file" ]]; then
+    printf 'pre-commit: %s: downloading %s\n' "$name" "$url"
+    curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 180 --max-filesize 20000000 "$url" -o "$work/$name" || fail "$name download"
+    checked "$name" "$sha" "$work/$name"
+    mkdir -p "$(dirname "$file")"
+    mv "$work/$name" "$file" || fail "$name cache"
+  fi
+  checked "$name" "$sha" "$file"
+}
+
+# A link, or a folder that is one, could lead the formatters out of the repository.
+inside() {
+  local file="$1" mode parent
+  mode="$(git ls-files -s -- "$file" | awk '{print $1}')"
+  [[ "$mode" != "120000" ]] || fail 'staged path'
+  parent="$(cd "$(dirname "./$file")" 2>/dev/null && pwd -P)" || fail 'staged path'
+  [[ "$parent/" == "$repo_root"/* ]] || fail 'staged path'
+}
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+cache="${TIDY_CACHE_ROOT:-$HOME/.cache/wrkhse}"
+
+git diff --cached --name-only --diff-filter=ACMR -z > "$work/staged" || fail 'staged file list'
 staged=()
 while IFS= read -r -d '' file; do
   staged+=("$file")
-done < "$staged_list"
-rm -f "$staged_list"
+done < "$work/staged"
 
 if ((${#staged[@]} > 0)); then
   for file in "${staged[@]}"; do
-    staged_mode="$(git ls-files -s -- "$file" | awk '{print $1}')"
-    if [[ "$staged_mode" == "120000" ]]; then
-      fail 'staged path'
-    fi
-    parent="$(dirname "./$file")"
-    resolved_parent="$(cd "$parent" 2>/dev/null && pwd -P)" || fail 'staged path'
-    case "$resolved_parent/" in
-      "$repo_root"/*) ;;
-      *) fail 'staged path' ;;
-    esac
+    inside "$file"
     if ! git diff --quiet -- "$file"; then
       printf 'pre-commit: partially staged: %s; stage it fully or stash\n' "$file" >&2
       exit 1
@@ -81,94 +105,30 @@ if ((${#staged[@]} > 0)); then
 fi
 
 if ((${#text_files[@]} > 0)); then
-  TIDY_VERSION="$(pin TIDY_VERSION)"
-  release_base="$(pin TIDY_RELEASE_BASE)"
   platform="${TIDY_PLATFORM:-$(uname -s)-$(uname -m)}"
   case "$platform" in
-    Darwin-arm64)
-      asset="$(pin TIDY_DARWIN_ASSET)"
-      tidy_sha="$(pin TIDY_DARWIN_SHA256)"
-      ;;
-    Darwin-x86_64)
-      asset="$(pin TIDY_DARWIN_X86_ASSET)"
-      tidy_sha="$(pin TIDY_DARWIN_X86_SHA256)"
-      ;;
-    Linux-x86_64)
-      asset="$(pin TIDY_LINUX_ASSET)"
-      tidy_sha="$(pin TIDY_LINUX_SHA256)"
-      ;;
+    Darwin-arm64) pins=TIDY_DARWIN ;;
+    Darwin-x86_64) pins=TIDY_DARWIN_X86 ;;
+    Linux-x86_64) pins=TIDY_LINUX ;;
     *)
       printf 'pre-commit: tidy: unsupported platform %s\n' "$platform" >&2
       fail 'tidy platform'
       ;;
   esac
-  if [[ ! "$tidy_sha" =~ ^[0-9a-f]{64}$ ]]; then
-    fail 'tidy pin'
-  fi
-  tidy_url="$release_base/${TIDY_VERSION}/$asset"
-  cache_dir="${TIDY_CACHE_ROOT:-$HOME/.cache/wrkhse}/tidy-${tidy_sha}"
-  archive="$cache_dir/tidy.tar.gz"
-  tidy_bin="$cache_dir/tidy"
-  mkdir -p "$cache_dir"
-  if [[ ! -f "$archive" ]]; then
-    printf 'pre-commit: tidy: downloading %s\n' "$tidy_url"
-    tmp_dir="$(mktemp -d)"
-    trap 'rm -rf "$tmp_dir"' EXIT
-    if ! curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 180 --max-filesize 20000000 "$tidy_url" -o "$tmp_dir/tidy.tar.gz"; then
-      fail 'tidy download'
-    fi
-    downloaded="$(hash_file "$tmp_dir/tidy.tar.gz")"
-    if [[ "$downloaded" != "$tidy_sha" ]]; then
-      printf 'pre-commit: tidy checksum mismatch: expected %s, got %s\n' "$tidy_sha" "$downloaded" >&2
-      rm -f "$archive"
-      fail 'tidy checksum'
-    fi
-    if ! mv "$tmp_dir/tidy.tar.gz" "$archive"; then
-      fail 'tidy cache'
-    fi
-    rm -rf "$tmp_dir"
-    trap - EXIT
-  fi
-  cached="$(hash_file "$archive")"
-  if [[ "$cached" != "$tidy_sha" ]]; then
-    printf 'pre-commit: tidy checksum mismatch: expected %s, got %s\n' "$tidy_sha" "$cached" >&2
-    rm -f "$archive"
-    fail 'tidy checksum'
-  fi
-  printf 'pre-commit: tidy: verified checksum %s\n' "$tidy_sha"
-  extract_dir="$(mktemp -d)"
-  trap 'rm -rf "$extract_dir"' EXIT
-  if ! tar -xzf "$archive" -C "$extract_dir" tidy; then
-    fail 'tidy extract'
-  fi
-  if [[ ! -f "$tidy_bin" ]] || ! cmp -s "$extract_dir/tidy" "$tidy_bin"; then
-    if ! mv "$extract_dir/tidy" "$cache_dir/tidy.tmp.$$"; then
-      fail 'tidy install'
-    fi
-    chmod +x "$cache_dir/tidy.tmp.$$"
-    if ! mv "$cache_dir/tidy.tmp.$$" "$tidy_bin"; then
-      fail 'tidy install'
-    fi
-  fi
-  chmod +x "$tidy_bin"
-  rm -rf "$extract_dir"
-  trap - EXIT
-  printf 'pre-commit: tidy: cached binary %s\n' "$tidy_bin"
+  version="$(pin TIDY_VERSION)"
+  release_base="$(pin TIDY_RELEASE_BASE)"
+  asset="$(pin "${pins}_ASSET")"
+  sha="$(pin "${pins}_SHA256")"
+  archive="$cache/tidy-$sha/tidy.tar.gz"
+  fetch tidy "$release_base/$version/$asset" "$sha" "$archive"
+  printf 'pre-commit: tidy: verified checksum %s\n' "$sha"
+  mkdir "$work/bin"
+  tar -xzf "$archive" -C "$work/bin" tidy || fail 'tidy extract'
   printf 'pre-commit: tidy: formatting %s staged file(s)\n' "${#text_files[@]}"
   for file in "${text_files[@]}"; do
-    staged_mode="$(git ls-files -s -- "$file" | awk '{print $1}')"
-    if [[ "$staged_mode" == "120000" || -L "$file" || ! -f "$file" ]]; then
-      fail 'staged path'
-    fi
-    parent="$(dirname "./$file")"
-    resolved_parent="$(cd "$parent" 2>/dev/null && pwd -P)" || fail 'staged path'
-    case "$resolved_parent/" in
-      "$repo_root"/*) ;;
-      *) fail 'staged path' ;;
-    esac
-    if ! "$tidy_bin" up --skip-unknown "./$file"; then
-      fail 'tidy format'
-    fi
+    inside "$file"
+    [[ ! -L "$file" && -f "$file" ]] || fail 'staged path'
+    "$work/bin/tidy" up --skip-unknown "./$file" || fail 'tidy format'
     git add -- "$file"
   done
 fi
@@ -182,23 +142,11 @@ fi
 
 if ((${#blood_files[@]} > 0)); then
   command -v node >/dev/null 2>&1 || fail 'bloodier: it needs Node.js'
-  bloodier_url="$(pin BLOODIER_URL)"
-  bloodier_sha="$(pin BLOODIER_SHA256)"
-  bloodier="${TIDY_CACHE_ROOT:-$HOME/.cache/wrkhse}/bloodier-$bloodier_sha.vsix"
-  unpacked="$(mktemp -d)"
-  trap 'rm -rf "$unpacked"' EXIT
-  if [[ ! -f "$bloodier" ]]; then
-    printf 'pre-commit: bloodier: downloading %s\n' "$bloodier_url"
-    curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 180 --max-filesize 20000000 "$bloodier_url" -o "$unpacked/new.vsix" || fail 'bloodier download'
-    [[ "$(hash_file "$unpacked/new.vsix")" == "$bloodier_sha" ]] || fail 'bloodier checksum'
-    mv "$unpacked/new.vsix" "$bloodier"
-  fi
-  if [[ "$(hash_file "$bloodier")" != "$bloodier_sha" ]]; then
-    rm -f "$bloodier"
-    fail 'bloodier checksum'
-  fi
-  unzip -q "$bloodier" 'extension/dist/*' -d "$unpacked" || fail 'bloodier extract'
-  node "$unpacked/extension/dist/cli.mjs" --write "${blood_files[@]}" || fail 'bloodier format'
+  url="$(pin BLOODIER_URL)"
+  sha="$(pin BLOODIER_SHA256)"
+  fetch bloodier "$url" "$sha" "$cache/bloodier-$sha.vsix"
+  unzip -q "$cache/bloodier-$sha.vsix" 'extension/dist/*' -d "$work" || fail 'bloodier extract'
+  node "$work/extension/dist/cli.mjs" --write "${blood_files[@]}" || fail 'bloodier format'
   git add -- "${blood_files[@]}"
   python3 .github/scripts/lint.py "${blood_files[@]}" >&2 || fail 'lint'
 fi
