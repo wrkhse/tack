@@ -109,14 +109,14 @@ layer Me(session: str): tack.Plugin needs { std.sys.Env, std.sys.Fs } {
     fn session() -> str { session.clone() }
 }
 
-layer Plugin(home: str): broker.Tools needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, tack.HookFiles, $given } {
+layer Plugin(home: str): broker.Tools needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, broker.Replies, tack.HookFiles, $given } {
     fn names() -> Vec<str> { [${std.text.join(names, ", ")}] }
     fn run(tool: str, asked: tack.Asked, at: broker.Place, seat: broker.Seat) -> str fails { tack.Refused } {
-        provide { logs.Tracing(home, seat.call) } { provide { broker.At(at, seat), Me(seat.session()), broker.Reach("$name", home), broker.Judging(home), broker.TracedAgent, logs.Said(home, seat.call) } { dispatch(tool, asked)? } }
+        provide { logs.Tracing(home, seat.call) } { provide { broker.At(at, seat), Me(seat.session()), broker.Reach("$name", home), broker.Judging(home), broker.Agent, logs.Said(home, seat.call) } { dispatch(tool, asked)? } }
     }
 }
 
-layer Hears(home: str): core.Plugin needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, tack.HookFiles, $given } {
+layer Hears(home: str): core.Plugin needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, broker.Replies, tack.HookFiles, $given } {
     fn has() -> core.Has {
         let commands: Vec<tack.CommandInfo> = []
 ${std.text.join(found, "")}        core.Has { answer: ${has(files, "answer")}, hooks: [${std.text.join(hooks, ", ")}], commands: commands, agent: $may }
@@ -128,7 +128,7 @@ ${std.text.join(arms_of, "")}            _ => fail tack.refuse("no_command", nam
     }
     fn answer(name: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
         let call = logs.asked("$name", name)
-        provide { logs.Tracing(home, call) } { provide { broker.Reach("$name", home), broker.Judging(home), broker.TracedAgent, logs.Said(home, call) } {
+        provide { logs.Tracing(home, call) } { provide { broker.Reach("$name", home), broker.Judging(home), broker.Agent, logs.Said(home, call) } {
             let began = logs.begin(std.json.encode(seen))
             logs.answered(began, try { answer(name, seen)? })?
         } }
@@ -136,7 +136,7 @@ ${std.text.join(arms_of, "")}            _ => fail tack.refuse("no_command", nam
     fn hears(folder: str) -> Vec<str> fails { tack.Refused } { hook_names(folder)? }
     fn hook(agent: str, when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
         let call = logs.heard("$name", agent, when, seen)
-        provide { logs.Tracing(home, call) } { provide { broker.Reach("$name", home), broker.Judging(home), broker.TracedAgent, logs.Said(home, call) } {
+        provide { logs.Tracing(home, call) } { provide { broker.Reach("$name", home), broker.Judging(home), broker.Agent, logs.Said(home, call) } {
             let began = logs.begin(std.json.encode(seen))
             logs.answered(began, try { core.fitting(agent, when, seen, hook(when, seen, logs.Trace.id())?) })?
         } }
@@ -168,7 +168,7 @@ $shipped    if what == "replay" {
         // What the plugin is given here changes nothing, asks no model and reaches nothing outside.
         let tape = command.tape()
         let code = provide { std.os.Libc, Me(""), logs.Untraced, broker.Judging(home), broker.Wall, core.Extra.Nothing, std.Log.Null } {
-            provide { command.Then(tape), command.Recorded(tape), command.Kept(tape), command.Answered(tape) } {
+            provide { command.Then(tape), command.Recorded(tape), command.Kept(tape), command.Answered(tape), broker.Agent } {
                 provide { $again${extra}broker.Reach("$name", home) } {
                     provide { command.Unreached(tape, home), Again } { command.replay("$name", tape) }
                 }
@@ -177,7 +177,7 @@ $shipped    if what == "replay" {
         command.untape(move tape)
         return code
     }
-    provide { std.os.Libc, Me(""), logs.Untraced, broker.Judging(home), broker.Notes("$name", home), broker.Wall, core.Extra.Nothing, std.Log.Null } { provide { $layers${extra}Plugin(home), Hears(home), broker.Reach("$name", home), broker.Asking($may) } {
+    provide { std.os.Libc, Me(""), logs.Untraced, broker.Judging(home), broker.Notes("$name", home), broker.Wall, core.Extra.Nothing, std.Log.Null } { provide { $layers${extra}Plugin(home), Hears(home), broker.Reach("$name", home), broker.Asking($may), broker.Agent } {
 $first        command.main("$name", ${std.json.encode(about).replace("$$", "$$$$")})
     } }
 }

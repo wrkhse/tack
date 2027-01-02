@@ -13,13 +13,13 @@ fn background() needs { daemon.Job, $given } fails { tack.Refused } { $name.work
 fn deliver(event: daemon.Event) -> daemon.Outcome needs { $given } fails { tack.Refused } { $name.deliver(event)? }
 #end
 
-layer OwnWork(home: str): daemon_client.Own needs { daemon_client.Host, std.sys.Poll, tack.HookFiles, $given } {
+layer OwnWork(home: str): daemon_client.Own needs { daemon_client.Host, std.sys.Poll, broker.Replies, tack.HookFiles, $given } {
 #if deliver
     fn delivers() -> bool { true }
     fn deliver(event: daemon.Event) -> daemon.Outcome fails { tack.Refused } {
         let call = daemon_client.of_event("$name", event.work, event.session, event.data)
         provide { logs.Tracing(home, call) } {
-            provide { broker.Reach("$name", home), broker.Judging(home), broker.TracedAgent, logs.Said(home, call) } { deliver(event)? }
+            provide { broker.Reach("$name", home), broker.Judging(home), broker.Agent, logs.Said(home, call) } { deliver(event)? }
         }
     }
 #else
@@ -36,7 +36,7 @@ layer OwnWork(home: str): daemon_client.Own needs { daemon_client.Host, std.sys.
             defer std.sync.Shared.release_mutex_with(move held) { move _ => {} }
             let heard = held.share()
             provide { daemon_client.Holding(held) } {
-                provide { broker.Reach("$name", home), broker.Judging(home), broker.TracedAgent, daemon_client.TracedJob(home, "$name", name, held), daemon_client.Hearing(move heard) } {
+                provide { broker.Reach("$name", home), broker.Judging(home), broker.Agent, daemon_client.TracedJob(home, "$name", name, held), daemon_client.Hearing(move heard) } {
 #if webhook
                     provide { Heard } { provide { daemon_part.Served } { background()? } }
 #else

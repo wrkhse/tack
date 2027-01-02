@@ -56,8 +56,7 @@ fn closed(argv: Vec<str>) -> str {
 
 fn asked(
     may: Vec<str>,
-    what: str,
-    id: str,
+    question: str,
 ) -> std.json.Value needs { std.sys.Env, std.sys.Stdio } fails { tack.Refused } {
     if !may.contains("read") {
         fail tack.refuse("not_allowed", "manifest.json does not have \"agent\": [\"read\"]")
@@ -67,10 +66,11 @@ fn asked(
 
     if !is_open(argv) { fail tack.refuse("unsupported", closed(argv)) }
 
+    let words = std.text.splitn(question, " ", 2)
     let line = std.json.encode(Question {
         ask: 1,
-        what: what.clone(),
-        args: About { id: id.clone() },
+        what: words[0].clone(),
+        args: About { id: words.get_cloned(1) ?? "" },
     })
     std.sys.Stdio.write_out("$line\n") ?? fail gone()
     let reply = std.json.decode<Reply>(line_in() ?? fail gone()) ?? fail gone()
@@ -82,68 +82,55 @@ fn asked(
 
 fn gone() -> tack.Refused { tack.refuse("agent_gone", "the agent no longer answers") }
 
+/// One question to the agent, such as `session ID`, and its answer: from the agent itself, or in a replay from the tape.
+pub service Replies {
+    fn ask(question: str) -> std.json.Value fails { tack.Refused }
+}
+
+/// `may` is what the manifest names.
+pub layer Asking(may: Vec<str>): Replies needs { std.sys.Env, std.sys.Stdio } {
+    fn ask(question: str) -> std.json.Value fails { tack.Refused } { asked(may, question)? }
+}
+
 /// The answer as the plugin gets it.
-pub fn typed<T: std.Json>(v: std.json.Value) -> T fails { tack.Refused } {
-    std.json.decode<T>(v.encode()) ?? fail tack.refuse(
+fn typed<T: std.Json>(question: str) -> T needs { Replies } fails { tack.Refused } {
+    std.json.decode<T>(Replies.ask(question)?.encode()) ?? fail tack.refuse(
         "unsupported",
         "the agent's answer is not one this program knows",
     )
 }
 
-/// `may` is what the manifest names.
-pub layer Asking(may: Vec<str>): tack.Agent needs { std.sys.Env, std.sys.Stdio } {
-    fn can() -> Vec<str> {
-        let got: Option<Vec<str>> = try { typed<Vec<str>>(asked(may, "can", "")?)? }
-        got ?? []
-    }
-    fn session(id: str) -> tack.SessionInfo fails { tack.Refused } {
-        typed<tack.SessionInfo>(asked(may, "session", id)?)?
-    }
-    fn models() -> Vec<tack.ModelInfo> fails { tack.Refused } {
-        typed<Vec<tack.ModelInfo>>(asked(may, "models", "")?)?
-    }
-    fn messages(id: str) -> Vec<tack.Message> fails { tack.Refused } {
-        typed<Vec<tack.Message>>(asked(may, "messages", id)?)?
-    }
-    fn tools() -> Vec<tack.ToolInfo> fails { tack.Refused } {
-        typed<Vec<tack.ToolInfo>>(asked(may, "tools", "")?)?
-    }
-    fn skills() -> Vec<tack.SkillInfo> fails { tack.Refused } {
-        typed<Vec<tack.SkillInfo>>(asked(may, "skills", "")?)?
-    }
+/// Writes a step with what `said` makes of the answer.
+fn noted<T: std.Json + std.Clone>(
+    question: str,
+    said: T -> str,
+) -> T needs { logs.Trace, std.sys.Clock, Replies } fails { tack.Refused } {
+    let began = std.sys.Clock.now()
+    logs.noted("agent", question, began, "", try typed<T>(question), said)?
 }
 
 /// The agent with a step for each question. Of a conversation only the number of messages is kept.
-pub layer TracedAgent: tack.Agent needs { logs.Trace, std.sys.Clock, tack.Agent } {
+pub layer Agent: tack.Agent needs { logs.Trace, std.sys.Clock, Replies } {
     fn can() -> Vec<str> {
         let began = std.sys.Clock.now()
-        let all = tack.Agent.can()
+        let got: Option<Vec<str>> = try { typed<Vec<str>>("can")? }
+        let all = got ?? []
         logs.note("agent", "can", began, "", .Ok(std.json.encode(all)))
         all
     }
     fn session(id: str) -> tack.SessionInfo fails { tack.Refused } {
-        let began = std.sys.Clock.now()
-        let got = try tack.Agent.session(id)
-        logs.noted("agent", "session $id", began, "", got, { v => std.json.encode(v) })?
+        noted<tack.SessionInfo>("session $id", { v => std.json.encode(v) })?
     }
     fn models() -> Vec<tack.ModelInfo> fails { tack.Refused } {
-        let began = std.sys.Clock.now()
-        let got = try tack.Agent.models()
-        logs.noted("agent", "models", began, "", got, { v => std.json.encode(v) })?
+        noted<Vec<tack.ModelInfo>>("models", { v => std.json.encode(v) })?
     }
     fn messages(id: str) -> Vec<tack.Message> fails { tack.Refused } {
-        let began = std.sys.Clock.now()
-        let got = try tack.Agent.messages(id)
-        logs.noted("agent", "messages $id", began, "", got, { v => "${v.len()}" })?
+        noted<Vec<tack.Message>>("messages $id", { v => "${v.len()}" })?
     }
     fn tools() -> Vec<tack.ToolInfo> fails { tack.Refused } {
-        let began = std.sys.Clock.now()
-        let got = try tack.Agent.tools()
-        logs.noted("agent", "tools", began, "", got, { v => std.json.encode(v) })?
+        noted<Vec<tack.ToolInfo>>("tools", { v => std.json.encode(v) })?
     }
     fn skills() -> Vec<tack.SkillInfo> fails { tack.Refused } {
-        let began = std.sys.Clock.now()
-        let got = try tack.Agent.skills()
-        logs.noted("agent", "skills", began, "", got, { v => std.json.encode(v) })?
+        noted<Vec<tack.SkillInfo>>("skills", { v => std.json.encode(v) })?
     }
 }
