@@ -1,0 +1,31 @@
+Package {
+    name: "runtime_native"
+    version: "0.2.0"
+    caps: []
+    deps: [Dep { name: "tack" }, Dep { name: "runtime", caps: [] }]
+    ffi: Ffi {
+        symbols: ["tack_*"]
+        common: Link {
+            c_sources: [
+                "machine.c",
+                "engines.c",
+                "gen/js/js.c",
+                "gen/js/engine.c",
+                "gen/py/py.c",
+                "gen/py/engine.c",
+                "gen/wasm-rt-impl.c",
+                "gen/wasm-rt-mem-impl.c",
+                "gen/wasm-rt-exceptions-impl.c",
+            ]
+            include_dirs: [".", "gen"]
+            c_flags: [
+                "-O2",
+                "-w",
+                "-DWASM_RT_MEMCHECK_BOUNDS_CHECK=1",
+                "-DWASM_RT_STACK_DEPTH_COUNT=1",
+                "-DWASM_RT_MAX_CALL_STACK_DEPTH=10000",
+            ]
+            ld_flags: ["-pthread"]
+        }
+    }
+}

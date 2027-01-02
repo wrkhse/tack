@@ -2,5 +2,10 @@ Package {
     name: "runtime"
     version: "0.2.0"
     caps: []
-    deps: [Dep { name: "tack" }, Dep { name: "regex", source: .Blood }]
+    deps: [
+        Dep { name: "tack" },
+        Dep { name: "regex", source: .Blood },
+        Dep { name: "runtime_lua" },
+        Dep { name: "runtime_json" },
+    ]
 }

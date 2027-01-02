@@ -41,17 +41,38 @@ fn script(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Ma
     std.sys.Fs.read_regular_bounded(path, 1048576)?.to_str()?
 }
 
+/// The one of `languages` that a file is in.
+fn language_of(languages: Vec<runtime.Language>, file: str) -> Option<runtime.Language> {
+    for l in languages { if file.ends_with(".${l.ending}") { return .Some(l.clone()) } }
+    .None
+}
+
+/// Those of hook files: Lua and JSON, and those the program has engines for.
+fn hooked() -> Vec<runtime.Language> needs { runtime.Engines } {
+    let all: Vec<runtime.Language> = [runtime.lua(), runtime.json()]
+    all.append_cloned(runtime.Engines.languages())
+    all
+}
+
 /// `shipped` holds the files inside the program, by path.
 pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scripts needs {
     std.sys.Env,
     std.sys.Fs,
+    runtime.Engines,
 } {
-    fn all(inner: str, folder: str) -> Vec<runtime.Script> fails { tack.Refused } {
+    fn all(where: runtime.Folder, folder: str) -> Vec<runtime.Script> fails { tack.Refused } {
+        let inner = where.path.clone()
         let found: Vec<runtime.Script> = []
 
         for (path, text) in shipped.entries() {
-            if path.starts_with("$inner/") {
-                found.push(runtime.Script { path: "$plugin's own $path", text: text.clone() })
+            if !path.starts_with("$inner/") { continue }
+
+            if language_of(where.languages, path) is .Some(language) {
+                found.push(runtime.Script {
+                    path: "$plugin's own $path",
+                    text: text.clone(),
+                    language,
+                })
             }
         }
 
@@ -68,7 +89,7 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scrip
                 let names: Vec<str> = []
 
                 for entry in std.sys.Fs.list("$f/$inner")? {
-                    if runtime.endings().contains(runtime.ending(entry.name))
+                    if language_of(where.languages, entry.name) is .Some(_)
                         && !entry.name.starts_with(".")
                         && !(entry.kind is .Dir) {
                         names.push(entry.name.clone())
@@ -82,6 +103,7 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scrip
                         found.push(runtime.Script {
                             path: "$f/$inner",
                             text: "",
+                            language: runtime.lua(),
                             problem: "a project can have at most 256 files and 4 MB there",
                             level,
                         })
@@ -96,6 +118,7 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scrip
                     found.push(runtime.Script {
                         path: "$f/$inner/$n",
                         text: text ?? "",
+                        language: language_of(where.languages, n) ?? runtime.lua(),
                         problem,
                         level,
                     })
@@ -114,6 +137,7 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scrip
         let start = if folder.is_empty() { "." } else { folder.clone() }
         let found: Vec<runtime.Script> = []
         let mine: Vec<str> = []
+        let languages = hooked()
 
         try {
             let folders = levels("tack", home, start)?
@@ -129,8 +153,8 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scrip
                 for entry in std.sys.Fs.list("$f/hooks")? {
                     if entry.kind is .Dir || entry.name.starts_with(".") { continue }
 
-                    for e in runtime.endings() {
-                        if entry.name == "$hook.$e" { names.push(entry.name.clone()) }
+                    for l in languages {
+                        if entry.name == "$hook.${l.ending}" { names.push(entry.name.clone()) }
                     }
                 }
 
@@ -143,6 +167,7 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scrip
                         found.push(runtime.Script {
                             path: "$f/hooks",
                             text: "",
+                            language: runtime.lua(),
                             problem: "a project can have at most 256 files and 4 MB there",
                             level,
                         })
@@ -157,6 +182,7 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scrip
                     found.push(runtime.Script {
                         path: "$f/hooks/$n",
                         text: text ?? "",
+                        language: language_of(languages, n) ?? runtime.lua(),
                         problem,
                         level,
                     })
@@ -175,6 +201,7 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scrip
     fn hook_names(folder: str) -> Vec<str> fails { tack.Refused } {
         let start = if folder.is_empty() { "." } else { folder.clone() }
         let found: Vec<str> = []
+        let languages = hooked()
 
         try {
             for f in levels("tack", home, start)? {
@@ -183,8 +210,8 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scrip
                 for entry in std.sys.Fs.list("$f/hooks")? {
                     if entry.kind is .Dir || entry.name.starts_with(".") { continue }
 
-                    for e in runtime.endings() {
-                        let base = std.text.strip_suffix(entry.name, ".$e") ?? continue
+                    for l in languages {
+                        let base = std.text.strip_suffix(entry.name, ".${l.ending}") ?? continue
                         if !found.contains(base.clone()) { found.push(base) }
                     }
                 }
@@ -197,15 +224,25 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scrip
         found
     }
 
-    fn nearest(path: str, folder: str) -> runtime.Script fails { tack.Refused } {
+    fn nearest(
+        where: runtime.Folder,
+        name: str,
+        folder: str,
+    ) -> runtime.Script fails { tack.Refused } {
+        let path = "${where.path}/$name"
         let _ = broker.parts_of(path)?
-        let known = runtime.endings()
 
         try {
             for f in levels(plugin, home, folder)? {
-                for e in known {
-                    if std.sys.Fs.exists("$f/$path.$e")? {
-                        return runtime.Script { path: "$f/$path.$e", text: script("$f/$path.$e")? }
+                for l in where.languages {
+                    let at = "$f/$path.${l.ending}"
+
+                    if std.sys.Fs.exists(at)? {
+                        return runtime.Script {
+                            path: at.clone(),
+                            text: script(at)?,
+                            language: l.clone(),
+                        }
                     }
                 }
             }
@@ -214,20 +251,25 @@ pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scrip
             _ => fail tack.refuse("fs_failed", "$path cannot be read")
         }
 
-        for e in known {
-            if (try shipped.get("$path.$e")) is .Ok(text) {
-                return runtime.Script { path: "$plugin's own $path.$e", text: text.clone() }
+        for l in where.languages {
+            if (try shipped.get("$path.${l.ending}")) is .Ok(text) {
+                return runtime.Script {
+                    path: "$plugin's own $path.${l.ending}",
+                    text: text.clone(),
+                    language: l.clone(),
+                }
             }
         }
 
-        let order: Vec<str> = []
-
-        if known.contains("lua") { order.push("lua") }
-
-        for e in known {
-            if e != "lua" { order.push(e.clone()) }
-        }
-
-        fail tack.refuse("no_script", "there is no $path.${std.text.join(order, " or .")}")
+        let endings = where.languages.map({ l => l.ending.clone() })
+        fail tack.refuse("no_script", "there is no $path.${std.text.join(endings, " or .")}")
     }
+
+    fn open(language: runtime.Language) -> u64 {
+        runtime.Engines.open(language.ending, language.steps)
+    }
+    fn turn(machine: u64, how: u64, text: str) -> runtime.Turn {
+        runtime.Engines.turn(machine, how, text)
+    }
+    fn close(machine: u64) { runtime.Engines.close(machine) }
 }

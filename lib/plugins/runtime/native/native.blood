@@ -1,0 +1,24 @@
+/// The machine in C that runs the engines a program has, for the runtime's `Engines`. `make.sh` writes the engines.
+namespace runtime_native
+
+pub extern service Machine {
+    fn open(name: [u8], steps: u64) -> u64 = "tack_open"
+    fn run(machine: u64, how: u64, text: [u8]) -> u64 = "tack_run"
+    fn size(machine: u64) -> u64 = "tack_size"
+    fn take(machine: u64, mut to: [u8]) = "tack_take"
+    fn close(machine: u64) = "tack_close"
+}
+
+/// `languages` are those that the program has engines for.
+pub layer Native(languages: Vec<runtime.Language>): runtime.Engines needs { Machine } {
+    fn languages() -> Vec<runtime.Language> { languages.clone() }
+    fn open(language: str, steps: u64) -> u64 { Machine.open(language, steps) }
+    fn turn(machine: u64, how: u64, text: str) -> runtime.Turn {
+        let kind = Machine.run(machine, how, text)
+        let n = Machine.size(machine)
+        let said = std.bytes.Bytes.zeroed(n)
+        Machine.take(machine, mut said)
+        runtime.Turn { kind, said: std.text.from_utf8_lossy(said.view_of()) }
+    }
+    fn close(machine: u64) { Machine.close(machine) }
+}

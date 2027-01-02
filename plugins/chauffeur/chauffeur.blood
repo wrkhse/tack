@@ -16,7 +16,7 @@ namespace chauffeur
 pub fn rules() -> str needs { tack.Plugin, runtime.Scripts } fails { tack.Refused } {
     let rows: Vec<str> = []
 
-    for inner in ["events", "tools"] {
+    for inner in [EVENTS, TOOLS] {
         for rule in counting(inner, tack.Plugin.folder())? {
             rows.push(tack.clean(rule.path, false))
         }
@@ -55,9 +55,9 @@ fn judged(event: std.json.Value, folder: str) -> tack.Verdict
     let end = seconds()? + PATIENCE
 
     for (reach, project) in [("", false), (folder.clone(), true)] {
-        let libs = working("lib", reach)?
+        let libs = working(LIB, reach)?
 
-        for rule in working("events", reach)? {
+        for rule in working(EVENTS, reach)? {
             if (rule.level > 1) != project { continue }
 
             match try in_time(end, rule, libs, "event", event, []) {

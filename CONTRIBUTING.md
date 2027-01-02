@@ -23,7 +23,7 @@ Then `.github/scripts/lint.py` checks their shape, and the JavaScript they hold:
 | `lib/modules/mcp`     | Serves the tools over MCP                                                            |
 | `lib/modules/cli`     | A plugin's own command line                                                          |
 | `lib/plugins/daemon`  | Optional: background work, the shared daemon, and a plugin on another machine        |
-| `lib/plugins/runtime` | Optional: running scripts, with a folder in `languages` for each language            |
+| `lib/plugins/runtime` | Optional: running scripts, with a package in `languages` for each language           |
 | `lib/plugins/screen`  | Optional: draws a plugin's `view`, in a terminal and inside the agents               |
 | `plugins`             | Sourcefed, Chauffeur, Files and Todos                                                |
 

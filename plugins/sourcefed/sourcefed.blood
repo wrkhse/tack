@@ -59,7 +59,7 @@ pub fn watch(
 pub fn sources() -> str needs { std.Log, tack.Plugin, runtime.Scripts } fails { tack.Refused } {
     let rows: Map<str, str> = Map.new()
 
-    for s in runtime.Scripts.all("sources", tack.Plugin.folder())? {
+    for s in SOURCES.all(tack.Plugin.folder())? {
         let kind = runtime.name_of(s)
         let about = std.text.split(s.text, "\n")[0]
         let takes = match try ask(code(kind, tack.Plugin.folder())?, "describe_fields", .Null) {
@@ -80,7 +80,7 @@ fn ask(
     source: Code,
     function: str,
     given: std.json.Value,
-) -> std.json.Value needs { std.Log } fails { tack.Refused } {
+) -> std.json.Value needs { std.Log, runtime.Scripts } fails { tack.Refused } {
     try {
         provide { runtime.NoFunctions } {
             let reply = runtime.ask(source.script, source.libs, function, given, [])?

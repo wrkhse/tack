@@ -1,0 +1,44 @@
+/// JavaScript, run in QuickJS-ng built into the program from C. A program has that engine only when its code names this.
+namespace runtime
+
+/// Steps of QuickJS itself, not of the script: a simple loop goes about as far as in Lua.
+pub fn js() -> Language { Language { ending: "js", steps: 60000000, ours: JAVASCRIPT } }
+
+/// Run before the plugin's scripts. `tack_durable` holds what a script emits, and saves it with the script's state each
+/// time it waits.
+const JAVASCRIPT: str = r#"
+function tack_call(name, ...args) {
+  const got = tack_host(JSON.stringify([name, ...args]));
+  return got === "" ? undefined : JSON.parse(got);
+}
+function print(...args) { tack_call("print", args.map(String).join(" ")) }
+var console = { log: print, info: print, warn: print, error: print };
+function tack_begin(names) {
+  const ctx = {};
+  for (const n of names) globalThis[n] = ctx[n] = (...args) => tack_call(n, ...args);
+  globalThis.tack_ctx = ctx;
+}
+function tack_given(text) { return JSON.parse(text) }
+function tack_with(given) { return Object.assign(given, tack_ctx) }
+function tack_durable(f, ctx) {
+  let state = ctx.state ?? {}, events = [];
+  const { sleep, receive } = ctx;
+  const save = () => { ctx.save({ events, state }); events = []; };
+  ctx.emit = (event) => { events.push(event) };
+  ctx.sleep = (seconds) => { save(); sleep(seconds, ctx.script) };
+  ctx.receive = () => { save(); return receive(ctx.script) };
+  const got = f(ctx, state);
+  return { events, state, got };
+}
+function tack_ask(name, given, wanted) {
+  const f = globalThis[name], got = { found: f !== undefined, also: {} };
+  if (got.found) got.said = f(tack_ctx, given);
+
+  for (const n of wanted) {
+    const v = globalThis[n];
+    got.also[n] = typeof v === "function" ? true : v;
+  }
+
+  return got;
+}
+"#
