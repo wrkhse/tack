@@ -3,7 +3,7 @@ namespace daemon_client
 
 /// Raise this with every change to the daemon: a program that brings a newer one replaces the older. Orders and tables
 /// are only ever added to, because older programs go on using them.
-pub const VERSION: u64 = 12
+pub const VERSION: u64 = 13
 
 @derive(std.Json)
 pub enum Order {
@@ -165,29 +165,8 @@ pub fn launch(
         if std.sys.Env.var(name) is .Some(folder) { env.push("$name=$folder") }
     }
 
-    let cmd = std.sys.Command {
-        program: program.clone(),
-        args: ["daemon", stamp(program)],
-        cwd: home.clone(),
-        env: .Some(move env),
-        stdout: .Null,
-        stderr: .Null,
-        timeout_ns: 0,
-    }
     let log = std.sys.Stream.File { path: "$home/daemon.log", append: true }
-    let child = std.sys.spawn_io(cmd, .{
-        stdin: .Null,
-        stdout: .Null,
-        stderr: log,
-        own_group: true,
-        reset_sigpipe: true,
-        detached: true,
-    })?
-
-    match move std.sys.IoChild.detach(move child) {
-        .Ok(_) => {},
-        .Err(std.sys.IoDetachError { child: left, .. }) => std.sys.IoChild.abort(move left),
-    }
+    core.start_alone(home, program, ["daemon", stamp(program)], env, log)?
 }
 
 /// Sends an order, and starts the daemon when none answers. Programs that do so at once all start one; its lock lets one stay.

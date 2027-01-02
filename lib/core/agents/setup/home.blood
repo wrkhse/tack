@@ -113,6 +113,33 @@ pub bundle Machine = {
     std.sys.Stdio
 }
 
+/// Starts a program that goes on without us, with nothing of our environment but `env`.
+pub fn start_alone(
+    home: str,
+    program: str,
+    args: Vec<str>,
+    env: Vec<str>,
+    log: std.sys.Stream,
+) needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    cmd.cwd = home.clone()
+    cmd.env = .Some(env.clone())
+    let child = std.sys.spawn_io(cmd, .{
+        stdin: .Null,
+        stdout: .Null,
+        stderr: log.clone(),
+        own_group: true,
+        reset_sigpipe: true,
+        detached: true,
+    })?
+
+    match move std.sys.IoChild.detach(move child) {
+        .Ok(_) => {},
+        .Err(std.sys.IoDetachError { child: left, .. }) => std.sys.IoChild.abort(move left),
+    }
+}
+
 pub fn no(why: str) -> tack.Refused { tack.refuse("outside", why) }
 
 /// Arguments that hand curl a token's file under a name to use in others, so the token is in neither.

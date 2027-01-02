@@ -356,26 +356,5 @@ pub fn wake(home: str, program: str) needs { std.sys.Env, std.sys.Fs, std.sys.Pr
 
     if std.sys.Env.var("HOME") is .Some(folder) { env.push("HOME=$folder") }
 
-    let cmd = std.sys.Command {
-        program: program.clone(),
-        args: ["send-traces"],
-        cwd: home.clone(),
-        env: .Some(move env),
-        stdout: .Null,
-        stderr: .Null,
-        timeout_ns: 0,
-    }
-    let child = std.sys.spawn_io(cmd, .{
-        stdin: .Null,
-        stdout: .Null,
-        stderr: .Null,
-        own_group: true,
-        reset_sigpipe: true,
-        detached: true,
-    }) ?? return
-
-        match move std.sys.IoChild.detach(move child) {
-            .Ok(_) => {},
-            .Err(std.sys.IoDetachError { child: left, .. }) => std.sys.IoChild.abort(move left),
-        }
+    core.start_alone(home, program, ["send-traces"], env, .Null) ?? {}
 }

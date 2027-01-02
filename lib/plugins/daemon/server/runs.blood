@@ -32,13 +32,15 @@ fn end(mut runs: Vec<Run>, key: str) needs { std.sys.Process } {
     }
 }
 
-/// Starts the program of each piece of work that has none, and one for each plugin with events to deliver.
+/// Starts the program of each piece of work that has none, one for each plugin with events to deliver, and the door while
+/// there is a `server.json`. A daemon that has a door never ends for want of work.
 fn tend(home: str, program: str, mut db: bsqlite.Database, mut runs: Vec<Run>) -> bool
     needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
     fails { bsqlite.Error }
 {
-    let rows = db.query(
-        "SELECT w.key, p.program FROM works w JOIN plugins p ON p.name = substr(w.key, 1, instr(w.key, '/') - 1) WHERE w.running UNION ALL SELECT name || '/', program FROM plugins",
+    let rows = db.query_params(
+        "SELECT w.key, p.program FROM works w JOIN plugins p ON p.name = substr(w.key, 1, instr(w.key, '/') - 1) WHERE w.running UNION ALL SELECT name || '/', program FROM plugins UNION ALL SELECT ?, ?",
+        [text(DOOR), text(program)],
     )?
     let busy = false
     let now = std.sys.Clock.now()
@@ -57,8 +59,15 @@ fn tend(home: str, program: str, mut db: bsqlite.Database, mut runs: Vec<Run>) -
             if number(due, 0, 0) > std.sys.Clock.wall().ns / 1000000 { busy = true; continue }
         }
 
+        let from = daemon_client.stamp(if key == DOOR {
+            "$home/server.json"
+        } else {
+            cell(rows, i, 1)
+        })
+
+        if key == DOOR && from.is_empty() { end(mut runs, key); continue }
+
         busy = true
-        let from = daemon_client.stamp(cell(rows, i, 1))
 
         if run_of(runs, key) is .Some(at) && !from.is_empty() && runs[at].from != from {
             end(mut runs, key)
@@ -82,11 +91,14 @@ fn tend(home: str, program: str, mut db: bsqlite.Database, mut runs: Vec<Run>) -
         let cmd = std.sys.command(cell(rows, i, 1))
         cmd.args = if key.ends_with("/") {
             ["deliver", token.clone()]
+        } else if key == DOOR {
+            ["door"]
         } else {
             ["work", (std.text.split_once(key, "/") ?? continue).after.clone(), token.clone()]
         }
         let child = std.sys.spawn_io(cmd, .{
-            stdin: .Null,
+            // The door ends when this end of its input is gone, so it never outlives us.
+            stdin: if key == DOOR { .Pipe } else { .Null },
             stdout: .Null,
             stderr: .Inherit,
             own_group: true,
@@ -101,39 +113,5 @@ fn tend(home: str, program: str, mut db: bsqlite.Database, mut runs: Vec<Run>) -
         runs.push(Run { key, token, from, began: now, given: 0, order: "", child: move child })
     }
 
-    // What lets other machines in. A daemon that has it never ends for want of work.
-    let from = daemon_client.stamp("$home/server.json")
-
-    if from.is_empty() { end(mut runs, DOOR); return busy }
-
-    if run_of(runs, DOOR) is .Some(at) {
-        let ended = runs[at].child.try_wait() ?? .None
-
-        if runs[at].from == from && (ended is .None || now - runs[at].began < GAP) { return true }
-
-        end(mut runs, DOOR)
-    }
-
-    let cmd = std.sys.command(program)
-    cmd.args = ["door"]
-
-    if (try std.sys.spawn_io(cmd, .{
-        stdin: .Pipe,
-        stdout: .Null,
-        stderr: .Inherit,
-        own_group: true,
-        reset_sigpipe: true,
-    })) is .Ok(child) {
-        runs.push(Run {
-            key: DOOR,
-            token: "",
-            from,
-            began: now,
-            given: 0,
-            order: "",
-            child: move child,
-        })
-    }
-
-    true
+    busy
 }
