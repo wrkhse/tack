@@ -8,7 +8,6 @@ pub fn events() -> str needs { daemon.Works } fails { tack.Refused } {
         rows.push(
             tack.clean(
                 "${e.work} ${e.data.field("id").encode()}: ${said(e.data, "summary")} [${e.state}$why]",
-                false,
             ),
         )
     }

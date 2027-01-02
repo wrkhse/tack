@@ -5,7 +5,7 @@ pub fn rules() -> str needs { tack.Plugin, runtime.Scripts } fails { tack.Refuse
 
     for inner in [scripts.events, scripts.tools] {
         for rule in counting(inner, tack.Plugin.folder())? {
-            rows.push(tack.clean(rule.path, false))
+            rows.push(tack.clean(rule.path))
         }
     }
 

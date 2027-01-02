@@ -7,7 +7,6 @@ pub fn watching() -> str needs { daemon.Works } fails { tack.Refused } {
         rows.push(
             tack.clean(
                 "${w.name} (${w.kind})${if w.problem.is_empty() { "" } else { ": ${w.problem}" }}",
-                false,
             ),
         )
     }

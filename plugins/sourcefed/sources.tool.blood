@@ -13,7 +13,7 @@ pub fn sources() -> str needs { std.Log, tack.Plugin, runtime.Scripts } fails { 
         // The nearest one comes last, and counts.
         rows.insert(
             kind.clone(),
-            "${tack.clean("$kind: ${about.replace("-- ", "")}", false)}${if takes.is_empty() { "" } else { "\n  ${tack.clean(takes, false)}" }}",
+            "${tack.clean("$kind: ${about.replace("-- ", "")}")}${if takes.is_empty() { "" } else { "\n  ${tack.clean(takes)}" }}",
         )
     }
 
