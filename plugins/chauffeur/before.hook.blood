@@ -1,25 +1,12 @@
 namespace chauffeur
 
-pub fn on_before(seen: tack.Hook) -> tack.Verdict
-    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
-    fails { tack.Refused }
-{
-    try {
-        checked(seen)?
-    } catch {
-        tack.Refused { message, .. } => tack.Verdict {
-            refuse: "the rules cannot be applied: $message",
-        }
-    }
-}
-
 /// How often one rule may change a call. Rules that undo each other's work would never be done.
 const CHANGES: u64 = 3
 
 /// Before a call, the first rule that says something refuses it, and so does one that fails. After a change all of them
 /// look again from the first, so that each has let through the call as it ends up. None of a project's files is opened before
 /// the other rules are done, so that it cannot hold them up.
-fn checked(seen: tack.Hook) -> tack.Verdict
+pub fn on_before(seen: tack.Hook) -> tack.Verdict
     needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
     fails { tack.Refused }
 {
