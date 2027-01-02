@@ -11,9 +11,9 @@ const SIGNED_BY: [str; 3] = [
 
 /// The source named by the path says what a delivery is about, from its function `webhook`: `{ wake = fields }`,
 /// `{ reply = value }`, `{ refused = why }` or nothing.
-pub fn webhook(request: daemon.Request) -> daemon.Response
-    needs { std.Log, tack.Clock, daemon.Works, tack.Outside, runtime.Scripts, tack.Shared }
-{
+pub fn webhook(
+    request: daemon.Request,
+) -> daemon.Response needs { Reached, std.Log, daemon.Works, runtime.Scripts } {
     let kind = request.path[1..].clone()
 
     try {

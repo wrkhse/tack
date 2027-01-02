@@ -1,5 +1,8 @@
 // Finds the rules that count, and runs them.
 
+/// What asking all rules takes.
+bundle Rules = { std.Log, tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
+
 fn file(path: str) -> str { std.path.file_name(path) ?? path }
 
 /// The files in a folder's reach: ours, then yours, then a project's. A rule of yours takes the place of one of ours with

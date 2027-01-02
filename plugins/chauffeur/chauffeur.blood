@@ -13,10 +13,7 @@
 //     end
 
 /// Sourcefed calls this for each event.
-pub fn answer(name: str, seen: tack.Hook) -> tack.Verdict
-    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
-    fails { tack.Refused }
-{
+pub fn answer(name: str, seen: tack.Hook) -> tack.Verdict needs { Rules } fails { tack.Refused } {
     if name != "sourcefed.event" { return tack.Verdict {} }
 
     judged(seen.input, if seen.folder.is_empty() { "." } else { seen.folder.clone() })?
@@ -24,10 +21,10 @@ pub fn answer(name: str, seen: tack.Hook) -> tack.Verdict
 
 /// A refusal with the first reason a rule gives, or else `problem` when a rule failed. A rule that fails drops nothing.
 /// A project's come last, as in `checked`.
-fn judged(event: std.json.Value, folder: str) -> tack.Verdict
-    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
-    fails { tack.Refused }
-{
+fn judged(
+    event: std.json.Value,
+    folder: str,
+) -> tack.Verdict needs { Rules } fails { tack.Refused } {
     let wrong: Vec<str> = []
     let end = seconds()? + PATIENCE
 

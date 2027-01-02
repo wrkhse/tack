@@ -1,13 +1,5 @@
-pub fn on_after(seen: tack.Hook) -> tack.Verdict
-    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
-    fails { tack.Refused }
-{ advised(seen)? }
-
 /// After a call, the agent is told what all rules say. A project's come last, as in `checked`.
-fn advised(seen: tack.Hook) -> tack.Verdict
-    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
-    fails { tack.Refused }
-{
+pub fn on_after(seen: tack.Hook) -> tack.Verdict needs { Rules } fails { tack.Refused } {
     let begun = seconds()?
     let call = call_of(seen)
     let told: Vec<str> = []

@@ -1,10 +1,12 @@
 /// Run a source once and show what it finds, without watching it. state is what an earlier run gave, and now a time to pretend it is
 // It can send anything that the source can.
 @derive(tack.WriteTool)
-pub fn try_source(source: str, input: str, state: Option<str>, now: Option<str>) -> str
-    needs { std.Log, tack.Clock, tack.Outside, tack.Plugin, runtime.Scripts, tack.Shared }
-    fails { tack.Refused }
-{
+pub fn try_source(
+    source: str,
+    input: str,
+    state: Option<str>,
+    now: Option<str>,
+) -> str needs { Reached, std.Log, tack.Plugin, runtime.Scripts } fails { tack.Refused } {
     let found = code(source, tack.Plugin.folder())?
     let trial = daemon.Work {
         name: "try",

@@ -66,6 +66,14 @@ in your program, and leaves it out of others.
 | `daemon.Web`      | For background work: answers webhooks                                    |
 | `runtime.Scripts` | Scripts from the project, the person and the plugin                      |
 
+Functions that need the same services can share one name for them. It gives a plugin nothing that the list does not:
+
+```blood
+bundle Rules = { tack.Model, tack.Shared, runtime.Scripts }
+
+fn ask(text: str) -> bool needs { Rules } fails { tack.Refused } { ... }
+```
+
 The comments in [`lib/sdk`](../lib/sdk), [`lib/plugins/daemon`](../lib/plugins/daemon) and [`lib/plugins/runtime`](../lib/plugins/runtime) describe each one in full.
 
 ## Hooks
