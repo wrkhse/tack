@@ -1,0 +1,8 @@
+namespace sourcefed
+
+/// Hand a watch a line, such as "17:Build failed"
+@derive(tack.WriteTool)
+pub fn send(name: str, line: str) -> str needs { daemon.Works } fails { tack.Refused } {
+    daemon.Works.send(name, line)?
+    "sent"
+}

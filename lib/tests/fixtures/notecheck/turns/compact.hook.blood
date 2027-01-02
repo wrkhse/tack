@@ -1,0 +1,32 @@
+namespace notecheck
+
+pub fn on_compact(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("compact", seen)?
+    let kept = tack.Shared.get("mode").as_str() ?? ""
+    let mode = if seen.text.contains("#compact-refuse") {
+        "compact-refuse"
+    } else if seen.text.contains("#compact-tell") {
+        "compact-tell"
+    } else if seen.text.contains("#compact-change") {
+        "compact-change"
+    } else {
+        kept
+    }
+
+    if seen.result is .Null {
+        if mode == "compact-refuse" { return tack.Verdict { refuse: "notecheck: no compacting" } }
+
+        if mode == "compact-tell" {
+            return tack.Verdict { tell: "notecheck: compact instructions" }
+        }
+
+        if mode == "compact-change" {
+            return tack.Verdict {
+                tell: "notecheck: compact instructions",
+                change: .Str { value: "notecheck: compact summary" },
+            }
+        }
+    }
+
+    tack.Verdict {}
+}

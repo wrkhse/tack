@@ -1,0 +1,20 @@
+namespace files
+
+/// Read UTF-8 text, optionally the first or last lines
+@derive(tack.ReadTool)
+pub fn read_text_file(
+    path: str,
+    head: Option<u64>,
+    tail: Option<u64>,
+) -> str needs { tack.Workspace } fails { tack.Refused } {
+    if head is .Some(_) && tail is .Some(_) {
+        fail tack.refuse("invalid_args", "head and tail cannot both be given")
+    }
+
+    try {
+        select_lines(tack.Workspace.read(path, MAX)?.to_str()?, head, tail)
+    } catch {
+        std.Malformed { .. } => fail tack.refuse("fs_failed", path)
+        _ => ?
+    }
+}

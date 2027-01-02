@@ -1,0 +1,6 @@
+namespace chatty
+
+pub fn on_before(seen: tack.Hook) -> tack.Verdict needs { std.Log } fails { tack.Refused } {
+    std.Log.info("chatty saw ${seen.tool}")
+    tack.Verdict {}
+}

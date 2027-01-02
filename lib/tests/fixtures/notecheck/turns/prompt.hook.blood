@@ -1,0 +1,39 @@
+namespace notecheck
+
+pub fn on_prompt(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("prompt", seen)?
+
+    if seen.text.contains("#rewrite") {
+        tack.Shared.set("mode", .Str { value: "rewrite" })?
+        return tack.Verdict {
+            change: .Str { value: seen.text.replace("#rewrite", "notecheck: rewritten") },
+        }
+    }
+
+    if seen.text.contains("#tell") {
+        tack.Shared.set("mode", .Str { value: "tell" })?
+        return tack.Verdict { tell: "notecheck: hidden prompt" }
+    }
+
+    let mode = if seen.text.contains("#turns") {
+        "turns"
+    } else if seen.text.contains("#runaway") {
+        "runaway"
+    } else if seen.text.contains("#replace") {
+        "replace"
+    } else if seen.text.contains("#compact-refuse") {
+        "compact-refuse"
+    } else if seen.text.contains("#compact-tell") {
+        "compact-tell"
+    } else if seen.text.contains("#compact-change") {
+        "compact-change"
+    } else if seen.text.contains("#error-wait") {
+        "error-wait"
+    } else if seen.text.contains("#quiet") {
+        "quiet"
+    } else {
+        ""
+    }
+    tack.Shared.set("mode", .Str { value: mode })?
+    tack.Verdict { refuse: if seen.text.contains("#blocked") { "notecheck: blocked" } else { "" } }
+}

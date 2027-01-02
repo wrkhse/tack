@@ -1,0 +1,8 @@
+namespace chatty
+
+/// Say hi
+@derive(tack.ReadTool)
+pub fn hello() -> str needs { std.Log } {
+    std.Log.warn("hello was called", [.Int("times", 1)])
+    "hi"
+}

@@ -1,0 +1,12 @@
+namespace notecheck
+
+pub fn on_error(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("error", seen)?
+    let mode = tack.Shared.get("mode").as_str() ?? ""
+    let change = if mode == "error-wait" {
+        "{\"model\":\"fake/other\",\"wait\":0.3}"
+    } else {
+        "{\"model\":\"fake/other\"}"
+    }
+    tack.Verdict { allow: true, change: std.json.Value.parse(change) ?? .Null }
+}

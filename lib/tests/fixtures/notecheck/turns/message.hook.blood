@@ -1,0 +1,12 @@
+namespace notecheck
+
+pub fn on_message(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("message", seen)?
+
+    if (tack.Shared.get("mode").as_str() ?? "") == "replace" {
+        tack.Shared.set("mode", .Str { value: "" })?
+        return tack.Verdict { change: .Str { value: "notecheck: replaced" } }
+    }
+
+    fail tack.refuse("broken", "this does not keep on_idle from its turn")
+}

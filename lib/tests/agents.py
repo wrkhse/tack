@@ -391,8 +391,7 @@ def hear(agent, tmp):
         play(agent, env, home, work, [step(agent, "touch refused")])
         assert not (work / "refused").exists(), "a broken list does not switch the other hooks off"
     if agent == "codex":
-        source = home / "notecheck/notecheck.blood"
-        source.write_text(source.read_text().replace("pub fn on_ask", "fn once_on_ask"))
+        (home / "notecheck/calls/ask.hook.blood").unlink()
         assert cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(home / "notecheck")).returncode == 0
         for more in [], ["--remove"]: assert (got := cli(str(home / "notecheck/build/notecheck"), env, "install", agent, *more)).returncode == 0, got
         assert "notecheck" not in (home / "codex/config.toml").read_text(), "an approval outlived its hook"

@@ -46,12 +46,12 @@ fn elsewhere(
     )
 }
 
-pub fn main(name: str) -> u8 needs { Machine } {
+pub fn main(name: str, about: str) -> u8 needs { Machine } {
     if std.os.args().get_cloned(0) == .Some("send-traces") { return send.run(core.home()) }
 
     defer send.wake(core.home(), core.own_path() ?? "")
     try {
-        start(name)?
+        start(name, about)?
     } catch {
         tack.Refused { code, message } => {
             let said = core.plainly(name, tack.Refused { code, message })
@@ -66,7 +66,10 @@ pub fn main(name: str) -> u8 needs { Machine } {
     }
 }
 
-fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoError, std.Malformed } {
+fn start(
+    name: str,
+    about: str,
+) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoError, std.Malformed } {
     let core.Typed { argv, on, .. } = core.asked(name)?
     let what = argv.get_cloned(0) ?? ""
 
@@ -89,7 +92,7 @@ fn start(name: str) -> u8 needs { Machine } fails { tack.Refused, std.sys.IoErro
         return 0
     }
 
-    let line = cli.matches(commands(name, tools, core.Extra.commands()), argv) catch {
+    let line = cli.matches(commands(name, about, tools, core.Extra.commands()), argv) catch {
         said => return refused(said)
     }
     let called = chosen(line)

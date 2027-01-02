@@ -1,0 +1,19 @@
+namespace sourcefed
+
+/// List the events so far, and what became of each
+@derive(tack.ReadTool)
+pub fn events() -> str needs { daemon.Works } fails { tack.Refused } {
+    let rows: Vec<str> = []
+
+    for e in daemon.Works.events()? {
+        let why = if e.why.is_empty() { "" } else { ": ${e.why}" }
+        rows.push(
+            tack.clean(
+                "${e.work} ${(e.data.get("id") ?? .Null).encode()}: ${said(e.data, "summary")} [${e.state}$why]",
+                false,
+            ),
+        )
+    }
+
+    if rows.is_empty() { "no events" } else { std.text.join(rows, "\n") }
+}

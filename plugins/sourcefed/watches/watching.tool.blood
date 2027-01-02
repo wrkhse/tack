@@ -1,0 +1,18 @@
+namespace sourcefed
+
+/// List what is watched, and what is wrong with it
+@derive(tack.ReadTool)
+pub fn watching() -> str needs { daemon.Works } fails { tack.Refused } {
+    let rows: Vec<str> = []
+
+    for w in daemon.Works.list()? {
+        rows.push(
+            tack.clean(
+                "${w.name} (${w.kind})${if w.problem.is_empty() { "" } else { ": ${w.problem}" }}",
+                false,
+            ),
+        )
+    }
+
+    if rows.is_empty() { "nothing is watched" } else { std.text.join(rows, "\n") }
+}

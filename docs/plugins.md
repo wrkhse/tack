@@ -8,11 +8,26 @@ A plugin is a folder of Blood files. Its name is the folder's name: small letter
 | `tack build`    | Makes the program, in the plugin's `build` folder           |
 | `tack release`  | Makes it for macOS and Linux, ready to publish. Needs a Mac |
 
-You write no package files and no list of tools. `tack build` finds everything, and fetches the right compiler.
+You write no package files and no list of tools. The names of the files say what is in them, and `tack build` fetches the right compiler.
+
+## The folder
+
+| File                      | What is in it                                                            |
+| ------------------------- | ------------------------------------------------------------------------ |
+| `manifest.json`           | What the plugin is for, and its [scripts](#scripts)                      |
+| `rules.tool.blood`        | The tool `rules`                                                         |
+| `review.command.blood`    | The command `review`                                                     |
+| `before.hook.blood`       | The hook `on_before`                                                     |
+| `no_rm.before.hook.blood` | One of [several hooks](#several-hooks-of-one-kind) of a kind, as `no_rm` |
+| `more.blood`              | Any other code, which all files can use                                  |
+
+- **Folders are yours to choose.** Every file says `namespace PLUGIN`, in whatever folder it is. `build` and `tests` are left out.
+- **A file that does not hold what its name says is refused,** and so is a tool, command or hook in any other file.
+- **`about` in the manifest is what people and agents read:** `{ "about": "Keeps notes." }`. A field that Tack does not know is refused.
 
 ## Tools
 
-A tool is a function with a comment and `@derive(tack.ReadTool)` or `@derive(tack.WriteTool)`:
+A tool is a function with a comment and `@derive(tack.ReadTool)` or `@derive(tack.WriteTool)`. This one is in `write_file.tool.blood`:
 
 ```blood
 /// Create a file, or overwrite one
@@ -42,7 +57,6 @@ A function names what it uses after `needs`. There is nothing else to use: code 
 
 Three parts of Tack are optional: the two in this table, and [`screen`](#a-screen). Using one in your code is enough: `tack build` then puts it
 in your program, and leaves it out of others.
-Use in a `test` block alone does not add it, and the build then says `unbound_name`.
 
 | Service           | What it gives                                                            |
 | ----------------- | ------------------------------------------------------------------------ |
@@ -55,10 +69,12 @@ The comments in [`lib/sdk`](../lib/sdk), [`lib/plugins/daemon`](../lib/plugins/d
 
 ## Hooks
 
-A hook hears what an agent does. Each is one function:
+A hook hears what an agent does. Each is one function, such as this one in `idle.hook.blood`, and says `fails { tack.Refused }` even when it never does:
 
 ```blood
-pub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: "Run the tests before you stop." } }
+pub fn on_idle(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
+    tack.Verdict { tell: "Run the tests before you stop." }
+}
 ```
 
 | Function      | When                               | What it can do                                                                         | Missing in                              |
@@ -105,9 +121,18 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: "Run the 
 - **A plugin's tool has a name of its own in each agent,** such as `mcp__files__write_file` in Codex and `files_write_file` in Pi. Look at how
   `tool` ends.
 
+### Several hooks of one kind
+
+Put each in a file `NAME.WHEN.hook.blood`, as the function `NAME`. They run in the order of their paths, so `10_first/` comes before `20_then/`:
+
+- **Each sees what the ones before it changed.**
+- **The first that refuses or stops is the last that runs.**
+- **One that fails is reported,** and the next has its turn.
+
 ## Commands
 
-A command is a function with a comment and `@derive(tack.Command)`. It takes no arguments and returns the prompt text the agent runs:
+A command is a function with a comment and `@derive(tack.Command)`. It takes no arguments and returns the prompt text the agent runs. This one is in
+`review.command.blood`:
 
 ```blood
 /// Review the current changes
@@ -156,7 +181,7 @@ pub fn deliver(event: daemon.Event) -> daemon.Outcome needs { tack.Outside } fai
 - **Your own files answer them too.** Put a file named after the hook in `~/.config/tack/hooks/` or in
   `.tack/hooks/` from the project folder up to its repository's root:
   - `agent.before.lua` defines `function answer(ctx, seen)` and returns a table such as `{ refuse = "no" }`. `agent.before.js` and
-    `agent.before.py` do the same in JavaScript and Python, in a plugin whose code names them.
+    `agent.before.py` do the same in JavaScript and Python, in a plugin whose manifest names them.
   - `agent.before.json` is a list of `{ "when": {...}, "then": {...} }` rules. `when` can have `tool` (its exact name),
     `input` or `text` (a substring of the call's input, result or text) and `pattern` (a case-insensitive regular expression
     over the same). `then` has one or more of `refuse`, `tell` and `allow`, each with its reason.
@@ -223,27 +248,34 @@ plugin's program for it until it is stopped.
 
 ## Scripts
 
-A `runtime.Folder` says where your plugin's scripts are and in which languages, and finds them:
+`manifest.json` says which folders of your plugin have scripts, and in which languages:
 
-```blood
-const RULES: runtime.Folder = runtime.Folder { path: "rules", languages: [runtime.lua(), runtime.js()] }
-
-for rule in RULES.all(folder)? { ... }
-let one = RULES.nearest("tidy", folder)?
+```json
+{
+  "about": "Keeps a project tidy.",
+  "scripts": { "rules": ["lua", "js"] }
+}
 ```
 
-The languages are `runtime.lua()`, `runtime.js()` (JavaScript) and `runtime.py()` (Python), and the ending says which a file is in.
+Your code then has each folder as `scripts.FOLDER`, a `runtime.Folder`, which finds them:
+
+```blood
+for rule in scripts.rules.all(folder)? { ... }
+let one = scripts.rules.nearest("tidy", folder)?
+```
+
+The languages are `lua`, `js` (JavaScript) and `py` (Python), and the ending says which a file is in.
 Only the folders and languages you name are looked in, nearest first:
 
 1. `.PLUGIN/FOLDER` in the folder where the work was started, then in each parent up to the repository's root
 2. `~/.config/PLUGIN/FOLDER`
-3. The plugin's own. The files in the top folders of your plugin go into its program when they are in a language your code names,
-   except those in `tests`. Lua files always do.
+3. The plugin's own, which go into its program. A script in a top folder of your plugin that the manifest does not name is refused,
+   except in `tests`.
 
 `all` gives every script in a folder, with its `level`: 0 for the plugin's own, 1 for the person's and more for a project's.
 `nearest` gives the one with that name, without its ending, in the order of the languages. `runtime.ask` calls one of a
 script's functions, and `runtime.run` one that goes on and keeps its state. You choose which functions a script can call, with a
-layer of `tack.Functions`. A plugin that uses the runtime needs at least one script of its own.
+layer of `tack.Functions`.
 
 Both take any value with `@derive(std.Json)`, or a `std.json.Value`, and the script gets its fields. This hook lets a script refuse a
 tool call, with `function tool_before(ctx, seen)` and `seen.input.command` in Lua:
@@ -252,7 +284,7 @@ tool call, with `function tool_before(ctx, seen)` and `seen.input.command` in Lu
 pub fn on_before(
     seen: tack.Hook,
 ) -> tack.Verdict needs { std.Log, runtime.Scripts } fails { tack.Refused } {
-    let rule = RULES.nearest("tidy", seen.folder)?
+    let rule = scripts.rules.nearest("tidy", seen.folder)?
     let reply = provide { runtime.NoFunctions } { runtime.ask(rule, [], "tool_before", seen, [])? }
     tack.Verdict { refuse: reply.said.as_str() ?? "" }
 }
@@ -261,7 +293,7 @@ pub fn on_before(
 A value too large or too deep to read back is refused with `invalid_args`, and the script does not run.
 
 **JavaScript and Python run in engines built into the program,** QuickJS-ng and MicroPython, which make it about 3.6 MB larger,
-so a plugin has one only when its code names `runtime.js()` or `runtime.py()`. A name in a comment or a text does not count.
+so a plugin has one only when its manifest names `js` or `py`.
 
 - **The engines are made the first time a plugin names one,** into `TACK_ENGINES` or `engines` in Tack's home, and kept there.
   This needs `curl`, `tar`, `unzip`, `make` and `python3`, and takes a few minutes. The tools and sources are fetched and

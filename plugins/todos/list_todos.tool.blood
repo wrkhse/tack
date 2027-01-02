@@ -1,0 +1,13 @@
+namespace todos
+
+/// List the project's todos, numbered from 1
+@derive(tack.ReadTool)
+pub fn list_todos() -> str needs { tack.Workspace } fails { tack.Refused } {
+    let rows: Vec<str> = []
+
+    for line in std.text.split(load()?, "\n") {
+        if is_todo(line) { rows.push("${rows.len() + 1}. $line") }
+    }
+
+    if rows.is_empty() { "no todos" } else { std.text.join(rows, "\n") }
+}

@@ -121,7 +121,7 @@ fn replayed(name: str, tape: view std.sync.Shared<std.sync.Mutex<Tape>>) -> u8
     needs { core.Plugin, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
     fails { tack.Refused, std.sys.IoError, std.Malformed }
 {
-    let line = cli.matches(commands(name, [], []), std.os.args()) catch {
+    let line = cli.matches(commands(name, "", [], []), std.os.args()) catch {
         said => return refused(said)
     }
     let w = match cli.Command.decode<Own>(line, cli.ROOT_CMD) catch {

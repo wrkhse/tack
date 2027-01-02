@@ -55,29 +55,32 @@ with tempfile.TemporaryDirectory() as tmp:
     env = {"HOME": str(tmp), "TACK_HOME": str(tmp / "home")}
     assert tack("new", "notes", cwd=tmp).returncode == 0
     notes, program = tmp / "notes", tmp / "notes/build/notes"
-    assert os.listdir(notes) == ["notes.blood"]
+    assert sorted(os.listdir(notes)) == ["hello.tool.blood", "manifest.json"]
 
     def said(*args): return run([program, *args], cwd=tmp, env=env, capture_output=True, text=True).stdout
     got = tack("build", cwd=notes)
     assert got.returncode == 0 and "hello (reads)" in got.stdout and said("hello", "--name", "Bo") == "hello Bo\n", got
     print("ok a new plugin builds in an empty folder")
 
-    (notes / "more.blood").write_text("namespace notes\n\n/// Keep a note\n@derive(tack.WriteTool)\npub fn keep(text: str) -> str " + RUN.replace("{\n", "{\n    tack.Workspace.write(\"note\", text)?\n    \"kept\"\n}\n"))
+    (notes / "keep.tool.blood").write_text("namespace notes\n\n/// Keep a note\n@derive(tack.WriteTool)\npub fn keep(text: str) -> str " + RUN.replace("{\n", "{\n    tack.Workspace.write(\"note\", text)?\n    \"kept\"\n}\n"))
     got = tack("build", "notes", cwd=tmp)
     assert "keep (writes)" in got.stdout and said("keep", "--text", "x") == "kept\n" and (tmp / "note").read_text() == "x", got
-    (notes / "more.blood").unlink()
+    (notes / "keep.tool.blood").unlink()
     assert "keep" not in tack("build", "notes", cwd=tmp).stdout and "keep" not in said("--help")
     run(["git", "init", "-q"], cwd=notes, check=True)
-    assert run(["git", "status", "--short"], cwd=notes, capture_output=True, text=True).stdout == "?? notes.blood\n"
+    assert run(["git", "status", "--short"], cwd=notes, capture_output=True, text=True).stdout == "?? hello.tool.blood\n?? manifest.json\n"
     print("ok a file added, then removed; git sees only the author's")
 
-    (notes / "odd.blood").write_text('namespace notes\n\nconst EXAMPLE: str = """\n@derive(tack.ReadTool)\npub fn help()\n"""\n\n/// One\n    @derive(tack.ReadTool)\n    pub fn one() -> str { "1" }\n\n/// Two\n@derive(tack.WriteTool) pub fn two() -> str { "2" }\n')
+    (notes / "one.tool.blood").write_text('namespace notes\n\n// @derive(tack.ReadTool) marks a tool.\n/// One\n    @derive(tack.ReadTool)\n    pub fn one() -> str { "@derive(tack.ReadTool)" }\n')
+    (notes / "in").mkdir()
+    (notes / "in/two.tool.blood").write_text('namespace notes\n\n/// Two\n@derive(tack.WriteTool) pub fn two() -> str { "2" }\n')
     shutil.rmtree(notes / "build")
     both = [Popen([TACK, "build", "notes"], cwd=tmp, env=dict(os.environ, **env), stdout=PIPE, stderr=PIPE, text=True) for _ in range(3)]
     for p in both:
         got, wrong = p.communicate()
         assert p.returncode == 0 and all(t in got for t in ("hello (reads)", "one (reads)", "two (writes)")), wrong
-    (notes / "odd.blood").unlink()
+    (notes / "one.tool.blood").unlink()
+    shutil.rmtree(notes / "in")
     print("ok every tool is found, however it is written, by three builds at once")
 
     theirs = tmp / "theirs"
@@ -91,7 +94,8 @@ with tempfile.TemporaryDirectory() as tmp:
     # A repository that brings a build folder of its own, as a pull can also do later, whose links lead to someone's documents.
     documents = tmp / "documents"
     (documents / "theirs").mkdir(parents=True)
-    (theirs / "theirs.blood").write_text((notes / "notes.blood").read_text().replace("namespace notes", "namespace theirs"))
+    shutil.copy(notes / "manifest.json", theirs)
+    (theirs / "hello.tool.blood").write_text((notes / "hello.tool.blood").read_text().replace("namespace notes", "namespace theirs"))
     links = ".work", ".work/theirs", ".work/theirsmain", ".work/lib/sdk", "theirs", "theirs.new"
     for link in links:
         (documents / "theirs/thesis.txt").write_text("thesis")
@@ -117,13 +121,13 @@ with tempfile.TemporaryDirectory() as tmp:
     for bad in "my-notes", "2do", "Notes": refused(tack("new", bad, cwd=tmp), "small letters")
     for bad in "tackle", "std", "jsonrpc", "core", "logs", "daemon", "daemon_part": refused(tack("new", bad, cwd=tmp), "taken")
     (tmp / "empty").mkdir()
-    refused(tack("build", "empty", cwd=tmp), "no function marked")
+    refused(tack("build", "empty", cwd=tmp), "manifest.json cannot be read")
     refused(tack("build", "notes", cwd=tmp, PATH="/usr/bin:/bin"), "to install it")
     (tmp / "old").mkdir()
     (tmp / "old/blood").write_text("#!/bin/sh\necho too old a processor >&2\nexit 127\n")
     (tmp / "old/blood").chmod(0o755)
     refused(tack("build", "notes", cwd=tmp, PATH=f"{tmp}/old:/usr/bin:/bin"), "too old a processor")
-    first = (notes / "notes.blood").read_text()
+    first = (notes / "hello.tool.blood").read_text()
     if sys.platform == "linux": refused(tack("release", "notes", cwd=tmp), "needs one")
     else:
         # Two at once, and the first to fetch what Linux programs need.
@@ -148,9 +152,9 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert run([tmp / "made", "hello", "Bo"], env=env, capture_output=True).stdout == b"hello Bo\n", name
                 (tmp / "made").unlink()
         before = (notes / "build/SHA256SUMS").read_bytes()
-        (notes / "notes.blood").write_text(first + "\nbroken\n")
+        (notes / "hello.tool.blood").write_text(first + "\nbroken\n")
         refused(tack("release", "notes", cwd=tmp), "does not build")
-        (notes / "notes.blood").write_text(first)
+        (notes / "hello.tool.blood").write_text(first)
         assert (notes / "build/SHA256SUMS").read_bytes() == before
         # A repository with an archive of its own, in a folder whose name is code: only our files go out, and nothing runs.
         odd = tmp / "it's $(touch PWNED)"
@@ -167,12 +171,12 @@ with tempfile.TemporaryDirectory() as tmp:
         # One that cannot be put in place leaves nothing of another version beside the rest.
         blocked = notes / "build/notes-linux-arm64.tar.gz"
         blocked.unlink(); blocked.mkdir(); (blocked / "x").write_text("")
-        (notes / "notes.blood").write_text(first.replace('"hello ', '"good day '))
+        (notes / "hello.tool.blood").write_text(first.replace('"hello ', '"good day '))
         assert tack("release", "notes", cwd=tmp).returncode == 1
         left = [p for p in (notes / "build").iterdir() if p.name.endswith(".gz") and p.is_file()]
         assert not (notes / "build/SHA256SUMS").exists() and all(hashlib.sha256(p.read_bytes()).hexdigest() == sums[p.name] for p in left), left
         shutil.rmtree(blocked)
-        (notes / "notes.blood").write_text(first)
+        (notes / "hello.tool.blood").write_text(first)
         steering = tmp / "\x1b[31m"
         shutil.copytree(notes, steering / "notes")
         got = tack("build", "notes", cwd=steering)
@@ -182,26 +186,28 @@ with tempfile.TemporaryDirectory() as tmp:
         for at in steering, *odd_names: refused(got := tack("release", "notes", cwd=at), "a release cannot be made")
         assert "\x1b" not in got.stderr, got
         print("ok a release has a program for each system, and only what we made goes out")
-    (notes / "notes.blood").write_text(first + '\npub fn on_idel(seen: tack.Hook) -> tack.Verdict { tack.Verdict {} }\n')
-    refused(tack("build", "notes", cwd=tmp), "there is no hook on_idel")
-    (notes / "notes.blood").write_text('namespace notes\n\nfn on_monday() -> str { "more" }\n\npub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: on_monday() } }\n')
+    idle = notes / "idle.hook.blood"
+    idle.write_text('namespace notes\n\nfn on_monday() -> str { "more" }\n\npub fn on_idle(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } { tack.Verdict { tell: on_monday() } }\n')
+    (notes / "hello.tool.blood").unlink()
     assert tack("build", "notes", cwd=tmp).returncode == 0, "hooks are enough, and a helper may be called on_monday"
-    (notes / "notes.blood").write_text(first + '\npub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: "more" } }\n')
+    (notes / "hello.tool.blood").write_text(first)
     assert tack("build", "notes", cwd=tmp).returncode == 0
-    idle = run([program, "hook", "pi", "idle"], input='{"folder":"/"}', cwd=tmp, env=env, capture_output=True, text=True)
-    assert '"tell":"more"' in idle.stdout, idle
+    got = run([program, "hook", "pi", "idle"], input='{"folder":"/"}', cwd=tmp, env=env, capture_output=True, text=True)
+    assert '"tell":"more"' in got.stdout, got
+    idle.unlink()
     (tmp / "daemon").mkdir()
     (tmp / "daemon/daemon.blood").write_text(first.replace("namespace notes", "namespace daemon"))
     refused(tack("build", "daemon", cwd=tmp), "taken by a part of Tack")
-    (notes / "notes.blood").write_text("namespace notes\n\n@derive(tack.ReadTool)\npub fn bare() -> str { \"\" }\n")
+    (notes / "bare.tool.blood").write_text("namespace notes\n\n@derive(tack.ReadTool)\npub fn bare() -> str { \"\" }\n")
     refused(tack("build", "notes", cwd=tmp), "needs a doc comment")
+    (notes / "bare.tool.blood").unlink()
     print("ok refusals say what to do")
 
-    (notes / "notes.blood").write_text('namespace notes\n\nconst DATA: runtime.Folder = runtime.Folder { path: "data", languages: [runtime.lua()] }\n\n/// Find a script\n@derive(tack.ReadTool)\npub fn find(name: str) -> str needs { runtime.Scripts } fails { tack.Refused } { DATA.nearest(name, "/")?.text }\n')
-    refused(tack("build", "notes", cwd=tmp), "has no script")
+    about = (notes / "manifest.json").read_text()
+    (notes / "manifest.json").write_text('{ "about": "Notes", "scripts": { "data": ["lua"] } }')
+    (notes / "find.tool.blood").write_text('namespace notes\n\n/// Find a script\n@derive(tack.ReadTool)\npub fn find(name: str) -> str needs { runtime.Scripts } fails { tack.Refused } { scripts.data.nearest(name, "/")?.text }\n')
     (notes / "tests").mkdir()
     (notes / "tests/try.lua").write_text("-- only a test")
-    refused(tack("build", "notes", cwd=tmp), "has no script")
     for name in "own.lua", "private.txt":
         (notes / "data").mkdir(exist_ok=True)
         (notes / "data" / name).write_text(f"-- text of {name}\n")
@@ -218,31 +224,32 @@ with tempfile.TemporaryDirectory() as tmp:
     print("ok only scripts go into the program, and a plugin finds scripts in its own folders only")
 
     shutil.rmtree(notes / "data")
+    (notes / "find.tool.blood").unlink()
+    (notes / "manifest.json").write_text(about)
 
     # What an optional part of Tack leaves in a program that has it.
     def parts(at): return b"daemon.db" in at.read_bytes(), "server " in run([at, "--help"], env=env, capture_output=True, text=True).stdout
-    (notes / "notes.blood").write_text(first + '\n// daemon.Works.start(work)?\nconst SAID: str = "daemon.Works.start(work) and daemon.Job"\n\n/// Say it\n@derive(tack.ReadTool)\npub fn say() -> str { SAID }\n')
+    (notes / "say.tool.blood").write_text('namespace notes\n\n// daemon.Works.start(work)?\nconst SAID: str = "daemon.Works.start(work) and daemon.Job"\n\n/// Say it\n@derive(tack.ReadTool)\npub fn say() -> str { SAID }\n')
     assert tack("build", "notes", cwd=tmp).returncode == 0 and "daemon.Works" in said("say")
     for at in program, OUT / "files", OUT / "todos": assert parts(at) == (False, False), at
-    server = '\n/// Serve\n@derive(tack.ReadTool)\npub fn server() -> str { "mine" }\n'
-    (notes / "notes.blood").write_text(first + server)
+    (notes / "say.tool.blood").unlink()
+    (notes / "server.tool.blood").write_text('namespace notes\n\n/// Serve\n@derive(tack.ReadTool)\npub fn server() -> str { "mine" }\n')
     assert tack("build", "notes", cwd=tmp).returncode == 0 and said("server") == "mine\n"
-    uses = '\n/// Whether it works\n@derive(tack.ReadTool)\npub fn busy() -> str needs { daemon.Works } fails { tack.Refused } { "${daemon.Works.list()?.len()}" }\n'
-    (notes / "notes.blood").write_text(first + uses + server)
+    (notes / "busy.tool.blood").write_text('namespace notes\n\n/// Whether it works\n@derive(tack.ReadTool)\npub fn busy() -> str needs { daemon.Works } fails { tack.Refused } { "${daemon.Works.list()?.len()}" }\n')
     refused(tack("build", "notes", cwd=tmp), "cannot be called server")
-    (notes / "notes.blood").write_text(first + uses)
+    (notes / "server.tool.blood").unlink()
     got = tack("build", "notes", cwd=tmp)
     assert got.returncode == 0 and parts(program) == parts(OUT / "sourcefed") == (True, True), got
-    (notes / "notes.blood").write_text(first)
+    (notes / "busy.tool.blood").unlink()
     print("ok only code that uses the daemon brings it in, not a comment or a text, and its command is a tool's name to take otherwise")
 
-    source = (HERE / "plugins/files/files.blood").read_text()
-    assert source.count(RUN) == 2
+    source = (HERE / "plugins/files/read_text_file.tool.blood").read_text()
+    assert source.count(RUN) == 1
     for name, (start, want) in ATTEMPTS.items():
         shutil.copytree(HERE / "plugins/files", tmp / "files", ignore=shutil.ignore_patterns("build"), dirs_exist_ok=True)
-        (tmp / "files/files.blood").write_text(source.replace(RUN, start, 1) + (LAYER if "Peek" in start else ""))
+        (tmp / "files/read_text_file.tool.blood").write_text(source.replace(RUN, start, 1) + (LAYER if "Peek" in start else ""))
         refused(tack("build", "files", cwd=tmp), want)
         print("ok refused: a plugin that", name)
-    (tmp / "files/files.blood").write_text(source + WORK)
+    (tmp / "files/read_text_file.tool.blood").write_text(source + WORK)
     refused(tack("build", "files", cwd=tmp), "needs `std.sys.Fs`")
     print("ok refused: background work that asks for the file system")

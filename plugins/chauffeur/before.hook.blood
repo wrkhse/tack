@@ -1,0 +1,130 @@
+namespace chauffeur
+
+pub fn on_before(seen: tack.Hook) -> tack.Verdict
+    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
+    fails { tack.Refused }
+{
+    try {
+        checked(seen)?
+    } catch {
+        tack.Refused { message, .. } => tack.Verdict {
+            refuse: "the rules cannot be applied: $message",
+        }
+    }
+}
+
+/// How often one rule may change a call. Rules that undo each other's work would never be done.
+const CHANGES: u64 = 3
+
+/// Before a call, the first rule that says something refuses it, and so does one that fails. After a change all of them
+/// look again from the first, so that each has let through the call as it ends up. None of a project's files is opened before
+/// the other rules are done, so that it cannot hold them up.
+fn checked(seen: tack.Hook) -> tack.Verdict
+    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
+    fails { tack.Refused }
+{
+    let end = seconds()? + PATIENCE
+    let call = call_of(seen)
+    let rules: Vec<runtime.Script> = []
+    let changers: Vec<str> = []
+    let at: u64 = 0
+
+    for (folder, project) in [("", false), (seen.folder.clone(), true)] {
+        let libs = working(scripts.lib, folder)?
+        rules.append_cloned(working(scripts.tools, folder)?.filter({ r =>
+            (r.level > 1) == project
+        }))
+
+        while at < rules.len() {
+            let path = rules[at].path.clone()
+            let input = match try said_before(end, rules[at], libs, call) {
+                .Ok((refuse, _)) if !refuse.is_empty() => return tack.Verdict { refuse },
+                .Ok((_, input)) => input.clone(),
+                .Err(r) => return tack.Verdict { refuse: "a rule failed: ${r.message}" },
+            }
+
+            if input == call.input {
+                at += 1
+                continue
+            }
+
+            if changers.filter({ c => c == path }).len() == CHANGES {
+                return tack.Verdict { refuse: endless(changers) }
+            }
+
+            std.Log.info("$path changed the call")
+            changers.push(path)
+            call.text = input.encode()
+            call.input = input
+            at = 0
+        }
+    }
+
+    tack.Verdict { change: if call.input == seen.input { .Null } else { call.input.clone() } }
+}
+
+/// Names the rules that changed the call more than once.
+fn endless(changers: Vec<str>) -> str {
+    let names: Vec<str> = []
+
+    for path in changers {
+        if changers.filter({ c => c == path }).len() > 1 && !names.contains(path) {
+            names.push(path.clone())
+        }
+    }
+
+    "the rules never agree on this call, since these keep changing it: ${std.text.join(names, ", ")}"
+}
+
+/// Why a rule refuses the call, or else the input as the rule wants it.
+fn said_before(
+    end: i64,
+    rule: runtime.Script,
+    libs: Vec<runtime.Script>,
+    call: Call,
+) -> (str, std.json.Value)
+    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts }
+    fails { tack.Refused }
+{
+    match in_time(end, rule, libs, "tool_before", call, [])?.said {
+        .Str { value } => (value.clone(), call.input.clone()),
+        .Null => ("", call.input.clone()),
+        .Bool { value: false } => ("", call.input.clone()),
+        .Object { keys, values } => {
+            for i in 0..keys.len() {
+                if keys[i] != "change" {
+                    fail failed(
+                        rule.path,
+                        "it returned a table with ${keys[i]}, and only change is known",
+                    )
+                }
+            }
+
+            if keys.len() == 0 { fail failed(rule.path, "it returned a table without change") }
+
+            (
+                "",
+                with(call.input, values[0]) ?? fail failed(
+                    rule.path,
+                    "change has to be a table of input fields",
+                )
+            )
+        }
+        _ => fail failed(rule.path, "it returned something other than text or a table with change"),
+    }
+}
+
+/// The input with these fields in place of its own, and the others as they were.
+fn with(input: std.json.Value, change: std.json.Value) -> std.json.Value fails { NotFound } {
+    let .Object { keys: names, values: wanted } = change else { fail NotFound {} }
+    let .Object { keys, values } = input else { fail NotFound {} }
+    let all = std.json.object()
+
+    for i in 0..keys.len() { all.push(keys[i], change.get(keys[i]) ?? values[i].clone()) }
+
+    for i in 0..names.len() {
+        if input.get_view(names[i]) is .None { all.push(names[i], wanted[i]) }
+    }
+
+    all.finish()
+}

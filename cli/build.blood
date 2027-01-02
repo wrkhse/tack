@@ -26,17 +26,6 @@ const COMMANDS: [str; 15] = [
 /// only the finished program goes there. All the work is done in the person's own home.
 const MARK: str = "# Written by tack build\n*\n"
 
-@derive(std.Json)
-struct Defined { name: str, sig: str }
-
-@derive(std.Json)
-struct Edge { from: str, to: str }
-
-@derive(std.Json)
-struct Map { sigs: Vec<Defined>, deps: Vec<Edge> }
-
-struct Tool { name: str, access: str }
-
 /// How an optional plugin of Tack joins a program, from the `join.json` in its folder. `commands` are the names it takes,
 /// `gives` the services that the author's code may use, `layers` what stands behind those, and `takes` the system's services
 /// that only `main` can hand on. When there is a `part/part.blood`, its package `NAME_part` has the layer `Part`, which is
@@ -107,19 +96,26 @@ fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.write(path, std.bytes.of_str(text))?
 }
 
-/// Copies the Blood and C files of one folder, and of those inside it when `deep`, and returns all the Blood says.
+/// Folders of an author's that are not part of the plugin.
+fn skipped(name: str) -> bool {
+    name.starts_with(".") || ["build", "tests"].to_vec().contains(name)
+}
+
+/// Copies the Blood and C files of one folder, and of those inside it when `deep`, and returns what the Blood says, by path.
 fn copy(
     from: str,
     to: str,
     deep: bool,
-) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+) -> Vec<(str, str)> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     if std.sys.Fs.exists(to)? { std.sys.Fs.remove_tree(to)? }
     std.sys.Fs.make_dir_all(to)?
-    let all = ""
+    let all: Vec<(str, str)> = []
 
     for entry in std.sys.Fs.list(from)? {
-        if deep && entry.kind is .Dir {
-            all.push(copy("$from/${entry.name}", "$to/${entry.name}", true)?)
+        if deep && entry.kind is .Dir && !skipped(entry.name) {
+            for (path, text) in copy("$from/${entry.name}", "$to/${entry.name}", true)? {
+                all.push(("${entry.name}/$path", text.clone()))
+            }
         }
 
         if [".c", ".h", ".inc"].to_vec().any({ e => entry.name.ends_with(e) }) {
@@ -130,49 +126,48 @@ fn copy(
 
         let text = std.sys.Fs.read_regular_bounded("$from/${entry.name}", 16777216)?.to_str()?
         put("$to/${entry.name}", text)?
-        all.push(text)
+        all.push((entry.name.clone(), text))
     }
 
     all
 }
 
-/// The author's files in these languages, as code that puts them in the program, and which of the languages those are. A
-/// language is named after the ending of its files. What is in `tests` stays out.
+/// The scripts that the manifest names, as code that puts them in the program. One that it does not name is refused, in any of
+/// the languages `known`.
 fn shipped(
     folder: str,
-    languages: Vec<str>,
-) -> (str, Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let rows = "    let shipped: Map<str, str> = Map.new()\n"
-    let used: Vec<str> = []
+    scripts: Map<str, Vec<str>>,
+    known: Vec<str>,
+) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, tack.Refused } {
+    let paths: Vec<str> = []
 
     for inner in std.sys.Fs.list(folder)? {
-        if !(inner.kind is .Dir)
-            || ["build", "tests"].to_vec().contains(inner.name)
-            || inner.name.starts_with(".") {
-            continue
-        }
-
-        let names: Vec<str> = []
+        if !(inner.kind is .Dir) || skipped(inner.name) { continue }
 
         for entry in std.sys.Fs.list("$folder/${inner.name}")? {
-            for l in languages {
-                if !(entry.kind is .File) || !entry.name.ends_with(".$l") { continue }
+            let l = known.find({ l => entry.name.ends_with(".$l") }) ?? continue
+            let path = "${inner.name}/${entry.name}"
 
-                names.push(entry.name.clone())
-                if !used.contains(l) { used.push(l.clone()) }
+            if !(scripts.get_cloned(inner.name) ?? []).contains(l) {
+                fail tack.refuse(
+                    "no_script",
+                    "$folder/$path: manifest.json has no $l in ${inner.name} under scripts",
+                )
             }
-        }
 
-        names.sort()
-
-        for name in names {
-            let path = "${inner.name}/$name"
-            let text = std.json.encode(std.sys.Fs.read_text("$folder/$path")?).replace("$$", "$$$$")
-            rows.push("    shipped.insert(${std.json.encode(path).replace("$$", "$$$$")}, $text)\n")
+            paths.push(path)
         }
     }
 
-    (rows, used)
+    paths.sort()
+    let rows = "    let shipped: Map<str, str> = Map.new()\n"
+
+    for path in paths {
+        let text = std.json.encode(std.sys.Fs.read_text("$folder/$path")?).replace("$$", "$$$$")
+        rows.push("    shipped.insert(${std.json.encode(path).replace("$$", "$$$$")}, $text)\n")
+    }
+
+    rows
 }
 
 /// Copies an optional plugin that runs scripts, with the languages it has, and the machine that runs `engines`.
@@ -220,13 +215,6 @@ fn run(
         ),
         _ => fail tack.refuse("build_failed", "$wrong\n${got.stdout}${got.stderr}"),
     }
-}
-
-fn no_tools(folder: str) -> tack.Refused {
-    tack.refuse(
-        "no_tools",
-        "$folder has no function marked @derive(tack.ReadTool), @derive(tack.WriteTool) or @derive(tack.Command), and no hook such as on_before",
-    )
 }
 
 fn build(given: str, release: bool) -> u8
@@ -281,9 +269,21 @@ fn build(given: str, release: bool) -> u8
     let library = library()?
     let optional = packages("$library/plugins")?
     free(name, optional)?
-    let text = copy(folder, "$work/$name", false)?
+    let manifest: Manifest = decoded("$folder/manifest.json")?
+    let parts: Vec<Part> = []
+    for (path, text) in copy(folder, "$work/$name", true)? { parts.push(part(path, text)?) }
+    parts.sort_by({ a, b => a.path.cmp(b.path) })
 
-    if text.is_empty() { fail no_tools(folder) }
+    if parts.all({ p => p.kind.is_empty() }) {
+        fail tack.refuse(
+            "no_tools",
+            "$folder has no file that ends in .tool.blood, .command.blood or .hook.blood",
+        )
+    }
+
+    put("$work/$name/scripts.manifest.blood", constants(name, manifest.scripts))?
+    let known = packages("$library/plugins/runtime/languages")?
+    let scripts = shipped(folder, manifest.scripts, known)?
 
     if std.sys.Fs.exists("$work/lib")? { std.sys.Fs.remove_tree("$work/lib")? }
 
@@ -291,80 +291,28 @@ fn build(given: str, release: bool) -> u8
         let _ = copy("$library/$part", "$work/lib/$part", true)?
     }
 
-    // The compiler says which optional plugins the code names, and which of their languages. It needs no more of each than
-    // what authors see.
-    let offered = optional.clone()
-
-    for part in optional {
-        let at = "$library/plugins/$part"
-        let _ = copy(at, "$work/lib/$part", false)?
-
-        if std.sys.Fs.exists("$at/languages")? {
-            let _ = copy("$at/languages", "$work/lib/$part/languages", true)?
-            for l in packages("$at/languages")? { offered.push("${part}_$l") }
-        }
-    }
-
-    declare(work, name, offered, [], [])?
-    put("$work/${name}main/main.blood", "namespace ${name}main\n")?
-
-    let _ = blood(work, ["pkg", "lock"])?
-    // Without a limit it leaves out all but the 25 links used most, and does not say so.
-    let map: Option<str> = try blood(work, [
-        "map",
-        "--deps",
-        "--sig",
-        "--all",
-        "--json",
-        "--limit",
-        "1000000",
-        name.clone(),
-    ])
-
-    // The same mistakes, said for people.
-    if map is .None {
-        let _ = blood(work, ["check"])?
-    }
-
-    let known = std.json.decode<Map>(map ?? "") ?? fail tack.refuse(
-        "build_failed",
-        "the compiler's list of functions cannot be read",
-    )
-    let defined = known.sigs
-    let used = optional.filter({ part =>
-        part == "runtime" || known.deps.any({ e => e.from == name && e.to == "lib/$part" })
+    let used = optional.filter({ o =>
+        o == "runtime" || parts.any({ p => p.code.contains("$o.") })
     })
     let all = Join {}
-    let (parts, scripts) = ("", "")
+    let texts = ""
     let named: Vec<str> = []
     let extras: Vec<str> = []
 
-    for part in optional {
-        std.sys.Fs.remove_tree("$work/lib/$part")?
-
-        if !used.contains(part) { continue }
-
+    for part in used {
         let at = "$library/plugins/$part"
 
         if std.sys.Fs.exists("$at/languages")? {
-            // Those that the code names, as `runtime.js()`. The others are always there, for the person's hook files.
+            // The others are always there, for the person's hook files.
             let engines = ENGINES.to_vec().filter({ l =>
-                known.deps.any({ e => e.from == name && e.to == "lib/$part/languages/$l" })
+                manifest.scripts.values().any({ all => all.contains(l) })
             })
-            let languages = packages("$at/languages")?.filter({ l =>
-                !ENGINES.to_vec().contains(l) || engines.contains(l)
-            })
-            let (rows, mine) = shipped(folder, languages)?
-
-            if known.deps.any({ e => e.from == name && e.to == "lib/$part" }) && mine.is_empty() {
-                fail tack.refuse(
-                    "no_script",
-                    "$name uses $part but has no script in a folder of its own",
-                )
-            }
-
-            scripts = rows
-            speak(at, "$work/lib/$part", languages, engines)?
+            speak(
+                at,
+                "$work/lib/$part",
+                known.filter({ l => !ENGINES.to_vec().contains(l) || engines.contains(l) }),
+                engines,
+            )?
 
             if engines.is_empty() {
                 all.layers.push("$part.NoEngines")
@@ -383,9 +331,7 @@ fn build(given: str, release: bool) -> u8
             let _ = copy(at, "$work/lib/$part", true)?
         }
 
-        let join = std.json.decode<Join>(
-            std.sys.Fs.read_text("$at/join.json")?,
-        ) ?? fail tack.refuse("build_failed", "$at/join.json cannot be read")
+        let join: Join = decoded("$at/join.json")?
         all.commands.append_cloned(join.commands)
         all.gives.append_cloned(join.gives)
         all.takes.append_cloned(join.takes)
@@ -399,49 +345,19 @@ fn build(given: str, release: bool) -> u8
         if std.sys.Fs.exists("$at/part/part.blood")? { extras.push(part.clone()) }
 
         if std.sys.Fs.exists("$at/program.txt")? {
-            parts.push(std.sys.Fs.read_text("$at/program.txt")?)
+            texts.push(std.sys.Fs.read_text("$at/program.txt")?)
         }
     }
 
-    let tools: Vec<Tool> = []
-    let commands: Vec<str> = []
+    let tools = parts.filter({ p => p.kind == "tool" })
 
-    for d in defined {
-        let when = std.text.strip_prefix(d.name, "$name.on_") ?? core.HOOKS[0]
-
-        if d.sig.starts_with("pub fn ") && !core.HOOKS.to_vec().contains(when) {
+    for t in tools {
+        if COMMANDS.to_vec().contains(t.function) || all.commands.contains(t.function) {
             fail tack.refuse(
                 "bad_name",
-                "there is no hook on_$when, only on_${std.text.join(core.HOOKS.to_vec(), ", on_")}",
+                "a tool cannot be called ${t.function}, which every plugin already has as a command",
             )
         }
-
-        let command = std.text.strip_prefix(d.sig, "impl tack.Command for $name.") ?? ""
-        if !command.is_empty() { commands.push(command.clone()) }
-
-        for access in ["Read", "Write"] {
-            let tool = std.text.strip_prefix(
-                d.sig,
-                "impl tack.${access}Tool for $name.",
-            ) ?? continue
-
-            if COMMANDS.to_vec().contains(tool) || all.commands.contains(tool) {
-                fail tack.refuse(
-                    "bad_name",
-                    "a tool cannot be called $tool, which every plugin already has as a command",
-                )
-            }
-
-            tools.push(Tool { name: tool.clone(), access: access.clone() })
-        }
-    }
-
-    if tools.is_empty()
-        && commands.is_empty()
-        && !defined.any({ d =>
-            core.HOOKS.to_vec().any({ when => d.name == "$name.on_$when" })
-        }) {
-        fail no_tools(folder)
     }
 
     let deps = used.clone()
@@ -449,7 +365,7 @@ fn build(given: str, release: bool) -> u8
     declare(work, name, deps, all.deps, all.grants)?
     put(
         "$work/${name}main/main.blood",
-        program(name, tools, commands, defined, all, extras, parts, scripts),
+        program(name, manifest.about, parts, all, extras, texts, scripts),
     )?
     let _ = blood(work, ["pkg", "lock"])?
 
@@ -466,7 +382,7 @@ fn build(given: str, release: bool) -> u8
     let rows: Vec<str> = ["built ${tack.clean(out, false)}/$name"]
 
     for t in tools {
-        rows.push("  ${t.name} (${if t.access == "Read" { "reads" } else { "writes" }})")
+        rows.push("  ${t.function} (${if access(t) == "Read" { "reads" } else { "writes" }})")
     }
 
     core.print(std.text.join(rows, "\n"))?

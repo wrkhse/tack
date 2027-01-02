@@ -23,8 +23,8 @@ def plugin(tmp, name):
     folder = Path(tmp) / "plugins" / name
     shutil.copytree(HERE / "plugins" / name, folder, ignore=shutil.ignore_patterns("build", "tests"))
     shutil.copytree(HERE / "lib/tests/fixtures/languages" / name, folder, dirs_exist_ok=True)
-    for code in folder.glob("*.blood"):
-        code.write_text(code.read_text().replace("languages: [runtime.lua()]", "languages: [runtime.lua(), runtime.js(), runtime.py()]"))
+    manifest = folder / "manifest.json"
+    manifest.write_text(manifest.read_text().replace('["lua"]', '["lua", "js", "py"]'))
     got = build(folder, Path(tmp) / "home")
     assert got.returncode == 0, got
     return folder / "build" / name
@@ -288,26 +288,24 @@ MARKS = {"js": b"Maximum call stack size exceeded", "py": b"MemoryError"}
 def has(program, language="js"): return MARKS[language] in Path(program).read_bytes()
 
 
-# A plugin with two folders: `one` and `two` stand for the languages of each.
-TWO = '''namespace two
-
-const ONE: runtime.Folder = runtime.Folder { path: "one", languages: [one] }
-
-const TWO: runtime.Folder = runtime.Folder { path: "two", languages: [two] }
+# A plugin with two folders, whose languages its manifest says.
+SCRIPTS = '''namespace two
 
 /// The scripts that count
 @derive(tack.ReadTool)
 pub fn scripts() -> str needs { runtime.Scripts } fails { tack.Refused } {
     let rows: Vec<str> = []
-    for inner in [ONE, TWO] { for s in inner.all("")? { rows.push(s.path.clone()) } }
+    for inner in [scripts.one, scripts.two] { for s in inner.all("")? { rows.push(s.path.clone()) } }
     std.text.join(rows, "\\n")
 }
+'''
+SAY = '''namespace two
 
 /// What a script of the second folder answers to a hook
 @derive(tack.ReadTool)
 pub fn say(name: str, input: str) -> str needs { std.Log, runtime.Scripts } fails { tack.Refused } {
     let seen = tack.Hook { tool: "shell", folder: "/work", turns: 2, nudged: true, input: std.json.Value.parse(input) ?? fail tack.refuse("", "not JSON") }
-    provide { runtime.NoFunctions } { runtime.ask(TWO.nearest(name, "")?, [], "main", seen, [])?.said.encode() }
+    provide { runtime.NoFunctions } { runtime.ask(scripts.two.nearest(name, "")?, [], "main", seen, [])?.said.encode() }
 }
 '''
 FILES = {"one/a.lua": "function main() return 'a' end", "one/b.js": "function main() { return 'b' }", "one/c.py": "def main(): return 'c'",
@@ -315,7 +313,7 @@ FILES = {"one/a.lua": "function main() return 'a' end", "one/b.js": "function ma
 
 
 def engines(tmp):
-    """A plugin has the engines of the languages its code names, and no other: not for a mention in a comment or a text. Each
+    """A plugin has the engines of the languages its manifest names, and no other: not for a mention in the code. Each
     folder is read in its own languages only. A download that is not what was pinned is refused, as is a computer with no
     pinned tools."""
     assert not any(has(OUT / name, l) for name in ("chauffeur", "sourcefed", "files", "todos", "tack") for l in MARKS)
@@ -329,21 +327,34 @@ def engines(tmp):
     (tmp / "config/two/two/h.js").write_text("function main() { return 'h' }\n")
     env = dict(os.environ, HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / "config"), TACK_HOME=str(tmp / "tack"))
     mention = "\n// runtime.js() and runtime.py() are only mentioned here.\nconst SAID: str = \"runtime.js() runtime.py()\"\n"
-    for one, two, want in ("runtime.lua(), runtime.js()", "runtime.py()", ["js", "py"]), ("runtime.js()", "runtime.lua()", ["js"]), ("runtime.lua()", "runtime.lua()", []):
-        (folder / "two.blood").write_text(TWO.replace("[one]", f"[{one}]").replace("[two]", f"[{two}]") + mention)
-        got = build(folder, tmp / "home")
+    (folder / "scripts.tool.blood").write_text(SCRIPTS + mention)
+    (folder / "say.tool.blood").write_text(SAY)
+
+    def made(**scripts):
+        """The plugin with these languages, and only the files in them, since any other is refused."""
+        (folder / "manifest.json").write_text(json.dumps({"about": "Two folders", "scripts": scripts}))
+        for path, text in FILES.items():
+            inner, ending = path.split("/")[0], path.split(".")[1]
+            (folder / path).unlink(missing_ok=True)
+            if ending in scripts[inner]: (folder / path).write_text(text + "\n")
+        return build(folder, tmp / "home")
+
+    assert (got := made(one=["lua"], two=["py"])).returncode == 0, got
+    (folder / "one/b.js").write_text(FILES["one/b.js"])
+    got = build(folder, tmp / "home")
+    assert got.returncode == 1 and "one/b.js: manifest.json has no js in one" in got.stderr, got
+    for one, two, want in (["lua", "js"], ["py"], ["js", "py"]), (["js"], ["lua"], ["js"]), (["lua"], ["lua"], []):
+        got = made(one=one, two=two)
         assert got.returncode == 0, got
         program = folder / "build/two"
         assert [l for l in MARKS if has(program, l)] == want, (one, two)
         said = run([program, "scripts"], env=env, capture_output=True, text=True).stdout.splitlines()
-        endings = {name: [e.strip() for e in names.split(",")] for name, names in (("one", one), ("two", two))}
-        ours = [f"two's own {p}" for p in FILES if f"runtime.{p.split('.')[1]}()" in endings[p.split("/")[0]]]
-        yours = [f"{tmp}/config/two/two/{n}" for n in ("g.py", "h.js") if f"runtime.{n.split('.')[1]}()" in endings["two"]]
+        ours = [f"two's own {p}" for p in FILES if p.split(".")[1] in {"one": one, "two": two}[p.split("/")[0]]]
+        yours = [f"{tmp}/config/two/two/{n}" for n in ("g.py", "h.js") if n.split(".")[1] in two]
         assert sorted(said) == sorted(ours + yours), (one, two, said)
-    print("ok a plugin has just the engines its code names, not those in a comment or a text, and each folder reads its own languages")
+    print("ok a plugin has just the engines its manifest names, each folder reads its own languages, and a script in another is refused")
 
-    (folder / "two.blood").write_text(TWO.replace("[one]", "[runtime.lua()]").replace("[two]", "[runtime.py()]"))
-    assert build(folder, tmp / "home").returncode == 0
+    assert (got := made(one=["lua"], two=["py"])).returncode == 0, got
     say = lambda given: run([folder / "build/two", "say", "g", given], env=env, capture_output=True, text=True)
     said = say('{"command":"ls"}')
     assert said.returncode == 0 and json.loads(said.stdout) == ["shell", "/work", {"command": "ls"}, None, 2, True], said

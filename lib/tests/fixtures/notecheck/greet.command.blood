@@ -1,0 +1,5 @@
+namespace notecheck
+
+/// Say what to do next
+@derive(tack.Command)
+pub fn greet() -> str { "notecheck: greet the person" }

@@ -1,0 +1,5 @@
+namespace notecheck
+
+/// Say hi
+@derive(tack.ReadTool)
+pub fn hello() -> str { "hi" }

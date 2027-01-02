@@ -1,5 +1,7 @@
 namespace files
 
+const MAX: u64 = 8388608
+
 /// The first or the last lines, or all of the text as it is.
 fn select_lines(text: str, head: Option<u64>, tail: Option<u64>) -> str {
     if head is .None && tail is .None { return text.clone() }

@@ -102,6 +102,41 @@ pub fn merge_answers(answers: Vec<tack.Answer>, label: bool) -> tack.Verdict {
     result
 }
 
+/// A plugin's own hooks of one kind, each after the other. `seen` has what those so far changed, and `open` is false after a
+/// refusal or a `stop`.
+pub struct Turns {
+    when: str,
+    pub seen: tack.Hook,
+    pub open: bool = true,
+    pub answers: Vec<tack.Answer> = [],
+}
+
+pub fn turns(when: str, seen: tack.Hook) -> Turns {
+    Turns { when: when.clone(), seen: seen.clone() }
+}
+
+/// One that fails is a problem for the person, and the next has its turn.
+pub fn Turns.add(mut t: Turns, said: Result<tack.Verdict, tack.Refused>) {
+    let (value, problem) = match said {
+        .Ok(v) => {
+            t.open = v.refuse.is_empty() && !v.stop
+
+            if !(v.change is .Null) {
+                match t.when {
+                    "before" | "ask" | "tools" | "models" | "shell" => t.seen.input = v.change.clone(),
+                    "after" => t.seen.result = v.change.clone(),
+                    "prompt" | "message" => t.seen.text = v.change.as_str() ?? t.seen.text.clone(),
+                    _ => {}
+                }
+            }
+
+            (std.json.Value.parse(std.json.encode(v)) ?? .Null, "")
+        }
+        .Err(r) => (std.json.Value.Null, r.message.clone()),
+    }
+    t.answers.push(tack.Answer { by: "", value, problem })
+}
+
 /// Asks every plugin that is listed. One that fails is an answer too, so that the asker can say so. One that was too slow is
 /// left alone for a few minutes, or it would hold up everything that is asked about.
 fn ask_all(

@@ -1,0 +1,19 @@
+namespace sourcefed
+
+/// Listen for webhooks, so that watches need not wait for their next poll. Point a tunnel at the port; unwatch webhooks ends it
+@derive(tack.WriteTool)
+pub fn webhooks(port: Option<str>) -> str needs { daemon.Works } fails { tack.Refused } {
+    let at = std.num.parse_i64(port ?? "8788") ?? 0
+
+    if at < 1024 || at > 65535 {
+        fail tack.refuse("invalid_args", "a port is a number from 1024 to 65535")
+    }
+
+    daemon.Works.start(daemon.Work {
+        name: WEBHOOKS,
+        kind: WEBHOOKS,
+        folder: ".",
+        input: .Number { value: std.json.Number { text: "$at" } },
+    })?
+    "listening at http://127.0.0.1:$at/github and /slack; their secrets are in ~/.tack/tokens/github-webhook and slack-webhook"
+}

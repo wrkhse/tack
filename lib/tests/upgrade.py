@@ -19,10 +19,11 @@ def second(tmp, daemon=0):
     shutil.copytree(OUT / "lib", tack / "lib")
     shutil.copy(OUT / "tack", tack)
     shutil.copytree(HERE / "plugins/sourcefed", tack / "sourcefed", ignore=shutil.ignore_patterns("build"))
-    source = tack / "sourcefed/sourcefed.blood"
+    source = tack / "sourcefed/watches/watching.tool.blood"
     text = source.read_text()
     assert text.count('"nothing is watched"') == 1
-    source.write_text(text.replace('"nothing is watched"', '"nothing, says version 2"') + "\npub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict {} }\n")
+    source.write_text(text.replace('"nothing is watched"', '"nothing, says version 2"'))
+    (tack / "sourcefed/idle.hook.blood").write_text("namespace sourcefed\n\npub fn on_idle(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } { tack.Verdict {} }\n")
     wire = tack / "lib/plugins/daemon/client/client.blood"
     wire.write_text(re.sub(r"VERSION: u64 = (\d+)", lambda m: f"VERSION: u64 = {int(m[1]) + daemon}", wire.read_text()))
     got = run([tack / "tack", "build", "sourcefed"], cwd=tack, env=dict(os.environ, TACK_HOME=str(tack / "home")), capture_output=True, text=True)

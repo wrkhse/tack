@@ -1,0 +1,23 @@
+namespace sourcefed
+
+/// List the sources there are, and what each takes as input
+@derive(tack.ReadTool)
+pub fn sources() -> str needs { std.Log, tack.Plugin, runtime.Scripts } fails { tack.Refused } {
+    let rows: Map<str, str> = Map.new()
+
+    for s in scripts.sources.all(tack.Plugin.folder())? {
+        let kind = runtime.name_of(s)
+        let about = std.text.split(s.text, "\n")[0]
+        let takes = match try ask(code(kind, tack.Plugin.folder())?, "describe_fields", .Null) {
+            .Ok(v) => v.as_str() ?? "",
+            .Err(e) => e.message.clone()
+        }
+        // The nearest one comes last, and counts.
+        rows.insert(
+            kind.clone(),
+            "${tack.clean("$kind: ${about.replace("-- ", "")}", false)}${if takes.is_empty() { "" } else { "\n  ${tack.clean(takes, false)}" }}",
+        )
+    }
+
+    std.text.join(rows.values(), "\n")
+}
