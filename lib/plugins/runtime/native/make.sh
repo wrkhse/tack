@@ -1,10 +1,17 @@
 #!/bin/sh
 # Makes the C of the JavaScript and Python engines: sh make.sh CACHE. It fetches the tools and engines pinned here and
 # refuses any whose checksum differs, builds each engine to WebAssembly, and turns that into C with a step counted at each
-# loop and call. CACHE keeps the downloads and what was made, so that this is done once. The C goes into gen, each
-# engine's in a folder of its own.
+# loop and call. CACHE keeps the downloads and what was made, so that this is done once, and the last line said is the
+# folder with the C: native, and each engine's in a folder of its own. tack build runs this for a plugin that asks for an
+# engine. Needs curl, tar, unzip, make and python3 (MicroPython's build runs it).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
+
+for tool in curl tar unzip make python3; do
+    command -v $tool >/dev/null || missing="${missing:-} $tool"
+done
+[ -z "${missing:-}" ] || { echo "the JavaScript and Python engines are made with$missing, which this computer lacks" >&2; exit 1; }
+
 mkdir -p "$1/dl" "$1/src"
 cache=$(cd "$1" && pwd)
 
@@ -18,15 +25,17 @@ Linux-aarch64)
 Linux-x86_64)
     sdk="x86_64-linux 92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72"
     wabt="linux-x64 84895407a6bbb80e918f33b16b2fb2206021c150b6bc9ff6f761263a745ab131" ;;
-*) echo "make.sh: no tools for $(uname -sm)" >&2; exit 1 ;;
+*) echo "there are no JavaScript and Python engines for $(uname -sm) yet, only for arm64 macOS and arm64 or x86_64 Linux" >&2
+   exit 1 ;;
 esac
 
 sum() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 
-# fetch URL FILE SHA256 FOLDER: downloads once into dl, checks, and unpacks into src/FOLDER.
+# fetch URL FILE SHA256 FOLDER: downloads once into dl, checks, and unpacks into src/FOLDER. What is half done is in a
+# folder of its own until it is whole, so that another run neither finds it nor gets in its way.
 fetch() {
     file=$cache/dl/$2
-    [ -f "$file" ] || { curl -fsSL -o "$file.part" "$1" && mv "$file.part" "$file"; }
+    [ -f "$file" ] || { curl -fsSL -o "$file.$$" "$1" && mv "$file.$$" "$file"; }
     got=$(sum "$file")
     if [ "$got" != "$3" ]; then
         rm -f "$file"
@@ -34,10 +43,15 @@ fetch() {
         exit 1
     fi
     [ -d "$cache/src/$4" ] && return
+    part=$cache/src/.$4.$$
+    rm -rf "$part"
+    mkdir "$part"
     case $file in
-    *.zip) unzip -q "$file" -d "$cache/src/$4" ;;
-    *) tar -xf "$file" -C "$cache/src" ;;
+    *.zip) unzip -q "$file" -d "$part/$4" ;;
+    *) tar -xf "$file" -C "$part" ;;
     esac
+    mv "$part/$4" "$cache/src/$4" 2>/dev/null || [ -d "$cache/src/$4" ]
+    rm -rf "$part"
 }
 
 set -- $sdk
@@ -55,7 +69,9 @@ fetch https://github.com/micropython/micropython/releases/download/v1.29.0/micro
 mpy=$cache/src/micropython-1.29.0
 
 made=$cache/made-$(cat "$0" "$here"/*.h "$here"/*.in "$here"/guest/* | sum /dev/stdin)
-if [ ! -f "$made/done" ]; then
+if [ ! -d "$made" ]; then
+    whole=$made
+    made=$cache/.made.$$
     rm -rf "$made"
     mkdir -p "$made/native" "$made/py"
     clang="$sdk/bin/clang --target=wasm32-wasip1 --sysroot=$sdk/share/wasi-sysroot"
@@ -85,8 +101,8 @@ if [ ! -f "$made/done" ]; then
         rm "$made/$engine.wasm"
     done
     cp "$wabt"/share/wabt/wasm2c/* "$wabt"/include/*.h "$made/native"
-    touch "$made/done"
+    mv "$made" "$whole" 2>/dev/null || [ -d "$whole" ]
+    rm -rf "$made"
+    made=$whole
 fi
-rm -rf "$here/gen"
-cp -R "$made/native" "$here/gen"
-cp -R "$made/js" "$made/py" "$here/gen"
+echo "$made"

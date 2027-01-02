@@ -59,7 +59,7 @@ fn answer_of(
     script: runtime.Script,
     input: str,
     given: std.json.Value,
-) -> Option<tack.Answer> needs { std.sys.Clock, std.sys.Fs, runtime.Scripts } {
+) -> Option<tack.Answer> needs { std.sys.Clock, std.sys.Fs, runtime.Engines } {
     let began = std.sys.Clock.now()
     let problem = if !script.problem.is_empty() {
         wrong(script.path, script.problem)
@@ -111,6 +111,7 @@ pub layer HookFiles(home: str): tack.HookFiles needs {
     std.sys.Clock,
     std.sys.Fs,
     runtime.Scripts,
+    runtime.Engines,
 } {
     fn answers(name: str, seen: tack.Hook, trace: str) -> Vec<tack.Answer> {
         let all: Vec<tack.Answer> = []

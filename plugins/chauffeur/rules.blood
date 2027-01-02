@@ -25,10 +25,10 @@ fn counting(
 
 /// The same, each as it last was without a mistake, so that a rule goes on working while it is edited. Yours are kept once
 /// for all folders.
-fn working(
-    inner: str,
-    folder: str,
-) -> Vec<runtime.Script> needs { runtime.Scripts, tack.Shared } fails { tack.Refused } {
+fn working(inner: str, folder: str) -> Vec<runtime.Script>
+    needs { runtime.Scripts, runtime.Engines, tack.Shared }
+    fails { tack.Refused }
+{
     let rules = counting(inner, folder)?
 
     for yours in [true, false] {
@@ -88,7 +88,7 @@ fn ask(
     function: str,
     given: std.json.Value,
     also: [str],
-) -> runtime.Reply needs { std.Log, tack.Model, runtime.Scripts } fails { tack.Refused } {
+) -> runtime.Reply needs { std.Log, tack.Model, runtime.Engines } fails { tack.Refused } {
     let reached: Vec<runtime.Script> = []
 
     for lib in libs {
@@ -131,9 +131,9 @@ fn seconds() -> i64 needs { tack.Clock } fails { tack.Refused } {
     )).ns / 1000000000
 }
 
-pub fn on_before(
-    seen: tack.Hook,
-) -> tack.Verdict needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, tack.Shared } {
+pub fn on_before(seen: tack.Hook) -> tack.Verdict
+    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, runtime.Engines, tack.Shared }
+{
     try {
         checked(seen, true)?
     } catch {
@@ -144,14 +144,14 @@ pub fn on_before(
 }
 
 pub fn on_after(seen: tack.Hook) -> tack.Verdict
-    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
+    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, runtime.Engines, tack.Shared }
     fails { tack.Refused }
 { checked(seen, false)? }
 
 /// Before a call, the first rule that says something refuses it, and so does one that fails. After it, all of them are told.
 /// None of a project's files is opened before the other rules are done, so that it cannot hold them up.
 fn checked(seen: tack.Hook, before: bool) -> tack.Verdict
-    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
+    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, runtime.Engines, tack.Shared }
     fails { tack.Refused }
 {
     let begun = seconds()?
@@ -220,7 +220,7 @@ fn in_time(
     given: std.json.Value,
     also: [str],
 ) -> runtime.Reply
-    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts }
+    needs { std.Log, tack.Clock, tack.Model, runtime.Engines }
     fails { tack.Refused }
 {
     if seconds()? >= end { fail failed(rule.path, late().message) }

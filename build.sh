@@ -1,12 +1,10 @@
 #!/bin/sh
 # Builds `tack` into the folder given, with the library that plugins are made from, and then our own plugins with it:
-# ./build.sh OUT. Needs blood and a C compiler. The engines that run JavaScript and Python are made once, into
-# TACK_ENGINES or OUT/engines.
+# ./build.sh OUT. Needs blood and a C compiler.
 set -eu
 mkdir -p "$1"
 out=$(cd "$1" && pwd)
 cd "$(dirname "$0")"
-sh lib/plugins/runtime/native/make.sh "${TACK_ENGINES:-$out/engines}"
 
 target=
 [ "$(uname -s)" = Linux ] && target="--target $(uname -m | sed s/aarch64/arm64/)-linux-musl"

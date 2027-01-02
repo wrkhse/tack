@@ -1,11 +1,12 @@
-/// Runs Python files, in MicroPython built into the program from C.
+/// Runs Python files, in MicroPython built into the program from C. `runtime.engine_ask` and `runtime.engine_run` do the
+/// rest.
 namespace runtime_py
 
-/// Steps of MicroPython itself, not of the script: about as much work as the 20 million that a Lua script may take.
+/// Steps of MicroPython itself, not of the script: a simple loop goes about as far as in Lua.
 pub const STEPS: u64 = 180000000
 
 /// `tack_durable` holds what a script emits, and saves it with the script's state each time it waits.
-const OURS: str = r#"
+pub const OURS: str = r#"
 import json as tack_json
 def tack_call(name, *args):
     got = tack_host(tack_json.dumps([name] + list(args)))
@@ -16,15 +17,17 @@ class tack_Ctx:
     def __getitem__(self, k):
         return getattr(self, k)
 def tack_begin(names):
-    ctx = tack_Ctx()
+    global tack_ctx
+    tack_ctx = tack_Ctx()
     for n in names:
         globals()[n] = (lambda n: lambda *args: tack_call(n, *args))(n)
-        setattr(ctx, n, globals()[n])
-    return ctx
-def tack_fill(ctx, given):
+        setattr(tack_ctx, n, globals()[n])
+def tack_given(text):
+    return tack_json.loads(text)
+def tack_with(given):
     for k in given:
-        setattr(ctx, k, given[k])
-    return ctx
+        setattr(tack_ctx, k, given[k])
+    return tack_ctx
 def tack_durable(f, ctx):
     state = getattr(ctx, "state", None) or {}
     events = []
@@ -54,36 +57,3 @@ def tack_ask(name, given, wanted):
         got["also"][n] = True if callable(v) else v
     return got
 "#
-
-fn list(names: [str]) -> str {
-    "[${std.text.join(names.to_vec().map({ n => std.json.encode(n) }), ", ")}]"
-}
-
-/// Ours, then the texts, then one that hands `=` what `call` gives.
-fn with_ours(texts: [str], call: str) -> Vec<str> needs { tack.Functions } {
-    let all: Vec<str> = ["$OURS\ntack_ctx = tack_begin(${list(tack.Functions.names())})"]
-    all.append_cloned(texts.to_vec())
-    all.push("tack_call(\"=\", $call)")
-    all
-}
-
-fn parsed(given: std.json.Value) -> str { "tack_json.loads(${std.json.encode(given.encode())})" }
-
-/// The texts that answer `function`, for `runtime.engine`.
-pub fn ask(
-    texts: [str],
-    function: str,
-    given: std.json.Value,
-    also: [str],
-) -> Vec<str> needs { tack.Functions } {
-    with_ours(texts, "tack_ask(${std.json.encode(function)}, ${parsed(given)}, ${list(also)})")
-}
-
-/// The texts that run `function` as a source, for `runtime.engine`.
-pub fn run(
-    texts: [str],
-    function: str,
-    given: std.json.Value,
-) -> Vec<str> needs { tack.Functions } {
-    with_ours(texts, "tack_durable($function, tack_fill(tack_ctx, ${parsed(given)}))")
-}

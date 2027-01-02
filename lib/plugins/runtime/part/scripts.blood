@@ -45,14 +45,7 @@ fn script(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Ma
 pub layer Nearest(plugin: str, home: str, shipped: Map<str, str>): runtime.Scripts needs {
     std.sys.Env,
     std.sys.Fs,
-    runtime.Engines,
 } {
-    fn open(language: str, steps: u64) -> u64 { runtime.Engines.open(language, steps) }
-    fn turn(machine: u64, how: u64, text: str) -> runtime.Turn {
-        runtime.Engines.turn(machine, how, text)
-    }
-    fn close(machine: u64) { runtime.Engines.close(machine) }
-
     fn all(inner: str, folder: str) -> Vec<runtime.Script> fails { tack.Refused } {
         let found: Vec<runtime.Script> = []
 

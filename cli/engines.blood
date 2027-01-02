@@ -1,0 +1,84 @@
+/// The engines in C that run JavaScript and Python, for the plugins that ask for them.
+namespace tack_cli
+
+/// The languages whose scripts run in an engine in C, which makes a program about 3.6 MB larger, so that a plugin has them
+/// only when it asks. `runtime/native/package.blood` names the C of each.
+const ENGINES: [str; 2] = ["js", "py"]
+
+/// The engines that a plugin asks for in its `package.blood`, as `Dep { name: "runtime_js" }` and
+/// `Dep { name: "runtime_py" }` in its `deps`. It needs no such file when it asks for none.
+fn asked(
+    folder: str,
+    name: str,
+) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, tack.Refused } {
+    let path = "$folder/package.blood"
+
+    if !std.sys.Fs.exists(path)? { return [] }
+
+    let found: Vec<str> = []
+    let parts = std.text.split(std.sys.Fs.read_text(path)?, "name:")
+
+    for i in 1..parts.len() {
+        let quoted = std.text.split(parts[i].trim(), "\"")
+        let named = if quoted.len() > 2 && quoted[0].is_empty() { quoted[1].clone() } else { "" }
+        let l = std.text.strip_prefix(named, "runtime_") ?? ""
+
+        if ENGINES.to_vec().contains(l) {
+            found.push(l.clone())
+        } else if named != name {
+            fail tack.refuse(
+                "bad_package",
+                "$path: a plugin's package.blood can only ask for engines, as Package { name: \"$name\", deps: [Dep { name: \"runtime_js\" }, Dep { name: \"runtime_py\" }] }",
+            )
+        }
+    }
+
+    found
+}
+
+/// The C of the engines, which `make.sh` makes once into `TACK_ENGINES` or Tack's own folder.
+fn made(native: str) -> str
+    needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, tack.Refused }
+{
+    let cache = std.sys.Env.var("TACK_ENGINES") ?? "${core.own_home()?}/engines"
+    let cmd = std.sys.command("/bin/sh")
+    cmd.args = ["$native/make.sh", cache]
+    let got = std.sys.Process.run_status(cmd)?
+
+    if !(got.status is .Code { code: 0 }) {
+        fail tack.refuse(
+            "no_engine",
+            "the JavaScript and Python engines cannot be made\n${got.stderr}",
+        )
+    }
+
+    let lines = std.text.split(got.stdout.trim(), "\n")
+    lines[lines.len() - 1].clone()
+}
+
+/// Copies the machine that runs engines in C, with the C from `made` of those in `engines`. The others are left empty.
+fn machine(
+    from: str,
+    to: str,
+    made: str,
+    engines: Vec<str>,
+) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let _ = copy(from, to, false)?
+    let _ = copy("$made/native", "$to/gen", false)?
+    let (adds, calls) = ("", "")
+
+    for e in ENGINES {
+        if engines.contains(e) {
+            let _ = copy("$made/$e", "$to/gen/$e", false)?
+            adds.push("void tack_add_$e(void);\n")
+            calls.push(" tack_add_$e();")
+        } else {
+            std.sys.Fs.make_dir_all("$to/gen/$e")?
+            put("$to/gen/$e/$e.c", "")?
+            put("$to/gen/$e/engine.c", "")?
+        }
+    }
+
+    put("$to/engines.c", "${adds}void tack_engines(void) {$calls }\n")?
+}

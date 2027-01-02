@@ -3,9 +3,7 @@ namespace runtime
 
 pub fn endings() -> Vec<str> { [] }
 
-fn check_in(ending: str, text: str) needs { Scripts } fails { tack.Refused } {
-    fail unknown(ending)
-}
+fn check_in(ending: str, text: str) fails { tack.Refused } { fail unknown(ending) }
 
 fn ask_in(
     ending: str,
@@ -13,7 +11,7 @@ fn ask_in(
     function: str,
     given: std.json.Value,
     also: [str],
-) -> std.json.Value needs { std.Log, tack.Functions, Scripts } fails { tack.Refused } {
+) -> std.json.Value needs { std.Log, tack.Functions } fails { tack.Refused } {
     fail unknown(ending)
 }
 
@@ -22,6 +20,6 @@ fn run_in(
     texts: [str],
     function: str,
     given: std.json.Value,
-) -> std.json.Value needs { std.Log, tack.Functions, Scripts } fails { tack.Refused } {
+) -> std.json.Value needs { std.Log, tack.Functions } fails { tack.Refused } {
     fail unknown(ending)
 }

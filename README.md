@@ -39,7 +39,7 @@ notes/build/notes install claude      # or opencode, codex, pi
 | Plugin                         | What it does                                                                     |
 | ------------------------------ | -------------------------------------------------------------------------------- |
 | [Sourcefed](plugins/sourcefed) | Watches GitHub, Jira, Slack, feeds and schedules, and brings events to the agent |
-| [Chauffeur](plugins/chauffeur) | Keeps agents to your rules, which are small Lua, JavaScript or Python files      |
+| [Chauffeur](plugins/chauffeur) | Keeps agents to your rules, which are small Lua files                            |
 | `files`                        | Reads and writes text files in the project                                       |
 | `todos`                        | Keeps a to-do list in the project                                                |
 

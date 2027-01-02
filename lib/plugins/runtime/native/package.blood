@@ -9,6 +9,10 @@ Package {
             c_sources: [
                 "machine.c",
                 "engines.c",
+                "gen/js/js.c",
+                "gen/js/engine.c",
+                "gen/py/py.c",
+                "gen/py/engine.c",
                 "gen/wasm-rt-impl.c",
                 "gen/wasm-rt-mem-impl.c",
                 "gen/wasm-rt-exceptions-impl.c",

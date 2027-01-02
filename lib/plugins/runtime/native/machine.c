@@ -2,8 +2,7 @@
 // wait while tack answers its calls; the two take turns.
 #include <pthread.h>
 #include <stdio.h>
-#include <sys/random.h>
-#include <time.h>
+#include <string.h>
 #include <unistd.h>
 #include "engine.h"
 #include "wasm-rt-exceptions.h"
@@ -176,16 +175,13 @@ void tack_close(uint64_t machine) {
 }
 
 #define W struct w2c_wasi__snapshot__preview1 *w
+// Scripts have no clock and no chance, as in Lua: the time is always 0, and the same random numbers come each time.
 u32 w2c_wasi__snapshot__preview1_clock_time_get(W, u32 id, u64 precision, u32 to) {
-    struct timespec t;
-    clock_gettime(id ? CLOCK_MONOTONIC : CLOCK_REALTIME, &t);
-    u64 ns = (u64)t.tv_sec * 1000000000u + (u64)t.tv_nsec;
-    memcpy(at(self, to, 8), &ns, 8);
+    memset(at(self, to, 8), 0, 8);
     return 0;
 }
 u32 w2c_wasi__snapshot__preview1_random_get(W, u32 to, u32 n) {
-    uint8_t *p = at(self, to, n);
-    for (u32 i = 0; i < n; i += 256) getentropy(p + i, n - i < 256 ? n - i : 256);
+    memset(at(self, to, n), 7, n);
     return 0;
 }
 u32 w2c_wasi__snapshot__preview1_environ_sizes_get(W, u32 count, u32 size) {

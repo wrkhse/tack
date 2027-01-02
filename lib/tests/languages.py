@@ -1,6 +1,9 @@
-"""Rules and sources in JavaScript and Python do what the same ones in Lua do, within the same limits.
+"""Rules and sources in JavaScript and Python do what the same ones in Lua do, within the same limits, in copies of
+Chauffeur and Sourcefed that ask for the engines.
 
     python3 lib/tests/languages.py <folder from build.sh>
+
+The engines are made into TACK_ENGINES, or the folder's engines when it is not set.
 """
 import json, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -8,6 +11,23 @@ from subprocess import run
 
 HERE = Path(__file__).resolve().parents[2]
 OUT = Path(sys.argv[1]).resolve()
+ENGINES = os.environ.get("TACK_ENGINES") or str(OUT / "engines")
+ASKS = 'Package { name: "%s", deps: [Dep { name: "runtime_js" }, Dep { name: "runtime_py" }] }\n'
+
+
+def build(folder, home):
+    return run([OUT / "tack", "build", folder], env=dict(os.environ, TACK_HOME=str(home), TACK_ENGINES=ENGINES), capture_output=True, text=True, timeout=3600)
+
+
+def plugin(tmp, name):
+    """A copy of one of our plugins that asks for JavaScript and Python, with helpers in both."""
+    folder = Path(tmp) / "plugins" / name
+    shutil.copytree(HERE / "plugins" / name, folder, ignore=shutil.ignore_patterns("build", "tests"))
+    shutil.copytree(HERE / "lib/tests/fixtures/languages" / name, folder, dirs_exist_ok=True)
+    (folder / "package.blood").write_text(ASKS % name)
+    got = build(folder, Path(tmp) / "home")
+    assert got.returncode == 0, got
+    return folder / "build" / name
 
 # One triage rule in each language: it refuses to wipe / or ~, and tells about force pushes, long commands and JSON.
 RULES = {
@@ -68,18 +88,18 @@ CALLS = [
 # What each does that it must not, and what is said then, if anything in particular.
 HOSTILE = {
     "js": {
-        "loop": ("while (true) {}", "steps"), "memory": ("let s = 'x'; while (true) s += s;", ""),
-        "many": ("const a = []; for (;;) a.push('x'.repeat(1e6) + a.length);", ""),
+        "loop": ("while (true) {}", "steps"), "long": ("let s = 'x'; while (true) s += s;", "string too long"),
+        "memory": ("const a = []; for (;;) a.push(new Uint8Array(1e7));", "out of memory"),
         "regex": ("return /^(a+)+$/.test('a'.repeat(40) + 'b');", "steps"), "pattern": ("matches('(a*)*b', 'a'.repeat(30000));", "too slow"),
-        "deep": ("const f = () => 1 + f(); return f();", ""), "error": ("throw new Error('no');", "no"), "type": ("return [1];", ""),
+        "deep": ("const f = () => 1 + f(); return f();", "Maximum call stack size exceeded"), "error": ("throw new Error('no');", "no"), "type": ("return [1];", "something other than text"),
         "host": ("return [require, process, std, os, fetch, XMLHttpRequest].length;", "is not defined"),
     },
     "py": {
-        "loop": ("while True:\n        pass", "steps"), "memory": ("s = 'x'\n    while True:\n        s += s", ""),
-        "many": ("a = []\n    while True:\n        a.append('x' * 1000000 + str(len(a)))", ""),
+        "loop": ("while True:\n        pass", "steps"), "long": ("s = 'x'\n    while True:\n        s += s", "MemoryError"),
+        "memory": ("a = []\n    while True:\n        a.append(bytearray(10000000))", "MemoryError"),
         "regex": ("import re\n    return re.match('^(a+)+$', 'a' * 40 + 'b')", "steps"), "pattern": ("matches('(a*)*b', 'a' * 30000)", "too slow"),
-        "deep": ("def f():\n        return 1 + f()\n    return f()", ""), "error": ("raise ValueError('no')", "no"), "type": ("return [1]", ""),
-        "file": ("return open('/etc/passwd').read()", ""), "os": ("import os\n    return os.listdir('/')", "no module named 'os'"),
+        "deep": ("def f():\n        return 1 + f()\n    return f()", "Call stack exhausted"), "error": ("raise ValueError('no')", "no"), "type": ("return [1]", "something other than text"),
+        "file": ("return open('/etc/passwd').read()", "EPERM"), "os": ("import os\n    return os.listdir('/')", "no module named 'os'"),
         "sys": ("import sys\n    return sys.path", "no module named 'sys'"),
     },
 }
@@ -88,8 +108,8 @@ HOSTILE = {
 class Home:
     def __init__(self, tmp, program):
         self.dir = Path(tmp).resolve()
-        self.bin = str(OUT / program)
-        self.config = self.dir / "config" / program
+        self.bin = str(program)
+        self.config = self.dir / "config" / program.name
         self.env = {"HOME": str(self.dir), "XDG_CONFIG_HOME": str(self.dir / "config"), "TACK_HOME": str(self.dir / "tack"), "PATH": os.environ["PATH"]}
 
     def run(self, *args, **more): return run([self.bin, *args], env=self.env, cwd=self.dir, capture_output=True, text=True, timeout=60, **more)
@@ -112,6 +132,13 @@ def rules(d):
         assert got == [want for *_, want in CALLS], (language, got)
         (tools / f"triage.{language}").unlink()
     print(f"ok one triage rule in Lua, JavaScript and Python gives the same {len(CALLS)} verdicts")
+
+    for language, text in CHANCE.items():
+        (tools / f"chance.{language}").write_text(text)
+        said = {d.ask("After", "shell", "ls", f"{language}chance{n}")[1] for n in range(2)}
+        assert len(said) == 1 and "" not in said and (language == "lua" or said.pop().startswith("0 ")), (language, said)
+        (tools / f"chance.{language}").unlink()
+    print("ok in Lua and JavaScript the same random numbers come each time, and in JavaScript the time is always 0")
 
     slowest, n = 0, 0
     for language, cases in HOSTILE.items():
@@ -136,6 +163,12 @@ def rules(d):
             assert tell == said and bool(problem) != bool(said), (language, loops, tell, problem)
         (tools / f"count.{language}").unlink()
     print("ok a loop of 3 million runs in each language, and one of 10 million is stopped in each")
+
+
+CHANCE = {
+    "lua": "function tool_after(ctx, call) return tostring(math.random()) .. ' ' .. tostring(math.random(1, 1000000)) end",
+    "js": "function tool_after(ctx, call) { return [Date.now(), performance.now(), new Date().getFullYear(), Math.random()].join(' '); }",
+}
 
 
 # About as much work may be done in each.
@@ -175,12 +208,13 @@ def poll(input, cursor, now):
 ''',
 }
 SOURCE_HOSTILE = {
-    "js": {"loop": "while (true) {}", "memory": "let s = 'x'; while (true) s += s;", "other_host": "http('https://evil.example/', {})",
+    "js": {"loop": "while (true) {}", "memory": "const a = []; for (;;) a.push(new Uint8Array(1e7));", "other_host": "http('https://evil.example/', {})",
            "plain_http": "http('http://allowed.example/', {})", "program": "mcp('/bin/sh', 'x', {})"},
-    "py": {"loop": "while True:\n        pass", "memory": "s = 'x'\n    while True:\n        s += s", "other_host": "http('https://evil.example/', {})",
+    "py": {"loop": "while True:\n        pass", "memory": "a = []\n    while True:\n        a.append(bytearray(10000000))", "other_host": "http('https://evil.example/', {})",
            "plain_http": "http('http://allowed.example/', {})", "program": "mcp('/bin/sh', 'x', {})", "file": "open('/etc/passwd')"},
 }
-SAID = {"loop": "steps", "other_host": "requests to evil.example are not allowed", "plain_http": "only https", "program": "is not a program"}
+SAID = {"loop": "steps", "other_host": "requests to evil.example are not allowed", "plain_http": "only https", "program": "is not a program",
+        "memory": {"js": "out of memory", "py": "MemoryError"}, "file": "EPERM"}
 
 
 def sources(d):
@@ -213,7 +247,9 @@ def sources(d):
             text = f"function poll(input, cursor, now) {{ {body} }}" if language == "js" else f"def poll(input, cursor, now):\n    {body}\n"
             (folder / f"{name}.{language}").write_text(text)
             got = d.run("try-source", "--source", name, "--input", "{}")
-            assert got.returncode == 1 and "script_failed" in got.stderr and SAID.get(name, "") in got.stderr, (language, name, got)
+            said = SAID.get(name, "")
+            said = said.get(language) if isinstance(said, dict) else said
+            assert got.returncode == 1 and "script_failed" in got.stderr and said in got.stderr, (language, name, got)
             (folder / f"{name}.{language}").unlink()
     print(f"ok {sum(map(len, SOURCE_HOSTILE.values()))} hostile sources in JavaScript and Python each fail with their reason")
 
@@ -245,19 +281,42 @@ def watched(d):
     print("ok a source in JavaScript and in Python that waits for lines hears each, and keeps its state")
 
 
-def engines():
-    """Only a program that runs JavaScript or Python has the engines, and a download that is not what was pinned is refused."""
-    has = lambda name: b"it took more than %lld steps" in (OUT / name).read_bytes()
-    assert has("chauffeur") and has("sourcefed") and not has("files") and not has("todos") and not has("tack")
-    with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
-        (Path(tmp) / "dl").mkdir()
-        for system in "arm64-macos", "arm64-linux", "x86_64-linux": (Path(tmp) / f"dl/wasi-sdk-35.0-{system}.tar.gz").write_text("not it")
-        got = run(["sh", HERE / "lib/plugins/runtime/native/make.sh", tmp], capture_output=True, text=True, timeout=60)
-        assert got.returncode == 1 and "has checksum" in got.stderr and len(list((Path(tmp) / "dl").iterdir())) == 2, got
-    print("ok only plugins with JavaScript or Python scripts have the engines, and a changed download fails the build")
+def has(program): return b"it took more than %lld steps" in Path(program).read_bytes()
 
 
-engines()
-with tempfile.TemporaryDirectory(dir="/tmp") as tmp: rules(Home(tmp, "chauffeur"))
-with tempfile.TemporaryDirectory(dir="/tmp") as tmp: sources(Home(tmp, "sourcefed"))
-with tempfile.TemporaryDirectory(dir="/tmp") as tmp: watched(Home(tmp, "sourcefed"))
+def engines(tmp):
+    """Only a plugin that asks for JavaScript or Python has the engines, one with such files that does not is told to, and a
+    download that is not what was pinned is refused, as is a computer with no pinned tools."""
+    assert not any(has(OUT / name) for name in ("chauffeur", "sourcefed", "files", "todos", "tack"))
+    tmp = Path(tmp)
+    assert run([OUT / "tack", "new", tmp / "plain"], capture_output=True).returncode == 0
+    (tmp / "plain/lib").mkdir()
+    (tmp / "plain/lib/helper.js").write_text("function f() {}\n")
+    got = build(tmp / "plain", tmp / "home")
+    assert got.returncode == 1 and 'Dep { name: "runtime_js" }' in got.stderr, got
+    (tmp / "plain/package.blood").write_text('Package { name: "plain", deps: [Dep { name: "regex" }] }\n')
+    got = build(tmp / "plain", tmp / "home")
+    assert got.returncode == 1 and "can only ask for engines" in got.stderr, got
+
+    (tmp / "dl").mkdir()
+    for system in "arm64-macos", "arm64-linux", "x86_64-linux": (tmp / f"dl/wasi-sdk-35.0-{system}.tar.gz").write_text("not it")
+    got = run(["sh", HERE / "lib/plugins/runtime/native/make.sh", tmp], capture_output=True, text=True, timeout=60)
+    assert got.returncode == 1 and "has checksum" in got.stderr and len(list((tmp / "dl").iterdir())) == 2, got
+    (tmp / "bin").mkdir()
+    (tmp / "bin/uname").write_text('#!/bin/sh\ncase $1 in -s) echo Darwin ;; -m) echo x86_64 ;; *) echo Darwin x86_64 ;; esac\n')
+    (tmp / "bin/uname").chmod(0o755)
+    got = run(["sh", HERE / "lib/plugins/runtime/native/make.sh", tmp], env=dict(os.environ, PATH=f"{tmp}/bin:{os.environ['PATH']}"), capture_output=True, text=True, timeout=60)
+    assert got.returncode == 1 and "no JavaScript and Python engines for Darwin x86_64" in got.stderr, got
+    print("ok only plugins that ask for JavaScript or Python have the engines, and a changed download or an unpinned computer fails")
+
+
+with tempfile.TemporaryDirectory(dir="/tmp") as tmp: engines(tmp)
+with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+    chauffeur = plugin(tmp, "chauffeur")
+    assert has(chauffeur)
+    rules(Home(tmp, chauffeur))
+with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+    sourcefed = plugin(tmp, "sourcefed")
+    assert has(sourcefed)
+    sources(Home(tmp, sourcefed))
+    with tempfile.TemporaryDirectory(dir="/tmp") as again: watched(Home(again, sourcefed))

@@ -156,7 +156,7 @@ pub fn deliver(event: daemon.Event) -> daemon.Outcome needs { tack.Outside } fai
 - **Your own files answer them too.** Put a file named after the hook in `~/.config/tack/hooks/` or, after `tack trust`, in
   `.tack/hooks/` from the project folder up to its repository's root:
   - `agent.before.lua` defines `function answer(ctx, seen)` and returns a table such as `{ refuse = "no" }`. `agent.before.js` and
-    `agent.before.py` do the same in JavaScript and Python, in a plugin that has their engines.
+    `agent.before.py` do the same in JavaScript and Python, in a plugin that asks for their engines.
   - `agent.before.json` is a list of `{ "when": {...}, "then": {...} }` rules. `when` can have `tool` (its exact name),
     `input` or `text` (a substring of the call's input, result or text) and `pattern` (a case-insensitive regular expression
     over the same). `then` has one or more of `refuse`, `tell` and `allow`, each with its reason.
@@ -234,11 +234,22 @@ is in. `runtime.Scripts` finds them by name, without the ending, and the nearest
 `runtime.ask` calls one of a script's functions, and `runtime.run` one that goes on and keeps its state. You choose which functions a script
 can call, with a layer of `tack.Functions`. A plugin that uses the runtime needs at least one script of its own.
 
-**JavaScript and Python run in engines built into the program,** QuickJS-ng and MicroPython, which make it about 3.6 MB larger. A
-plugin has them only when it ships a `.js` or `.py` file of its own. `build.sh` makes their C once, with tools and sources it fetches
-and checks against the checksums in `lib/plugins/runtime/native/make.sh`, and `tack build` takes it from there. Without them, people's files in those languages are ignored, as other unknown endings are. Scripts in each language
-get about as much work as a Lua script before they are stopped, the same memory, and no files, programs or sites except through
-the plugin's functions. Files in `lib` run before a script only when they are in its language.
+**JavaScript and Python run in engines built into the program,** QuickJS-ng and MicroPython, which make it about 3.6 MB larger,
+so a plugin has them only when it asks for them in a `package.blood` beside its code:
+
+```blood
+Package { name: "notes", deps: [Dep { name: "runtime_js" }, Dep { name: "runtime_py" }] }
+```
+
+- **`tack build` refuses a plugin with `.js` or `.py` files of its own that does not ask.** People's files in a language the
+  plugin did not ask for are ignored, as other unknown endings are.
+- **The engines are made the first time a plugin asks,** into `TACK_ENGINES` or `engines` in Tack's home, and kept there. This needs
+  `curl`, `tar`, `unzip`, `make` and `python3`, and takes a few minutes. The tools and sources are fetched and checked against
+  the checksums in `lib/plugins/runtime/native/make.sh`, which has them for arm64 macOS and arm64 and x86_64 Linux. Elsewhere a
+  plugin that asks is refused, and the rest build as before.
+- **Scripts in each language get about as much work as a Lua script,** the same memory, and no files, programs or sites except
+  through the plugin's functions. Like Lua, they have no clock: the time is always 0, and the same random numbers come each time.
+- **Files in `lib` run before a script only when they are in its language.**
 
 ## What every plugin's program can do
 

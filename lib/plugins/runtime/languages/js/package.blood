@@ -2,5 +2,4 @@ Package {
     name: "runtime_js"
     version: "0.2.0"
     caps: []
-    deps: [Dep { name: "tack" }]
 }

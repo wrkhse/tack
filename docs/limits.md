@@ -56,14 +56,21 @@
 - A hook file that is a symlink is followed too, and a project's hook file with the same name as one of the person's is ignored.
 - Pi's `pi.events` has no wildcard. Tack hears only event names a plugin lists in `hears` or a person's or trusted project's hook file names, read when a session starts and before each turn; events under other names, or before listening, are missed. Only a `change` to an object event's data is put back, in place; other data stays as sent.
 - OpenCode has no general plugin event bus: custom events are only its RPC events (`rpc.ID.EVENT`). Tack listens to those only, for declared names and hook files, and does not apply `change` to them.
-- Hook files and scripts in JavaScript and Python count only in plugins that ship one of their own, since only those have the engines. Elsewhere,
-  as any file with an unknown ending, they are ignored.
-- JavaScript and Python count the steps of their engine, not of the script, so "as much as Lua" is measured on simple loops: each runs about
-  4 million turns of one. Python's strings and calls cost more steps than Lua's, so some scripts stop sooner there.
-- Python is MicroPython: no `match`, and of the standard modules only `json`, `re`, `math`, `cmath`, `collections`, `struct`, `array` and
-  `io`, some with less in them. No `datetime`, `itertools`, `functools`, `typing`, `dataclasses`, `os` or `sys`. `open` fails. A script that
-  names something `json` hides the module from itself.
-- JavaScript has `eval` and `new Function`. They reach nothing more than the script itself does.
+- Hook files and scripts in JavaScript and Python count only in plugins that ask for their engines in `package.blood`. Elsewhere, as
+  any file with an unknown ending, they are ignored. Chauffeur and Sourcefed do not ask, so their rules and sources are Lua only.
+- The engines are made only on arm64 macOS and arm64 or x86_64 Linux. Elsewhere a plugin that asks for them does not build.
+- JavaScript and Python count the steps of their engine, not of the script, so "as much as Lua" is measured on simple loops: one runs
+  about 3.9 million turns in Lua and JavaScript, and 3.6 million in Python. Python's strings and calls cost more steps than Lua's, so
+  some scripts stop sooner there.
+- Python is MicroPython: no `match`, and of the standard modules only `json`, `re`, `math`, `cmath`, `collections`, `struct`, `array`
+  and `io`, some with less in them. No `datetime`, `itertools`, `functools`, `typing`, `dataclasses`, `os`, `sys`, `time` or
+  `random`. `open` fails. A script that names something `json` hides the module from itself.
+- Python frees memory only between the texts it runs, the helpers and the script, so a script that keeps making large things runs out
+  even when it drops them. JavaScript frees it as it goes.
+- JavaScript has `eval` and `new Function`, and Python `eval`, `exec` and `compile`. They reach nothing more than the script itself
+  does.
+- In JavaScript, `Date.now()`, `performance.now()` and `new Date()` are always the start of 1970, and `Math.random()` gives the same
+  numbers each time, as Lua's `math.random` does. Lua has no clock at all.
 - Your own hook files answer an agent hook only when an installed plugin hears that hook, since the agent starts only plugins for hooks they have.
 - A broken hook file is ignored, reported in `tack logs` and included in the hook's `problem`; a project's hook files count after `tack trust`.
 - Trust belongs to a folder's path. Another repository put there later is trusted too, and `trust` says so. `tack trust` trusts both scripts and hook files.

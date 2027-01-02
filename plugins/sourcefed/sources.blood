@@ -27,7 +27,7 @@ fn look(
     work: daemon.Work,
     running: str,
     problem: str,
-) needs { daemon.Job, runtime.Scripts } fails { tack.Refused } {
+) needs { daemon.Job, runtime.Scripts, runtime.Engines } fails { tack.Refused } {
     let found = try code(work.kind, work.folder)
     let mark = if found is .Ok(c) { c.mark.clone() } else { "" }
 
@@ -68,7 +68,7 @@ fn wait(
     running: str,
     problem: str,
     wakes: Option<std.json.Value>,
-) needs { daemon.Job, runtime.Scripts } fails { tack.Refused } {
+) needs { daemon.Job, runtime.Scripts, runtime.Engines } fails { tack.Refused } {
     let left = seconds
 
     while left > 0.0 {
@@ -115,7 +115,15 @@ fn events_in(got: std.json.Value) -> Vec<std.json.Value> {
 }
 
 fn run(work: daemon.Work, source: Code) -> std.json.Value
-    needs { std.Log, tack.Clock, daemon.Job, tack.Outside, runtime.Scripts, tack.Shared }
+    needs {
+        std.Log,
+        tack.Clock,
+        daemon.Job,
+        tack.Outside,
+        runtime.Scripts,
+        runtime.Engines,
+        tack.Shared,
+    }
     fails { tack.Refused }
 {
     provide { ForSources(work) } {
@@ -134,6 +142,7 @@ pub fn work()
         daemon.Job,
         tack.Outside,
         runtime.Scripts,
+        runtime.Engines,
         tack.Shared,
         daemon.Web,
     }
@@ -265,6 +274,7 @@ layer ForSources(work: daemon.Work): tack.Functions needs {
     daemon.Job,
     tack.Outside,
     runtime.Scripts,
+    runtime.Engines,
     tack.Shared,
 } {
     fn names() -> Vec<str> { names() }

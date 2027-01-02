@@ -175,58 +175,25 @@ fn shipped(
     (rows, used)
 }
 
-/// The languages of an optional plugin whose scripts run in an engine in C, which makes a program much larger. They say
-/// how many steps a script may take.
-fn engines(
-    at: str,
-    languages: Vec<str>,
-) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
-    languages.filter({ l =>
-        (std.sys.Fs.read_text("$at/languages/$l/$l.blood") ?? "").contains("pub const STEPS")
-    })
-}
-
-/// Copies the machine that runs engines in C, with those of `engines`.
-fn machine(
-    from: str,
-    to: str,
-    engines: Vec<str>,
-) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let _ = copy(from, to, false)?
-    let _ = copy("$from/gen", "$to/gen", false)?
-    let (sources, adds, calls) = ("", "", "")
-
-    for e in engines {
-        let _ = copy("$from/gen/$e", "$to/gen/$e", false)?
-        sources.push("\"gen/$e/$e.c\", \"gen/$e/engine.c\", ")
-        adds.push("void tack_add_$e(void);\n")
-        calls.push(" tack_add_$e();")
-    }
-
-    put("$to/engines.c", "${adds}void tack_engines(void) {$calls }\n")?
-    let own = std.sys.Fs.read_text("$to/package.blood")?
-    put("$to/package.blood", own.replace("\"engines.c\", ", "\"engines.c\", $sources"))?
-}
-
 /// Copies an optional plugin that runs scripts, with only the languages in use, and tells it which those are. An engine
 /// in C brings the machine that runs it.
-fn speak(
-    from: str,
-    to: str,
-    part: str,
-    languages: Vec<str>,
-) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+fn speak(from: str, to: str, part: str, languages: Vec<str>)
+    needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, tack.Refused }
+{
     let _ = copy(from, to, false)?
     let _ = copy("$from/part", "$to/part", true)?
     let deps = ""
-    let engines = engines(from, languages)?
+    let engines = languages.filter({ l => ENGINES.to_vec().contains(l) })
 
     for l in languages {
         let _ = copy("$from/languages/$l", "$to/languages/$l", true)?
         deps.push("Dep { name: \"${part}_$l\" }, ")
     }
 
-    if !engines.is_empty() { machine("$from/native", "$to/native", engines.clone())? }
+    if !engines.is_empty() {
+        machine("$from/native", "$to/native", made("$from/native")?, engines)?
+    }
 
     put("$to/registry.blood", registry(part, languages, engines))?
     let own = std.sys.Fs.read_text("$to/package.blood")?
@@ -325,6 +292,7 @@ fn build(given: str, release: bool) -> u8
     let library = library()?
     let optional = packages("$library/plugins")?
     free(name, optional)?
+    let asked = asked(folder, name)?
     let text = copy(folder, "$work/$name", false)?
 
     if text.is_empty() { fail no_tools(folder) }
@@ -382,9 +350,20 @@ fn build(given: str, release: bool) -> u8
         if std.sys.Fs.exists("$at/languages")? {
             let (rows, mine) = shipped(folder, packages("$at/languages")?)?
             let authored = known.deps.any({ e => e.from == name && e.to == "lib/$part" })
-            let heavy = engines(at, packages("$at/languages")?)?
+
+            for l in mine {
+                if ENGINES.to_vec().contains(l) && !asked.contains(l) {
+                    fail tack.refuse(
+                        "no_engine",
+                        "$name has .$l scripts; to run them, ask for their engine with Dep { name: \"runtime_$l\" } in the deps of $name/package.blood",
+                    )
+                }
+            }
+
             let languages = if part == "runtime" {
-                packages("$at/languages")?.filter({ l => !heavy.contains(l) || mine.contains(l) })
+                packages("$at/languages")?.filter({ l =>
+                    !ENGINES.to_vec().contains(l) || asked.contains(l)
+                })
             } else {
                 mine.clone()
             }
@@ -397,9 +376,9 @@ fn build(given: str, release: bool) -> u8
             }
 
             scripts = rows
-            speak(at, "$work/lib/$part", part, languages.clone())?
+            speak(at, "$work/lib/$part", part, languages)?
 
-            if engines(at, languages)?.is_empty() {
+            if !languages.any({ l => ENGINES.to_vec().contains(l) }) {
                 all.layers.push("$part.NoEngines")
             } else {
                 all.deps.push("Dep { name: \"${part}_native\", allow_ffi: true, caps: [] }")
