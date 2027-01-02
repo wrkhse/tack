@@ -96,7 +96,9 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
 | `on_shell`    | A shell is about to run            | Change its command, folder, environment or time limit                                  | Claude Code, Codex; Pi sees `!cmd` only |
 
 - **An agent starts the plugin only for the hooks it has.** `install` says which of them the agent lacks.
-- **When a hook fails, the agent goes on** and the reason is shown or logged. A plugin that has to refuse then does so itself.
+- **When `on_before` fails, the call is refused** and the agent gets the reason, also when the hook crashes or takes too long.
+- **When any other hook fails, the agent goes on** and the reason is shown or logged.
+- **A plugin that is removed, or whose program is gone, refuses nothing,** also in a session that was open before.
 - **A refusal wins over an `allow` from another plugin.** Changes are applied in turn.
 - **`on_idle` may give several turns in a row.** `turns` counts them since a person last spoke, and Tack stops after 20 in a row.
 - **`on_after` can give plain text as the new result.** Claude Code takes it for completed tools, not for failed ones. Codex gives the
@@ -117,7 +119,7 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
   heard through its child session, with its session ID as `helper` when its agent is unknown. Claude Code and Codex give
   `agent_id` as `helper`.
 - **A hook has 60 seconds;** in OpenCode `on_tools` and `on_models` have 10, since OpenCode holds up everything while they run. Then
-  the agent goes on without it.
+  the agent goes on without it, or refuses the call in `on_before`. Codex gives `on_before` 55.
 - **A plugin's tool has a name of its own in each agent,** such as `mcp__files__write_file` in Codex and `files_write_file` in Pi. Look at how
   `tool` ends.
 
@@ -126,8 +128,8 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
 Put each in a file `NAME.WHEN.hook.blood`, as the function `NAME`. They run in the order of their paths, so `10_first/` comes before `20_then/`:
 
 - **Each sees what the ones before it changed.**
-- **The first that refuses or stops is the last that runs.**
-- **One that fails is reported,** and the next has its turn.
+- **The first that refuses or stops is the last that runs.** In `on_before`, so is one that fails.
+- **One that fails in any other hook is reported,** and the next has its turn.
 
 ## Commands
 

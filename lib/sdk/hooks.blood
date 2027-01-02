@@ -2,7 +2,7 @@
 /// `pub fn on_before(seen: tack.Hook) -> tack.Verdict fails { tack.Refused }`:
 ///
 ///     on_before    A tool is about to run. `refuse` stops it, `allow` skips a person's permission, `change` replaces its input,
-///                  `tell` adds context for the agent, and `stop` ends the turn.
+///                  `tell` adds context for the agent, and `stop` ends the turn. When it fails, the call is refused too.
 ///     on_after     A tool has run. `tell` goes to the agent, and `change` replaces the result.
 ///     on_prompt    A person sent `text`. `refuse` keeps it from the agent, `change` rewrites it, and `tell` adds hidden context.
 ///     on_message   The agent wrote `text`. `change` replaces the finished reply. Only in Pi.

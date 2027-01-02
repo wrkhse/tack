@@ -75,7 +75,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "before.hook.blood": None,
         "20_x/looks.before.hook.blood": hook("looks", SEES % "looks"),
         "10_x/use_bun.before.hook.blood": hook("use_bun", 'tack.Verdict { change: std.json.Value.parse("{\\"command\\":\\"bun test\\"}") ?? .Null, tell: "bun, not npm" }'),
-        "30_x/breaks.before.hook.blood": hook("breaks", 'fail tack.refuse("broke", "it broke")'),
+        "30_x/breaks.before.hook.blood": hook("breaks", 'if seen.call.contains("oops") { fail tack.refuse("broke", "it broke") } else { tack.Verdict {} }'),
         "40_x/no_rm.before.hook.blood": hook("no_rm", 'tack.Verdict { allow: true, refuse: if seen.call.contains("rm") { "no: ${' + COMMAND + '}" } else { "" }, stop: seen.call.contains("stop") }'),
         "50_x/last.before.hook.blood": hook("last", SEES % "last"),
     })
@@ -83,10 +83,13 @@ with tempfile.TemporaryDirectory() as tmp:
     said = claude(program, "npm test")
     own = said["hookSpecificOutput"]
     assert own["additionalContext"].split("\n\n") == ["bun, not npm", "looks sees bun test", "last sees bun test"], said
-    assert own["updatedInput"]["command"] == "bun test" and own["permissionDecision"] == "allow" and said["systemMessage"].count("it broke") == 1, said
-    print("ok each hook sees what the one before changed, in the order of their files, and one that fails stops none")
+    assert own["updatedInput"]["command"] == "bun test" and own["permissionDecision"] == "allow" and "systemMessage" not in said, said
+    print("ok each hook sees what the one before changed, in the order of their files")
+    said = claude(program, "oops")
+    own = said["hookSpecificOutput"]
+    assert (own["permissionDecision"], own["permissionDecisionReason"]) == ("deny", "guard: broke it broke") and "last" not in json.dumps(said), said
     own = claude(program, "rm x")["hookSpecificOutput"]
     assert (own["permissionDecision"], own["permissionDecisionReason"]) == ("deny", "no: bun test") and "last" not in own.get("additionalContext", ""), own
     said = claude(program, "stop")
     assert said["continue"] is False and "last" not in json.dumps(said), said
-    print("ok none runs after a refusal or a stop")
+    print("ok none runs after a refusal, a failure or a stop")

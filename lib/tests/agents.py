@@ -320,9 +320,48 @@ def follow(agent, tmp):
         assert cli(program, env, "install", agent).returncode == 0
     (d.home / "bin/chauffeur").unlink()
     ran, told, why = shell("touch gone")
-    # Claude Code blocks a tool when its guard cannot start, since the guard is installed with onFailure block.
-    assert (not ran if agent == "claude" else ran) and not told, why
+    assert ran and not told, why
     print(f"ok {agent}: a rule refused a command and nudged after another; calls go on when Chauffeur is gone")
+
+
+def strict(agent, tmp):
+    """A before hook that fails in any way refuses the call, and nothing else does."""
+    home, work, d, env = settle(tmp, Home)
+    shutil.copytree(Path(__file__).parent / "fixtures/strict", home / "strict")
+    assert (got := cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(home / "strict"))).returncode == 0, got
+    own, program = str(home / "strict/build/strict"), d.home / "bin/strict"
+    assert (got := cli(own, env, "install", agent)).returncode == 0, got
+
+    def shell(*commands):
+        began = time.time()
+        got, seen = play(agent, env, home, work, [step(agent, c) for c in commands])
+        return (work / commands[-1].split()[-1]).exists(), json.dumps([r["body"] for r in seen]), time.time() - began, got
+
+    ran, body, _, got = shell("touch before-fails")
+    assert not ran and "strict: broke it broke" in body, (got, body)
+    ran, body, _, got = shell("touch after-fails")
+    assert ran, (got, body)
+    ran, body, took, got = shell("touch before-hangs")
+    assert not ran and 50 <= took < 90, (took, got, body)
+    hooks = home / "config/tack/hooks"
+    hooks.mkdir(parents=True)
+    (hooks / "agent.before.lua").write_text("function answer( nonsense")
+    ran, body, _, got = shell("touch broken-file")
+    assert ran, (got, body)
+
+    real = program.with_name("strict-real")
+    program.rename(real)
+    program.write_text(f'#!/bin/sh\n[ "$1" = hook ] && kill -9 $$\nexec {shlex.quote(str(real))} "$@"\n')
+    program.chmod(0o755)
+    ran, body, _, got = shell("touch crashes")
+    assert not ran, (got, body)
+    real.replace(program)
+    ran, body, _, got = shell(f"{own} install {agent} --remove", "touch before-fails-removed")
+    assert ran, (got, body)
+    assert cli(own, env, "install", agent).returncode == 0
+    ran, body, _, got = shell(f"rm {program}", "touch before-fails-gone")
+    assert ran, (got, body)
+    print(f"ok {agent}: a before hook that fails, hangs or crashes refuses; one removed or gone in an open session does not")
 
 
 def hear(agent, tmp):
@@ -1038,5 +1077,5 @@ def extensions(agent, tmp):
 
 
 for agent in names:
-    for gate in check, follow, hear, widen, patient, shells, toolmodels, commands, subagents, elsewhere, life, extensions:
+    for gate in check, follow, strict, hear, widen, patient, shells, toolmodels, commands, subagents, elsewhere, life, extensions:
         with tempfile.TemporaryDirectory(dir="/tmp") as tmp: gate(agent, tmp)

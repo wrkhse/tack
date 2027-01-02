@@ -86,7 +86,8 @@ So a Pi subagent extension shows up in tack as a tool call, and its events can b
 
 These fixes are needed whatever else is built:
 
-- **Claude Code lets a tool run when a guard times out.** Install `PreToolUse` with `onFailure: "block"`.
+- **Claude Code lets a tool run when a guard times out.** Install `PreToolUse` with `onFailure: "block"`. Codex lets it run too and has no such
+  setting, so the command that starts the hook stops a slow one and refuses.
 - **OpenCode `on_ask` answers after the person has been asked.** Move it to `permission.evaluate`.
 - **OpenCode `on_idle` runs after the session has stopped.** Move it to `experimental.idle`.
 - **Codex waits on hooks that only listen.** Install them as `async`.
