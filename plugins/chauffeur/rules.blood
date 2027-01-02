@@ -87,13 +87,17 @@ fn failed(path: str, why: str) -> tack.Refused {
     }
 }
 
+/// What a rule about tool calls sees. `text` is the input as JSON.
+@derive(std.Json)
+struct Call { tool: str, workspace: str, text: str, input: std.json.Value }
+
 /// Runs one function of a rule, after the helpers of its own level and those below, so that a project's helpers cannot
 /// change what your rules do.
-fn ask(
+fn ask<T: std.Json>(
     rule: runtime.Script,
     libs: Vec<runtime.Script>,
     function: str,
-    given: std.json.Value,
+    given: T,
     also: [str],
 ) -> runtime.Reply needs { std.Log, tack.Model, runtime.Scripts } fails { tack.Refused } {
     let reached: Vec<runtime.Script> = []
@@ -162,11 +166,12 @@ fn checked(seen: tack.Hook, before: bool) -> tack.Verdict
     fails { tack.Refused }
 {
     let begun = seconds()?
-    let call = "{\"tool\":${std.json.encode(seen.tool)},\"workspace\":${std.json.encode(seen.folder)},\"text\":${std.json.encode(seen.input.encode())},\"input\":${seen.input.encode()}}"
-    let given = std.json.Value.parse(call) ?? fail tack.refuse(
-        "invalid_args",
-        "the call is too large or too deep",
-    )
+    let call = Call {
+        tool: seen.tool.clone(),
+        workspace: seen.folder.clone(),
+        text: seen.input.encode(),
+        input: seen.input.clone(),
+    }
     let told: Vec<str> = []
     let wrong: Vec<str> = []
 
@@ -181,7 +186,7 @@ fn checked(seen: tack.Hook, before: bool) -> tack.Verdict
                 rule,
                 libs,
                 if before { "tool_before" } else { "tool_after" },
-                given,
+                call,
                 ["cooldown"],
             ) {
                 .Ok(v) => (v.clone(), ""),
@@ -219,12 +224,12 @@ fn checked(seen: tack.Hook, before: bool) -> tack.Verdict
     tack.Verdict { tell: std.text.join(told, "\n\n"), problem: std.text.join(wrong, "; ") }
 }
 
-fn in_time(
+fn in_time<T: std.Json>(
     end: i64,
     rule: runtime.Script,
     libs: Vec<runtime.Script>,
     function: str,
-    given: std.json.Value,
+    given: T,
     also: [str],
 ) -> runtime.Reply
     needs { std.Log, tack.Clock, tack.Model, runtime.Scripts }
