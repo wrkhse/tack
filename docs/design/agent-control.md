@@ -175,10 +175,12 @@ Each step is useful by itself, and is proved in `lib/tests/agents.py` with the r
 4. **`switch` and `send`, and `ctx.agent` in scripts.** Proof: the Lua file above, in OpenCode and Pi, and a person's own switch that wins.
 5. **Questions from background work, and `ask`.** Proof: warming stops at the next prompt, with the window closed, and with two windows open only one request goes out.
 
-## To decide
+## Decided
 
-1. **Does step 1 go first, by itself?** Recommended: yes. It is a small fix, and it gives failover before the rest exists.
-2. **May a project's scripts use `ctx.agent`?** Recommended: yes, when the plugin passes it on, as with everything else there. The other way is `read` only for them.
-3. **Is `install` printing the list enough for `ask` and `switch`?** Recommended: yes. A question at each use would stop failover when nobody is there.
-4. **Is a switch for good, or for one turn?** Recommended: for good, as the agents do it, and the plugin switches back if it wants to.
-5. **Who pays for a trial with two real providers?** Recommended: one short run before step 4 is called done, with the person's yes.
+On 2 January 2027, by the person:
+
+1. **Build in the order above**, step 1 first and by itself.
+2. **A switch lasts until something changes it back**, as the agents do it. The plugin switches back if it wants to.
+3. **`install` prints the permissions**, and there is no trust step and no question at each use.
+4. **A cloned project's `.tack` scripts may use all of `ctx.agent`**, when the plugin passes it on. `docs/limits.md` must say plainly what that allows once it exists, in step 4.
+5. **A paid trial with real providers only after asking again.**
