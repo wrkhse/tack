@@ -1,5 +1,6 @@
 /// Keeps agents to your Lua rules. A rule in `events` sees one event, and drops it by returning why. One in `tools` sees a
-/// tool call: what `tool_before` returns refuses the call, and what `tool_after` returns is told to the agent.
+/// tool call: text from `tool_before` refuses the call, a table with `change` changes it, and what `tool_after` returns is
+/// told to the agent.
 ///
 ///     function event(ctx, e)
 ///       if ctx.judge("Is this only a routine success?", e.summary) > 0.8 then return "routine" end
@@ -8,6 +9,7 @@
 ///     cooldown = 120   -- seconds before one session hears the same words again
 ///     function tool_before(ctx, call)
 ///       if call.input.command == "git push --force" then return "Ask before a force push." end
+///       if call.input.command == "npm install" then return { change = { command = "bun install" } } end
 ///     end
 namespace chauffeur
 

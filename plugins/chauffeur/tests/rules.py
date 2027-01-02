@@ -451,6 +451,69 @@ def reviewed(d):
     print(f"ok helpers, a full disk, cooldowns, saves and slow rules (a rule that hangs is refused after {took:.0f} s)")
 
 
+def changes(d):
+    """Rules that change a call: what runs in the end has passed every one of them."""
+    install = {"command": "npm install", "description": "Install", "timeout": 9, "none": None, "list": []}
+    swap = lambda old, new: f'function tool_before(ctx, call) if call.input.command == "{old}" then return {{ change = {{ command = "{new}" }} }} end end'
+    refuse = lambda word: f'function tool_before(ctx, call) if call.text:find("{word}", 1, true) then return "no {word}" end end'
+    work = d.dir / "work"
+    for folder in d.config / "tools", work / ".chauffeur/tools", work / ".git": folder.mkdir(parents=True)
+    assert run([BIN, "trust"], env=d.env, cwd=work, capture_output=True).returncode == 0
+
+    def said(theirs={}, given=install, **mine):
+        """What is refused, and the input it is changed to, with these rules of yours and of the project."""
+        for folder, files in (d.config / "tools", mine), (work / ".chauffeur/tools", theirs):
+            for old in folder.iterdir(): old.unlink()
+            for name, text in files.items(): (folder / f"{name}.lua").write_text(text)
+        seen = {"tool": "shell", "folder": str(work), "input": given}
+        got = run([BIN, "hook", "opencode", "before"], input=json.dumps(seen), env=d.env, cwd=d.dir, capture_output=True, text=True, timeout=60)
+        assert got.returncode == 0, got
+        verdict = json.loads(got.stdout)
+        assert not verdict["problem"] and not (verdict["refuse"] and verdict["change"]), verdict
+        return verdict["refuse"], verdict["change"]
+
+    bun = swap("npm install", "bun install")
+    changed = lambda command, **more: ("", {**install, "command": command, **more})
+    assert said(a=bun) == changed("bun install"), "the other fields stay"
+    assert said(a=bun, given={"command": "ls"}) == ("", None)
+    assert said(a="function tool_before() return { change = { command = 'npm install' } } end") == ("", None), "the same again is no change"
+    assert said(a="function tool_before() return { change = { workdir = '/x' } } end") == changed("npm install", workdir="/x"), "a field can be new"
+    assert said(a=bun, b=swap("bun install", "bun install --frozen")) == changed("bun install --frozen"), "the next rule sees the change"
+    assert said(a=bun, b=refuse("bun")) == ("no bun", None), "in the text too, and a refusal wins"
+    assert said(a=refuse("bun"), b=bun) == ("no bun", None), "a rule that ran before checks the changed call"
+    assert said(a=refuse("npm"), b=bun) == ("no npm", None), "the first refusal ends it"
+    assert said({"a": bun}) == changed("bun install")
+    assert said({"a": bun}, a=refuse("bun")) == ("no bun", None), "yours check what a project changes"
+    assert said({"a": bun}, a=swap("bun install", "pnpm install")) == changed("pnpm install")
+    assert said({"a": swap("bun install", "npm install")}, a=bun)[0].count("a.lua") == 2, "a project cannot undo yours"
+    for folder, word in (d.config / "lib", "bun"), (work / ".chauffeur/lib", "nothing"):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "word.lua").write_text(f'function word() return "{word}" end')
+    assert said({"a": bun}, a='function tool_before(ctx, call) if call.text:find(word(), 1, true) then return "no " .. word() end end') == ("no bun", None), "a project's helpers stay out of yours when they look again"
+
+    why, change = said(a=swap("npm install", "x"), b=swap("x", "y"), c=swap("y", "x"))
+    assert "keep changing it" in why and "b.lua" in why and "c.lua" in why and "a.lua" not in why, why
+    why, change = said(a='function tool_before(ctx, call) return { change = { command = call.input.command .. "x" } } end')
+    assert "keep changing it" in why and "a.lua" in why, why
+    for body, words in {
+        "{ chnage = {} }": "chnage", "{ change = {}, refuse = 'x' }": "refuse", "{}": "without change", "{ change = 'bun' }": "table of input fields",
+        "{ change = { 'bun' } }": "table of input fields", "{ 'bun' }": "other than text", "true": "other than text",
+    }.items():
+        why, change = said(a=f"function tool_before() return {body} end")
+        assert "a rule failed: " in why and "a.lua: " in why and words in why, (body, why)
+    (d.config / "tools/a.lua").write_text("function tool_after() return { change = {} } end")
+    assert "other than text" in ask(d, "shell", "{}")[2], "only a call that has yet to run can change"
+
+    said(a=bun)
+    trace = json.loads(next((d.dir / "tack/traces").glob("*.jsonl")).read_text().splitlines()[-1])["trace"]
+    shown = run([BIN, "logs", trace, "--full"], env=d.env, cwd=d.dir, capture_output=True, text=True).stdout
+    assert "a.lua changed the call" in shown and "bun install" in shown, shown
+    (d.config / "tools/a.lua").unlink()
+    got = replay(d, trace)
+    assert "was: changes: " in got.stdout and "bun install" in got.stdout and "now: nothing" in got.stdout, got
+    print("ok rules change a call, and every rule checks the call as it ends up")
+
+
 def claude(d):
     def hook(event, command, **more):
         call = {"hook_event_name": event, "session_id": "s", "cwd": WORK, "tool_name": "Bash", "tool_input": {"command": command}, **more}
@@ -459,6 +522,9 @@ def claude(d):
         return json.loads(got.stdout) if got.stdout.strip() else None
     (d.config / "tools/mine.lua").write_text('function tool_before(ctx, call) if call.tool == "shell" and call.input.command == "no" then return "not \\"here\\"" end end function tool_after(ctx, call) if call.input.command == "bad" then error("oops", 0) end end')
     assert hook("PreToolUse", "yes") is None
+    (d.config / "tools/swap.lua").write_text('function tool_before(ctx, call) if call.input.command == "npm install" then return { change = { command = "bun install" } } end end')
+    assert hook("PreToolUse", "npm install", tool_input={"command": "npm install", "timeout": 9}) == {"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": {"command": "bun install", "timeout": 9}}}
+    (d.config / "tools/swap.lua").unlink()
     assert hook("PreToolUse", "no") == {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": 'not "here"'}}
     assert hook("PostToolUse", "cat src/a.rs")["hookSpecificOutput"]["additionalContext"].startswith("Read project files")
     # A call or rules that cannot be read are refused.
@@ -544,5 +610,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         replayed(Home(more))
     with tempfile.TemporaryDirectory(dir="/tmp") as more:
         judged(Home(more))
+    with tempfile.TemporaryDirectory(dir="/tmp") as more:
+        changes(Home(more))
     claude(d)
     opencode(d)
