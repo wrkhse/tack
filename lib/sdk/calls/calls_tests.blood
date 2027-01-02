@@ -1,0 +1,144 @@
+namespace tack
+
+fn called(tool: str, input: str) -> Hook {
+    Hook { tool: tool.clone(), folder: "/work", input: std.json.Value.parse(input) ?? .Null }
+}
+
+/// Each file as its path, what becomes of it, and the texts.
+fn told(tool: str, input: str) -> str fails { Refused } {
+    let rows: Vec<str> = []
+
+    for change in called(tool, input).changes()? {
+        rows.push("${change.path} ${match change.what {
+            .Write { content } => "= $content",
+            .Edit { from, edits } => "${from ?? ""}${std.text.join(edits.map({ e =>
+                "[${e.old ?? "?"}>${e.new}${if e.all { "*" } else { "" }}]"
+            }), "")}",
+            .Delete => "gone",
+        }}")
+    }
+
+    std.text.join(rows, "|")
+}
+
+fn patch(lines: str) -> str {
+    std.json.encode("*** Begin Patch\n$lines\n*** End Patch")
+}
+
+test "a shell call of each agent" {
+    for (tool, input) in [
+        ("shell", r#"{"command":"ls","description":"List","timeout":5,"run_in_background":true}"#),
+        ("powershell", r#"{"command":"ls"}"#),
+        ("monitor", r#"{"command":"ls","persistent":false}"#),
+    ] {
+        assert called(tool, input).shell()? is .Some(call)
+            && call.command == "ls"
+            && call.folder is .None
+    }
+
+    assert called("shell", r#"{"command":"ls","workdir":"/tmp","background":true}"#).shell()?
+        is .Some(call)
+        && call.folder == .Some("/tmp")
+}
+
+test "a read of each agent" {
+    assert called("read", r#"{"file_path":"/a","offset":3,"limit":9}"#).read()? is .Some(claude)
+        && claude.path == "/a"
+        && claude.offset == .Some(3)
+        && claude.limit == .Some(9)
+    assert called("read", r#"{"path":"a"}"#).read()? is .Some(other)
+        && other.path == "a"
+        && other.offset is .None
+}
+
+test "a write or edit of each agent" {
+    assert told("write", r#"{"file_path":"/a","content":"hi"}"#)? == "/a = hi"
+    assert told("write", r#"{"path":"a","content":""}"#)? == "a = "
+    assert told(
+        "edit",
+        r#"{"file_path":"/a","old_string":"x","new_string":"y","replace_all":true}"#,
+    )? == "/a [x>y*]"
+    assert told("edit", r#"{"path":"a","oldString":"x","newString":"y"}"#)? == "a [x>y]"
+    assert told(
+        "edit",
+        r#"{"path":"a","edits":[{"oldText":"x","newText":"y"},{"oldText":"v","newText":"w"}]}"#,
+    )? == "a [x>y][v>w]"
+    assert told(
+        "edit",
+        r#"{"path":"a","edits":[{"oldText":"x","newText":"y"}],"oldText":"v","newText":"w"}"#,
+    )? == "a [x>y][v>w]"
+    assert told(
+        "notebookedit",
+        r#"{"notebook_path":"/a.ipynb","cell_id":"c","new_source":"y","edit_mode":"replace"}"#,
+    )? == "/a.ipynb [?>y]"
+}
+
+test "a patch gives every file, in OpenCode and Codex" {
+    let text = patch(
+        "*** Add File: new.txt\n+one\n+\n*** Delete File: old.txt\n*** Update File: a.txt\n@@ fn a\n same\n-x\n+y\n\n@@\n+z\n*** End of File\n*** Update File: b.txt\n*** Move to: c.txt\n-v\n+w",
+    )
+    let said = "new.txt = one\n\n|old.txt gone|a.txt [same\nx\n\n>same\ny\n\n][>z\n]|b.txt gone|c.txt b.txt[v\n>w\n]"
+    assert told("patch", "{\"patchText\":$text}")? == said
+    assert told("apply_patch", "{\"command\":$text}")? == said
+    assert told("apply_patch", "{\"command\":${text.replace("\\n", "\\r\\n")}}")? == said
+    // A line of a file that only looks like a header.
+    assert told("patch", "{\"patchText\":${patch("*** Update File: a\n *** Delete File: b\n+c")}}")?
+        == "a [*** Delete File: b\n>*** Delete File: b\nc\n]"
+    assert told(
+        "apply_patch",
+        "{\"command\":${patch("*** Environment ID: far\n*** Delete File: a")}}",
+    )? == "a gone"
+}
+
+test "another tool is none" {
+    let seen = called("grep", r#"{"path":"a","command":"ls"}"#)
+    assert seen.shell()? is .None && seen.read()? is .None && seen.changes()?.is_empty()
+    assert called("monitor", r#"{"ws":"wss://a"}"#).shell()? is .None
+    assert called("files_write", r#"{"path":"a"}"#).changes()?.is_empty()
+}
+
+test "a call that cannot be read fails" {
+    for (tool, input) in [
+        ("shell", "{}"),
+        ("shell", "null"),
+        ("shell", r#"{"command":["rm","-rf","/"]}"#),
+        ("monitor", r#"{"command":5}"#),
+        // What OpenCode gives `on_ask`.
+        ("shell", r#"{"resources":["ls"],"metadata":{}}"#),
+    ] {
+        assert (try called(tool, input).shell()) is .Err(r)
+            && r.message
+                == "invalid_args this $tool call cannot be read: command is missing or not the right kind"
+    }
+
+    assert (try called("read", r#"{"filePath":"a"}"#).read()) is .Err(_)
+
+    for (tool, input) in [
+        ("write", r#"{"path":"a"}"#),
+        ("write", r#"{"path":"a","file_path":"b","content":""}"#),
+        ("edit", r#"{"path":"a"}"#),
+        ("edit", r#"{"path":"a","edits":"x"}"#),
+        ("edit", r#"{"path":"a","edits":[{"oldText":"x"}]}"#),
+        ("notebookedit", r#"{"notebook_path":"a"}"#),
+        ("patch", r#"{"patch":"x"}"#),
+    ] {
+        assert (try told(tool, input)) is .Err(_)
+    }
+
+    for bad in [
+        "",
+        "*** Add File: a\nno plus",
+        "*** Delete File: a\n-x",
+        "*** Delete File: ",
+        "*** Rename File: a",
+        "*** Update File: a\n*** Move to: ",
+        "*** Update File: a\n@@\nno mark",
+        "*** Delete File: a\n*** End Patch\n*** Delete File: b",
+    ] {
+        assert (try told("patch", "{\"patchText\":${patch(bad)}}")) is .Err(_)
+    }
+
+    for bad in ["", "ls", "*** Begin Patch", "*** Begin Patch\n*** Delete File: a"] {
+        assert (try told("patch", "{\"patchText\":${std.json.encode(bad)}}")) is .Err(_)
+    }
+}

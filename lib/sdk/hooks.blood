@@ -23,7 +23,7 @@
 ///     on_shell     A shell is about to start. `input` has `command`, `cwd`, `env` and `timeout` as far as the agent gives them; `change` replaces them.
 namespace tack
 
-/// `tool` is in small letters, and `shell` in every agent. A plugin's tool ends in its own name, after what the agent adds. `input` and `result` are as the agent has them. `helper` names the
+/// `tool` is in small letters, and `shell` in every agent. A plugin's tool ends in its own name, after what the agent adds. `input` and `result` are as the agent has them; `shell()`, `read()` and `changes()` give the input of the common tools typed. `helper` names the
 /// subagent that makes the call, when it shares its parent's session, or the subagent that just finished: its agent ID where the agent gives one, or its session ID otherwise. `call` is the agent's own ID for the tool call. `turns` is how many turns
 /// `on_idle` gave in a row since a person last spoke, and `nudged` is true when it is more than none.
 @derive(std.Json)
