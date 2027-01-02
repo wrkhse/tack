@@ -2,26 +2,27 @@
 /// Claude Code says so in a format of its own, which Codex took over.
 namespace core
 
-const EVENTS: [(str, str); 19] = [
-    ("before", "PreToolUse"),
-    ("after", "PostToolUse"),
-    ("after", "PostToolUseFailure"),
-    ("prompt", "UserPromptSubmit"),
-    ("message", "Stop"),
-    ("idle", "Stop"),
-    ("idle", "SubagentStop"),
-    ("ask", "PermissionRequest"),
-    ("start", "SessionStart"),
-    ("end", "SessionEnd"),
-    ("context", "SessionStart"),
-    ("context", "UserPromptSubmit"),
-    ("compact", "PreCompact"),
-    ("compact", "PostCompact"),
-    ("error", "StopFailure"),
-    ("error", "PostModelRequest"),
-    ("subagent", "SubagentStart"),
-    ("subagent", "SubagentStop"),
-    ("models", "PreModelSwitch"),
+/// A hook, the event it hears, and the agent that is the only one to have that.
+const EVENTS: [(str, str, str); 19] = [
+    ("before", "PreToolUse", ""),
+    ("after", "PostToolUse", ""),
+    ("after", "PostToolUseFailure", "claude"),
+    ("prompt", "UserPromptSubmit", ""),
+    ("message", "Stop", ""),
+    ("idle", "Stop", ""),
+    ("idle", "SubagentStop", ""),
+    ("ask", "PermissionRequest", ""),
+    ("start", "SessionStart", ""),
+    ("end", "SessionEnd", ""),
+    ("context", "SessionStart", ""),
+    ("context", "UserPromptSubmit", ""),
+    ("compact", "PreCompact", ""),
+    ("compact", "PostCompact", ""),
+    ("error", "StopFailure", "claude"),
+    ("error", "PostModelRequest", "codex"),
+    ("subagent", "SubagentStart", ""),
+    ("subagent", "SubagentStop", ""),
+    ("models", "PreModelSwitch", "claude"),
 ]
 
 /// What a plugin can hear of an agent, each in a function `on_NAME`.
@@ -75,14 +76,9 @@ fn starting(harness: str, event: str, name: str, file: str, program: str) -> str
 fn settings(harness: str, id: str, file: str, program: str) -> str needs { Plugin } {
     let events: Vec<str> = []
     let hooks = Plugin.has().hooks
-    let lacks = missing(harness)
 
-    for (when, name) in EVENTS {
-        if harness == "claude"
-            && name == "PostModelRequest"
-            || harness == "codex" && name == "StopFailure" {
-            continue
-        }
+    for (when, name, only) in EVENTS {
+        if !hooks.contains(when) || !only.is_empty() && only != harness { continue }
 
         let extra = if harness == "claude"
             && (name == "PreToolUse" || name == "UserPromptSubmit" || name == "PermissionRequest") {
@@ -98,12 +94,7 @@ fn settings(harness: str, id: str, file: str, program: str) -> str needs { Plugi
         let command = std.json.encode(starting(harness, name, id, file, program))
         let row = "\"$name\":[{\"hooks\":[{\"type\":\"command\",\"command\":$command,\"timeout\":60$extra}]}]"
 
-        if hooks.contains(when)
-            && !lacks.contains(when)
-            && !events.contains(row)
-            && !(harness == "codex" && name == "PostToolUseFailure") {
-            events.push(row)
-        }
+        if !events.contains(row) { events.push(row) }
     }
 
     if events.is_empty() { "" } else { "\"hooks\":{${std.text.join(events, ",")}}" }
@@ -199,7 +190,7 @@ pub fn seen_of(harness: str, given: std.json.Value) -> tack.Hook needs { std.sys
 pub fn whens(name: str, seen: tack.Hook) -> Vec<str> needs { Plugin } {
     let all: Vec<str> = []
 
-    for (when, event) in EVENTS {
+    for (when, event, _) in EVENTS {
         if event == name
             && Plugin.has().hooks.contains(when)
             && !(when == "message" && seen.text.is_empty()) {
@@ -281,37 +272,41 @@ pub fn hook(harness: str, event: str, text: str) -> u8
 
         if !said.problem.is_empty() { problems.push(said.problem.clone()) }
 
-        if when == "idle" {
-            let key = turn_key(harness, seen)
+        let took_turn = false
 
-            if said.tell.is_empty() {
-                turn_write(key, 0)
-            } else if seen.turns >= MAX_TURNS {
+        if when == "idle" {
+            took_turn = !said.tell.is_empty() && seen.turns < MAX_TURNS
+
+            if !said.tell.is_empty() && !took_turn {
                 problems.push("on_$when: $harness stopped after $MAX_TURNS turns in a row")
-                turn_write(key, 0)
-            } else {
-                turn_write(key, seen.turns + 1)
             }
+
+            turn_write(turn_key(harness, seen), if took_turn { seen.turns + 1 } else { 0 })
         }
 
-        let took_turn = when == "idle" && !said.tell.is_empty() && seen.turns < MAX_TURNS
-        let tell = if when == "idle" && !took_turn {
-            ""
-        } else if said.tell.is_empty() {
+        let refuse = if said.refuse.is_empty() { "" } else { std.json.encode(said.refuse) }
+        let change = if said.change is .Null || when == "models" {
             ""
         } else {
-            std.json.encode(said.tell)
+            said.change.encode()
         }
-        let refuse = if said.refuse.is_empty() { "" } else { std.json.encode(said.refuse) }
-        let change = if said.change is .Null { "" } else { said.change.encode() }
         let codex = harness == "codex"
+        let tells = match when {
+            "before" | "after" | "context" | "start" => true,
+            "prompt" => refuse.is_empty(),
+            "idle" => took_turn && !codex,
+            "subagent" => name == "SubagentStart",
+            _ => false
+        }
 
-        if said.stop && !(harness == "codex" && when == "before") && when != "subagent" {
+        if tells && !said.tell.is_empty() { context.push(said.tell.clone()) }
+
+        if said.stop && !(codex && when == "before") && when != "subagent" {
             stopped = true
         }
 
         match when {
-            "before" => {
+            "before" | "models" => {
                 if !refuse.is_empty() {
                     own.push("\"permissionDecision\":\"deny\",\"permissionDecisionReason\":$refuse")
                 } else {
@@ -321,34 +316,17 @@ pub fn hook(harness: str, event: str, text: str) -> u8
 
                     if !change.is_empty() { own.push("\"updatedInput\":$change") }
                 }
-
-                if !tell.is_empty() { context.push(said.tell.clone()) }
             }
-            "after" => {
-                if !tell.is_empty() { context.push(said.tell.clone()) }
-
-                if !change.is_empty() {
-                    if codex {
-                        parts.push(
-                            "\"decision\":\"block\",\"reason\":${std.json.encode(said.change.as_str() ?? change)}",
-                        )
-                    } else {
-                        own.push("\"updatedToolOutput\":$change")
-                    }
-                }
-            }
-            "prompt" => {
-                if !refuse.is_empty() {
-                    parts.push("\"decision\":\"block\",\"reason\":$refuse")
-                } else if !tell.is_empty() {
-                    context.push(said.tell.clone())
-                }
-            }
-            "message" => {}
-            "end" => {}
-            "context" => {
-                if !tell.is_empty() { context.push(said.tell.clone()) }
-            }
+            "after" if !change.is_empty() => if codex {
+                parts.push(
+                    "\"decision\":\"block\",\"reason\":${std.json.encode(said.change.as_str() ?? change)}",
+                )
+            } else {
+                own.push("\"updatedToolOutput\":$change")
+            },
+            "prompt" if !refuse.is_empty() => parts.push(
+                "\"decision\":\"block\",\"reason\":$refuse",
+            ),
             "compact" => {
                 if seen.result is .Null {
                     if !refuse.is_empty() {
@@ -357,34 +335,17 @@ pub fn hook(harness: str, event: str, text: str) -> u8
                         } else if codex {
                             stopped = true
                         }
-                    } else if harness == "claude" && !tell.is_empty() {
+                    } else if harness == "claude" && !said.tell.is_empty() {
                         pre_tell = said.tell.clone()
                     }
                 }
             }
-            "idle" if !tell.is_empty() => if codex {
-                parts.push("\"decision\":\"block\",\"reason\":$tell")
-            } else {
-                context.push(said.tell.clone())
-            },
-            "start" => {
-                if !tell.is_empty() { context.push(said.tell.clone()) }
-                if harness == "claude" && said.change is .Str { .. }
-
-                    && !change.is_empty() {
-                        own.push("\"sessionTitle\":$change")
-                    }
-            }
-            "subagent" => if name == "SubagentStart" && !tell.is_empty() {
-                context.push(said.tell.clone())
-            },
-            "models" => {
-                if !refuse.is_empty() {
-                    own.push("\"permissionDecision\":\"deny\",\"permissionDecisionReason\":$refuse")
-                } else if said.allow {
-                    own.push("\"permissionDecision\":\"allow\"")
-                }
-            },
+            "idle" if took_turn && codex => parts.push(
+                "\"decision\":\"block\",\"reason\":${std.json.encode(said.tell)}",
+            ),
+            "start" if harness == "claude" && said.change is .Str { .. } => own.push(
+                "\"sessionTitle\":$change",
+            ),
             "ask" => {
                 if !refuse.is_empty() {
                     own.push("\"decision\":{\"behavior\":\"deny\",\"message\":$refuse}")

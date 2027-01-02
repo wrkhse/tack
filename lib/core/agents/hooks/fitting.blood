@@ -86,66 +86,65 @@ fn less_of(harness: str, when: str, seen: tack.Hook, said: tack.Verdict) -> str 
     }
 }
 
+/// Adds to what the person hears.
+fn add_problem(mut said: tack.Verdict, text: str) {
+    said.problem = if said.problem.is_empty() { text.clone() } else { "${said.problem}; $text" }
+}
+
 /// What the plugin says, with only a change that this agent can make. Any other would be ignored or break the result.
 pub fn fitting(harness: str, when: str, seen: tack.Hook, move said: tack.Verdict) -> tack.Verdict {
     if when.contains(":") { return said }
 
     let less = less_of(harness, when, seen, said)
 
-    if said.change is .Null {
-        if !less.is_empty() {
-            said.problem = "${if said.problem.is_empty() { "" } else { "${said.problem}; " }}$less"
-        }
-
-        return said
-    }
-
-    let fits = match when {
-        "before" => said.change is .Object { .. },
-        "after" if harness == "codex" => true,
-        "after" => {
-            if said.change is .Str { .. } {
-                said.change = worded(harness, seen.result, said.change)
-            }
-
-            let content = said.change.get("content") ?? .Null
-
-            match harness {
-                "pi" => content is .List { .. },
-                "opencode" => content is .List { .. } || content is .Str { .. },
-                "claude" if seen.result is .Str { .. } => {
-                    said.change is .Str { .. }
-                        || said.change is .List { .. }
-                        || said.change is .Object { .. }
+    let fits = said.change is .Null
+        || match when {
+            "before" => said.change is .Object { .. },
+            "after" if harness == "codex" => true,
+            "after" => {
+                if said.change is .Str { .. } {
+                    said.change = worded(harness, seen.result, said.change)
                 }
-                _ => said.change is .List { .. }
-                    && seen.result is .List { .. }
-                    || said.change is .Object { .. } && seen.result is .Object { .. },
+
+                let content = said.change.get("content") ?? .Null
+
+                match harness {
+                    "pi" => content is .List { .. },
+                    "opencode" => content is .List { .. } || content is .Str { .. },
+                    "claude" if seen.result is .Str { .. } => {
+                        said.change is .Str { .. }
+                            || said.change is .List { .. }
+                            || said.change is .Object { .. }
+                    }
+                    _ => said.change is .List { .. }
+                        && seen.result is .List { .. }
+                        || said.change is .Object { .. } && seen.result is .Object { .. },
+                }
             }
+            "prompt" => (harness == "opencode" || harness == "pi") && said.change is .Str { .. },
+            "message" => harness == "pi" && said.change is .Str { .. },
+            "ask" => said.change is .Object { .. } && harness != "codex",
+            "tools" => true,
+            "models" => harness != "claude",
+            "shell" => said.change is .Object { .. },
+            "start" => harness != "codex" && said.change is .Str { .. },
+            "compact" => seen.result is .Null
+                && (harness == "opencode" || harness == "pi")
+                && said.change is .Str { .. },
+            "error" => retrying(harness, said.change),
+            _ => false,
         }
-        "prompt" => (harness == "opencode" || harness == "pi") && said.change is .Str { .. },
-        "message" => harness == "pi" && said.change is .Str { .. },
-        "ask" => said.change is .Object { .. } && harness != "codex",
-        "tools" => true,
-        "models" => harness != "claude" || said.change is .Null,
-        "shell" => said.change is .Object { .. },
-        "start" => harness != "codex" && said.change is .Str { .. },
-        "compact" => seen.result is .Null
-            && (harness == "opencode" || harness == "pi")
-            && said.change is .Str { .. },
-        "error" => retrying(harness, said.change),
-        _ => false,
-    }
 
     if !fits {
         let what = if seen.tool.is_empty() { "" } else { " of ${seen.tool}" }
         said.change = .Null
-        said.problem = "${if said.problem.is_empty() { "" } else { "${said.problem}; " }}on_$when: $harness cannot make this change$what, so it stays as it was"
+        add_problem(
+            mut said,
+            "on_$when: $harness cannot make this change$what, so it stays as it was",
+        )
     }
 
-    if !less.is_empty() {
-        said.problem = "${if said.problem.is_empty() { "" } else { "${said.problem}; " }}$less"
-    }
+    if !less.is_empty() { add_problem(mut said, less) }
 
     said
 }
