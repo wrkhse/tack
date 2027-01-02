@@ -1,4 +1,4 @@
-/// JavaScript, run in QuickJS-ng built into the program from C. A program has that engine only when its code names this.
+/// JavaScript, run in QuickJS-ng built into the program from C. A program has that engine only when its manifest names `js`.
 namespace runtime
 
 /// Steps of QuickJS itself, not of the script: a simple loop goes about as far as in Lua.

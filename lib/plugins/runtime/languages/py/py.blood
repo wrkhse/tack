@@ -1,4 +1,4 @@
-/// Python, run in MicroPython built into the program from C. A program has that engine only when its code names this.
+/// Python, run in MicroPython built into the program from C. A program has that engine only when its manifest names `py`.
 namespace runtime
 
 /// Steps of MicroPython itself, not of the script: a simple loop goes about as far as in Lua.

@@ -1,9 +1,7 @@
-/// Runs a plugin's scripts. A plugin says where they are and in which languages with a `Folder`, which is also what finds
-/// them:
+/// Runs a plugin's scripts. A plugin says where they are and in which languages in its `manifest.json`, as in
+/// `"scripts": { "tools": ["lua", "js"] }`. `tack build` makes a `Folder` of each, which finds them:
 ///
-///     const TOOLS: runtime.Folder = runtime.Folder { path: "tools", languages: [runtime.lua(), runtime.js()] }
-///
-///     for rule in TOOLS.all(folder)? { ... }
+///     for rule in scripts.tools.all(folder)? { ... }
 ///
 /// Lua and JSON run in `runtime_lua` and `runtime_json`, which every program has for the person's hook files. Each has:
 ///
@@ -17,7 +15,7 @@
 /// first two before each `sleep` and `receive`. Each language keeps its own limits on steps and memory.
 ///
 /// JavaScript and Python run in an engine in C instead, from `native`. Their packages have only `runtime.js()` and
-/// `runtime.py()`, and a program has an engine only when its code names one of those.
+/// `runtime.py()`, and a program has an engine only when the plugin's manifest names its language.
 namespace runtime
 
 /// A language that scripts can be in, by the ending of its files. One that runs in an engine says how many `steps` of the

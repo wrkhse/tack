@@ -2,7 +2,7 @@
 namespace tack_cli
 
 /// The languages whose scripts run in an engine in C, which makes a program about 3.6 MB larger, so that a plugin has one
-/// only when its code names it, as `runtime.js()`. `runtime/native/package.blood` names the C of each.
+/// only when its manifest names it, as `js`. `runtime/native/package.blood` names the C of each.
 const ENGINES: [str; 2] = ["js", "py"]
 
 /// The C of the engines, which `make.sh` makes once into `TACK_ENGINES` or Tack's own folder.
