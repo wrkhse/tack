@@ -35,7 +35,7 @@ const ctx = { cwd: process.cwd(), hasUI: true, sessionManager: { getSessionId: (
 for (const act of hears) await act({}, ctx);
 console.log("tools");
 while (!existsSync("back")) await new Promise((done) => setTimeout(done, 50));
-await tools.sourcefed_watch.execute("c", { name: "p" }, undefined, undefined, ctx);
+await tools.feed_watch.execute("c", { name: "p" }, undefined, undefined, ctx);
 console.log("watching");
 """
 
@@ -115,7 +115,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1
             mine = before | {"token": "mine"}; settings.write_text(json.dumps(mine)); late.result()
             assert json.loads(settings.read_text()) == mine
     there.kill()
-    for bad in "{", '{"token": "x", "plugin": ["sourcefed"]}':
+    for bad in "{", '{"token": "x", "plugin": ["feed"]}':
         settings.write_text(bad)
         for how in "close", "open": assert "cannot be read" in refuses(there, "server", how) and settings.read_text() == bad
     assert not there.pids("daemon"), "it starts what cannot work"
@@ -123,17 +123,17 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1
     slow = there.dir / "home/bin/slow"; slow.write_text("#!/bin/sh\ntouch called\nexec sleep 10\n"); slow.chmod(0o755)
     # The one before can hold the address for a moment.
     with socket.create_server(("127.0.0.1", port)):
-        settings.write_text(json.dumps(before | {"plugins": ["sourcefed", "slow"]}))
+        settings.write_text(json.dumps(before | {"plugins": ["feed", "slow"]}))
         # One whose daemon is gone does not wait for it.
-        subprocess.run([there.dir / "home/bin/sourcefed", "door"], env=there.env, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1.5)
+        subprocess.run([there.dir / "home/bin/feed", "door"], env=there.env, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1.5)
         there("watching")
         until(lambda: there.pids("door"), 5, "it does not start"); time.sleep(0.5)
     until(up, 2, "it gave up on the address")
 
-    url = f"http://127.0.0.1:{port}/sourcefed"
+    url = f"http://127.0.0.1:{port}/feed"
     order = {"jsonrpc": "2.0", "id": 7, "method": "describe", "params": {}}
     assert [ask(url, t, order)[0] for t in (None, "x", token + "x", token[:-1])] == [401] * 4
-    assert ask(url.replace("sourcefed", "chauffeur"), token, order)[0] == 404
+    assert ask(url.replace("feed", "gate"), token, order)[0] == 404
     code, got = ask(url, token, order)
     assert (code, got["id"]) == (200, 7) and got["jsonrpc"] == "2.0" and "watch" in got["result"], got
     assert "no_method" in ask(url, token, order | {"method": "install"})[1]["error"]["message"]
@@ -157,7 +157,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1
     for f in (here.dir / "home").glob("daemon.db*"): f.rename(aside / f.name)
     # This session is open from before the move.
     here("install", "opencode")
-    shutil.copy(here.dir / "config/opencode/plugins/sourcefed/index.js", here.dir / "index.mjs")
+    shutil.copy(here.dir / "config/opencode/plugins/feed/index.js", here.dir / "index.mjs")
     (here.dir / "try.mjs").write_text(OPENCODE)
     heard = (here.dir / "heard").open("w+")
     agents = [subprocess.Popen(["node", here.dir / "try.mjs"], env=here.env, cwd=here.dir / "work", stdout=heard, stderr=subprocess.DEVNULL)]
@@ -165,7 +165,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1
     atexit.register(lambda: [p.kill() for p in agents])
     time.sleep(2)
     assert "unrecognized" in refuses(here, *far, program="files")
-    for old in ["server"], ["server", "--remove"], ["opencode", "--server", far[2]]: assert "sourcefed server --help" in refuses(here, "install", *old), old
+    for old in ["server"], ["server", "--remove"], ["opencode", "--server", far[2]]: assert "feed server --help" in refuses(here, "install", *old), old
     assert "token" in refuses(here, *far, TACK_TOKEN="wrong")
     with socket.create_server(("127.0.0.1", 0)) as web:
         def answer(said, first=lambda: None):
@@ -176,7 +176,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1
                 pool.submit(answer, said); assert "does not answer" in refuses(here, *other), "it takes any web server"
             pool.submit(answer, '{"result":"[]"}', lambda: here.watch("late")); assert "late" in refuses(here, *other), "a watch from meanwhile would go on unseen"
         here("unwatch", "late")
-    foreign = here.dir / "config/opencode/plugins/sourcefed/index.js"; own = foreign.read_text()
+    foreign = here.dir / "config/opencode/plugins/feed/index.js"; own = foreign.read_text()
     foreign.write_text("theirs"); refuses(here, "install", "opencode"); foreign.write_text(own)
     here.env["PI_CODING_AGENT_DIR"] = str(here.dir / "pi"); (here.dir / "pi").touch()
     refuses(here, "install", "pi"); (here.dir / "pi").unlink()
@@ -197,19 +197,19 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1
         here("call", input=json.dumps({"tool": "watch", "args": json.dumps({"name": name}), "by": {"harness": "codex", "session": thread, "id": "c"}}))
     assert json.loads(there("call", input=json.dumps({"tool": "watching", "args": "{}"}))) and str(there.dir / "work") in folders(there)
     assert "w (lines)" in there("watching") and not (here.dir / "home/daemon.db").exists(), "it also runs here"
-    with subprocess.Popen([here.dir / "home/bin/sourcefed", "view", "--follow"], env=here.env, cwd=here.dir / "work", stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as p:
+    with subprocess.Popen([here.dir / "home/bin/feed", "view", "--follow"], env=here.env, cwd=here.dir / "work", stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as p:
         rows = [e["props"]["id"] for e in json.loads(p.stdout.readline())["view"]["elements"].values() if e["type"] == "Row"]
         assert "w" in rows, rows
         there.watch("meanwhile"); assert '"meanwhile"' in p.stdout.readline(), "the screen does not follow the server"
         there("unwatch", "meanwhile"); p.stdin.close()
 
     # As Codex starts it.
-    server = json.loads((here.dir / "home/codex/sourcefed/.codex-plugin/plugin.json").read_text())["mcpServers"]["sourcefed"]
+    server = json.loads((here.dir / "home/codex/feed/.codex-plugin/plugin.json").read_text())["mcpServers"]["feed"]
     agents += [subprocess.Popen([server["command"], *server["args"]], env=here.env, cwd=here.dir / "work", stdin=subprocess.PIPE, stdout=(here.dir / "codex.txt").open("a")) for _ in range(2)]
 
     # An agent that is started while the server is away has its tools once it is back.
     link.cut()
-    shutil.copy(here.dir / "pi/extensions/sourcefed/index.js", here.dir / "pi.mjs"); (here.dir / "trypi.mjs").write_text(PI)
+    shutil.copy(here.dir / "pi/extensions/feed/index.js", here.dir / "pi.mjs"); (here.dir / "trypi.mjs").write_text(PI)
     # Pi brings this one, and only its screens use it.
     tui = here.dir / "node_modules/@earendil-works/pi-tui"; tui.mkdir(parents=True)
     (tui / "package.json").write_text('{"type": "module", "exports": "./index.js"}')
@@ -247,7 +247,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1
         send("now"); took = arrives("now", 5)
         print(f"ok an event there reaches OpenCode and Codex here after {took * 1000:.0f} ms")
         link.cut()
-        refused = subprocess.run([here.dir / "home/bin/sourcefed", "watching"], env=here.env, capture_output=True, text=True)
+        refused = subprocess.run([here.dir / "home/bin/feed", "watching"], env=here.env, capture_output=True, text=True)
         assert refused.returncode and "does not answer" in refused.stderr, refused
         here("logs"); here("--help")
         send("cut"); time.sleep(3)
@@ -259,7 +259,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Home(Path(tmp) / "there's 1
         # Only the daemon, so that what listens has to notice.
         old = there.pids("door"); assert len(old) == 1, old
         def hangs():
-            try: ask(url.replace("sourcefed", "slow"), token, order)
+            try: ask(url.replace("feed", "slow"), token, order)
             except OSError: pass
         call = threading.Thread(target=hangs); call.start(); until((there.dir / "home/work/called").exists, 5, "it is not called")
         assert there.pids("door") == old

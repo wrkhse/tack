@@ -1,4 +1,4 @@
-"""What becomes of events: Chauffeur's rules, a model that answers or fails, kills, and the real OpenCode, also when it is off.
+"""What becomes of events: another plugin's rules, a model that answers or fails, kills, and the real OpenCode, also when it is off.
 
     python3 lib/tests/deliver.py <folder from build.sh> [rules|model|traces|stuck|adapter|kills|agent ...]
 
@@ -39,13 +39,13 @@ if (process.argv[2]) console.log(await execute({ name: process.argv[2] }, { sess
 class Home:
     def __init__(self, tmp):
         self.dir = Path(tmp).resolve()
-        for f in "work", "config/chauffeur/events", "config/opencode", "home/tokens", "state", "cache", "data", "tmp": (self.dir / f).mkdir(parents=True)
-        for p in "sourcefed", "chauffeur": shutil.copy(OUT / p, self.dir / p)
+        for f in "work", "config/gate/events", "config/opencode", "home/tokens", "state", "cache", "data", "tmp": (self.dir / f).mkdir(parents=True)
+        for p in "feed", "gate": shutil.copy(OUT / p, self.dir / p)
         self.env = {"HOME": str(self.dir), "SHELL": "/bin/sh", "TMPDIR": str(self.dir / "tmp"), "TACK_HOME": str(self.dir / "home"), "PATH": os.environ["PATH"],
                     **{f"XDG_{k.upper()}_HOME": str(self.dir / k) for k in ("config", "state", "cache", "data")}}
-        self.rules = self.dir / "config/chauffeur/events"
+        self.rules = self.dir / "config/gate/events"
 
-    def __call__(self, *args, program="sourcefed", input=None):
+    def __call__(self, *args, program="feed", input=None):
         got = run([self.dir / program, *args], env=self.env, cwd=self.dir / "work", input=input, capture_output=True, text=True, timeout=60)
         assert got.returncode == 0, (args, got.stderr)
         return got.stdout.strip()
@@ -82,7 +82,7 @@ class Home:
         while self.kill(""): time.sleep(0.1)
 
 
-def refuses(home, *args, program="sourcefed", input="", **env):
+def refuses(home, *args, program="feed", input="", **env):
     p = run([home.dir / program, *args], env=home.env | env, cwd=home.dir / "work", input=input, capture_output=True, text=True, timeout=60)
     assert p.returncode, (args, p.stdout)
     return p.stderr
@@ -113,15 +113,15 @@ def rules(tmp):
         print(f"ok an event without a filter waits for its agent after {took * 1000:.0f} ms, and is sent once")
 
         (h.rules / "bots.lua").write_text('function event(ctx, e) if e.summary:find("%[bot%]") then return "bot" end end')
-        h("install", "opencode", program="chauffeur")
-        h("send", "w", "2:[bot] hi"); h.fate(r"\[dropped: chauffeur: bot \(.*bots.lua\)\]$")
+        h("install", "opencode", program="gate")
+        h("send", "w", "2:[bot] hi"); h.fate(r"\[dropped: gate: bot \(.*bots.lua\)\]$")
         hooks = h.dir / "config/tack/hooks"; hooks.mkdir(parents=True)
-        (hooks / "sourcefed.event.json").write_text(json.dumps([{"when": {"text": "user-drop"}, "then": {"refuse": "the person said no"}}]))
-        (hooks / "sourcefed.event.lua").write_text('function answer(ctx, seen) if seen.text == "lua-drop" then return { refuse = "lua said no" } end end')
-        h("send", "w", "2a:user-drop hi"); h.fate(r"\[dropped: .*sourcefed\.event\.json: the person said no\]$")
-        h("send", "w", "2b:lua-drop"); h.fate(r"\[dropped: .*sourcefed\.event\.lua: lua said no\]$")
+        (hooks / "feed.event.json").write_text(json.dumps([{"when": {"text": "user-drop"}, "then": {"refuse": "the person said no"}}]))
+        (hooks / "feed.event.lua").write_text('function answer(ctx, seen) if seen.text == "lua-drop" then return { refuse = "lua said no" } end end')
+        h("send", "w", "2a:user-drop hi"); h.fate(r"\[dropped: .*feed\.event\.json: the person said no\]$")
+        h("send", "w", "2b:lua-drop"); h.fate(r"\[dropped: .*feed\.event\.lua: lua said no\]$")
         said = run([OUT / "tack", "logs"], env=h.env, cwd=h.dir / "work", capture_output=True, text=True, timeout=60).stdout
-        assert said.count("answer sourcefed.event") >= 2 and "refused" in said, said
+        assert said.count("answer feed.event") >= 2 and "refused" in said, said
         rogue = h.dir / "rogue"
         rogue.write_text("#!/bin/sh\ncat >/dev/null\nprintf '{\"by\":\"rogue\",\"value\":{\"drop\":\"old\"},\"problem\":\"\"}'\n"); rogue.chmod(0o755)
         (h.dir / "home/answers").mkdir(exist_ok=True)
@@ -133,20 +133,20 @@ def rules(tmp):
         (h.rules / ".#bots.lua").symlink_to("nowhere")
         (h.rules / "a.lua").write_bytes(b"\xff")
         (h.rules / "no.lua").write_text("function event() return false end")
-        h("send", "w", "3b:[bot] hello"); h.fate(r"\[dropped: chauffeur: bot")
+        h("send", "w", "3b:[bot] hello"); h.fate(r"\[dropped: gate: bot")
         h("send", "w", "3c:person"); h.fate(r"a.lua: it cannot be read\]$")
         (h.rules / "a.lua").unlink()
         (h.rules / "broken.lua").write_text("function event(")
         h("send", "w", "4:[bot] again"); h.fate(r"\[dropped: ")
-        h("send", "w", "5:person"); h.fate(r"\[waiting: chauffeur: .*broken.lua: ")
-        assert "(Not checked fully. chauffeur: " in json.loads(h("letters", "opencode"))[-1]["text"]
+        h("send", "w", "5:person"); h.fate(r"\[waiting: gate: .*broken.lua: ")
+        assert "(Not checked fully. gate: " in json.loads(h("letters", "opencode"))[-1]["text"]
         (h.rules / "broken.lua").write_text("function event() while true do end end")
-        h("send", "w", "6:person"); h.fate(r"person \[waiting: chauffeur: .*broken.lua: ", 60)
+        h("send", "w", "6:person"); h.fate(r"person \[waiting: gate: .*broken.lua: ", 60)
         (h.rules / "broken.lua").unlink()
-        (h.dir / "home/bin/chauffeur").rename(h.dir / "gone")
-        h("send", "w", "7:[bot] unseen"); h.fate(r"\[waiting: chauffeur: no_answer it cannot be started\]$")
-        (h.dir / "gone").rename(h.dir / "home/bin/chauffeur")
-        h("install", "opencode", "--remove", program="chauffeur")
+        (h.dir / "home/bin/gate").rename(h.dir / "gone")
+        h("send", "w", "7:[bot] unseen"); h.fate(r"\[waiting: gate: no_answer it cannot be started\]$")
+        (h.dir / "gone").rename(h.dir / "home/bin/gate")
+        h("install", "opencode", "--remove", program="gate")
         h("send", "w", "8:[bot] unseen"); h.fate(r"\[waiting\]$")
         print("ok a rule drops an event; a broken, an endless and a missing filter let it through with a warning")
 
@@ -168,22 +168,22 @@ def model(tmp):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with Home(tmp) as h:
         (h.rules / "routine.lua").write_text('function event(ctx, e) if ctx.judge("Routine?", e.summary) > 0.8 then return "routine" end end')
-        h("install", "opencode", program="chauffeur")
+        h("install", "opencode", program="gate")
         h.watch("w")
         h("send", "w", "0:no key"); h.fate("waiting: .*there is no key for the model")
         (h.dir / "home/tokens/model").write_text("secret\n")
         config = h.dir / "home/model.json"
         url = f"http://127.0.0.1:{server.server_port}"
         config.write_text(json.dumps({"url": url}))
-        h("send", "w", "1:passed"); h.fate(r"dropped: chauffeur: routine")
+        h("send", "w", "1:passed"); h.fate(r"dropped: gate: routine")
         assert Judge.asked[-1] == ("/v1beta/decisions", "secret", {"model": "gemini-decision-2", "input": "passed", "questions": {"q": {"type": "noul", "instructions": "Routine?"}}}), Judge.asked
         Judge.say = "0.1"
         config.write_text(json.dumps({"url": url, "api": "systemone", "model": "jev-latest"}))
         h("send", "w", "2:failed"); h.fate(r"failed \[waiting\]$")
         assert Judge.asked[-1][:2] == ("/v1/systemone", "Bearer secret") and Judge.asked[-1][2]["state"] == "failed", Judge.asked[-1]
         for i, Judge.say in enumerate(["fail", "junk", "slow"]):
-            h("send", "w", f"x{i}:unsure"); h.fate(rf'"x{i}".*waiting: chauffeur: .*the model did not answer', 25)
-        assert "drop" not in h("try-event", "--summary", "x", program="chauffeur")
+            h("send", "w", f"x{i}:unsure"); h.fate(rf'"x{i}".*waiting: gate: .*the model did not answer', 25)
+        assert "drop" not in h("try-event", "--summary", "x", program="gate")
         config.write_text("{")
         h("send", "w", "9:last"); h.fate("waiting: .*model.json cannot be read")
         assert "secret" not in h("events")
@@ -219,13 +219,13 @@ def traces(tmp):
             now = Site.asked
             while Site.asked < now + 2: time.sleep(0.1)
         shutil.copy(OUT / "tack", h.dir / "tack")
-        source = h.dir / "config/sourcefed/sources"; source.mkdir(parents=True)
+        source = h.dir / "config/feed/sources"; source.mkdir(parents=True)
         (source / "page.lua").write_text(SOURCE.replace("URL", f"http://127.0.0.1:{site.server_port}"))
-        (h.dir / "home/access").mkdir(); (h.dir / "home/access/sourcefed.json").write_text(json.dumps({"sites": {f"127.0.0.1:{site.server_port}": {}}, "programs": {}}))
+        (h.dir / "home/access").mkdir(); (h.dir / "home/access/feed.json").write_text(json.dumps({"sites": {f"127.0.0.1:{site.server_port}": {}}, "programs": {}}))
         (h.dir / "home/tokens/model").write_text("secret\n")
         (h.dir / "home/model.json").write_text(json.dumps({"url": f"http://127.0.0.1:{judge.server_port}"}))
         (h.rules / "routine.lua").write_text('function event(ctx, e) if ctx.judge("Routine?", e.summary) > 0.8 then return "routine" end end')
-        h("install", "opencode", program="chauffeur")
+        h("install", "opencode", program="gate")
         order = {"tool": "watch", "args": json.dumps({"name": "w", "source": "page"}), "by": {"harness": "opencode", "session": "ses_one", "id": "c"}}
         h("call", input=json.dumps(order))
         asked_again()
@@ -239,9 +239,9 @@ def traces(tmp):
         ident, = {l["trace"] for l in of}
         whole = [json.loads(l) for l in h("logs", ident, "--json").splitlines()]
         got = [(l["plugin"], l["step"], l["code"]) for l in whole]
-        assert sorted(got) == sorted([("sourcefed", "start", ""), ("sourcefed", "http", ""), ("sourcefed", "said", ""), ("chauffeur", "start", ""), ("chauffeur", "judge", ""), ("chauffeur", "end", ""),
-                                      ("sourcefed", "ask", ""), ("sourcefed", "waiting", ""), ("sourcefed", "end", "")]), got
-        assert got[0][1] == "start" and got[-1][1] == "end" and got.index(("chauffeur", "judge", "")) < got.index(("sourcefed", "waiting", "")), got
+        assert sorted(got) == sorted([("feed", "start", ""), ("feed", "http", ""), ("feed", "said", ""), ("gate", "start", ""), ("gate", "judge", ""), ("gate", "end", ""),
+                                      ("feed", "ask", ""), ("feed", "waiting", ""), ("feed", "end", "")]), got
+        assert got[0][1] == "start" and got[-1][1] == "end" and got.index(("gate", "judge", "")) < got.index(("feed", "waiting", "")), got
         assert (whole[0]["agent"], whole[0]["session"]) == ("opencode", "ses_one") and '"text":"17"' in next(l for l in whole if l["step"] == "http")["output"], whole
         assert "  info  found 17" in h("logs", ident), "the source's print is under its event"
         row, = [l for l in h("logs").splitlines() if "event w 17" in l]
@@ -286,7 +286,7 @@ def stuck(tmp):
         other = {"tool": "watch", "args": json.dumps({"name": "w"}), "by": {"harness": "opencode", "session": "ses_two", "id": "c"}}
         assert "watched by another session" in h("call", input=json.dumps(other))
         # Two copies of the program, of which the one that sorts last goes away.
-        last = h.dir / "zz"; shutil.copy(h.dir / "sourcefed", last)
+        last = h.dir / "zz"; shutil.copy(h.dir / "feed", last)
         order = {"tool": "watch", "args": json.dumps({"name": "v"}), "by": {"harness": "opencode", "session": "ses_one", "id": "c"}}
         h("call", program="zz", input=json.dumps(order))
         last.unlink()
@@ -295,7 +295,7 @@ def stuck(tmp):
         h.kill("work"); h("send", "v", "2:two"); h.fate(r"two \[waiting\]$")
 
         big = "y" * 200_000
-        source = h.dir / "config/sourcefed/sources"; source.mkdir(parents=True)
+        source = h.dir / "config/feed/sources"; source.mkdir(parents=True)
         (source / "many.lua").write_text('function source(ctx, state) for i = (state.i or 0) + 1, 250 do state.i = i ctx.emit({ id = i, summary = "m" .. i .. (i <= 90 and string.rep("y", 200000) or "") }) if i % 10 == 0 then ctx.sleep(0.01) end end ctx.sleep(100) end')
         h("call", input=json.dumps(dict(order, args=json.dumps({"name": "many", "source": "many"}))))
         h.fate(r"m250 \[waiting\]$", 60)
@@ -347,7 +347,7 @@ def adapter(tmp):
             for i in range(60): h("send", s, f"{i}:x")
         h.fate("x")
         for i in 1, 2: h("send", "bad", f"{i}:{i}"); time.sleep(0.3)
-        shutil.copy(h.dir / "config/opencode/plugins/sourcefed/index.js", h.dir / "index.mjs")
+        shutil.copy(h.dir / "config/opencode/plugins/feed/index.js", h.dir / "index.mjs")
         (h.dir / "try.mjs").write_text(ADAPTER)
         p = Popen(["node", h.dir / "try.mjs"], env=h.env, cwd=h.dir / "work", stdout=PIPE, stderr=PIPE, text=True)
         h("send", "far", "1:far")
@@ -361,7 +361,7 @@ def adapter(tmp):
         assert first.index("ses_far") < first.index("ses_bad") and len(got) == 11 and "cannot" in wrong, (first, wrong)
         db = sqlite3.connect(h.dir / "home/daemon.db")
         assert db.execute("select count(*) from deliveries where state = 'waiting'").fetchone() == (120,)
-        db.execute("update events set at = at - 8 * 24 * 3600 * 1000 where key = 'sourcefed/gone'"); db.commit(); db.close()
+        db.execute("update events set at = at - 8 * 24 * 3600 * 1000 where key = 'feed/gone'"); db.commit(); db.close()
         assert Popen(["node", h.dir / "try.mjs"], env=h.env, cwd=h.dir / "work", stdout=DEVNULL).wait(40) == 0
         said = h("events")
         assert said.count("[dropped: its session is gone]") == 60 and said.count("[waiting]") == 60
@@ -372,7 +372,7 @@ def kills(tmp):
     delivery = "deliver"
     with Home(tmp) as h:
         (h.rules / "odd.lua").write_text('function event(ctx, e) for i = 1, 3e5 do end if tonumber(e.id) % 2 == 1 then return "odd" end end')
-        h("install", "opencode", program="chauffeur")
+        h("install", "opencode", program="gate")
         h.watch("w")
         done, got = threading.Event(), {}
 
@@ -400,7 +400,7 @@ def kills(tmp):
             time.sleep(0.5)
         done.set(); reader.join()
         for i, line in enumerate(sorted(lines, key=lambda l: int(l.split('"')[1])), 1):
-            assert re.search(rf'"{i}": event {i} ' + (r"\[dropped: chauffeur: odd" if i % 2 else r"\[sent"), line), line
+            assert re.search(rf'"{i}": event {i} ' + (r"\[dropped: gate: odd" if i % 2 else r"\[sent"), line), line
         assert sorted(t for ts in got.values() for t in set(ts)) == sorted(f"w: event {i}" for i in range(2, n + 1, 2))
         assert sqlite3.connect(h.dir / "home/daemon.db").execute("pragma integrity_check").fetchone() == ("ok",)
     assert killed[delivery] > 9, killed
@@ -419,8 +419,8 @@ def first_line(p, pattern):
 def agent(tmp):
     with Home(tmp) as h:
         (h.rules / "bots.lua").write_text('function event(ctx, e) if e.summary:find("%[bot%]") then return "bot" end end')
-        for p in "sourcefed", "chauffeur": h("install", "opencode", program=p)
-        code = 'return tools.sourcefed.watch({ name: "builds" })'
+        for p in "feed", "gate": h("install", "opencode", program=p)
+        code = 'return tools.feed.watch({ name: "builds" })'
         (h.dir / "script.json").write_text(json.dumps([{"name": "execute", "input": {"code": code}}]))
         scripted = Popen(["node", MODEL, h.dir / "script.json", h.dir / "requests.jsonl"], stdout=PIPE)
         base = f"http://127.0.0.1:{first_line(scripted, r'(\d+)')}"
@@ -451,7 +451,7 @@ def agent(tmp):
             end = time.time() + 20
             while requests() == before: assert time.time() < end, "the idle agent did not wake"; time.sleep(0.1)
             assert b"builds: Build failed" in seen()
-            h("send", "builds", "2:[bot] passed"); h.fate("dropped: chauffeur: bot")
+            h("send", "builds", "2:[bot] passed"); h.fate("dropped: gate: bot")
             assert b"[bot] passed" not in seen()
             print("ok opencode: an event reaches the session that watches and wakes it; a dropped one does not")
             stop(server)

@@ -1,4 +1,4 @@
-"""The shared daemon and Sourcefed: races, 400 kills, a newer daemon, bad scripts, and which script counts.
+"""The shared daemon and a plugin with scripts: races, 400 kills, a newer daemon, bad scripts, and which script counts.
 
     python3 lib/tests/background.py <folder from build.sh>, with blood on PATH
 """
@@ -13,14 +13,14 @@ random.seed(SEED)
 
 
 class Home:
-    def __init__(self, tmp, program=OUT / "sourcefed"):
+    def __init__(self, tmp, program=OUT / "feed"):
         self.dir = Path(tmp).resolve()
         (self.dir / "own").mkdir(parents=True, exist_ok=True)
         # A copy of its own, so that only this home's programs are found and killed.
-        self.program = self.dir / "sourcefed"
+        self.program = self.dir / "feed"
         shutil.copy(program, self.program)
         self.env = {"HOME": str(self.dir), "XDG_CONFIG_HOME": str(self.dir / "config"), "TACK_HOME": str(self.dir / "home"), "PATH": os.environ["PATH"], "AGENT_SECRET": "s"}
-        self.sources = self.dir / "config/sourcefed/sources"
+        self.sources = self.dir / "config/feed/sources"
         self.sources.mkdir(parents=True, exist_ok=True)
 
     def start(self, *args, program=None, cwd=None): return Popen([program or self.program, *args], env=self.env, cwd=cwd or self.dir / "own", stdout=PIPE, stderr=PIPE, text=True)
@@ -101,7 +101,7 @@ def lost(tmp):
     print(f"ok {sum(dropped.values())} answers thrown away: 60 lines counted, each once")
 
 
-def ask(order, version=1): return json.dumps({"version": version, "id": "x", "plugin": "sourcefed", "program": "", "name": "", "token": "", "order": order}).encode() + b"\n"
+def ask(order, version=1): return json.dumps({"version": version, "id": "x", "plugin": "feed", "program": "", "name": "", "token": "", "order": order}).encode() + b"\n"
 
 
 def few(tmp):
@@ -182,7 +182,7 @@ def stalls(tmp):
         h.program.rename(h.dir / "moved")
         h.program = h.dir / "moved"
         h.kill("work")
-        h.until(lambda s: "sourcefed cannot be started" in s, "watching")
+        h.until(lambda s: "feed cannot be started" in s, "watching")
         print("ok a line too big is refused; a program that is gone is reported")
 
     with Home(tmp + "/two") as h:
@@ -216,7 +216,7 @@ def idle(tmp):
         time.sleep(55)
         with socket.socket(socket.AF_UNIX) as s:
             s.connect(str(h.dir / "home/daemon.sock"))
-            s.sendall(json.dumps({"version": 1, "id": "x", "plugin": "sourcefed", "program": "", "name": "", "token": "", "order": "List"}).encode())
+            s.sendall(json.dumps({"version": 1, "id": "x", "plugin": "feed", "program": "", "name": "", "token": "", "order": "List"}).encode())
             time.sleep(7); s.sendall(b"\n")
             assert "Works" in json.loads(s.makefile("rb").readline()) and h.pids("daemon") == daemon
         print(f"ok a daemon about to end after {time.time() - began:.0f} idle seconds first hears who is still asking")
@@ -263,16 +263,16 @@ def newer(tmp):
     tack = Path(tmp) / "tack"
     shutil.copytree(OUT / "lib", tack / "lib")
     shutil.copy(OUT / "tack", tack)
-    shutil.copytree(HERE / "plugins/sourcefed", tack / "sourcefed", ignore=shutil.ignore_patterns("build"))
+    shutil.copytree(HERE / "lib/tests/fixtures/feed", tack / "feed", ignore=shutil.ignore_patterns("build"))
     wire = tack / "lib/plugins/daemon/client/client.blood"
     text = wire.read_text()
     version = int(re.search(r"VERSION: u64 = (\d+)", text)[1])
     wire.write_text(text.replace(f"VERSION: u64 = {version}", f"VERSION: u64 = {version + 1}"))
-    got = run([tack / "tack", "build", "sourcefed"], cwd=tack, env=dict(os.environ, TACK_HOME=str(tack / "home")), capture_output=True, text=True)
+    got = run([tack / "tack", "build", "feed"], cwd=tack, env=dict(os.environ, TACK_HOME=str(tack / "home")), capture_output=True, text=True)
     assert got.returncode == 0, got.stderr
     with Home(f"{tmp}/h") as h:
         new = h.dir / "newer"
-        shutil.copy(tack / "sourcefed/build/sourcefed", new)
+        shutil.copy(tack / "feed/build/feed", new)
         h("watch", "w")
         first, = h.pids("daemon")
         old = [h.start("send", "w", f"o{i}:old") for i in range(100)]
@@ -323,7 +323,7 @@ def scripts(tmp):
         inner.mkdir(parents=True)
         (project / ".git").mkdir()
         mine = h.sources / "who.lua"
-        root, deep = project / ".sourcefed/sources/who.lua", inner / ".sourcefed/sources/who.lua"
+        root, deep = project / ".feed/sources/who.lua", inner / ".feed/sources/who.lua"
         for f in root, deep: f.parent.mkdir(parents=True)
         p = h.start("watch", "w", "who", cwd=inner)
         assert p.wait() == 1 and "there is no sources/who.lua" in p.stderr.read()
@@ -368,7 +368,7 @@ def scripts(tmp):
 
 def many(tmp):
     with Home(tmp) as h:
-        for n in range(200): h("watch", f"w{n}", "schedule", '{"cron": "0 0 1 1 *", "job": "x"}')
+        for n in range(200): h("watch", f"w{n}", "idle")
         def used():
             pid, = h.pids("daemon")
             said = run(["ps", "-o", "time=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()

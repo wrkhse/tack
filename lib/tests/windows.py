@@ -52,7 +52,7 @@ def codex(h, port):
     config = h.dir / "codex/config.toml"
     config.write_text("check_for_update_on_startup = false\n" + config.read_text())
     with config.open("a") as f:
-        f.write("\n".join(["", '[plugins."sourcefed@tack-sourcefed".mcp_servers.sourcefed]', 'default_tools_approval_mode = "approve"', f'[projects."{h.dir}/work"]', 'trust_level = "trusted"', "[tui]", "screen_reader_detection_done = true",
+        f.write("\n".join(["", '[plugins."feed@tack-feed".mcp_servers.feed]', 'default_tools_approval_mode = "approve"', f'[projects."{h.dir}/work"]', 'trust_level = "trusted"', "[tui]", "screen_reader_detection_done = true",
                            "[model_providers.fake]", *(f"{k} = {json.dumps(v)}" for k, v in base.items()), ""]))
     command = ["--no-alt-screen", "-s", "workspace-write", "-m", "gpt-5.5", "-c", 'model_provider="fake"']
     return ["codex", *command], lambda ident: ["codex", "resume", ident, *command]
@@ -69,7 +69,7 @@ for agent in agents:
         for f in "codex", "pi": (h.dir / f).mkdir()
         h.env |= {"CODEX_HOME": str(h.dir / "codex"), "PI_CODING_AGENT_DIR": str(h.dir / "pi")}
         h("install", agent)
-        (h.dir / "script.json").write_text(json.dumps([{"search": "sourcefed watch"}, WATCH] if agent == "codex" else [{"name": "sourcefed_watch", "input": WATCH["input"]}, {"name": "bash", "input": {"command": "sleep 5"}}]))
+        (h.dir / "script.json").write_text(json.dumps([{"search": "feed watch"}, WATCH] if agent == "codex" else [{"name": "feed_watch", "input": WATCH["input"]}, {"name": "bash", "input": {"command": "sleep 5"}}]))
         log = h.dir / "requests.jsonl"
         model = Popen(["node", MODEL, h.dir / "script.json", log], stdout=PIPE)
         first, again = globals()[agent](h, first_line(model, r"(\d+)\n"))
@@ -93,11 +93,11 @@ for agent in agents:
                 w.until(lambda: h("events").endswith("[sent]"), 20, "it does not count as sent")
                 w.wait(3)
                 assert log.read_text().splitlines()[-1].count("The deploy broke") == 1, "it came twice"
-                assert agent != "codex" or "[sourcefed: the person did not write this]" in log.read_text().splitlines()[-1]
+                assert agent != "codex" or "[feed: the person did not write this]" in log.read_text().splitlines()[-1]
                 session = next(l for l in map(json.loads, h("logs", "--json").splitlines()) if l["call"] == "event builds 1")["session"]
                 before = len(log.read_text().splitlines())
                 if agent == "pi":
-                    source = h.dir / "config/sourcefed/sources"; source.mkdir(parents=True)
+                    source = h.dir / "config/feed/sources"; source.mkdir(parents=True)
                     (source / "hush.lua").write_text('function source(ctx, state) ctx.emit({ id = 1, summary = "Hush", quiet = true }) return { wait = 60 } end')
                     h("call", input=json.dumps({"tool": "watch", "args": '{"name": "calm", "source": "hush"}', "by": {"harness": "pi", "session": session, "id": "c"}}))
                     w.until(lambda: h("events").endswith("[sent]") and "Hush" in h("events"), 20, "a quiet event does not come")
@@ -115,7 +115,7 @@ for agent in agents:
                 assert (last.count("The deploy broke"), last.count("While you were away")) == (1, 1), "it came twice"
         finally: model.kill(); model.wait()
         if agent == "codex":
-            known = h.dir / "home/codex-sourcefed.json"
+            known = h.dir / "home/codex-feed.json"
             env, order = known.read_text(), {"tool": "watch", "args": '{"name": "lost"}', "by": {"harness": "codex", "session": "01a2bb06-a994-75c2-b5e0-2a7332f1f049", "id": "c"}}
             h("call", input=json.dumps(order))
             known.write_text(json.dumps([v for v in json.loads(env) if not v.startswith("PATH=")] + ["PATH=/usr/bin:/bin"]))

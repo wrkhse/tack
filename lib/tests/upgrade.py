@@ -14,33 +14,33 @@ DAY = 24 * 3600 * 1000
 
 
 def second(tmp, daemon=0):
-    """Sourcefed as a later version: it says so, and has a hook. Its daemon may be later too."""
+    """The plugin as a later version: it says so, and has a hook. Its daemon may be later too."""
     tack = Path(tmp) / "tack"
     shutil.copytree(OUT / "lib", tack / "lib")
     shutil.copy(OUT / "tack", tack)
-    shutil.copytree(HERE / "plugins/sourcefed", tack / "sourcefed", ignore=shutil.ignore_patterns("build"))
-    source = tack / "sourcefed/watches/watching.tool.blood"
+    shutil.copytree(HERE / "lib/tests/fixtures/feed", tack / "feed", ignore=shutil.ignore_patterns("build"))
+    source = tack / "feed/watches/watching.tool.blood"
     text = source.read_text()
     assert text.count('"nothing is watched"') == 1
     source.write_text(text.replace('"nothing is watched"', '"nothing, says version 2"'))
-    (tack / "sourcefed/idle.hook.blood").write_text("namespace sourcefed\n\npub fn on_idle(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } { tack.Verdict {} }\n")
+    (tack / "feed/idle.hook.blood").write_text("namespace feed\n\npub fn on_idle(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } { tack.Verdict {} }\n")
     wire = tack / "lib/plugins/daemon/client/client.blood"
     wire.write_text(re.sub(r"VERSION: u64 = (\d+)", lambda m: f"VERSION: u64 = {int(m[1]) + daemon}", wire.read_text()))
-    got = run([tack / "tack", "build", "sourcefed"], cwd=tack, env=dict(os.environ, TACK_HOME=str(tack / "home")), capture_output=True, text=True)
+    got = run([tack / "tack", "build", "feed"], cwd=tack, env=dict(os.environ, TACK_HOME=str(tack / "home")), capture_output=True, text=True)
     assert got.returncode == 0, got.stderr
-    return tack / "sourcefed/build/sourcefed"
+    return tack / "feed/build/feed"
 
 
 def agents(h):
     """The files of ours that OpenCode and Claude Code read."""
-    return [(h.dir / f).read_text() for f in ("config/opencode/plugins/sourcefed/index.js", ".claude/skills/sourcefed/.claude-plugin/plugin.json")]
+    return [(h.dir / f).read_text() for f in ("config/opencode/plugins/feed/index.js", ".claude/skills/feed/.claude-plugin/plugin.json")]
 
 
 def swap(tmp):
     new = second(tmp)
     with Home(f"{tmp}/h") as h:
-        kept = h.dir / "home/bin/sourcefed"
-        before = kept.with_name("sourcefed.before")
+        kept = h.dir / "home/bin/feed"
+        before = kept.with_name("feed.before")
         assert h.start("rollback").wait() == 1, "nothing to go back to"
         for a in "opencode", "claude": h("install", a)
         assert all(str(kept) in f and "idle" not in f.split("HOOKS = ")[-1][:20] for f in agents(h)) and not before.exists()
@@ -72,18 +72,18 @@ def swap(tmp):
         h("unwatch", "w")
         assert h("watching") == "nothing is watched"
         assert "stays in" in (h("install", "opencode", "--remove"), h("install", "claude", "--remove"))[1]
-        assert not (h.dir / "config/opencode/plugins/sourcefed").exists() and not (h.dir / ".claude/skills/sourcefed").exists()
+        assert not (h.dir / "config/opencode/plugins/feed").exists() and not (h.dir / ".claude/skills/feed").exists()
     print(f"ok one upgrade and five times back and forth: {len(want)} events, none lost, none twice, all in order; the daemon, the watch and both agents followed")
 
 
 def broken(tmp):
     with Home(tmp) as h:
         h("install", "opencode")
-        kept = h.dir / "home/bin/sourcefed"
+        kept = h.dir / "home/bin/feed"
         good, was = kept.read_bytes(), agents_of(h)
         h.program = kept
         h("watch", "w")
-        shutil.copy(kept, kept.with_name("sourcefed.before"))
+        shutil.copy(kept, kept.with_name("feed.before"))
         bad = h.dir / "bad"; bad.write_text("#!/bin/sh\necho broken >&2\nexit 1\n"); bad.chmod(0o755)
         bad.replace(kept)
         end = time.time() + 5
@@ -92,25 +92,25 @@ def broken(tmp):
         (h.dir / "link").symlink_to(h.dir / "home")
         for home in h.dir / "home", h.dir / "link", f"{h.dir}/home/", f"{h.dir}/link/":
             for at in h.dir / "home", h.dir / "link":
-                p = Popen([at / "bin/sourcefed.before", "upgrade"], env=dict(h.env, TACK_HOME=str(home)), cwd=h.dir / "own", stdout=PIPE, stderr=PIPE, text=True)
-                assert "rollback" in p.communicate()[1] and p.returncode == 1 and kept.with_name("sourcefed.before").read_bytes() == good, (home, at)
+                p = Popen([at / "bin/feed.before", "upgrade"], env=dict(h.env, TACK_HOME=str(home)), cwd=h.dir / "own", stdout=PIPE, stderr=PIPE, text=True)
+                assert "rollback" in p.communicate()[1] and p.returncode == 1 and kept.with_name("feed.before").read_bytes() == good, (home, at)
         # The earlier version does this itself, since the one in its place cannot.
-        h("rollback", program=kept.with_name("sourcefed.before"))
+        h("rollback", program=kept.with_name("feed.before"))
         assert kept.read_bytes() == good and agents_of(h) == was
         h.until(lambda s: s == "w (lines)", "watching")
         h("send", "w", "1:after"); h.until(lambda s: s == 'w "1": after [kept]', "events")
         # Somebody else's file in our place stops nothing else.
-        (h.dir / ".claude/skills/sourcefed/.claude-plugin").mkdir(parents=True)
-        (h.dir / ".claude/skills/sourcefed/.claude-plugin/plugin.json").write_text("{}")
+        (h.dir / ".claude/skills/feed/.claude-plugin").mkdir(parents=True)
+        (h.dir / ".claude/skills/feed/.claude-plugin/plugin.json").write_text("{}")
         h("upgrade")
-        assert (h.dir / ".claude/skills/sourcefed/.claude-plugin/plugin.json").read_text() == "{}"
+        assert (h.dir / ".claude/skills/feed/.claude-plugin/plugin.json").read_text() == "{}"
     print("ok after a version that cannot run, the one before it takes its place and the watches go on")
 
 
 class Session:
     """An agent that is open while versions change, so its program stays the one it began with."""
     def __init__(self, h):
-        self.p = Popen([h.dir / "home/bin/sourcefed", "mcp"], env=h.env, cwd=h.dir / "own", stdin=PIPE, stdout=PIPE, text=True)
+        self.p = Popen([h.dir / "home/bin/feed", "mcp"], env=h.env, cwd=h.dir / "own", stdin=PIPE, stdout=PIPE, text=True)
         self.ask("initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={"name": "t", "version": "1"})
         self.p.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
 
@@ -126,7 +126,7 @@ def session(tmp):
     new = second(tmp, daemon=1)
     with Home(f"{tmp}/h") as h:
         h("install", "claude")
-        h.program = kept = h.dir / "home/bin/sourcefed"
+        h.program = kept = h.dir / "home/bin/feed"
         old = Session(h)
         old.tool("watch", name="w")
         h("upgrade", program=new)
@@ -157,7 +157,7 @@ def session(tmp):
         # Neither brings back the version that was left.
         while h.kill("daemon") + h.kill("work"): time.sleep(0.1)
         late.tool("watching"); old.tool("watch", name="w2"); time.sleep(1)
-        assert not run(["pgrep", "-f", f"^{h.dir}/home/bin/sourcefed.before (daemon|work)"], capture_output=True).stdout
+        assert not run(["pgrep", "-f", f"^{h.dir}/home/bin/feed.before (daemon|work)"], capture_output=True).stdout
         assert sqlite3.connect(h.dir / "home/daemon.db").execute("select program from plugins").fetchall() == [(str(kept),)]
         old.close(); late.close()
         # A daemon that began just before a version took its place, and one that an older version started.
@@ -171,7 +171,7 @@ def session(tmp):
     print("ok agents that stay open go on through an upgrade, and through going back to an older daemon")
 
 
-def agents_of(h): return (h.dir / "config/opencode/plugins/sourcefed/index.js").read_text()
+def agents_of(h): return (h.dir / "config/opencode/plugins/feed/index.js").read_text()
 
 
 def shown(tmp):
@@ -193,7 +193,7 @@ def old(tmp):
         while h.kill("daemon") + h.kill("work"): time.sleep(0.1)
         db = sqlite3.connect(h.dir / "home/daemon.db")
         db.execute(f"update events set at = at - {31 * DAY} where id < 3")
-        db.executemany("insert into events(key, at, mark, data) values('sourcefed/w', 1, ?, '{\"id\":0}')", [(f"m{i}",) for i in range(2000)])
+        db.executemany("insert into events(key, at, mark, data) values('feed/w', 1, ?, '{\"id\":0}')", [(f"m{i}",) for i in range(2000)])
         db.commit(); db.close()
         said = h.until(lambda s: len(s.splitlines()) == 1, "events", seconds=20)
         assert "event 3 [waiting]" in said, said

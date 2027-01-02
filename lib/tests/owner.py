@@ -6,7 +6,7 @@ import os, sys, tempfile
 from pathlib import Path
 from subprocess import run
 
-CHAUFFEUR = str(Path(sys.argv[1]).resolve() / "chauffeur")
+GATE = str(Path(sys.argv[1]).resolve() / "gate")
 OTHER, ME = 1234, 1000
 with tempfile.TemporaryDirectory() as tmp:
     tmp = Path(tmp); tmp.chmod(0o755)
@@ -17,6 +17,6 @@ with tempfile.TemporaryDirectory() as tmp:
         home.mkdir()
         os.chown(home, owner, owner)
         home.chmod(mode)
-        got = run([CHAUFFEUR, "logs"], env={"PATH": os.environ["PATH"], "HOME": str(mine), "TACK_HOME": str(home)}, cwd=mine, user=ME, group=ME, extra_groups=[], capture_output=True, text=True)
+        got = run([GATE, "logs"], env={"PATH": os.environ["PATH"], "HOME": str(mine), "TACK_HOME": str(home)}, cwd=mine, user=ME, group=ME, extra_groups=[], capture_output=True, text=True)
         assert ("only you can open" not in got.stderr) == want, (owner, oct(mode), got)
 print("ok only your own Tack home, or the system's, is used")
