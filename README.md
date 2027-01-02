@@ -63,7 +63,7 @@ flowchart LR
 ## Hooks of your own
 
 Every hook has a name, such as `agent.before` or `sourcefed.event`. You can answer one without writing a plugin by putting a
-file named after it in `~/.config/tack/hooks/`, or in `.tack/hooks/` of a project after `tack trust`:
+file named after it in `~/.config/tack/hooks/`, or in `.tack/hooks/` of a project:
 
 ```json
 [

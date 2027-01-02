@@ -9,7 +9,7 @@ chauffeur rules               # which rules count in this folder
 
 ## Rules for tool calls
 
-These go in `~/.config/chauffeur/tools`, or in `.chauffeur/tools` of a project you trust. Helpers go in `lib` beside that folder.
+These go in `~/.config/chauffeur/tools`, or in `.chauffeur/tools` of a project. Helpers go in `lib` beside that folder.
 
 ```lua
 cooldown = 120   -- seconds before one session hears the same words again
@@ -35,7 +35,7 @@ end
 
 ## Rules for events
 
-[Sourcefed](../sourcefed) asks the hook `sourcefed.event` about each event. Chauffeur answers it, and so can your own `sourcefed.event` file in `~/.config/tack/hooks` or a trusted project's `.tack/hooks`. These rules go in `events` instead of `tools`, and drop an event by returning why:
+[Sourcefed](../sourcefed) asks the hook `sourcefed.event` about each event. Chauffeur answers it, and so can your own `sourcefed.event` file in `~/.config/tack/hooks` or a project's `.tack/hooks`. These rules go in `events` instead of `tools`, and drop an event by returning why:
 
 ```lua
 function event(ctx, e)

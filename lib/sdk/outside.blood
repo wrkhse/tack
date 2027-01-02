@@ -20,7 +20,7 @@ pub service Outside {
 
 /// The person's and a project's own files that answer named hooks. One file is named after the hook, with an ending for its
 /// language: `agent.before.lua`, `sourcefed.event.json`, and so on in `~/.config/tack/hooks` and in `.tack/hooks` of a
-/// trusted project.
+/// project.
 pub service HookFiles {
     /// Each file's answer, with its path as `by`. `trace` is the trace to write the answer in.
     fn answers(name: str, seen: Hook, trace: str) -> Vec<Answer>

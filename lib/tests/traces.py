@@ -165,7 +165,7 @@ def unwritable(h):
 
 
 def hooks(h):
-    """The person's own hook files, a project's after trust, broken ones, and what they write to logs."""
+    """The person's own hook files, a project's, broken ones, and what they write to logs."""
     config = Path(h.env["HOME"]) / ".config/tack/hooks"
     config.mkdir(parents=True)
     good = json.dumps([
@@ -208,15 +208,14 @@ def hooks(h):
     (project / ".tack/hooks/agent.before.json").write_text(json.dumps([
         {"when": {"tool": "shell", "text": "echo json-user"}, "then": {"refuse": "from project"}},
     ]))
-    assert h.hook("echo project") == "" and h.hook("echo project", cwd=inner) == "", "a project is not trusted until tack trust"
-    assert "scripts and hooks in " + str(project.resolve()) in h("tack", "trust")
-    said = h.hook("echo project", cwd=inner)
-    assert '"permissionDecision":"deny"' in said and "from project" in said, said
+    for folder in project, inner:
+        said = h.hook("echo project", cwd=folder)
+        assert '"permissionDecision":"deny"' in said and "from project" in said, said
     said = h.hook("echo json-user")
     assert "not from json" in said and "from project" not in said, "a project cannot override the person's file"
-    assert h("tack", "trust", "--remove").strip() == str(project.resolve()) + " is not trusted"
-    assert h.hook("echo project") == "", "untrusted again at once"
-    print("ok the person's Lua and JSON hook files answer agent.before; a broken one is ignored and reported; a project adds answers after tack trust and cannot replace the person's")
+    (project / ".git").rmdir()
+    assert h.hook("echo project", cwd=inner) == "" and "from project" in h.hook("echo project"), "with no repository, only the folder itself counts"
+    print("ok the person's Lua and JSON hook files answer agent.before; a broken one is ignored and reported; a project adds answers and cannot replace the person's")
 
 def own(h):
     """What an author writes with std.Log, and what Lua prints, under the call or hook it was in."""

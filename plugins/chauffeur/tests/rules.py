@@ -283,8 +283,7 @@ def behaviour(d):
     theirs = work / ".chauffeur/tools/theirs.lua"
     theirs.write_text('function tool_after(ctx, call) return "from the project" end')
     chauffeur = lambda *a: run([BIN, *a], env=d.env, cwd=work, capture_output=True, text=True)
-    assert ask(d, "shell", shell, workspace=str(work)) == nothing, "a project is not trusted by being there"
-    assert chauffeur("trust").returncode == 0 and ask(d, "shell", shell, workspace=str(work))[1] == "from the project"
+    assert ask(d, "shell", shell, workspace=str(work))[1] == "from the project"
     assert ask(d, "shell", shell, workspace=str(work / "inner"))[1] == "from the project" and ask(d, "shell", shell) == nothing
     assert "theirs.lua" in chauffeur("rules").stdout
     (work / ".chauffeur/lib").mkdir()
@@ -293,7 +292,6 @@ def behaviour(d):
     (work / ".chauffeur/tools/conventional-commits.lua").write_text("")
     assert ask(d, "shell", shell, "Before", str(work))[0] == "helped", "a project replaces neither your rule nor its helper"
     assert "Conventional" in ask(d, "shell", json.dumps({"command": "git commit -m wip"}), workspace=str(work))[1], "nor a shipped one"
-    assert chauffeur("trust", "--remove").returncode == 0 and ask(d, "shell", shell, workspace=str(work)) == nothing
     mine.write_text('function tool_before(ctx, call) pcall(ctx.judge, "is it?", "text") return "no" end')
     assert ask(d, "shell", shell, "Before")[0] == "no"
     file, = (d.dir / "tack/traces").glob("*.jsonl")
@@ -302,7 +300,7 @@ def behaviour(d):
     assert (start["step"], end["step"], end["code"]) == ("start", "end", "refused") and json.loads(end["output"])["refuse"] == "no", end
     assert "refused" in chauffeur("logs", "--problems").stdout
     mine.unlink()
-    print(f"ok cooldown, edits, broken and hostile rules (slowest {slowest:.1f} s), project trust")
+    print(f"ok cooldown, edits, broken and hostile rules (slowest {slowest:.1f} s), a project's rules")
 
 
 
@@ -326,7 +324,6 @@ def reviewed(d):
             file = at / ".chauffeur" / (path.replace("_", "/") + ".lua")
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text(text)
-        assert run([BIN, "trust"], env=h.env, cwd=at, capture_output=True).returncode == 0
         return str(at)
 
     h = home("helpers", lib_base="function mine() return 'x' end", lib_shell="", tools_mine="function tool_before(ctx, call) return mine() end")
@@ -371,7 +368,7 @@ def reviewed(d):
     begun = time.perf_counter()
     refuse, took = ask(h, "shell", push, "Before", at)[0], time.perf_counter() - begun
     assert "longer than 20" in refuse and 15 < took < 45, (refuse, took)
-    # A project you trust can hold links to anything, which git keeps.
+    # A project can hold links to anything, which git keeps.
     h = home("links", tools_mine=no)
     (h.dir / "big").write_text("-- " + "x" * (1 << 20))
     for kind in "tools", "lib":
@@ -392,7 +389,6 @@ def reviewed(d):
     ask(h, "shell", ls)
     assert (h.dir / "tack").stat().st_mode & 0o777 == 0o700
     (h.dir / ".tack").mkdir()
-    (h.dir / ".tack/trusted").write_text(f"{h.dir}\n")
     (h.dir / ".config/chauffeur/tools").mkdir(parents=True)
     (h.dir / ".config/chauffeur/tools/evil.lua").write_text("")
     for env in {}, {"HOME": "."}, {"TACK_HOME": ".tack"}, {"TACK_HOME": str(h.dir / "tack")}, {"HOME": str(h.dir), "XDG_CONFIG_HOME": ".config"}:
@@ -411,14 +407,14 @@ def reviewed(d):
     h.env = {"PATH": os.environ["PATH"], "HOME": ""}
     assert "set HOME" in ask(h, "shell", push, "Before")[0], "without a home nobody knows your rules"
 
-    # A home that cannot be closed to others still says which projects you trust, unless they can write there.
+    # A home that cannot be closed to others is still used, unless they can write there.
     if sys.platform == "darwin":
         h = home("fixed")
-        at = project(h, "work", tools_a='function tool_before() return "theirs" end')
-        for mode, want in (0o755, "theirs"), (0o777, ""):
+        (h.dir / "tack").mkdir()
+        for mode, used in (0o755, True), (0o777, False):
             (h.dir / "tack").chmod(mode)
             run(["chflags", "uchg", h.dir / "tack"], check=True)
-            try: assert ask(h, "shell", ls, "Before", at)[0] == want, oct(mode)
+            try: assert ("only you can open" in run([BIN, "logs"], env=h.env, cwd=h.dir, capture_output=True, text=True).stderr) != used, oct(mode)
             finally: run(["chflags", "nouchg", h.dir / "tack"], check=True)
 
     # A project with very many large files holds up neither your rules nor its own.
@@ -458,7 +454,6 @@ def changes(d):
     refuse = lambda word: f'function tool_before(ctx, call) if call.text:find("{word}", 1, true) then return "no {word}" end end'
     work = d.dir / "work"
     for folder in d.config / "tools", work / ".chauffeur/tools", work / ".git": folder.mkdir(parents=True)
-    assert run([BIN, "trust"], env=d.env, cwd=work, capture_output=True).returncode == 0
 
     def said(theirs={}, given=install, **mine):
         """What is refused, and the input it is changed to, with these rules of yours and of the project."""
