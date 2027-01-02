@@ -37,7 +37,7 @@ pub fn on_after(seen: tack.Hook) -> tack.Verdict needs { Rules } fails { tack.Re
         }
     }
 
-    tack.Verdict { tell: std.text.join(told, "\n\n"), problem: std.text.join(wrong, "; ") }
+    .{ tell: std.text.join(told, "\n\n"), problem: std.text.join(wrong, "; ") }
 }
 
 /// Whether to say it: not within the cooldown, which is a week at most. When that cannot be saved, it is said again.

@@ -82,9 +82,11 @@ A hook hears what an agent does. Each is one function, such as this one in `idle
 
 ```blood
 pub fn on_idle(seen: tack.Hook) -> tack.Verdict {
-    tack.Verdict { tell: "Run the tests before you stop." }
+    .{ tell: "Run the tests before you stop." }
 }
 ```
+
+`.{ }` is short for `tack.Verdict { }` where the compiler knows that one is wanted. Empty, it lets everything go on.
 
 | Function      | When                               | What it can do                                                                         | Missing in                              |
 | ------------- | ---------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------- |
@@ -146,16 +148,16 @@ calls typed, so a misspelt field does not build:
 pub fn on_before(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
     try {
         if seen.shell()? is .Some(call) && call.command.contains("rm -rf") {
-            return tack.Verdict { refuse: "Delete files one at a time." }
+            return .{ refuse: "Delete files one at a time." }
         }
 
         for change in seen.changes()? {
-            if change.path.ends_with(".env") { return tack.Verdict { refuse: "Leave .env alone." } }
+            if change.path.ends_with(".env") { return .{ refuse: "Leave .env alone." } }
         }
 
-        tack.Verdict {}
+        .{}
     } catch {
-        tack.Refused { message, .. } => tack.Verdict { refuse: message }
+        tack.Refused { message, .. } => .{ refuse: message }
     }
 }
 ```
@@ -168,7 +170,7 @@ struct Issue { title: str, body: Option<str> }
 
 if seen.tool.ends_with("create_issue") {
     let issue: Issue = seen.input_as()?
-    if issue.title.is_empty() { return tack.Verdict { refuse: "Give the issue a title." } }
+    if issue.title.is_empty() { return .{ refuse: "Give the issue a title." } }
 }
 ```
 
@@ -342,7 +344,7 @@ pub fn on_before(
     seen: tack.Hook,
 ) -> tack.Verdict needs { std.Log, runtime.Scripts } fails { tack.Refused } {
     let rule = scripts.rules.nearest("tidy", seen.folder)?
-    tack.Verdict { refuse: rule.ask("tool_before", seen)?.said.as_str() ?? "" }
+    .{ refuse: rule.ask("tool_before", seen)?.said.as_str() ?? "" }
 }
 ```
 

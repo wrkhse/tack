@@ -3,9 +3,9 @@ pub fn on_before(
 ) -> tack.Verdict needs { std.Log, runtime.Scripts } fails { tack.Refused } {
     for rule in scripts.tools.all(seen.folder)? {
         if rule.ask("tool_before", seen)?.said is .Str { value } {
-            return tack.Verdict { refuse: value.clone() }
+            return .{ refuse: value.clone() }
         }
     }
 
-    tack.Verdict {}
+    .{}
 }

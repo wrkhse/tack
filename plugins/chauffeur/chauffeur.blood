@@ -14,7 +14,7 @@
 
 /// Sourcefed calls this for each event.
 pub fn answer(name: str, seen: tack.Hook) -> tack.Verdict needs { Rules } fails { tack.Refused } {
-    if name != "sourcefed.event" { return tack.Verdict {} }
+    if name != "sourcefed.event" { return .{} }
 
     judged(seen.input, if seen.folder.is_empty() { "." } else { seen.folder.clone() })?
 }
@@ -39,7 +39,7 @@ fn judged(
                     if !reply.found { wrong.push("${rule.path} has no function event"); continue }
 
                     match reply.said {
-                        .Str { value } => return tack.Verdict { refuse: "$value (${rule.path})" },
+                        .Str { value } => return .{ refuse: "$value (${rule.path})" },
                         .Null => {},
                         .Bool { value: false } => {},
                         _ => wrong.push("${rule.path} returned something other than text"),
@@ -50,7 +50,7 @@ fn judged(
         }
     }
 
-    tack.Verdict { problem: std.text.join(wrong, "; ") }
+    .{ problem: std.text.join(wrong, "; ") }
 }
 
 /// What every rule gets on `ctx`.
