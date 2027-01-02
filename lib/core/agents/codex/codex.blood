@@ -73,20 +73,6 @@ pub fn queue(
     }
 }
 
-/// The members of our manifest that are only for Codex. It runs a hook's command in a shell, and passes an MCP program only
-/// the variables named here. The last is for ssh.
-fn for_codex(
-    name: str,
-    file: str,
-    program: str,
-    args: Vec<str>,
-    hooks: bool,
-) -> str needs { Plugin } {
-    let events = if !hooks { "" } else { settings("codex", name, file, program) }
-    let server = "{\"command\":${std.json.encode(program)},\"args\":${std.json.encode(args)},\"env_vars\":[\"HOME\",\"XDG_CONFIG_HOME\",\"TACK_HOME\",\"TACK_WORKSPACE\",\"SSH_AUTH_SOCK\"]}"
-    "\"mcpServers\":{${std.json.encode(name)}:$server}${if events.is_empty() { "" } else { ",\"hooks\":{$events}" }}"
-}
-
 fn market(folder: str) -> str { "$folder/.agents/plugins/marketplace.json" }
 
 /// Has Codex install what is in the folder, in place of an earlier one.

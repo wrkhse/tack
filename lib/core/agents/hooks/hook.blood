@@ -73,9 +73,8 @@ fn starting(harness: str, event: str, name: str, file: str, program: str) -> str
 }
 
 /// The settings that have Claude Code or Codex start this program for each event that it has a function for.
-fn settings(harness: str, id: str, file: str, program: str) -> str needs { Plugin } {
+fn settings(harness: str, hooks: Vec<str>, id: str, file: str, program: str) -> str {
     let events: Vec<str> = []
-    let hooks = Plugin.has().hooks
 
     for (when, name, only) in EVENTS {
         if !hooks.contains(when) || !only.is_empty() && only != harness { continue }

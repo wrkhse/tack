@@ -32,7 +32,7 @@ pub fn plain(name: str) -> bool {
 }
 
 /// The folder that is ours in one agent, and the file in it that the agent reads.
-struct Spot { folder: str, inner: str, file: str }
+struct Spot { folder: str, file: str }
 
 pub fn spot(
     harness: str,
@@ -40,33 +40,17 @@ pub fn spot(
 ) -> Spot needs { std.sys.Env, std.sys.Fs } fails { tack.Refused } {
     if !plain(name) { fail tack.refuse("no_plugin", name) }
 
-    match harness {
-        "opencode" => {
-            let folder = "${known("XDG_CONFIG_HOME", ".config")?}/opencode/plugins/$name"
-            Spot { folder: folder.clone(), inner: folder.clone(), file: "$folder/index.js" }
-        }
-        "claude" => {
-            let folder = "${known("CLAUDE_CONFIG_DIR", ".claude")?}/skills/$name"
-            Spot {
-                folder: folder.clone(),
-                inner: "$folder/.claude-plugin",
-                file: "$folder/.claude-plugin/plugin.json",
-            }
-        }
-        "codex" => {
-            let folder = "${home()}/codex/$name"
-            Spot {
-                folder: folder.clone(),
-                inner: "$folder/.codex-plugin",
-                file: "$folder/.codex-plugin/plugin.json",
-            }
-        }
-        "pi" => {
-            let folder = "${known("PI_CODING_AGENT_DIR", ".pi/agent")?}/extensions/$name"
-            Spot { folder: folder.clone(), inner: folder.clone(), file: "$folder/index.js" }
-        }
+    let (all, file) = match harness {
+        "opencode" => ("${known("XDG_CONFIG_HOME", ".config")?}/opencode/plugins", "index.js"),
+        "claude" => (
+            "${known("CLAUDE_CONFIG_DIR", ".claude")?}/skills",
+            ".claude-plugin/plugin.json"
+        ),
+        "codex" => ("${home()}/codex", ".codex-plugin/plugin.json"),
+        "pi" => ("${known("PI_CODING_AGENT_DIR", ".pi/agent")?}/extensions", "index.js"),
         _ => fail tack.refuse("no_harness", "$harness: use opencode, claude, codex or pi"),
     }
+    Spot { folder: "$all/$name", file: "$all/$name/$file" }
 }
 
 /// Whether our file is there. Someone else's in its place is a refusal.
@@ -215,7 +199,7 @@ fn connect(harness: str, name: str, head: str, inside: str, more: Vec<Written>)
     let at = spot(harness, name)?
     let _ = installed(at)?
     let id = std.json.encode(name)
-    std.sys.Fs.make_dir_all(at.inner)?
+    std.sys.Fs.make_dir_all(std.path.parent(at.file) ?? at.folder)?
     std.sys.Fs.write(at.file, std.bytes.of_str(if scripted(harness) {
         "// $MARK $harness. Run it again to update.\nconst PLUGIN = $id;\n$inside"
     }
@@ -362,14 +346,23 @@ fn join(
             "opencode" | "pi" => {
                 "const PROGRAM = $program;\nconst PLACE = $before;\nconst AGENT = ${std.json.encode(harness)};\nconst HOOKS = ${std.json.encode(has.hooks)};\nconst COMMANDS = $commands_json;\nconst MAY = ${std.json.encode(has.agent)};\n$COMMON${if harness == "pi" { "$PI_REACH$PI" } else { "$OPENCODE_REACH$OPENCODE" }}${Extra.script(harness)}"
             }
-            "codex" => for_codex(id, spot(harness, id)?.file, path, args, here),
             _ => {
-                let events = if !here {
-                    ""
+                let codex = harness == "codex"
+                let events = settings(harness, has.hooks, id, spot(harness, id)?.file, path)
+                // Codex passes an MCP program only the variables named here. The last is for ssh.
+                let env = if codex {
+                    ",\"env_vars\":[\"HOME\",\"XDG_CONFIG_HOME\",\"TACK_HOME\",\"TACK_WORKSPACE\",\"SSH_AUTH_SOCK\"]"
                 } else {
-                    settings(harness, id, spot(harness, id)?.file, path)
+                    ""
                 }
-                "\"mcpServers\":{${std.json.encode(id)}:{\"command\":$program,\"args\":${std.json.encode(args)}}}${if events.is_empty() { "" } else { ",$events" }}"
+                let hooks = if events.is_empty() {
+                    ""
+                } else if codex {
+                    ",\"hooks\":{$events}"
+                } else {
+                    ",$events"
+                }
+                "\"mcpServers\":{${std.json.encode(id)}:{\"command\":$program,\"args\":${std.json.encode(args)}$env}}$hooks"
             }
         },
         command_files,

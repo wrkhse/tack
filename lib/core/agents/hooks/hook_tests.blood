@@ -1,20 +1,9 @@
 namespace core
 
-/// A plugin with a function for every hook.
-layer Curious: Plugin {
-    fn has() -> Has {
-        Has { answer: false, hooks: HOOKS.to_vec(), commands: [], agent: [] }
-    }
-    fn answer(name: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused } { tack.Verdict {} }
-    fn hears(folder: str) -> Vec<str> fails { tack.Refused } { [] }
-    fn hook(agent: str, when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
-        tack.Verdict {}
-    }
-    fn command(name: str) -> str fails { tack.Refused } { "" }
-}
-
-fn registered(harness: str) -> str needs { Plugin } {
-    let rows = std.json.Value.parse("{${settings(harness, "p", "/f", "/p")}}") ?? .Null
+fn registered(harness: str) -> str {
+    let rows = std.json.Value.parse(
+        "{${settings(harness, HOOKS.to_vec(), "p", "/f", "/p")}}",
+    ) ?? .Null
     let names: Vec<str> = []
 
     if (rows.get("hooks") ?? .Null) is .Object { keys, .. } {
@@ -25,10 +14,8 @@ fn registered(harness: str) -> str needs { Plugin } {
 }
 
 test "each agent starts the program for the events it has, and for its own kind of failure" {
-    provide { Curious } {
-        assert registered("claude")
-            == "PreToolUse PostToolUse PostToolUseFailure UserPromptSubmit Stop SubagentStop PermissionRequest SessionStart SessionEnd PreCompact PostCompact StopFailure SubagentStart PreModelSwitch"
-        assert registered("codex")
-            == "PreToolUse PostToolUse UserPromptSubmit Stop SubagentStop PermissionRequest SessionStart SessionEnd PreCompact PostCompact PostModelRequest SubagentStart"
-    }
+    assert registered("claude")
+        == "PreToolUse PostToolUse PostToolUseFailure UserPromptSubmit Stop SubagentStop PermissionRequest SessionStart SessionEnd PreCompact PostCompact StopFailure SubagentStart PreModelSwitch"
+    assert registered("codex")
+        == "PreToolUse PostToolUse UserPromptSubmit Stop SubagentStop PermissionRequest SessionStart SessionEnd PreCompact PostCompact PostModelRequest SubagentStart"
 }
