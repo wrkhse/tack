@@ -2,7 +2,8 @@
 
     python3 lib/tests/older.py <folder from build.sh>
 
-It builds that version from its commit, once, and keeps it in the same folder. Needs node, and blood on PATH.
+It builds that version from its commit, once, and keeps it in the same folder. Its plugin is Sourcefed, so the fixture `feed`
+is built under that name to take its place. Needs node, and blood on PATH.
 """
 import os, re, shutil, socket, sys, tempfile, threading, time
 from pathlib import Path
@@ -13,11 +14,12 @@ from deliver import OPENCODE, OUT, Home, refuses, until
 
 COMMIT, BLOOD = "905db359", "0.0.25"
 OLD = OUT / f"older-{COMMIT}"
-KEPT = "home/bin/sourcefed"
+NAME = "sourcefed"
+KEPT = f"home/bin/{NAME}"
 
 
 def older():
-    if (OLD / "sourcefed").exists(): return
+    if (OLD / NAME).exists(): return
     with tempfile.TemporaryDirectory() as tmp:
         code = run(["git", "archive", COMMIT], cwd=Path(__file__).parents[2], stdout=PIPE, check=True).stdout
         run(["tar", "-x", "-C", tmp], input=code, check=True)
@@ -26,13 +28,23 @@ def older():
         shutil.copytree(f"{tmp}/built", OLD, dirs_exist_ok=True)
 
 
+def newer(tmp):
+    """The fixture as the next version of that plugin."""
+    folder = Path(tmp) / NAME
+    shutil.copytree(Path(__file__).parent / "fixtures/feed", folder, ignore=shutil.ignore_patterns("build"))
+    run([OUT / "tack", "build", folder], env=dict(os.environ, TACK_HOME=f"{tmp}/home"), stdout=DEVNULL, check=True)
+    return folder / "build" / NAME
+
+
 class Machine(Home):
     def __init__(self, tmp):
         super().__init__(tmp)
-        for p in "sourcefed", "chauffeur": shutil.copy(OLD / p, self.dir / p)
+        shutil.copy(OLD / NAME, self.dir)
+
+    def __call__(self, *args, program=NAME, **more): return super().__call__(*args, program=program, **more)
 
     def upgrade(self):
-        shutil.copy(OUT / "sourcefed", self.dir / "newer")
+        shutil.copy(NEW, self.dir / "newer")
         self("upgrade", program="newer")
         time.sleep(4)
 
@@ -42,7 +54,7 @@ class Agent:
     def __init__(self, h, name):
         at = h.dir / name
         at.mkdir()
-        shutil.copy(h.dir / "config/opencode/plugins/sourcefed/index.js", at / "index.mjs")
+        shutil.copy(h.dir / "config/opencode/plugins" / NAME / "index.js", at / "index.mjs")
         (at / "try.mjs").write_text(OPENCODE)
         self.said = at / "heard"
         self.p = Popen(["node", at / "try.mjs"], env=h.env, cwd=h.dir / "work", stdout=self.said.open("w"), stderr=DEVNULL)
@@ -88,6 +100,8 @@ def goes_on(at, here):
 
 
 older()
+scratch = tempfile.TemporaryDirectory(dir="/tmp")
+NEW = newer(scratch.name)
 with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Machine(Path(tmp) / "h") as h:
     h("install", "opencode"); h.watch("w"); h.watch("kept", "ses_off")
     h("send", "kept", "1:waits"); h.fate(r"waits \[waiting\]$")
@@ -100,7 +114,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp, Machine(Path(tmp) / "h") as
     watched = "kept (lines)\nw (lines)"
     assert h("watching", program=KEPT) == watched
     goes_on(h, h)
-    panel = h.dir / "config/opencode/plugins/sourcefed/tui.tsx"
+    panel = h.dir / "config/opencode/plugins" / NAME / "tui.tsx"
     assert panel.exists()
     h("rollback", program=KEPT)
     assert not panel.exists(), "it would start a screen that the version before does not have"
@@ -115,7 +129,7 @@ for first in "here", "there":
         token = re.search(r"token is (\w+)", there("install", "server", "--listen", url))[1]
         here("install", "opencode", "--server", f"http://{url}", "--folder", str(there.dir / "work"), input=token + "\n")
         here.watch("w")
-        files = there.dir / "home/server.json", here.dir / "home/servers/sourcefed.json"
+        files = there.dir / "home/server.json", here.dir / f"home/servers/{NAME}.json"
         saved = [f.read_bytes() for f in files]
         with Agent(here, "before") as agent:
             with Feed(there) as feed:
