@@ -53,17 +53,16 @@ pub fn main(name: str, about: str) -> u8 needs { Machine } {
     try {
         start(name, about)?
     } catch {
-        tack.Refused { code, message } => {
-            let said = core.plainly(name, tack.Refused { code, message })
-            std.sys.Stdio.eprintln("Error: ${tack.clean(said, true)}")
-            1
-        }
-        std.sys.IoError { path, .. } => {
-            std.sys.Stdio.eprintln("Error: input or output failed ${tack.clean(path, true)}")
-            1
-        }
-        std.Malformed { .. } => { std.sys.Stdio.eprintln("Error: input is not UTF-8"); 1 }
+        tack.Refused { code, message } => failed(core.plainly(name, tack.Refused { code, message }))
+        std.sys.IoError { path, .. } => failed("input or output failed $path")
+        std.Malformed { .. } => failed("input is not UTF-8")
     }
+}
+
+/// Says why this program ends, and with what.
+pub fn failed(why: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("Error: ${tack.clean(why, true)}")
+    1
 }
 
 fn start(

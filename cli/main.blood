@@ -42,15 +42,9 @@ pub fn main() -> u8
                 }
             }
         } catch {
-            tack.Refused { message, .. } => {
-                std.sys.Stdio.eprintln("Error: ${tack.clean(message, true)}")
-                1
-            }
-            std.sys.IoError { path, .. } => {
-                std.sys.Stdio.eprintln("Error: input or output failed ${tack.clean(path, true)}")
-                1
-            }
-            std.Malformed { .. } => { std.sys.Stdio.eprintln("Error: input is not UTF-8"); 1 }
+            tack.Refused { message, .. } => command.failed(message)
+            std.sys.IoError { path, .. } => command.failed("input or output failed $path")
+            std.Malformed { .. } => command.failed("input is not UTF-8")
         }
     })
     if code == 0 { 0 } else { 1 }
