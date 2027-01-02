@@ -201,9 +201,15 @@ with tempfile.TemporaryDirectory() as tmp:
     (tmp / "daemon").mkdir()
     (tmp / "daemon/daemon.blood").write_text(first)
     refused(tack("build", "daemon", cwd=tmp), "taken by a part of Tack")
-    (notes / "bare.tool.blood").write_text("namespace notes\n\n@derive(tack.ReadTool)\npub fn bare() -> str { \"\" }\n")
-    refused(tack("build", "notes", cwd=tmp), "needs a doc comment")
-    (notes / "bare.tool.blood").unlink()
+    for kind, what, why in (
+        ("tool", '@derive(tack.ReadTool)\npub fn bare() -> str { "" }', "a tool needs a doc comment; agents read it"),
+        ("command", '@derive(tack.Command)\npub fn bare() -> str { "" }', "a command needs a doc comment; agents show it in the slash menu"),
+        ("command", '/// Bare\n@derive(tack.Command)\npub fn bare(a: str) -> str { a.clone() }', "a command takes no arguments; what a person types follows its prompt"),
+    ):
+        bare = notes / f"bare.{kind}.blood"
+        bare.write_text(f"namespace notes\n\n{what}\n")
+        refused(tack("build", "notes", cwd=tmp), why)
+        bare.unlink()
     print("ok refusals say what to do")
 
     about = (notes / "manifest.json").read_text()

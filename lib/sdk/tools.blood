@@ -127,6 +127,7 @@ pub fn derive_read(s: std.meta.Schema) -> std.meta.DerivePlan { planned(s, "Read
 @budget(max_steps: 2000000)
 pub fn derive_write(s: std.meta.Schema) -> std.meta.DerivePlan { planned(s, "Write") }
 
+/// A tool with this access, or a command when there is none.
 fn planned(s: std.meta.Schema, access: str) -> std.meta.DerivePlan {
     try {
         wrap(s, access)?
@@ -135,37 +136,61 @@ fn planned(s: std.meta.Schema, access: str) -> std.meta.DerivePlan {
     }
 }
 
+fn unfit(reason: str) -> std.meta.Refused {
+    std.meta.Refused { field: "", reason: reason.clone() }
+}
+
 fn wrap(s: std.meta.Schema, access: str) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let command = access.is_empty()
     let info = std.meta.def_info(s, s.target)
     let std.meta.DefShape.Fn { sig, doc } = info.shape else {
-        fail std.meta.Refused { field: "", reason: "only a function is a tool" }
+        fail unfit(if command {
+            "only a function is a command"
+        } else {
+            "only a function is a tool"
+        })
     }
 
     if doc.is_empty() {
-        fail std.meta.Refused { field: "", reason: "a tool needs a doc comment; agents read it" }
+        fail unfit(if command {
+            "a command needs a doc comment; agents show it in the slash menu"
+        } else {
+            "a tool needs a doc comment; agents read it"
+        })
+    }
+
+    if command && !sig.params.is_empty() {
+        fail unfit("a command takes no arguments; what a person types follows its prompt")
     }
 
     let b = std.meta.builder(s)
     let asked_t = std.meta.named_ty(mut b, std.meta.declared_use(s, "tack.Asked")?)
     let str_t = std.meta.push_ty(mut b, std.meta.TyNode.Str)
     let asked = std.meta.param(mut b, 0)
-    let field = std.meta.declared_use(s, "tack.field")?
-    let arg = std.meta.declared_use(s, "tack.arg")?
     let fields: Vec<std.meta.ListItem> = []
     let args: Vec<std.meta.CallArg> = []
 
     for p in sig.params {
+        let field = std.meta.declared_use(s, "tack.field")?
+        let arg = std.meta.declared_use(s, "tack.arg")?
         let name = p.name
         let ty = p.ty
         fields.push(.Value { expr: quote { $field::<$(ty)>($name) } })
         args.push(std.meta.read_arg(quote { $arg::<$(ty)>($asked, $name)? }))
     }
 
-    let rows = std.meta.push_expr(mut b, .List { items: move fields, clause: .None })
     let name = info.name
-    let level = std.meta.enum_unit(mut b, std.meta.declared_use(s, "tack.Access")?, access)
-    let tool = std.meta.declared_use(s, "tack.tool")?
-    let described = std.meta.declared_use(s, "tack.described")?
+    let about = if command {
+        let command_info = std.meta.declared_use(s, "tack.command_info")?
+        let described_command = std.meta.declared_use(s, "tack.described_command")?
+        quote { $described_command($command_info($name, $doc))? }
+    } else {
+        let rows = std.meta.push_expr(mut b, .List { items: move fields, clause: .None })
+        let level = std.meta.enum_unit(mut b, std.meta.declared_use(s, "tack.Access")?, access)
+        let tool = std.meta.declared_use(s, "tack.tool")?
+        let described = std.meta.declared_use(s, "tack.described")?
+        quote { $described($tool($name, $doc, $level, $rows))? }
+    }
     let is_describe = std.meta.declared_use(s, "tack.is_describe")?
     let target = s.target
     let called = if sig.fails.is_empty() {
@@ -173,9 +198,7 @@ fn wrap(s: std.meta.Schema, access: str) -> std.meta.DerivePlan fails { std.meta
     } else {
         quote { $target(..$args)? }
     }
-    let body = quote {
-        if $is_describe($asked) { $described($tool($name, $doc, $level, $rows))? } else { $called }
-    }
+    let body = quote { if $is_describe($asked) { $about } else { $called } }
     let params: Vec<std.meta.ParamSig> = [
         std.meta.ParamSig {
             name: "asked",
