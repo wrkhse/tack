@@ -59,6 +59,7 @@ background work, a screen and sources, and `gate` has hooks that ask rules, also
 | `agents`     | The real Claude Code, OpenCode, Codex and Pi, which have to be installed |
 | `screens`    | A plugin's screen in a terminal. Needs tmux                              |
 | `panels`     | The same inside the real OpenCode, Claude Code and Pi. Needs tmux        |
+| `probe`      | Why an MCP tool failed, and which session a screen is in                 |
 | `places`     | Folders on other machines, with `--on` and `--as`                        |
 | `owner`      | Another user's files. Needs root, so run it in a Linux container         |
 
