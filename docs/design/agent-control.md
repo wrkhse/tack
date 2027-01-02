@@ -2,7 +2,7 @@
 
 The goal: **Tack gives a plugin information about the agent it is in, and ways to control it, and the plugin decides what to do with them.**
 
-This is a design; nothing in it is built. Checked on 2 January 2027 against OpenCode 2.7.0, Pi 1.12.0, Claude Code 2.1.358 and Codex 0.180.0. _Tried_ means seen in the real agent with fake model providers on this machine. _Read_ means only seen in its types, source or docs.
+This is a design; only step 1 of it is built. Checked on 2 January 2027 against OpenCode 2.7.0, Pi 1.12.0, Claude Code 2.1.358 and Codex 0.180.0. _Tried_ means seen in the real agent with fake model providers on this machine. _Read_ means only seen in its types, source or docs.
 
 ## What an author writes
 

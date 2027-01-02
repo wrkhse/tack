@@ -119,17 +119,32 @@ function hearSession(pi, s, hear) {
     const summary = event.compactionEntry?.summary ?? "";
     return { text: summary, result: summary };
   }, () => {});
-  hear("error", "message_end", ({ message }) => message.role === "assistant" && message.stopReason === "error" && { result: message.errorMessage ?? "error" }, async ({ change }, _, ctx) => {
-    if (!change?.model) return;
-
-    const named = modelOf(change.model);
-
-    if (!named) return;
-
-    const model = ctx.modelRegistry.find(...named);
-
-    if (model) await pi.setModel(model);
+  hear("error", "message_end", (event) => failure(s, event), async ({ change }, { message }, ctx) => {
+    if (change?.model) await switchTo(pi, ctx, message, change.model);
   });
+}
+
+/** A failed model call, for the plugin. Pi does not number its tries, so they are counted here. */
+function failure(s, { message }) {
+  if (message.role !== "assistant") return;
+
+  s.attempt = message.stopReason === "error" ? s.attempt + 1 : 0;
+
+  if (!s.attempt) return;
+
+  const { provider, model: id, errorMessage } = message;
+  return { input: { provider, id, attempt: s.attempt }, result: errorMessage ?? "error" };
+}
+
+/** Puts Pi on another model after a failed call, unless the person chose one meanwhile. */
+async function switchTo(pi, ctx, failed, wanted) {
+  const next = ctx.modelRegistry.getAvailable().find(({ provider, id }) => `${provider}/${id}` === wanted);
+
+  if (!next) return say(ctx, `on_error: there is no model ${wanted}, so Pi goes on by itself`);
+
+  const { provider, id } = ctx.model ?? {};
+
+  if (provider === failed.provider && id === failed.model) await pi.setModel(next);
 }
 
 const used = ({ toolName, toolCallId, input }) => ({ tool: toolName, call: toolCallId, input });
@@ -270,6 +285,7 @@ async function chooseModel(pi, ctx) {
 
 async function beforeAgent(pi, s, event, ctx) {
   s.here = where(ctx);
+  s.attempt = 0;
   await listen(pi, s, ctx.cwd);
   let message;
 
@@ -326,7 +342,7 @@ function hearIdle(pi, s, hear) {
 export default async function (pi) {
   for (const part of PARTS) part(pi);
   addCommands(pi);
-  const s = { here: { folder: process.cwd(), session: "" }, heard: new Set(), startTell: "", wantedDescriptions: {}, turns: 0, failed: false };
+  const s = { here: { folder: process.cwd(), session: "" }, heard: new Set(), startTell: "", wantedDescriptions: {}, turns: 0, failed: false, attempt: 0 };
   pi.on("session_start", (_, ctx) => addTools(pi, s, ctx));
   const hear = hearing(pi, s);
   hearSession(pi, s, hear);

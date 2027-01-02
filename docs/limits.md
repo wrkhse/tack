@@ -31,8 +31,8 @@
   hook fail, so the compaction shows as failed.
 - `on_error`: Claude Code (`StopFailure`) and Codex (`PostModelRequest`) only listen; Claude Code ignores hook output there,
   and Codex reports every model request, of which only failed ones are passed. Pi can switch the model for Pi's next request
-  or retry, when Pi's own retry is on, but cannot retry or wait itself. OpenCode's model switch works only to a model of the
-  same provider.
+  or retry, when Pi's own retry is on, but cannot retry or wait itself. Pi does not retry every error: after a 401 the turn
+  ends, and the next prompt goes to the new model.
 - Pi has no subagents of its own, so `on_subagent` does not run there.
 - In OpenCode, `on_subagent` hears the `subagent` tool's start before the child exists, and puts `tell` in its prompt; a
   child session started any other way is heard only after it exists, and its `tell` is put in its session instructions.

@@ -125,7 +125,10 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict {
 - **`on_compact` runs before and after compaction.** Before, `seen.result` is null and `refuse` cancels it, `tell` gives
   instructions for the summary, and `change` (a string) is a summary to use instead. After, `seen.text` is the summary, empty in Codex.
 - **`on_error` runs when a model call fails,** with the error in `seen.result`. `allow` retries it, and `change` takes `wait`
-  seconds before the retry and a `model` to switch to, each optional.
+  seconds before the retry and a `model` to switch to, as `provider/id`, each optional. In OpenCode and Pi `seen.input` has the
+  `provider` and `id` of the model that failed, and `attempt`, which is 1 the first time.
+- **A switch of model stays** until something changes it back, and may go to another provider. A model that the person chose
+  meanwhile wins. In OpenCode a model that already failed in the same call is not taken again.
 - **In OpenCode, `on_subagent` hears the `subagent` tool before the child starts.** `seen.input` is the tool input
   (`agent`, `description`, `prompt`), `seen.helper` is the agent ID, and `tell` is appended to `prompt` after a blank line, so
   the child has it on its first model call. When the child goes idle, `on_subagent` runs again with its last text in

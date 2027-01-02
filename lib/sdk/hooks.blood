@@ -18,7 +18,8 @@
 ///                  summary, and `change` (a string) is a summary to use instead. After, `seen.text` is the summary, and
 ///                  `seen.result` is not null.
 ///     on_error     A model call failed, as `seen.result`. `allow` retries it, and `change` takes `wait` seconds before the
-///                  retry and a `model` to switch to, each optional.
+///                  retry and a `model` to switch to, as `provider/id`, each optional. In OpenCode and Pi `input` has the
+///                  `provider` and `id` of the model that failed, and `attempt`, from 1.
 ///     on_subagent  A subagent starts (`result` is null; `input` is the tool input where there is one, and `tell` gives it context) or finishes (`result` is what it returned). `helper` is its agent ID, or its session ID when that is all the agent gives.
 ///     on_shell     A shell is about to start. `input` has `command`, `cwd`, `env` and `timeout` as far as the agent gives them; `change` replaces them.
 namespace tack

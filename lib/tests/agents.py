@@ -16,6 +16,7 @@ names = sys.argv[2:] or ["claude", "opencode", "codex", "pi"]
 sys.argv = sys.argv[:2]
 from checks import FILES, Home
 from places import machine
+from providers import Providers
 
 GATE, TACK = str(Path(FILES).parent / "gate"), str(Path(FILES).parent / "tack")
 
@@ -1110,6 +1111,153 @@ def extensions(agent, tmp):
     print("ok opencode: an rpc event from another plugin reached the plugin answer")
 
 
+class OpenCode:
+    """One server with the providers one and two, and a session for each case."""
+    def __init__(self, env, home, work, providers):
+        model = {"capabilities": {"tools": True, "input": ["text"], "output": ["text"]}, "limit": {"context": 32768, "output": 4096}}
+        (home / "config/opencode/opencode.json").write_text(json.dumps({
+            "model": "one/bad", "update": "disable", "compaction": {"auto": False},
+            "providers": {name: {"name": name, "package": "@opencode/ai/providers/openai-compatible", "settings": {"baseURL": providers.url(name), "apiKey": f"key-{name}"},
+                                 "models": {"bad": model, "good": model}} for name in ("one", "two")}}))
+        env = dict(env, OPENCODE_DB=str(home / "opencode.sqlite"), OPENCODE_PASSWORD="test")
+        self.home, self.work, self.said = home, work, ""
+        self.server = Popen(["opencode", "serve", "--hostname", "127.0.0.1", "--port", "0", "--print-logs"], env=env, cwd=home, stdin=DEVNULL, stdout=PIPE, stderr=open(home / "opencode.err", "wb"), start_new_session=True)
+        self.url = first_line(self.server, r"listening on (http:\S+)\n")
+
+    def ask(self, path, body):
+        head = {"Authorization": "Basic " + base64.b64encode(b"opencode:test").decode(), "Content-Type": "application/json"}
+        with urllib.request.urlopen(urllib.request.Request(self.url + path, json.dumps(body).encode(), head), timeout=30) as got: return json.loads(got.read() or "null")
+
+    def fresh(self): self.sid = self.ask("/api/session", {"location": {"directory": str(self.work)}})["data"]["id"]
+    def prompt(self, text): self.ask(f"/api/session/{self.sid}/prompt", {"text": text})
+    def choose(self, provider, model): self.ask(f"/api/session/{self.sid}/model", {"model": {"providerID": provider, "id": model}})
+
+    def log(self):
+        return "".join(f.read_text(errors="replace") for f in [self.home / "opencode.err", *self.home.rglob("*.log")])
+
+    def close(self):
+        os.killpg(self.server.pid, signal.SIGKILL)
+        self.server.wait()
+
+
+class PiRpc:
+    """The same in Pi, a process for each case."""
+    def __init__(self, env, home, work, providers):
+        (home / "pi/models.json").write_text(json.dumps({"providers": {
+            name: {"baseUrl": providers.url(name), "api": "openai-completions", "apiKey": f"key-{name}", "models": [{"id": "bad"}, {"id": "good"}]} for name in ("one", "two")}}))
+        (home / "pi/settings.json").write_text(json.dumps({"defaultProvider": "one", "defaultModel": "bad", "defaultThinkingLevel": "off",
+                                                           "compaction": {"enabled": False}, "retry": {"enabled": True, "maxRetries": 3, "baseDelayMs": 10}}))
+        self.env, self.work, self.out, self.p = env, work, home / "pi.out", None
+
+    def fresh(self):
+        self.close()
+        self.p = Popen(["pi", "--mode", "rpc", "--no-session"], cwd=self.work, env=self.env, stdin=PIPE, stdout=open(self.out, "wb"), stderr=STDOUT)
+
+    def send(self, **command):
+        self.p.stdin.write((json.dumps(command) + "\n").encode())
+        self.p.stdin.flush()
+
+    def prompt(self, text): self.send(type="prompt", message=text)
+    def choose(self, provider, model): self.send(type="set_model", provider=provider, modelId=model)
+    def log(self): return self.out.read_text(errors="replace")
+
+    def close(self):
+        if self.p:
+            self.p.kill()
+            self.p.wait()
+
+
+def failover(agent, tmp):
+    """A plugin's on_error puts a session on another provider, which gets the same prompt with its own key."""
+    if agent not in ("opencode", "pi"): return
+    home, work, d, env = settle(tmp, Home)
+    shutil.copytree(Path(__file__).parent / "fixtures/failover", home / "failover", ignore=shutil.ignore_patterns("build"))
+    assert (got := cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(home / "failover"))).returncode == 0, got
+    assert (got := cli(str(home / "failover/build/failover"), env, "install", agent)).returncode == 0, got
+    shared = d.home / "shared"
+    shared.mkdir(parents=True, exist_ok=True)
+    providers = Providers()
+    it = (OpenCode if agent == "opencode" else PiRpc)(env, home, work, providers)
+
+    def heard():
+        file = shared / "failover-heard.json"
+        return [json.loads(line) for line in json.loads(file.read_text()).splitlines()] if file.exists() else []
+
+    def tried(): return [[s["input"][k] for k in ("provider", "id", "attempt")] for s in heard()]
+
+    def case(answers, answer):
+        (shared / "failover-heard.json").unlink(missing_ok=True)
+        (shared / "failover-answers.json").write_text(json.dumps({model: {"model": to} for model, to in answers.items()}))
+        providers.asked.clear()
+        providers.answer = answer
+        it.fresh()
+
+    def reaches(*models, quiet=1.0):
+        """These models are asked in this order, and no other after them."""
+        end = time.time() + 30
+        while len(providers.asked) < len(models) and time.time() < end: time.sleep(0.02)
+        time.sleep(quiet)
+        assert providers.models() == list(models), (agent, providers.models(), models, heard(), it.log()[-3000:])
+
+    def one_fails(status): return lambda provider, body: status if provider == "one" else "done"
+
+    try:
+        for status in 503, 401:
+            case({"one/bad": "two/good"}, one_fails(status))
+            it.prompt("say something")
+            # Pi does not try again after a 401; it is on the other model for what comes next.
+            stays = agent == "pi" and status == 401
+            reaches("one/bad", *([] if stays else ["two/good"]))
+            assert tried() == [["one", "bad", 1]] and heard()[0]["result"] and heard()[0]["session"], heard()
+            it.prompt("and more")
+            reaches("one/bad", *(["two/good"] if stays else ["two/good", "two/good"]))
+            first, second = providers.asked[:2]
+            assert (first["key"], second["key"]) == ("Bearer key-one", "Bearer key-two"), providers.asked
+            # OpenCode's system prompt names the model.
+            said = [[m for m in asked["messages"] if m["role"] != "system"] for asked in (first, second)]
+            if not stays: assert said[0] == said[1], said
+        print(f"ok {agent}: after a 503 and a 401 the other provider has the prompt, with its own key, and keeps the session")
+
+        (work / "ran").unlink(missing_ok=True)
+        case({"one/bad": "two/good"}, lambda provider, body: "done" if provider == "two" else 503 if any(m["role"] == "tool" for m in body["messages"]) else step(agent, "echo once >> ran"))
+        it.prompt("use a tool")
+        reaches("one/bad", "one/bad", "two/good")
+        assert (work / "ran").read_text() == "once\n" and [m["role"] for m in providers.asked[2]["messages"]].count("tool") == 1, providers.asked
+        print(f"ok {agent}: a tool that had run does not run again, and the other provider has its result")
+
+        case({"one/bad": "one/good"}, lambda provider, body: 503 if body["model"] == "bad" else "done")
+        it.prompt("go")
+        reaches("one/bad", "one/good")
+
+        case({"one/bad": "two/nowhere"}, lambda provider, body: 503 if len(providers.asked) == 1 else "done")
+        it.prompt("go")
+        reaches("one/bad", "one/bad")
+        assert "there is no model two/nowhere" in it.log(), it.log()[-3000:]
+        print(f"ok {agent}: another model of the same provider works, and an unknown one is logged and left to the agent")
+
+        case({"one/bad": "two/good", "two/good": "one/bad"}, lambda provider, body: 401 if agent == "opencode" else 503)
+        it.prompt("go")
+        if agent == "opencode":
+            reaches("one/bad", "two/good", quiet=4)
+            assert "one/bad already failed in this call" in it.log() and tried() == [["one", "bad", 1], ["two", "good", 2]], (tried(), it.log()[-3000:])
+        else:
+            reaches("one/bad", "two/good", "one/bad", "two/good", quiet=2)
+            assert [t[2] for t in tried()] == [1, 2, 3, 4], tried()
+        print(f"ok {agent}: two providers that both fail come to an end")
+
+        def chosen(provider, body):
+            if provider == "two" or body["model"] == "good": return "done"
+            it.choose("one", "good")
+            time.sleep(0.5)
+            return 503
+
+        case({"one/bad": "two/good"}, chosen)
+        it.prompt("go")
+        reaches("one/bad", "one/good")
+        print(f"ok {agent}: a model that the person chose meanwhile stays")
+    finally: it.close()
+
+
 for agent in names:
-    for gate in check, follow, strict, hear, widen, typing, patient, shells, toolmodels, commands, subagents, elsewhere, life, extensions:
+    for gate in check, follow, strict, hear, widen, typing, patient, shells, toolmodels, commands, subagents, elsewhere, life, extensions, failover:
         with tempfile.TemporaryDirectory(dir="/tmp") as tmp: gate(agent, tmp)

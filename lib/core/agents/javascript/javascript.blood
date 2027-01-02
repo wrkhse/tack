@@ -98,12 +98,6 @@ function tally() {
 /** What the agent calls a command of the plugin. */
 const commandName = (name) => `${PLUGIN.replaceAll("_", "-")}:${name.replaceAll("_", "-")}`;
 
-/** The provider and model in "provider/model", or nothing. */
-function modelOf(name) {
-  const at = name.indexOf("/");
-  return at > 0 ? [name.slice(0, at), name.slice(at + 1)] : undefined;
-}
-
 /** What optional plugins of Tack add. Each gets what the agent gives us, and in OpenCode may return how to end it. */
 const PARTS = [];
 "#

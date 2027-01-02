@@ -1,0 +1,14 @@
+/// `answers` has a change for each model that may fail, by "provider/id". A model without one is left to the agent.
+pub fn on_error(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    let _ = tack.Shared.turn("heard", { => try add(std.json.encode(seen)) })?
+    let provider = (seen.input.get("provider") ?? .Null).as_str() ?? ""
+    let id = (seen.input.get("id") ?? .Null).as_str() ?? ""
+    let change = tack.Shared.get("answers").get("$provider/$id") ?? .Null
+    tack.Verdict { allow: !(change is .Null), change }
+}
+
+fn add(row: str) -> std.json.Value needs { tack.Shared } fails { tack.Refused } {
+    let rows = tack.Shared.get("heard").as_str() ?? ""
+    tack.Shared.set("heard", .Str { value: "$rows$row\n" })?
+    .Null
+}

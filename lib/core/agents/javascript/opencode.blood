@@ -215,7 +215,8 @@ function state(ctx, cwd) {
     here: new Set(),
     // What on_start and on_prompt told, given with each model call so that it cannot come after the prompt.
     told: new Map(),
-    nextModel: new Map(),
+    /** The models that failed in each session's current call. */
+    failed: new Map(),
     queues: new Map(),
   };
 }
@@ -306,31 +307,53 @@ async function compaction(s, event) {
   if (change) event.result = { summary: change };
 }
 
-async function retry(s, event) {
-  s.here.add(event.sessionID);
-  const { allow, change } = await ask("error", { folder: s.cwd, session: event.sessionID, result: event.error });
+const nameOf = ({ providerID, id }) => `${providerID}/${id}`;
 
-  if (change?.model) s.nextModel.set(event.sessionID, change.model);
+/**
+ * Puts the session on another model after a failed call, and returns whether it did: one the person chose meanwhile stays.
+ * A model that failed in this call is not taken again, so that two that fail cannot take turns.
+ */
+async function switchTo(s, { sessionID, model }, wanted) {
+  if (s.failed.get(sessionID).has(wanted)) throw new Error(`${wanted} already failed in this call`);
+
+  const next = (await s.ctx.model.list()).data.find((one) => nameOf(one) === wanted);
+
+  if (!next) throw new Error(`there is no model ${wanted}`);
+
+  const { model: current } = await s.ctx.session.get({ sessionID });
+
+  if (current && nameOf(current) !== nameOf(model)) return false;
+
+  await s.ctx.session.switchModel({ sessionID, model: { providerID: next.providerID, id: next.id } });
+  return true;
+}
+
+async function retry(s, event) {
+  const { sessionID, model } = event;
+  // OpenCode gives the number of the try that would come next.
+  const attempt = event.attempt - 1;
+  const earlier = attempt > 1 ? s.failed.get(sessionID) : null;
+  s.failed.set(sessionID, new Set([...(earlier ?? []), nameOf(model)]));
+  s.here.add(sessionID);
+  const input = { provider: model.providerID, id: model.id, attempt };
+  const { allow, change } = await ask("error", { folder: s.cwd, session: sessionID, input, result: event.error });
+  let switched = false;
+
+  if (change?.model && change.model !== nameOf(model)) {
+    try {
+      switched = await switchTo(s, event, change.model);
+    } catch (error) {
+      return log(`on_error: ${error.message}, so OpenCode goes on by itself`);
+    }
+  }
 
   const wait = typeof change?.wait === "number" ? Math.max(0, change.wait) : null;
 
   if (allow || wait !== null) {
-    const delay = wait !== null ? wait * 1000 : event.decision?.retry ? event.decision.delay : 0;
+    // OpenCode's own wait is for the model that failed.
+    const delay = wait !== null ? wait * 1000 : event.decision?.retry && !switched ? event.decision.delay : 0;
     event.decision = { retry: true, delay };
   }
-}
-
-async function resolve(s, event) {
-  if (event.kind !== "primary") return;
-
-  const wanted = s.nextModel.get(event.sessionID);
-
-  if (!wanted) return;
-
-  s.nextModel.delete(event.sessionID);
-  const model = modelOf(wanted);
-
-  if (model) event.model = { providerID: model[0], id: model[1] };
 }
 
 async function prompted(s, { sessionID, prompt }) {
@@ -407,11 +430,7 @@ async function hookSession(s) {
   if (has("context", "start", "prompt")) await session.hook("context", (event) => context(s, event));
   if (has("compact")) await session.hook("compaction", (event) => compaction(s, event));
 
-  if (has("error")) {
-    await session.hook("retry", (event) => retry(s, event));
-    await session.hook("experimental.model.resolve", (event) => resolve(s, event));
-  }
-
+  if (has("error")) await session.hook("retry", (event) => retry(s, event));
   if (has("prompt", "idle", "start")) await session.hook("prompt", (event) => prompted(s, event));
   if (has("idle")) await session.hook("experimental.idle", (event) => idle(s, event));
 }
