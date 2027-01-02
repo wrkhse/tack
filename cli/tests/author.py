@@ -242,7 +242,7 @@ with tempfile.TemporaryDirectory() as tmp:
     refused(tack("build", "notes", cwd=tmp), "cannot be called server")
     (notes / "server.tool.blood").unlink()
     got = tack("build", "notes", cwd=tmp)
-    assert got.returncode == 0 and parts(program) == parts(OUT / "sourcefed") == (True, True), got
+    assert got.returncode == 0 and parts(program) == parts(OUT / "feed") == (True, True), got
     (notes / "busy.tool.blood").unlink()
     print("ok only code that uses the daemon brings it in, not a comment or a text, and its command is a tool's name to take otherwise")
 

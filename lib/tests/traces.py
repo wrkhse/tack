@@ -28,7 +28,7 @@ class Home:
         return got.stdout
 
     def hook(self, command, session="ses", cwd=None):
-        return self("chauffeur", "hook", "claude", "PreToolUse", given=json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}, "session_id": session, "cwd": str(cwd or self.work)}))
+        return self("gate", "hook", "claude", "PreToolUse", given=json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}, "session_id": session, "cwd": str(cwd or self.work)}))
 
     def files(self): return sorted((self.at / "traces").glob("*.jsonl"))
     def lines(self): return [json.loads(l) for f in self.files() for l in f.read_text().splitlines()]
@@ -51,7 +51,7 @@ def shows(h):
     h("files", "read-text-file", "--path", "../out", code=1)
     for args in ["logs"], ["logs", "--json"], ["logs", "--full"]:
         assert SECRET not in h("tack", *args) and "[axiom]" in h("tack", *args), args
-    assert "git push" in h("chauffeur", "logs") and "read_text_file" not in h("chauffeur", "logs"), "a plugin shows its own"
+    assert "git push" in h("gate", "logs") and "read_text_file" not in h("gate", "logs"), "a plugin shows its own"
     bad = h("tack", "logs", "--problems")
     assert "fs_denied" in bad and "git push" not in bad, bad
     ident = next(l for l in h("tack", "logs").splitlines() if "git push" in l).split()[2]
@@ -287,7 +287,7 @@ def settings(h, *send):
 
 def two(h, n):
     """One call that a hook and a tool of two plugins take part in."""
-    run([OUT / "chauffeur", "hook", "claude", "PreToolUse"], input=json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": f"echo {SECRET} two-{n}"}, "tool_use_id": f"use-{n}", "session_id": "ses", "cwd": str(h.work)}), env=h.env, cwd=h.work, capture_output=True, text=True, check=True)
+    run([OUT / "gate", "hook", "claude", "PreToolUse"], input=json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": f"echo {SECRET} two-{n}"}, "tool_use_id": f"use-{n}", "session_id": "ses", "cwd": str(h.work)}), env=h.env, cwd=h.work, capture_output=True, text=True, check=True)
     (h.work / "inside.txt").write_text("words-inside " + SECRET)
     h("files", "call", given=json.dumps({"tool": "read_text_file", "args": json.dumps({"path": "inside.txt"}), "by": {"harness": "claude", "session": "ses", "id": f"use-{n}"}}))
 
@@ -302,7 +302,7 @@ def sends(h):
         ours = [s for s in place.spans() if s["traceId"] == trace]
         assert {s["name"] for s in ours} == {"before shell", "read_text_file", "read"}, ours
         plugins = {a["value"]["stringValue"] for s in ours for a in s["attributes"] if a["key"] == "tack.plugin"}
-        assert plugins == {"chauffeur", "files"}, plugins
+        assert plugins == {"gate", "files"}, plugins
         path, headers, _ = place.got[0]
         assert path == "/v1/traces" and headers["authorization"] == f"Bearer {SECRET}" and headers["x-axiom-dataset"] == "tack", (path, headers)
         bodies = "".join(body for _, _, body in place.got)
@@ -343,7 +343,7 @@ def down(h):
 def late(h):
     """A place added later gets the days still kept, oldest first, and each line once."""
     day = lambda n: h.at / "traces" / (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=n)).strftime("%Y-%m-%d.jsonl")
-    end = next(l for l in h.lines() if l["step"] == "end" and l["plugin"] == "chauffeur")
+    end = next(l for l in h.lines() if l["step"] == "end" and l["plugin"] == "gate")
     old = lambda name, n: json.dumps(dict(end, call=name, trace=f"{n:032x}"), separators=(",", ":")) + "\n"
     day(30).write_text(old("too old", 1))
     day(1).write_text(old("yesterday one", 2) + old("yesterday two", 3))

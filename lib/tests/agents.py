@@ -1,4 +1,4 @@
-"""Plugins in the real Claude Code, OpenCode, Codex and Pi: `install` of one with tools, of Chauffeur with its rules and of one that
+"""Plugins in the real Claude Code, OpenCode, Codex and Pi: `install` of one with tools, of one with rules and of one that
 hears of everything, a tool call through each, one for a folder on another machine, and `--remove`.
 
     python3 lib/tests/agents.py <folder from build.sh> [opencode|claude|codex|pi ...], with blood on PATH
@@ -17,7 +17,7 @@ sys.argv = sys.argv[:2]
 from checks import FILES, Home
 from places import machine
 
-CHAUFFEUR, TACK = str(Path(FILES).parent / "chauffeur"), str(Path(FILES).parent / "tack")
+GATE, TACK = str(Path(FILES).parent / "gate"), str(Path(FILES).parent / "tack")
 
 MODEL = Path(__file__).resolve().parent / "fixtures/model.mjs"
 WRITE = {"path": "from-agent.md", "content": "hi"}
@@ -264,15 +264,15 @@ def follow(agent, tmp):
     """The model logs whether a request held these words, which here only a rule says."""
     words = "note-check: look once more"
     home, work, d, env = settle(tmp, Home)
-    rules = home / "config/chauffeur/tools"
+    rules = home / "config/gate/tools"
     rules.mkdir(parents=True)
 
     def shell(command, **more):
         got, seen = play(agent, dict(env, **more), home, work, [step(agent, command)])
         return (work / command.split()[-1]).exists(), any(r.get("nudged") for r in seen), (got, seen)
 
-    program = home / "chauffeur"
-    shutil.copy(CHAUFFEUR, program)
+    program = home / "gate"
+    shutil.copy(GATE, program)
     settings = home / "codex/config.toml"
     settings.write_text('# mine\nmodel_verbosity = "low"\n\n[hooks.state."someone@else:hooks/hooks.json:stop:0:0"]\ntrusted_hash = "sha256:1"\n')
     before = settings.read_text()
@@ -309,7 +309,7 @@ def follow(agent, tmp):
         without = dict(env, PATH="/usr/bin:/bin")
         got = cli(program, without, "install", agent)
         assert got.returncode == 1 and "codex cannot be started" in got.stderr, got
-        assert cli(program, without, "install", agent, "--remove").returncode == 0 and not (d.home / "codex/chauffeur").exists()
+        assert cli(program, without, "install", agent, "--remove").returncode == 0 and not (d.home / "codex/gate").exists()
         assert cli(program, env, "install", agent).returncode == 0
         (home / "stuck").mkdir()
         (home / "stuck/codex").write_text("#!/bin/sh\nexec sleep 1000\n")
@@ -318,10 +318,10 @@ def follow(agent, tmp):
             got = cli(program, dict(env, PATH=f"{home}/stuck:/usr/bin:/bin"), "install", agent, *more)
             assert "codex does not answer" in got.stdout + got.stderr, got
         assert cli(program, env, "install", agent).returncode == 0
-    (d.home / "bin/chauffeur").unlink()
+    (d.home / "bin/gate").unlink()
     ran, told, why = shell("touch gone")
     assert ran and not told, why
-    print(f"ok {agent}: a rule refused a command and nudged after another; calls go on when Chauffeur is gone")
+    print(f"ok {agent}: a rule refused a command and nudged after another; calls go on when the plugin is gone")
 
 
 def strict(agent, tmp):
