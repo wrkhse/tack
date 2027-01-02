@@ -25,6 +25,8 @@ You write no package files and no list of tools. The names of the files say what
 - **No file needs a `namespace`,** since `tack build` adds `namespace PLUGIN` in front of the first line. Write a comment about the whole file with `//`, because Blood takes `///` for the comment of what follows it.
 - **A file that does not hold what its name says is refused,** and so is a tool, command or hook in any other file.
 - **`about` in the manifest is what people and agents read:** `{ "about": "Keeps notes." }`. A field that Tack does not know is refused.
+- **Editors complete and check the manifest** when it has `"$schema": "build/manifest.schema.json"`, as one from `tack new` does. `tack build`
+  writes that file, also when it refuses the manifest, so after cloning a plugin, build it once.
 
 ## Tools
 
@@ -309,6 +311,7 @@ plugin's program for it until it is stopped.
 
 ```json
 {
+  "$schema": "build/manifest.schema.json",
   "about": "Keeps a project tidy.",
   "scripts": { "rules": ["lua", "js"] }
 }
@@ -321,12 +324,13 @@ for rule in scripts.rules.all(folder)? { ... }
 let one = scripts.rules.nearest("tidy", folder)?
 ```
 
-The languages are `lua`, `js` (JavaScript) and `py` (Python), and the ending says which a file is in.
+The languages are `lua`, `js` (JavaScript), `py` (Python) and `json` (rules without code), and the ending says which a file is in.
+A folder's name has only letters, digits and `_`, since code uses it.
 Only the folders and languages you name are looked in, nearest first:
 
 1. `.PLUGIN/FOLDER` in the folder where the work was started, then in each parent up to the repository's root
 2. `~/.config/PLUGIN/FOLDER`
-3. The plugin's own, which go into its program. A script in a top folder of your plugin that the manifest does not name is refused,
+3. The plugin's own, which go into its program. `tack build` says when there is no such folder. A script in a top folder of your plugin that the manifest does not name is refused,
    except in `tests`.
 
 `all` gives every script in a folder, with its `level`: 0 for the plugin's own, 1 for the person's and more for a project's.

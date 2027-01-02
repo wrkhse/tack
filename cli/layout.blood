@@ -1,32 +1,96 @@
 /// What an author's folder holds: `manifest.json`, and files whose names say what is in them.
 namespace tack_cli
 
-/// `scripts` has the folders of scripts with the languages that count in each, and code has each as `scripts.FOLDER`.
-/// `schema` is for editors.
-@derive(std.Json)
+/// A language of scripts, by the ending of its files
+@derive(std.Json, std.JsonSchema)
+enum Language { js, json, lua, py }
+
+/// What a plugin of Tack is for, and the scripts it brings
+@derive(std.Json, std.JsonSchema)
 @std.Json(deny_unknown_fields)
 struct Manifest {
+    /// Where an editor finds this schema, which `tack build` writes
     @std.Json(rename: "$$schema")
     schema: str = "",
+    /// What the plugin is for, in one line that people and agents read
     about: str,
-    scripts: Map<str, Vec<str>> = Map.new(),
+    /// Each folder of scripts with the languages that count in it. Code has it as `scripts.FOLDER`
+    scripts: Map<str, Vec<Language>> = Map.new(),
+}
+
+/// Where a manifest finds its schema. It is made from `Manifest`, in the build folder, so that it fits this very `tack`.
+const SCHEMA: str = "build/manifest.schema.json"
+
+fn schema() -> str {
+    Manifest.json_schema().encode().replace(
+        "\"additionalProperties\":{",
+        "\"propertyNames\":{\"pattern\":\"^[A-Za-z][A-Za-z0-9_]{0,63}$$\"},\"additionalProperties\":{",
+    )
 }
 
 /// One of the author's files. `function` is what the program calls in it, and `code` what it says outside comments and quotes.
 /// Both `kind` and `function` are empty for a file of other code, and `when` for all but hooks.
 struct Part { path: str, kind: str, when: str, function: str, code: str }
 
-/// Reads a file of JSON, and says where it is wrong.
-fn decoded<T: std.Json>(path: str) -> T needs { std.sys.Fs } fails { tack.Refused } {
-    let text = std.sys.Fs.read_text(path) ?? fail tack.refuse("no_json", "$path cannot be read")
-    try {
-        std.json.decode<T>(text)?
+/// Reads the manifest, and says where it is wrong.
+fn manifest_of(folder: str) -> Manifest needs { std.sys.Fs } fails { tack.Refused } {
+    let path = "$folder/manifest.json"
+    let text = std.sys.Fs.read_text(path) ?? fail tack.refuse(
+        "no_manifest",
+        "$path cannot be read; it says what the plugin is for, as { \"about\": \"Keeps notes.\" }",
+    )
+    let manifest = try {
+        std.json.decode<Manifest>(text)?
     } catch {
         bad => {
             let at = bad.location(std.bytes.of_str(text))
-            fail tack.refuse("bad_json", "$path:${at.line}:${at.column}: $bad")
+            fail tack.refuse("bad_manifest", "$path:${at.line}:${at.column}: ${why(bad)}")
         }
     }
+
+    for name in manifest.scripts.keys_view() {
+        if !is_word(std.text.ascii_lower_str(name)) {
+            fail tack.refuse(
+                "bad_manifest",
+                "${place(folder, name)}: code uses the name of the folder '$name', so it can only have letters, digits and _, and starts with a letter",
+            )
+        }
+    }
+
+    manifest
+}
+
+/// What is wrong with a manifest, for someone who does not know how it is read.
+fn why(bad: std.json.Bad) -> str {
+    let field = bad.field ?? ""
+
+    match bad.expected {
+        "a known field" => "there is no field \"$field\", only \"about\", \"scripts\" and \"$$schema\"",
+        "a unique field" => "\"$field\" is there twice",
+        "Language" => "a language of scripts is \"js\", \"json\", \"lua\" or \"py\"",
+        "Manifest" => "a manifest is an object, as { \"about\": \"Keeps notes.\" }",
+        _ if bad.found is .Missing => "\"$field\" is missing; it says what the plugin is for",
+        _ if field
+            == "scripts" => "\"scripts\" has folders with a list of languages each, as { \"rules\": [\"lua\"] }",
+        _ if !field.is_empty() => "\"$field\" has to be text in double quotes",
+        _ if bad.found is .End => "the file ends too early",
+        _ if bad.found is .Close | .CloseList | .Comma => "something is missing before this, or there is a comma too many",
+        "a key or `}`" | "`,` or `]`" => "a comma is missing before this",
+        _ => "this is not JSON, which has text in double quotes on one line, and no comments",
+    }
+}
+
+/// Where the manifest lists a folder of scripts, or would.
+fn place(folder: str, inner: str) -> str needs { std.sys.Fs } {
+    let path = "$folder/manifest.json"
+    let text = std.bytes.of_str(std.sys.Fs.read_text(path) ?? "")
+    let at = try {
+        std.json.Cursor.new(text).field("scripts")?.field(inner)?.offset()
+    } catch {
+        bad => bad.at
+    }
+    let found = std.json.Bad { at, expected: "", found: .Missing }.location(text)
+    "$path:${found.line}:${found.column}"
 }
 
 /// `rules.tool.blood` holds the tool `rules`, `review.command.blood` the command `review`, and `before.hook.blood` the hook
@@ -66,19 +130,19 @@ fn part(path: str, text: str) -> Part fails { tack.Refused } {
         }
     }
 
-    Part {
-        path: path.clone(),
-        kind: kind.clone(),
-        when: when.clone(),
-        function: if n < 3 {
-            ""
-        } else if kind == "hook" && n == 3 {
-            "on_$when"
-        } else {
-            words[0].clone()
-        },
-        code,
+    let function = if n < 3 {
+        ""
+    } else if kind == "hook" && n == 3 {
+        "on_$when"
+    } else {
+        words[0].clone()
     }
+
+    if n > 2 && !code.replace(" (", "(").contains("pub fn $function(") {
+        fail tack.refuse("wrong_file", "$path has no `pub fn $function`, which its name promises")
+    }
+
+    Part { path: path.clone(), kind: kind.clone(), when: when.clone(), function, code }
 }
 
 /// The text without comments and what is in quotes. What is between triple quotes stays, which can refuse a file or make a
@@ -115,9 +179,9 @@ fn constants(name: str, scripts: Map<str, Vec<str>>) -> str {
 }
 
 test "what a file's name says it holds" {
-    assert part("in/add.tool.blood", "@derive(tack.ReadTool)")?.function == "add"
+    assert part("in/add.tool.blood", "@derive(tack.ReadTool) pub fn add()")?.function == "add"
     assert part("before.hook.blood", "pub fn on_before()")?.function == "on_before"
-    assert part("in/no_push.before.hook.blood", "")?.function == "no_push"
+    assert part("in/no_push.before.hook.blood", "pub fn no_push()")?.function == "no_push"
     assert part("more.blood", "// @derive(tack.Command)\nlet a = \"tack.ReadTool)\"")?.function
         == ""
     assert code_of("a(\"\\\"\", b, \"\\\\\", c)") == "\na(, b, , c)"
@@ -128,6 +192,9 @@ test "what a file's name says it holds" {
         ("befor.hook.blood", ""),
         ("before.hook.blood", ""),
         ("package.blood", ""),
+        ("add.tool.blood", "@derive(tack.ReadTool) pub fn added()"),
+        ("before.hook.blood", "pub fn on_after()"),
+        ("no_push.before.hook.blood", "pub fn no_pull()"),
         ("more.blood", "@derive(tack.ReadTool)"),
     ] {
         assert (try part(path, text)) is .Err(_)

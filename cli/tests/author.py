@@ -2,7 +2,7 @@
 
     python3 cli/tests/author.py <folder from build.sh>, with blood on PATH
 """
-import gzip, hashlib, os, re, shutil, sys, tarfile, tempfile
+import gzip, hashlib, json, os, re, shutil, sys, tarfile, tempfile
 from pathlib import Path
 from subprocess import PIPE, Popen, run
 
@@ -55,7 +55,8 @@ with tempfile.TemporaryDirectory() as tmp:
     env = {"HOME": str(tmp), "TACK_HOME": str(tmp / "home")}
     assert tack("new", "notes", cwd=tmp).returncode == 0
     notes, program = tmp / "notes", tmp / "notes/build/notes"
-    assert sorted(os.listdir(notes)) == ["hello.tool.blood", "manifest.json"]
+    assert sorted(os.listdir(notes)) == ["build", "hello.tool.blood", "manifest.json"]
+    assert json.loads((notes / json.loads((notes / "manifest.json").read_text())["$schema"]).read_text())["required"] == ["about"], "an editor knows the manifest before the first build"
 
     def said(*args): return run([program, *args], cwd=tmp, env=env, capture_output=True, text=True).stdout
     got = tack("build", cwd=notes)
@@ -96,7 +97,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (documents / "theirs").mkdir(parents=True)
     shutil.copy(notes / "manifest.json", theirs)
     shutil.copy(notes / "hello.tool.blood", theirs)
-    links = ".work", ".work/theirs", ".work/theirsmain", ".work/lib/sdk", "theirs", "theirs.new"
+    links = ".work", ".work/theirs", ".work/theirsmain", ".work/lib/sdk", "theirs", "theirs.new", "manifest.schema.json"
     for link in links:
         (documents / "theirs/thesis.txt").write_text("thesis")
         at = theirs / "build" / link

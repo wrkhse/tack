@@ -342,7 +342,7 @@ def engines(tmp):
     assert (got := made(one=["lua"], two=["py"])).returncode == 0, got
     (folder / "one/b.js").write_text(FILES["one/b.js"])
     got = build(folder, tmp / "home")
-    assert got.returncode == 1 and "one/b.js: manifest.json has no js in one" in got.stderr, got
+    assert got.returncode == 1 and 'one/b.js would be left out; add "js" to "one"' in got.stderr, got
     for one, two, want in (["lua", "js"], ["py"], ["js", "py"]), (["js"], ["lua"], ["js"]), (["lua"], ["lua"], []):
         got = made(one=one, two=two)
         assert got.returncode == 0, got

@@ -1,5 +1,5 @@
 {
-  "$schema": "manifest.schema.json",
+  "$schema": "build/manifest.schema.json",
   "about": "Asks before a force push.",
   "scripts": { "tools": ["lua"] }
 }

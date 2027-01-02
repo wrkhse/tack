@@ -22,11 +22,16 @@ const PACKAGES: [str; 17] = [
     "tls",
 ]
 
+/// Whether code can use a folder's name.
+fn is_word(name: str) -> bool {
+    core.plain(name) && !name.contains("-") && std.bytes.of_str(name)[0] >= 'a'
+}
+
 /// A plugin is named after its folder, and Blood uses that name in code.
 fn name_of(folder: str) -> str fails { tack.Refused } {
     let name = std.path.file_name(folder) ?? ""
 
-    if !core.plain(name) || name.contains("-") || std.bytes.of_str(name)[0] < 'a' {
+    if !is_word(name) {
         fail tack.refuse(
             "bad_name",
             "'$name': name a plugin's folder with up to 64 small letters, digits and _, starting with a letter",
@@ -80,7 +85,13 @@ fn new_plugin(
     if std.sys.Fs.exists(folder)? { fail tack.refuse("exists", "$folder is already there") }
 
     std.sys.Fs.make_dir_all(folder)?
-    put("$folder/manifest.json", "{\n  \"about\": \"Say here what $name is for\"\n}\n")?
+    let _ = build_folder(std.sys.Fs.resolve(folder)?)?
+    put("$folder/manifest.json", """
+{
+  "$$schema": "$SCHEMA",
+  "about": "Say here what $name is for"
+}
+""")?
     put("$folder/hello.tool.blood", """
 /// Say hello to someone
 @derive(tack.ReadTool)
