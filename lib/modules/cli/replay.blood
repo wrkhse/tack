@@ -138,7 +138,9 @@ fn replayed(name: str, tape: view std.sync.Shared<std.sync.Mutex<Tape>>) -> u8
     let (changed, fresh) = (0u64, 0u64)
 
     for h in heard {
-        std.sync.Shared.with_mutex(tape) { t => { t.at = h.at; t.missed = [] } }
+        std.sync.Shared.with_mutex(tape) { t =>
+            { t.at = h.at; t.asked = h.asked.clone(); t.missed = [] }
+        }
         let (code, output) = logs.ended(try core.Plugin.hook(h.agent, h.when, h.seen))
         let missed = std.sync.Shared.with_mutex(tape) { t => t.missed.clone() }
         let r = replayed_of(name, h, Said { code, output }, missed, tokens)

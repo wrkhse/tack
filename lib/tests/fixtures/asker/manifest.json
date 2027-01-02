@@ -1,0 +1,4 @@
+{
+  "about": "Prints what the agent says of itself.",
+  "agent": ["read"]
+}

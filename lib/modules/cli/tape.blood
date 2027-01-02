@@ -2,12 +2,14 @@
 /// recorded answers, and nothing outside.
 namespace command
 
-/// What the replay of one hook goes by. `at` is when it was heard, in milliseconds. `judged` holds the model's
-/// recorded answers, by question and text, and `missed` what this hook reached for that a replay does not give.
+/// What the replay of one hook goes by. `at` is when it was heard, in milliseconds. `judged` holds the model's recorded answers, by
+/// question and text, `asked` the agent's in this very hook, by question, and `missed` what this hook reached for that a replay does
+/// not give.
 pub struct Tape {
     at: i64 = 0,
     model: bool = false,
     judged: Map<str, (str, str)> = Map.new(),
+    asked: Map<str, (str, str)> = Map.new(),
     shared: Map<str, std.json.Value> = Map.new(),
     missed: Vec<str> = [],
 }
@@ -82,6 +84,50 @@ pub layer Recorded(tape: view std.sync.Shared<std.sync.Mutex<Tape>>): tack.Model
         fail tack.refuse(
             "not_recorded",
             "a replay asks no model, and none answered this before: $question",
+        )
+    }
+}
+
+/// What the agent answered when the hook was heard. Of a conversation only the number of messages was kept, so that is refused.
+pub layer Answered(tape: view std.sync.Shared<std.sync.Mutex<Tape>>): tack.Agent {
+    fn can() -> Vec<str> {
+        let got: Option<Vec<str>> = try { answered<Vec<str>>(tape, "can")? }
+        got ?? []
+    }
+    fn session(id: str) -> tack.SessionInfo fails { tack.Refused } {
+        answered<tack.SessionInfo>(tape, "session $id")?
+    }
+    fn models() -> Vec<tack.ModelInfo> fails { tack.Refused } {
+        answered<Vec<tack.ModelInfo>>(tape, "models")?
+    }
+    fn messages(id: str) -> Vec<tack.Message> fails { tack.Refused } {
+        answered<Vec<tack.Message>>(tape, "messages $id")?
+    }
+    fn tools() -> Vec<tack.ToolInfo> fails { tack.Refused } {
+        answered<Vec<tack.ToolInfo>>(tape, "tools")?
+    }
+    fn skills() -> Vec<tack.SkillInfo> fails { tack.Refused } {
+        answered<Vec<tack.SkillInfo>>(tape, "skills")?
+    }
+}
+
+fn answered<T: std.Json>(
+    tape: view std.sync.Shared<std.sync.Mutex<Tape>>,
+    what: str,
+) -> T fails { tack.Refused } {
+    let (code, output) = std.sync.Shared.with_mutex(tape) { t => t.asked.get_cloned(what) } ?? (
+        "",
+        ""
+    )
+
+    if !code.is_empty() { fail tack.Refused { code: code.clone(), message: output.clone() } }
+
+    // A step keeps only the start of a long answer, which can no longer be read.
+    std.json.decode<T>(output) ?? {
+        missed(tape, "the agent, for $what")
+        fail tack.refuse(
+            "not_recorded",
+            "a replay asks no agent, and its answer to $what was not kept",
         )
     }
 }

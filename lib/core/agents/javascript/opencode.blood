@@ -454,6 +454,7 @@ export default {
   id: PLUGIN,
   async setup(ctx) {
     const cwd = ctx.location.directory;
+    REACH.set(cwd, reachOpenCode(ctx));
     const rpcs = await hears(cwd, "opencode.rpc:");
     await addTools(ctx, cwd, await describe({ cwd }));
 

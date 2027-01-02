@@ -52,6 +52,7 @@ async function listen(pi, s, cwd) {
 async function addTools(pi, s, ctx) {
   const { cwd } = ctx;
   s.here = where(ctx);
+  REACH.set(cwd, reachPi(pi, ctx));
 
   for (const { name, description, schema } of await describe({ cwd })) {
     const full = `${PLUGIN}_${name}`;

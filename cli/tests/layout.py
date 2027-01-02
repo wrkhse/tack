@@ -14,7 +14,7 @@ COMMAND = '(seen.input.get("command") ?? .Null).as_str() ?? ""'
 SEES = "tack.Verdict { tell: \"%s sees ${" + COMMAND + "}\" }"
 SCRIPTS = '"scripts" has folders with a list of languages each, as { "rules": ["lua"] }'
 LANGUAGE = 'a language of scripts is "js", "json", "lua" or "py"'
-FIELDS = 'only "about", "scripts" and "$schema"'
+FIELDS = 'only "about", "scripts", "agent" and "$schema"'
 NOT_JSON = "this is not JSON, which has text in double quotes on one line, and no comments"
 MANIFESTS = {
     # what it says: where it is wrong, and why
@@ -29,6 +29,8 @@ MANIFESTS = {
     '{ "about": "x", "script": {} }': f'1:17: there is no field "script", {FIELDS}',
     '{ "about": "x", "about": "y" }': '1:17: "about" is there twice',
     '{ "about": 3 }': '1:12: "about" has to be text in double quotes',
+    '{ "about": "x", "agent": "read" }': '1:26: "agent" is a list, as ["read"]',
+    '{ "about": "x", "agent": ["switch"] }': '1:27: a plugin can only have "read" under "agent"',
     '{ "$schema": null, "about": "x" }': '1:14: "$schema" has to be text in double quotes',
     '{ "about": "x", "scripts": ["lua"] }': f"1:28: {SCRIPTS}",
     '{ "about": "x", "scripts": { "tools": "lua" } }': f"1:39: {SCRIPTS}",

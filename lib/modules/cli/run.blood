@@ -81,9 +81,7 @@ fn start(
     if what == "describe" { core.print(std.json.encode(tools))?; return 0 }
 
     if what == "call" {
-        let order = std.json.decode<Order>(
-            std.sys.Stdio.read_all_bytes(core.MAX_FRAME)?.to_str()?,
-        ) ?? fail core.bad("this is not a call")
+        let order = std.json.decode<Order>(broker.given()?) ?? fail core.bad("this is not a call")
         let tool = tools.find({ t => t.name == order.tool }) ?? fail tack.refuse(
             "no_tool",
             order.tool,
@@ -146,10 +144,14 @@ fn from_programs(
     }
 
     if what == "hook" && argv.len() > 1 {
-        let given: Option<str> = try { std.sys.Stdio.read_all_bytes(core.MAX_FRAME)?.to_str()? }
+        let given: Option<str> = try { broker.given()? }
 
         if given is .Some(seen)
-            && core.Extra.elsewhere("hook", argv[1..].to_vec(), seen)? is .Some(said) {
+            && core.Extra.elsewhere(
+                "hook",
+                argv[1..std.num.min(argv.len(), 3)].to_vec(),
+                seen,
+            )? is .Some(said) {
             if !said.is_empty() { core.print(said)? }
             return .Some(0)
         }

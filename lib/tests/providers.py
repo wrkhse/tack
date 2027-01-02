@@ -4,7 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 class Providers:
-    """`answer(provider, body)` gives a status to fail with, a tool call as {name, input}, or a text. `asked` has each request
+    """`answer(provider, body)` gives a status to fail with, a tool call as {name, input}, a list of them, or a text. `asked` has each request
     that offers tools; one without is for a title, and only gets a text."""
     def __init__(self):
         self.asked, self.answer = [], lambda provider, body: "done"
@@ -41,9 +41,9 @@ class Providers:
 
 def chunks(said):
     """An answer as Chat Completions streams it."""
-    call = isinstance(said, dict)
+    call = not isinstance(said, str)
     delta = {"role": "assistant", "content": None if call else said}
-    if call: delta["tool_calls"] = [{"index": 0, "id": "call_1", "type": "function", "function": {"name": said["name"], "arguments": json.dumps(said["input"])}}]
+    if call: delta["tool_calls"] = [{"index": n, "id": f"call_{n + 1}", "type": "function", "function": {"name": one["name"], "arguments": json.dumps(one["input"])}} for n, one in enumerate(said if isinstance(said, list) else [said])]
     head = {"id": "c", "object": "chat.completion.chunk", "created": 0, "model": "m"}
     parts = [{"choices": [{"index": 0, "delta": delta, "finish_reason": None}]}, {"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls" if call else "stop"}]},
              {"choices": [], "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}]

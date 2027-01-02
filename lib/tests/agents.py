@@ -11,10 +11,11 @@ import urllib.parse, urllib.request
 from pathlib import Path
 from select import select
 from subprocess import DEVNULL, PIPE, STDOUT, Popen, run
+from threading import Barrier
 
 names = sys.argv[2:] or ["claude", "opencode", "codex", "pi"]
 sys.argv = sys.argv[:2]
-from checks import FILES, Home
+from checks import FILES, Home, lines
 from places import machine
 from providers import Providers
 
@@ -1258,6 +1259,223 @@ def failover(agent, tmp):
     finally: it.close()
 
 
+
+WORKING = """pub fn work() needs { daemon.Job, tack.Agent, tack.Shared } fails { tack.Refused } {
+    let _ = daemon.Job.work()?
+    tack.Shared.set("work", std.json.Value.parse(all("s")) ?? .Null)?
+    while true { daemon.Job.sleep(60.0)? }
+}
+"""
+BEGIN = """/// Begin the work
+@derive(tack.WriteTool)
+pub fn begin() -> str needs { daemon.Works } fails { tack.Refused } {
+    daemon.Works.start(daemon.Work { name: "w", kind: "k", folder: "", session: "", input: .Null })?
+    "begun"
+}
+"""
+
+
+def reading(agent, tmp):
+    """A plugin whose manifest says read asks the agent about itself, over its program's own pipe."""
+    home, work, d, env = settle(tmp, Home)
+    fixtures = Path(__file__).parent / "fixtures"
+
+    def built(name, powers):
+        folder = home / name / "asker"
+        shutil.copytree(fixtures / "asker", folder, ignore=shutil.ignore_patterns("build"))
+        (folder / "manifest.json").write_text(json.dumps({"about": "Asks.", **powers}))
+        got = cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(folder))
+        return got, str(folder / "build/asker")
+
+    got, _ = built("wrong", {"agent": ["switch"]})
+    assert got.returncode == 1 and 'a plugin can only have "read" under "agent"' in got.stderr, got
+    (got, may), (_, may_not) = built("may", {"agent": ["read"]}), built("may-not", {})
+    assert got.returncode == 0, got
+    got = cli(may, env, "install", agent)
+    assert got.returncode == 0 and "asker can read the agent's conversation, models, tools and skills" in got.stdout, got
+    shared, providers = d.home / "shared", Providers()
+
+    def told():
+        """The messages of the last request, without the agent's own long one."""
+        return json.dumps([m for m in providers.asked[-1]["messages"] if m["role"] != "system"]) if providers.asked else ""
+
+    def kept(name):
+        # A file holds the JSON that the plugin gave.
+        file = shared / f"asker-{name}.json"
+        assert file.exists(), (name, told(), sorted(f.name for f in shared.glob("*")), lines(d.home))
+        return json.loads(file.read_text())
+
+    def unheard():
+        """Work in the background has the permission, but no agent that waits for it."""
+        folder = Path(may).parents[1]
+        (folder / "work.blood").write_text(WORKING)
+        (folder / "begin.tool.blood").write_text(BEGIN)
+        got = cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(folder))
+        assert got.returncode == 0, got
+        try:
+            assert (got := cli(may, env, "begin")).returncode == 0, got
+            end = time.time() + 20
+            while not (shared / "asker-work.json").exists() and time.time() < end: time.sleep(0.05)
+            said = kept("work")
+            assert said.pop("can") == [] and set(said.values()) == {"unsupported"}, said
+        finally:
+            # Only the programs of this test's own folder.
+            run(["pkill", "-9", "-f", f"^{re.escape(str(home))}/"])
+            run(["pkill", "-9", "-f", f"^{re.escape(str(d.home))}/"])
+        print("ok work in the background cannot ask")
+
+    if agent in ("claude", "codex"):
+        assert f"{agent} does not answer plugins" in got.stdout, got
+        hooked = run([may, "hook", agent, "PreToolUse"], env=env, cwd=work, input=json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}, "session_id": "s", "cwd": str(work)}), capture_output=True, text=True, timeout=30)
+        said = kept("before-s")
+        assert said.pop("can") == [] and set(said.values()) == {"unsupported"}, (hooked, said)
+        print(f"ok {agent}: refuses each question as unsupported")
+        if agent == "claude": unheard()
+        return
+
+    skill = home / ("config/opencode/skills" if agent == "opencode" else "pi/skills") / "greet/SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: greet\ndescription: How to greet\n---\nSay hello twice.\n")
+    ours = home / ("config/opencode" if agent == "opencode" else "pi/extensions")
+    look = lambda *ids: ({"name": "execute", "input": {"code": f"return Promise.all({json.dumps(ids)}.map(async (id) => JSON.parse(await tools.asker.look({{ id }})).session))"}}
+                         if agent == "opencode" else [{"name": "asker_look", "input": {"id": i}} for i in ids])
+
+    def session():
+        if agent == "opencode": return it.sid
+        for _ in range(100):
+            if got := re.findall(r'"sessionId":"([^"]+)"', it.log()): return got[-1]
+            time.sleep(0.1)
+        raise AssertionError(it.log())
+
+    def turned(text, call=None, wait=30):
+        """One prompt, answered with this call and then a text."""
+        before = len(providers.asked)
+        providers.answer = lambda provider, body: call if call and len(providers.asked) == before + 1 else "done"
+        it.prompt(text)
+        end = time.time() + wait
+        while len(providers.asked) < before + (2 if call else 1) and time.time() < end: time.sleep(0.02)
+        # What a hook tells can have the agent ask once more.
+        assert len(providers.asked) >= before + (2 if call else 1), (len(providers.asked) - before, told(), it.log()[-3000:])
+        time.sleep(0.5)
+
+    def started():
+        made = (OpenCode if agent == "opencode" else PiRpc)(env, home, work, providers)
+        made.fresh()
+        if agent == "pi": made.send(type="get_state")
+        return made
+
+    it = started()
+    try:
+        sid = session()
+        turned("say something")
+        turned("look around", look(sid, "ses_other"))
+        said = kept(f"before-{sid}")
+        names = ["messages", "models", "session", "skills", "tools"]
+        assert sorted(said["can"]) == names, said
+        s = said["session"]
+        assert (s["id"], s["folder"], s["provider"], s["model"]) == (sid, str(work), "one", "bad") and s["tokens"]["output"] == 1 and s["mark"], s
+        assert {"one/bad", "two/good"} <= {f"{m['provider']}/{m['id']}" for m in said["models"]} and all(m["context"] > 0 for m in said["models"]), said
+        talk = [(m["kind"], m["text"]) for m in said["messages"] if m["kind"] in ("user", "assistant")]
+        assert talk[:3] == [("user", "say something"), ("assistant", "done"), ("user", "look around")], talk
+        assert [c["tool"] for m in said["messages"] for c in m["calls"]][:1] == ["execute" if agent == "opencode" else "asker_look"], said
+        assert said["tools"] and all(t["name"] for t in said["tools"]), said
+        greet, = [k for k in said["skills"] if k["name"] == "greet"]
+        assert greet["description"] == "How to greet" and "Say hello twice." in greet["text"] and greet["path"].endswith("greet/SKILL.md"), greet
+        assert said["other"] == "agent_gone", said
+        # Two tools at once, one asking for this session and one for a session that is not there.
+        results = [m["content"] for m in providers.asked[-1]["messages"] if m["role"] == "tool"]
+        mine, other = json.loads(results[0]) if agent == "opencode" else [json.loads(text)["session"] for text in results]
+        assert mine["id"] == sid and other == "agent_gone", results
+        assert "5 agent_gone " in told(), told()[-2000:]
+        print(f"ok {agent}: a hook and two tools at once have each answer, and a session that is not there is agent_gone")
+
+        if (shared / "asker-models.json").exists():
+            early = kept("models")
+            assert early.pop("can") == [] and set(early.values()) == {"unsupported"}, early
+            print(f"ok {agent}: on_models cannot ask")
+
+        steps = [r for r in lines(d.home) if r["step"] == "agent" and r["call"].startswith("before")]
+        counts = [r["output"] for r in steps if r["about"] == f"messages {sid}"]
+        assert int(counts[-1]) == len(said["messages"]), (counts, said)
+        assert {r["about"] for r in steps} == {"can", "models", "tools", "skills", f"session {sid}", "session ses_other", f"messages {sid}"}, steps
+
+        if agent == "opencode":
+            first = sid
+            it.fresh()
+            second = it.sid
+            waiting, start = Barrier(2), len(providers.asked)
+
+            def both(provider, body):
+                # Each session's first request waits for the other's.
+                if len(providers.asked) > start + 2: return "done"
+                waiting.wait(20)
+                return look("x")
+
+            providers.answer = both
+            for name in first, second: (shared / f"asker-before-{name}.json").unlink(missing_ok=True)
+            it.prompt("for the second")
+            it.sid = first
+            it.prompt("for the first")
+            end = time.time() + 30
+            while not all((shared / f"asker-before-{name}.json").exists() for name in (first, second)) and time.time() < end: time.sleep(0.05)
+            for name, own, other in (first, "for the first", "for the second"), (second, "for the second", "for the first"):
+                got = kept(f"before-{name}")
+                texts = [m["text"] for m in got["messages"]]
+                assert got["session"]["id"] == name and own in texts and other not in texts, got
+            time.sleep(1)
+            print("ok opencode: two sessions at once each have their own answers")
+    finally: it.close()
+
+    asked = len(providers.asked)
+    again = cli(may, env, "replay", "--json")
+    rows = [json.loads(line) for line in again.stdout.splitlines()]
+    own = [r for r in rows if r["call"].startswith("before")]
+    assert own and len(providers.asked) == asked, [list(r) for r in rows]
+    assert not any(r["changed"] for r in own), [{k: str(v)[:300] for k, v in r.items()} for r in own]
+    assert "the agent, for messages" in json.dumps(own[0]), own[0]
+    print(f"ok {agent}: with the agent closed, a replay answers from the recording")
+
+    # Our side in the agent refuses too, when the program would ask and the manifest it was installed with says otherwise.
+    script = ours / ("plugins/asker/index.js" if agent == "opencode" else "asker/index.js")
+    whole = script.read_text()
+    assert 'const MAY = ["read"];' in whole, whole[:600]
+    (shared / f"asker-before-{sid}.json").unlink(missing_ok=True)
+    for name, text in ("our side", whole.replace('const MAY = ["read"];', 'const MAY = ["other"];')), ("the program", None):
+        if text: script.write_text(text)
+        else: assert (got := cli(may_not, env, "install", agent)).returncode == 0 and "can read" not in got.stdout, got
+        it = started()
+        try:
+            sid = session()
+            turned("look", look(sid))
+            said = kept(f"before-{sid}")
+            assert said.pop("can") == [] and set(said.values()) == {"not_allowed"}, (name, said)
+        finally: it.close()
+    print(f"ok {agent}: without read, both the program and our side in the agent refuse")
+
+    # A program that breaks the rules. Our side waits three seconds here, not a minute.
+    odd = home / "odd"
+    odd.mkdir()
+    shutil.copy(may, odd / "asker")
+    (odd / "broken.py").write_text(f"#!{sys.executable}\n" + (fixtures / "broken.py").read_text())
+    (odd / "broken.py").chmod(0o755)
+    text, changed = re.subn(r"const PROGRAM = .*", lambda _: f"const PROGRAM = {json.dumps(str(odd / 'broken.py'))};", whole)
+    assert changed == 1 and "timeout: 60_000" in text
+    script.write_text(text.replace("timeout: 60_000", "timeout: 3_000"))
+    for how in "malformed", "unknown", "late", "silent", "dies":
+        (odd / "broken.txt").write_text(how)
+        it = started()
+        try:
+            turned("look", look(session()))
+            answers = told()
+            if how in ("malformed", "silent", "dies"): assert "its hook failed, so this call is refused" in answers, (how, answers)
+            if how == "unknown": assert "not_allowed not_allowed not_allowed" in answers, answers
+            if how == "late": assert "in time" in answers and (odd / "late.txt").read_text() == "''", answers
+            (odd / "broken.txt").write_text("")
+            turned("go on")
+        finally: it.close()
+    print(f"ok {agent}: a program that asks nonsense or too late, stays silent or dies does not hold up the agent")
+
+
 for agent in names:
-    for gate in check, follow, strict, hear, widen, typing, patient, shells, toolmodels, commands, subagents, elsewhere, life, extensions, failover:
+    for gate in check, follow, strict, hear, widen, typing, patient, shells, toolmodels, commands, subagents, elsewhere, life, extensions, failover, reading:
         with tempfile.TemporaryDirectory(dir="/tmp") as tmp: gate(agent, tmp)

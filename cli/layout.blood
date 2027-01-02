@@ -5,6 +5,10 @@ namespace tack_cli
 @derive(std.Json, std.JsonSchema)
 enum Language { js, json, lua, py }
 
+/// What a plugin may ask of the agent: `read` is the conversation, the models, the tools and the skills
+@derive(std.Json, std.JsonSchema)
+enum Power { read }
+
 /// What a plugin of Tack is for, and the scripts it brings
 @derive(std.Json, std.JsonSchema)
 @std.Json(deny_unknown_fields)
@@ -16,6 +20,8 @@ struct Manifest {
     about: str,
     /// Each folder of scripts with the languages that count in it. Code has it as `scripts.FOLDER`
     scripts: Map<str, Vec<Language>> = Map.new(),
+    /// What the plugin uses of `tack.Agent`. `install` shows it to the person
+    agent: Vec<Power> = [],
 }
 
 /// Where a manifest finds its schema. It is made from `Manifest`, in the build folder, so that it fits this very `tack`.
@@ -65,13 +71,15 @@ fn why(bad: std.json.Bad) -> str {
     let field = bad.field ?? ""
 
     match bad.expected {
-        "a known field" => "there is no field \"$field\", only \"about\", \"scripts\" and \"$$schema\"",
+        "a known field" => "there is no field \"$field\", only \"about\", \"scripts\", \"agent\" and \"$$schema\"",
         "a unique field" => "\"$field\" is there twice",
         "Language" => "a language of scripts is \"js\", \"json\", \"lua\" or \"py\"",
+        "Power" => "a plugin can only have \"read\" under \"agent\"",
         "Manifest" => "a manifest is an object, as { \"about\": \"Keeps notes.\" }",
         _ if bad.found is .Missing => "\"$field\" is missing; it says what the plugin is for",
         _ if field
             == "scripts" => "\"scripts\" has folders with a list of languages each, as { \"rules\": [\"lua\"] }",
+        _ if field == "agent" => "\"agent\" is a list, as [\"read\"]",
         _ if !field.is_empty() => "\"$field\" has to be text in double quotes",
         _ if bad.found is .End => "the file ends too early",
         _ if bad.found is .Close | .CloseList | .Comma => "something is missing before this, or there is a comma too many",

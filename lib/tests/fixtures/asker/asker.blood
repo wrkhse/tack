@@ -1,0 +1,17 @@
+/// Everything the agent answers, as JSON with a member for each question.
+fn all(id: str) -> str needs { tack.Agent } {
+    let rows: Vec<str> = [
+        "\"can\":${std.json.encode(tack.Agent.can())}",
+        "\"session\":${said(try tack.Agent.session(id))}",
+        "\"models\":${said(try tack.Agent.models())}",
+        "\"messages\":${said(try tack.Agent.messages(id))}",
+        "\"tools\":${said(try tack.Agent.tools())}",
+        "\"skills\":${said(try tack.Agent.skills())}",
+        "\"other\":${said(try tack.Agent.session("ses_other"))}",
+    ]
+    "{${std.text.join(rows, ",")}}"
+}
+
+fn said<T: std.Json>(got: Result<T, tack.Refused>) -> str {
+    match got { .Ok(v) => std.json.encode(v), .Err(r) => std.json.encode(r.code) }
+}

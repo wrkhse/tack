@@ -1,0 +1,56 @@
+/// What OpenCode answers a plugin that asks about it, between COMMON and OPENCODE.
+namespace core
+
+const OPENCODE_REACH: str = r#"
+const KINDS = { user: "user", assistant: "assistant", synthetic: "hidden", system: "hidden", skill: "skill", shell: "shell", compaction: "summary" };
+
+/** A message of a session's context as a plugin gets it, or nothing for a note of OpenCode's own. */
+function messageOf({ type, content, ...one }) {
+  const kind = KINDS[type];
+
+  if (!kind) return [];
+
+  const parts = Array.isArray(content) ? content : [];
+  const written = parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+  const calls = parts.flatMap((part) => (part.type === "tool" ? [{ tool: part.name, input: part.state.input }] : []));
+  const skills = type === "skill" ? [one.name] : (one.skills ?? []).map(({ name }) => name);
+  return [{ kind, text: one.text ?? one.summary ?? one.command ?? written, calls, skills }];
+}
+
+const tokensOf = ({ input = 0, output = 0, cache } = {}) => ({ input, output, cache_read: cache?.read ?? 0, cache_write: cache?.write ?? 0 });
+
+function reachOpenCode(ctx) {
+  const open = (asking) =>
+    asking.catch((error) => {
+      throw Object.assign(new Error(`OpenCode does not have this session: ${error.message}`), { code: "agent_gone" });
+    });
+  return {
+    async session({ id: sessionID }) {
+      const info = await open(ctx.session.get({ sessionID }));
+      const messages = await open(ctx.session.context({ sessionID }));
+      const last = messages.findLast(({ type, tokens }) => type === "assistant" && tokens);
+      return {
+        id: info.id,
+        parent: info.parentID ?? "",
+        folder: info.location.directory,
+        title: info.title ?? "",
+        provider: info.model?.providerID ?? last?.model.providerID ?? "",
+        model: info.model?.id ?? last?.model.id ?? "",
+        tokens: tokensOf(last?.tokens),
+        mark: messages.at(-1)?.id ?? "",
+      };
+    },
+    async models() {
+      // A model can cost more from some size on; the first price is the one without that.
+      return (await ctx.model.list()).data.map(({ providerID: provider, id, limit, cost }) => {
+        return { provider, id, context: limit?.context ?? 0, price: tokensOf([cost ?? []].flat()[0]) };
+      });
+    },
+    messages: async ({ id: sessionID }) => (await open(ctx.session.context({ sessionID }))).flatMap(messageOf),
+    tools: async () => (await ctx.tool.list()).map(({ id: name, description = "" }) => ({ name, description })),
+    async skills() {
+      return (await ctx.skill.list()).data.map(({ name, description = "", path, content: text }) => ({ name, description, path, text }));
+    },
+  };
+}
+"#

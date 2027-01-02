@@ -1,0 +1,69 @@
+/// What Pi answers a plugin that asks about it, between COMMON and PI.
+namespace core
+
+const PI_REACH: str = r#"
+const textOf = (content) => (typeof content === "string" ? content : (content ?? []).flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n"));
+
+/** An entry of a session as a plugin gets it, or nothing for the result of a tool and for what Pi notes for itself. */
+function messageOf(entry) {
+  if (entry.type === "compaction" || entry.type === "branch_summary") return [{ kind: "summary", text: entry.summary }];
+  if (entry.type === "custom_message") return [{ kind: "hidden", text: textOf(entry.content) }];
+  if (entry.type !== "message") return [];
+
+  const { role, content, command } = entry.message;
+
+  if (role === "bashExecution") return [{ kind: "shell", text: command }];
+  if (role === "custom") return [{ kind: "hidden", text: textOf(content) }];
+
+  const text = textOf(content);
+
+  // Pi puts the text of a skill that the person names into the prompt.
+  if (role === "user") return [{ kind: "user", text, skills: [...text.matchAll(/^<skill name="([^"]+)"/gm)].map(([, name]) => name) }];
+  if (role !== "assistant") return [];
+
+  const calls = content.flatMap((part) => (part.type === "toolCall" ? [{ tool: part.name, input: part.arguments }] : []));
+  return [{ kind: "assistant", text, calls }];
+}
+
+const tokensOf = ({ input = 0, output = 0, cacheRead = 0, cacheWrite = 0 } = {}) => ({ input, output, cache_read: cacheRead, cache_write: cacheWrite });
+
+function reachPi(pi, ctx) {
+  const own = (id) => {
+    if (id === ctx.sessionManager.getSessionId()) return ctx.sessionManager;
+
+    throw Object.assign(new Error("Pi only has the session that is open"), { code: "agent_gone" });
+  };
+  return {
+    session({ id }) {
+      const session = own(id);
+      const replies = session.getBranch().filter(({ type, message }) => type === "message" && message.role === "assistant" && message.stopReason !== "error");
+      return {
+        id,
+        // Pi knows it as a file, whose name ends in the ID.
+        parent: /([^_/]+)\.jsonl$/.exec(session.getHeader()?.parentSession ?? "")?.[1] ?? "",
+        folder: ctx.cwd,
+        title: session.getSessionName() ?? "",
+        provider: ctx.model?.provider ?? "",
+        model: ctx.model?.id ?? "",
+        tokens: tokensOf(replies.at(-1)?.message.usage),
+        mark: session.getLeafId() ?? "",
+      };
+    },
+    models: () =>
+      ctx.modelRegistry.getAvailable().map(({ provider, id, contextWindow, cost }) => ({ provider, id, context: contextWindow ?? 0, price: tokensOf(cost) })),
+    messages: ({ id }) => own(id).buildContextEntries().flatMap(messageOf),
+    tools() {
+      const active = new Set(pi.getActiveTools());
+      return pi.getAllTools().flatMap(({ name, description = "" }) => (active.has(name) ? [{ name, description }] : []));
+    },
+    async skills() {
+      const all = pi.getCommands().filter(({ source }) => source === "skill");
+      return Promise.all(
+        all.map(async ({ name, description = "", sourceInfo: { path } }) => {
+          return { name: name.replace(/^skill:/, ""), description, path, text: await readFile(path, "utf8").catch(() => "") };
+        }),
+      );
+    },
+  };
+}
+"#

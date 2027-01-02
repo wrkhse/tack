@@ -1,0 +1,13 @@
+/// Keeps what the agent answers while a tool is about to run.
+pub fn on_before(
+    seen: tack.Hook,
+) -> tack.Verdict needs { tack.Agent, tack.Shared } fails { tack.Refused } {
+    let text = all(seen.session)
+    tack.Shared.set("before-${seen.session}", std.json.Value.parse(text) ?? .Null)?
+    // The same at any time, so that a replay of it says the same.
+    let gone = match try tack.Agent.session("ses_other") {
+        .Ok(_) => "",
+        .Err(r) => r.message.clone()
+    }
+    tack.Verdict { tell: "${tack.Agent.can().len()} $gone ${said(try tack.Agent.models())}" }
+}

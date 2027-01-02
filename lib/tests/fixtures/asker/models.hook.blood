@@ -1,0 +1,7 @@
+/// Keeps what comes of asking while the agent makes its list.
+pub fn on_models(
+    seen: tack.Hook,
+) -> tack.Verdict needs { tack.Agent, tack.Shared } fails { tack.Refused } {
+    tack.Shared.set("models", std.json.Value.parse(all(seen.session)) ?? .Null)?
+    tack.Verdict {}
+}

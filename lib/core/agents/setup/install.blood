@@ -314,6 +314,10 @@ pub fn install(
     }
 
     if !rows.is_empty() { print("$name: ${std.text.join(rows, ", ")}")? }
+
+    if has.agent.contains("read") {
+        print("$name can read the agent's conversation, models, tools and skills")?
+    }
 }
 
 /// One for another machine has the tools and what people look at only: hooks and events belong to the one for this machine.
@@ -325,7 +329,11 @@ fn join(
     let path = kept(name)
     let program = std.json.encode(path)
     let here = on.is_empty()
-    let has = if here { Plugin.has() } else { Has { answer: false, hooks: [], commands: [] } }
+    let has = if here {
+        Plugin.has()
+    } else {
+        Has { answer: false, hooks: [], commands: [], agent: [] }
+    }
     let id = id_of(name, on)
     let args: Vec<str> = if here { [] } else { ["--on", on.clone()] }
     let before = std.json.encode(args)
@@ -352,7 +360,7 @@ fn join(
         head,
         match harness {
             "opencode" | "pi" => {
-                "const PROGRAM = $program;\nconst PLACE = $before;\nconst AGENT = ${std.json.encode(harness)};\nconst HOOKS = ${std.json.encode(has.hooks)};\nconst COMMANDS = $commands_json;\n$COMMON${if harness == "pi" { PI } else { OPENCODE }}${Extra.script(harness)}"
+                "const PROGRAM = $program;\nconst PLACE = $before;\nconst AGENT = ${std.json.encode(harness)};\nconst HOOKS = ${std.json.encode(has.hooks)};\nconst COMMANDS = $commands_json;\nconst MAY = ${std.json.encode(has.agent)};\n$COMMON${if harness == "pi" { "$PI_REACH$PI" } else { "$OPENCODE_REACH$OPENCODE" }}${Extra.script(harness)}"
             }
             "codex" => for_codex(id, spot(harness, id)?.file, path, args, here),
             _ => {
@@ -366,6 +374,10 @@ fn join(
         },
         command_files,
     )?
+
+    if !has.agent.is_empty() && !scripted(harness) {
+        print("$harness does not answer plugins, so $name cannot read it there")?
+    }
 
     for when in missing(harness) {
         if has.hooks.contains(when) {

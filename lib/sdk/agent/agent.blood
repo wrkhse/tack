@@ -1,0 +1,81 @@
+/// The coding agent that a plugin runs in, as far as the plugin's manifest lets it ask.
+namespace tack
+
+/// Only while a hook or a tool of the plugin runs in OpenCode or Pi, and only with `"agent": ["read"]` in `manifest.json`. Each
+/// function but `can` fails with the code `not_allowed` without that, `unsupported` where the agent cannot answer, and
+/// `agent_gone` when it has no such session. `on_tools` and `on_models` cannot ask, since the agent waits for them.
+pub service Agent {
+    /// The names of the functions that work here. None where nothing does.
+    fn can() -> Vec<str>
+    fn session(id: str) -> SessionInfo fails { Refused }
+    /// The models the person can use now.
+    fn models() -> Vec<ModelInfo> fails { Refused }
+    /// What was said since the last compaction. The results of tools are not in it.
+    fn messages(id: str) -> Vec<Message> fails { Refused }
+    fn tools() -> Vec<ToolInfo> fails { Refused }
+    fn skills() -> Vec<SkillInfo> fails { Refused }
+}
+
+/// `parent` is the session that this one came from, or empty. `tokens` are those of the last reply, and `mark` changes with each
+/// new message.
+@derive(std.Json)
+pub struct SessionInfo {
+    pub id: str,
+    pub parent: str = "",
+    pub folder: str = "",
+    pub title: str = "",
+    pub provider: str = "",
+    pub model: str = "",
+    pub tokens: Tokens = Tokens {},
+    pub mark: str = "",
+}
+
+@derive(std.Json)
+pub struct Tokens {
+    pub input: i64 = 0,
+    pub output: i64 = 0,
+    pub cache_read: i64 = 0,
+    pub cache_write: i64 = 0,
+}
+
+/// `context` is how many tokens fit.
+@derive(std.Json)
+pub struct ModelInfo {
+    pub provider: str,
+    pub id: str,
+    pub context: i64 = 0,
+    pub price: Price = Price {},
+}
+
+/// Dollars for a million tokens.
+@derive(std.Json)
+pub struct Price {
+    pub input: f64 = 0.0,
+    pub output: f64 = 0.0,
+    pub cache_read: f64 = 0.0,
+    pub cache_write: f64 = 0.0,
+}
+
+/// `kind` is `user`, `assistant`, `hidden` for what a program added, `skill`, `shell` for a command the person ran, or `summary`
+/// of what was compacted. `skills` are the names of those whose text is in it.
+@derive(std.Json)
+pub struct Message {
+    pub kind: str,
+    pub text: str = "",
+    pub calls: Vec<ToolCall> = [],
+    pub skills: Vec<str> = [],
+}
+
+@derive(std.Json)
+pub struct ToolCall { pub tool: str, pub input: std.json.Value = .Null }
+
+@derive(std.Json)
+pub struct ToolInfo { pub name: str, pub description: str = "" }
+
+@derive(std.Json)
+pub struct SkillInfo {
+    pub name: str,
+    pub description: str = "",
+    pub path: str = "",
+    pub text: str = "",
+}

@@ -1,7 +1,8 @@
 /// Recordings to replay: days and files of traces, and Claude Code's transcripts.
 namespace command
 
-/// A hook as it was heard. `was` is the code and output of its end, when the recording has one.
+/// A hook as it was heard. `was` is the code and output of its end, when the recording has one, and `asked` what the agent
+/// answered it.
 struct Heard {
     at: i64,
     trace: str,
@@ -9,6 +10,7 @@ struct Heard {
     when: str,
     seen: tack.Hook,
     was: Option<(str, str)>,
+    asked: Map<str, (str, str)> = Map.new(),
 }
 
 /// This plugin's hooks in steps of traces, and the model's answers in them.
@@ -39,6 +41,8 @@ fn from_traces(plugin: str, lines: Vec<logs.Line>, mut judged: Map<str, (str, st
             })
         } else if l.step == "judge" && open.get_cloned(key) is .Some(_) {
             judged.insert("${l.about}\n${l.input}", (l.code.clone(), l.output.clone()))
+        } else if l.step == "agent" && open.get_cloned(key) is .Some(n) {
+            all[n].asked.insert(l.about.clone(), (l.code.clone(), l.output.clone()))
         } else if l.step == "end" {
             if open.remove(key) is .Some(n) {
                 all[n].was = .Some((l.code.clone(), l.output.clone()))

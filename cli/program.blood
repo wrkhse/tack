@@ -6,6 +6,7 @@ namespace tack_cli
 fn program(
     name: str,
     about: str,
+    may: str,
     files: Vec<Part>,
     joined: Join,
     used: Vec<str>,
@@ -20,7 +21,7 @@ fn program(
         arms.push("        \"${t.function}\" => $name.${access(t)}Tool_for_${t.function}(asked)?,")
     }
 
-    let given = "${joined.gives.map({ g => "$g, " }).fold("", { a, g => "$a$g" })}tack.Clock, tack.Model, tack.Outside, tack.Plugin, tack.Shared, std.Log"
+    let given = "${joined.gives.map({ g => "$g, " }).fold("", { a, g => "$a$g" })}tack.Agent, tack.Clock, tack.Model, tack.Outside, tack.Plugin, tack.Shared, std.Log"
     let hooks: Vec<str> = []
     let hears: Vec<str> = []
 
@@ -111,14 +112,14 @@ layer Me(session: str): tack.Plugin needs { std.sys.Env, std.sys.Fs } {
 layer Plugin(home: str): broker.Tools needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, tack.HookFiles, $given } {
     fn names() -> Vec<str> { [${std.text.join(names, ", ")}] }
     fn run(tool: str, asked: tack.Asked, at: broker.Place, seat: broker.Seat) -> str fails { tack.Refused } {
-        provide { logs.Tracing(home, seat.call) } { provide { broker.At(at, seat), Me(seat.session()), broker.TracedOutside(home), broker.TracedModel, logs.Said(home, seat.call) } { dispatch(tool, asked)? } }
+        provide { logs.Tracing(home, seat.call) } { provide { broker.At(at, seat), Me(seat.session()), broker.TracedOutside(home), broker.TracedModel, broker.TracedAgent, logs.Said(home, seat.call) } { dispatch(tool, asked)? } }
     }
 }
 
 layer Hears(home: str): core.Plugin needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, tack.HookFiles, $given } {
     fn has() -> core.Has {
         let commands: Vec<tack.CommandInfo> = []
-${std.text.join(found, "")}        core.Has { answer: ${has(files, "answer")}, hooks: [${std.text.join(hooks, ", ")}], commands: commands }
+${std.text.join(found, "")}        core.Has { answer: ${has(files, "answer")}, hooks: [${std.text.join(hooks, ", ")}], commands: commands, agent: $may }
     }
     fn command(name: str) -> str fails { tack.Refused } {
         match name {
@@ -127,7 +128,7 @@ ${std.text.join(arms_of, "")}            _ => fail tack.refuse("no_command", nam
     }
     fn answer(name: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
         let call = logs.asked("$name", name)
-        provide { logs.Tracing(home, call) } { provide { broker.TracedOutside(home), broker.TracedModel, logs.Said(home, call) } {
+        provide { logs.Tracing(home, call) } { provide { broker.TracedOutside(home), broker.TracedModel, broker.TracedAgent, logs.Said(home, call) } {
             let began = logs.begin(std.json.encode(seen))
             logs.answered(began, try { answer(name, seen)? })?
         } }
@@ -135,7 +136,7 @@ ${std.text.join(arms_of, "")}            _ => fail tack.refuse("no_command", nam
     fn hears(folder: str) -> Vec<str> fails { tack.Refused } { hook_names(folder)? }
     fn hook(agent: str, when: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
         let call = logs.heard("$name", agent, when, seen)
-        provide { logs.Tracing(home, call) } { provide { broker.TracedOutside(home), broker.TracedModel, logs.Said(home, call) } {
+        provide { logs.Tracing(home, call) } { provide { broker.TracedOutside(home), broker.TracedModel, broker.TracedAgent, logs.Said(home, call) } {
             let began = logs.begin(std.json.encode(seen))
             logs.answered(began, try { core.fitting(agent, when, seen, hook(when, seen, logs.Trace.id())?) })?
         } }
@@ -144,7 +145,7 @@ ${std.text.join(arms_of, "")}            _ => fail tack.refuse("no_command", nam
 
 /// Hears as `Hears` does, but writes no trace: the replay keeps what it would have written.
 layer Again: core.Plugin needs { std.sys.Env, std.sys.Fs, tack.HookFiles, $given } {
-    fn has() -> core.Has { core.Has { answer: ${has(files, "answer")}, hooks: [${std.text.join(hooks, ", ")}], commands: [] } }
+    fn has() -> core.Has { core.Has { answer: ${has(files, "answer")}, hooks: [${std.text.join(hooks, ", ")}], commands: [], agent: $may } }
     fn command(name: str) -> str fails { tack.Refused } { fail tack.refuse("not_recorded", "a replay runs no command") }
     fn answer(name: str, seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
         fail tack.refuse("not_recorded", "a replay answers no other plugin")
@@ -167,7 +168,7 @@ $shipped    if what == "replay" {
         // What the plugin is given here changes nothing, asks no model and reaches nothing outside.
         let tape = command.tape()
         let code = provide { std.os.Libc, Me(""), broker.Judging(home), broker.Wall, core.Extra.Nothing, std.Log.Null } {
-            provide { command.Then(tape), command.Recorded(tape), command.Kept(tape) } {
+            provide { command.Then(tape), command.Recorded(tape), command.Kept(tape), command.Answered(tape) } {
                 provide { $again${extra}broker.Reach("$name", home) } {
                     provide { command.Unreached(tape, home), Again } { command.replay("$name", tape) }
                 }
@@ -176,7 +177,7 @@ $shipped    if what == "replay" {
         command.untape(move tape)
         return code
     }
-    provide { std.os.Libc, Me(""), broker.Judging(home), broker.Notes("$name", home), broker.Wall, core.Extra.Nothing, std.Log.Null } { provide { $layers${extra}Plugin(home), Hears(home), broker.Reach("$name", home) } {
+    provide { std.os.Libc, Me(""), broker.Judging(home), broker.Notes("$name", home), broker.Wall, core.Extra.Nothing, std.Log.Null } { provide { $layers${extra}Plugin(home), Hears(home), broker.Reach("$name", home), broker.Asking($may) } {
 $first        command.main("$name", ${std.json.encode(about).replace("$$", "$$$$")})
     } }
 }

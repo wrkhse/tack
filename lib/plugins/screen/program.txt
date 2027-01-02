@@ -1,7 +1,7 @@
 layer Drawn(home: str): screen_part.Drawn needs { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, tack.HookFiles, $given } {
 #if view
     fn view(at: broker.Place, seat: broker.Seat, look: screen_part.Look) -> str fails { tack.Refused } {
-        provide { screen_part.Noting(look) } { provide { broker.At(at, seat), Me(seat.session()), screen_part.Opened(look), broker.TracedOutside(home), broker.TracedModel } { screen.said($name.view()?)? } }
+        provide { screen_part.Noting(look) } { provide { broker.At(at, seat), Me(seat.session()), screen_part.Opened(look), broker.TracedOutside(home), broker.TracedModel, broker.TracedAgent } { screen.said($name.view()?)? } }
     }
 #else
     fn view(at: broker.Place, seat: broker.Seat, look: screen_part.Look) -> str fails { tack.Refused } {
@@ -9,6 +9,6 @@ layer Drawn(home: str): screen_part.Drawn needs { std.os.Libc, std.sys.Clock, st
     }
 #end
     fn read(tool: str, asked: tack.Asked, at: broker.Place, seat: broker.Seat, look: screen_part.Look) -> str fails { tack.Refused } {
-        provide { screen_part.Noting(look) } { provide { broker.At(at, seat), Me(seat.session()), broker.TracedOutside(home), broker.TracedModel } { dispatch(tool, asked)? } }
+        provide { screen_part.Noting(look) } { provide { broker.At(at, seat), Me(seat.session()), broker.TracedOutside(home), broker.TracedModel, broker.TracedAgent } { dispatch(tool, asked)? } }
     }
 }

@@ -5,28 +5,85 @@ namespace core
 const COMMON: str = r#"
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 const OWN = fileURLToPath(import.meta.url);
 const LIMITS = { timeout: 75_000, maxBuffer: 32 * 1024 * 1024 };
 
-async function raw(args, input, options) {
+/** What the agent answers a plugin whose manifest names `agent`, by the folder it works in. */
+const REACH = new Map();
+const reachOf = (folder) => (MAY.length && !PLACE.length ? REACH.get(folder) : undefined);
+
+/** A line of the program that asks something. Any other is its answer. */
+const question = (line) => (line.startsWith('{"ask":') ? JSON.parse(line) : undefined);
+
+async function reply({ ask, what, args }, reach) {
+  try {
+    // Each function there is so far only reads.
+    const can = MAY.includes("read") ? Object.keys(reach) : [];
+
+    if (what === "can") return { ask, value: can };
+
+    if (!can.includes(what)) throw Object.assign(new Error(`this plugin cannot ask for ${what}`), { code: "not_allowed" });
+
+    return { ask, value: (await reach[what](args ?? {})) ?? null };
+  } catch ({ code, message }) {
+    return { ask, refused: { code: String(code ?? "unsupported"), message: String(message) } };
+  }
+}
+
+/** Gives the program its input, and answers its questions until it has said its own answer. */
+function converse({ stdin, stdout }, input, reach) {
+  let rest = "";
+  let over = false;
+
+  const hear = (line) => {
+    if (!line) return;
+
+    let asked;
+
+    try {
+      asked = question(line);
+    } catch {}
+
+    if (asked) return void reply(asked, reach).then((said) => stdin.writable && stdin.write(JSON.stringify(said) + "\n"));
+
+    over = true;
+    stdin.end();
+  };
+
+  stdout.on("data", (chunk) => {
+    if (over) return;
+
+    const lines = chunk.split("\n");
+    lines[0] = rest + lines[0];
+    rest = lines.pop();
+    for (const line of lines) if (!over) hear(line);
+  });
+  stdin.write(input + "\n");
+}
+
+async function raw(args, input, options, reach) {
   return new Promise((resolve, reject) => {
-    const child = execFile(PROGRAM, [...PLACE, ...args], { ...LIMITS, ...options }, (error, stdout, stderr) =>
+    const child = execFile(PROGRAM, [...PLACE, ...args, ...(reach ? ["open"] : [])], { ...LIMITS, ...options }, (error, stdout, stderr) =>
       error ? reject(new Error(stderr.trim() || PLUGIN + ": " + error.message)) : resolve(stdout),
     );
     child.stdin.on("error", () => {});
-    child.stdin.end(input);
+
+    if (reach) converse(child, input, reach);
+    else child.stdin.end(input);
   });
 }
 
-async function start(args, input, options) {
-  return JSON.parse(await raw(args, input, options));
+async function start(args, input, options, reach) {
+  const said = await raw(args, input, options, reach);
+  return JSON.parse(reach ? (said.split("\n").find((line) => line && !question(line)) ?? "") : said);
 }
 
 async function call(tool, input, by, options) {
   const order = { tool, args: JSON.stringify(input ?? {}), by };
-  const { Text, Refused } = await start(["call"], JSON.stringify(order), options);
+  const { Text, Refused } = await start(["call"], JSON.stringify(order), options, reachOf(options.cwd));
 
   if (Refused) throw Object.assign(new Error(Refused[0].message), { code: Refused[0].code });
 
@@ -45,7 +102,9 @@ const describe = (options) => start(["describe"], "", options).catch((error) => 
 async function ask(when, seen, warn = log) {
   if (!existsSync(OWN)) return {};
 
-  const said = await start(["hook", AGENT, when], JSON.stringify(seen), { timeout: 60_000 }).catch(({ message }) =>
+  // The agent waits for these two, so it cannot answer meanwhile.
+  const reach = when === "tools" || when === "models" ? undefined : reachOf(seen.folder);
+  const said = await start(["hook", AGENT, when], JSON.stringify(seen), { timeout: 60_000 }, reach).catch(({ message }) =>
     when === "before" && existsSync(PROGRAM) ? { refuse: `${PLUGIN}: its hook failed, so this call is refused: ${message}` } : { problem: message },
   );
   if (said.problem) warn(said.problem);

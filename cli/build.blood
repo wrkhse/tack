@@ -395,7 +395,16 @@ fn build(given: str, release: bool) -> u8
     declare(work, name, deps, all.deps, all.grants)?
     put(
         "$work/${name}main/main.blood",
-        program(name, manifest.about, parts, all, extras, texts, scripts),
+        program(
+            name,
+            manifest.about,
+            std.json.encode(manifest.agent),
+            parts,
+            all,
+            extras,
+            texts,
+            scripts,
+        ),
     )?
     let _ = blood(work, ["pkg", "lock"])?
 

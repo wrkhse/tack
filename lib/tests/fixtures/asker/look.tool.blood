@@ -1,0 +1,5 @@
+/// Say all that the agent answers about itself and the session with this ID
+@derive(tack.ReadTool)
+pub fn look(id: str) -> str needs { tack.Agent } fails { tack.Refused } {
+    all(id)
+}
