@@ -1,40 +1,9 @@
-/// The engines in C that run JavaScript and Python, for the plugins that ask for them.
+/// The engines in C that run JavaScript and Python, for the plugins that name them.
 namespace tack_cli
 
-/// The languages whose scripts run in an engine in C, which makes a program about 3.6 MB larger, so that a plugin has them
-/// only when it asks. `runtime/native/package.blood` names the C of each.
+/// The languages whose scripts run in an engine in C, which makes a program about 3.6 MB larger, so that a plugin has one
+/// only when its code names it, as `runtime.js()`. `runtime/native/package.blood` names the C of each.
 const ENGINES: [str; 2] = ["js", "py"]
-
-/// The engines that a plugin asks for in its `package.blood`, as `Dep { name: "runtime_js" }` and
-/// `Dep { name: "runtime_py" }` in its `deps`. It needs no such file when it asks for none.
-fn asked(
-    folder: str,
-    name: str,
-) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, tack.Refused } {
-    let path = "$folder/package.blood"
-
-    if !std.sys.Fs.exists(path)? { return [] }
-
-    let found: Vec<str> = []
-    let parts = std.text.split(std.sys.Fs.read_text(path)?, "name:")
-
-    for i in 1..parts.len() {
-        let quoted = std.text.split(parts[i].trim(), "\"")
-        let named = if quoted.len() > 2 && quoted[0].is_empty() { quoted[1].clone() } else { "" }
-        let l = std.text.strip_prefix(named, "runtime_") ?? ""
-
-        if ENGINES.to_vec().contains(l) {
-            found.push(l.clone())
-        } else if named != name {
-            fail tack.refuse(
-                "bad_package",
-                "$path: a plugin's package.blood can only ask for engines, as Package { name: \"$name\", deps: [Dep { name: \"runtime_js\" }, Dep { name: \"runtime_py\" }] }",
-            )
-        }
-    }
-
-    found
-}
 
 /// The C of the engines, which `make.sh` makes once into `TACK_ENGINES` or Tack's own folder.
 fn made(native: str) -> str

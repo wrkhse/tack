@@ -1,12 +1,12 @@
-/// Runs JavaScript files, in QuickJS-ng built into the program from C. `runtime.engine_ask` and `runtime.engine_run` do the
-/// rest.
-namespace runtime_js
+/// JavaScript, run in QuickJS-ng built into the program from C. A program has that engine only when its code names this.
+namespace runtime
 
 /// Steps of QuickJS itself, not of the script: a simple loop goes about as far as in Lua.
-pub const STEPS: u64 = 60000000
+pub fn js() -> Language { Language { ending: "js", steps: 60000000, ours: JAVASCRIPT } }
 
-/// `tack_durable` holds what a script emits, and saves it with the script's state each time it waits.
-pub const OURS: str = r#"
+/// Run before the plugin's scripts. `tack_durable` holds what a script emits, and saves it with the script's state each
+/// time it waits.
+const JAVASCRIPT: str = r#"
 function tack_call(name, ...args) {
   const got = tack_host(JSON.stringify([name, ...args]));
   return got === "" ? undefined : JSON.parse(got);

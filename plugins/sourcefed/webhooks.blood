@@ -31,15 +31,7 @@ pub fn webhooks(port: Option<str>) -> str needs { daemon.Works } fails { tack.Re
 /// The source named by the path says what a delivery is about, from its function `webhook`: `{ wake = fields }`,
 /// `{ reply = value }`, `{ refused = why }` or nothing.
 pub fn webhook(request: daemon.Request) -> daemon.Response
-    needs {
-        std.Log,
-        tack.Clock,
-        daemon.Works,
-        tack.Outside,
-        runtime.Scripts,
-        runtime.Engines,
-        tack.Shared,
-    }
+    needs { std.Log, tack.Clock, daemon.Works, tack.Outside, runtime.Scripts, tack.Shared }
 {
     let kind = request.path[1..].clone()
     let given = std.json.Value.parse(std.json.encode(request)) ?? .Null

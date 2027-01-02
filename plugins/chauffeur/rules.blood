@@ -1,20 +1,27 @@
 /// Finds the rules that count, and runs them.
 namespace chauffeur
 
+/// Rules about events, and about tool calls, and the helpers they can use.
+const EVENTS: runtime.Folder = runtime.Folder { path: "events", languages: [runtime.lua()] }
+
+const TOOLS: runtime.Folder = runtime.Folder { path: "tools", languages: [runtime.lua()] }
+
+const LIB: runtime.Folder = runtime.Folder { path: "lib", languages: [runtime.lua()] }
+
 fn file(path: str) -> str { std.path.file_name(path) ?? path }
 
 /// The files in a folder's reach: ours, then yours, then a project's. A rule of yours takes the place of one of ours with
 /// the same name. Helpers never do, since our rules need ours.
 fn counting(
-    inner: str,
+    inner: runtime.Folder,
     folder: str,
 ) -> Vec<runtime.Script> needs { runtime.Scripts } fails { tack.Refused } {
-    let all = runtime.Scripts.all(inner, folder)?
+    let all = inner.all(folder)?
     let kept: Vec<runtime.Script> = []
 
     for rule in all {
         if rule.level > 0
-            || inner == "lib"
+            || inner.path == "lib"
             || !all.any({ other => other.level == 1 && file(other.path) == file(rule.path) }) {
             kept.push(rule.clone())
         }
@@ -25,17 +32,17 @@ fn counting(
 
 /// The same, each as it last was without a mistake, so that a rule goes on working while it is edited. Yours are kept once
 /// for all folders.
-fn working(inner: str, folder: str) -> Vec<runtime.Script>
-    needs { runtime.Scripts, runtime.Engines, tack.Shared }
-    fails { tack.Refused }
-{
+fn working(
+    inner: runtime.Folder,
+    folder: str,
+) -> Vec<runtime.Script> needs { runtime.Scripts, tack.Shared } fails { tack.Refused } {
     let rules = counting(inner, folder)?
 
     for yours in [true, false] {
         let note = if yours {
-            inner.clone()
+            inner.path.clone()
         } else {
-            std.enc.hex_str_in(std.hash.blake3(std.bytes.of_str("$inner $folder")), .Lower)
+            std.enc.hex_str_in(std.hash.blake3(std.bytes.of_str("${inner.path} $folder")), .Lower)
         }
         let was = tack.Shared.get(note)
         let known = std.json.decode<Map<str, str>>(was.encode()) ?? Map.new()
@@ -88,7 +95,7 @@ fn ask(
     function: str,
     given: std.json.Value,
     also: [str],
-) -> runtime.Reply needs { std.Log, tack.Model, runtime.Engines } fails { tack.Refused } {
+) -> runtime.Reply needs { std.Log, tack.Model, runtime.Scripts } fails { tack.Refused } {
     let reached: Vec<runtime.Script> = []
 
     for lib in libs {
@@ -131,9 +138,9 @@ fn seconds() -> i64 needs { tack.Clock } fails { tack.Refused } {
     )).ns / 1000000000
 }
 
-pub fn on_before(seen: tack.Hook) -> tack.Verdict
-    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, runtime.Engines, tack.Shared }
-{
+pub fn on_before(
+    seen: tack.Hook,
+) -> tack.Verdict needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, tack.Shared } {
     try {
         checked(seen, true)?
     } catch {
@@ -144,14 +151,14 @@ pub fn on_before(seen: tack.Hook) -> tack.Verdict
 }
 
 pub fn on_after(seen: tack.Hook) -> tack.Verdict
-    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, runtime.Engines, tack.Shared }
+    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
     fails { tack.Refused }
 { checked(seen, false)? }
 
 /// Before a call, the first rule that says something refuses it, and so does one that fails. After it, all of them are told.
 /// None of a project's files is opened before the other rules are done, so that it cannot hold them up.
 fn checked(seen: tack.Hook, before: bool) -> tack.Verdict
-    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, runtime.Engines, tack.Shared }
+    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
     fails { tack.Refused }
 {
     let begun = seconds()?
@@ -164,9 +171,9 @@ fn checked(seen: tack.Hook, before: bool) -> tack.Verdict
     let wrong: Vec<str> = []
 
     for (folder, project) in [("", false), (seen.folder.clone(), true)] {
-        let libs = working("lib", folder)?
+        let libs = working(LIB, folder)?
 
-        for rule in working("tools", folder)? {
+        for rule in working(TOOLS, folder)? {
             if (rule.level > 1) != project { continue }
 
             let (said, problem) = match try in_time(
@@ -220,7 +227,7 @@ fn in_time(
     given: std.json.Value,
     also: [str],
 ) -> runtime.Reply
-    needs { std.Log, tack.Clock, tack.Model, runtime.Engines }
+    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts }
     fails { tack.Refused }
 {
     if seconds()? >= end { fail failed(rule.path, late().message) }

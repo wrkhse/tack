@@ -1,12 +1,12 @@
-/// Runs Python files, in MicroPython built into the program from C. `runtime.engine_ask` and `runtime.engine_run` do the
-/// rest.
-namespace runtime_py
+/// Python, run in MicroPython built into the program from C. A program has that engine only when its code names this.
+namespace runtime
 
 /// Steps of MicroPython itself, not of the script: a simple loop goes about as far as in Lua.
-pub const STEPS: u64 = 180000000
+pub fn py() -> Language { Language { ending: "py", steps: 180000000, ours: PYTHON } }
 
-/// `tack_durable` holds what a script emits, and saves it with the script's state each time it waits.
-pub const OURS: str = r#"
+/// Run before the plugin's scripts. `tack_durable` holds what a script emits, and saves it with the script's state each
+/// time it waits.
+const PYTHON: str = r#"
 import json as tack_json
 def tack_call(name, *args):
     got = tack_host(tack_json.dumps([name] + list(args)))

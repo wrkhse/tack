@@ -1,4 +1,4 @@
-/// Runs scripts in the engines that the program has in C, as JavaScript and Python are run. A language's `OURS` is run
+/// Runs scripts in the engines that the program has in C, as JavaScript and Python are run. A language's `ours` is run
 /// first, and defines `tack_begin`, `tack_given`, `tack_with`, `tack_ask` and `tack_durable`, so that the lines we add read
 /// the same in either language.
 namespace runtime
@@ -18,48 +18,43 @@ fn spoken(ours: str, texts: [str], call: str) -> Vec<str> needs { tack.Functions
 fn given_in(given: std.json.Value) -> str { "tack_given(${std.json.encode(given.encode())})" }
 
 /// What `function` answers, as a language's `ask` does.
-pub fn engine_ask(
-    language: str,
-    steps: u64,
-    ours: str,
+fn engine_ask(
+    language: Language,
     texts: [str],
     function: str,
     given: std.json.Value,
     also: [str],
-) -> std.json.Value needs { std.Log, tack.Functions, Engines } fails { tack.Refused } {
+) -> std.json.Value needs { std.Log, tack.Functions, Scripts } fails { tack.Refused } {
     let call = "tack_ask(${std.json.encode(function)}, ${given_in(given)}, ${listed(also)})"
-    engine(language, steps, spoken(ours, texts, call))?
+    engine(language, spoken(language.ours, texts, call))?
 }
 
 /// Runs `function` as a source, as a language's `run` does.
-pub fn engine_run(
-    language: str,
-    steps: u64,
-    ours: str,
+fn engine_run(
+    language: Language,
     texts: [str],
     function: str,
     given: std.json.Value,
-) -> std.json.Value needs { std.Log, tack.Functions, Engines } fails { tack.Refused } {
+) -> std.json.Value needs { std.Log, tack.Functions, Scripts } fails { tack.Refused } {
     let call = "tack_durable($function, tack_with(${given_in(given)}))"
-    engine(language, steps, spoken(ours, texts, call))?
+    engine(language, spoken(language.ours, texts, call))?
 }
 
 /// Runs texts one after another in a machine for `language`, and answers the functions they call with the plugin's. What
 /// they hand `=` is the answer, and what they hand `print` goes to the log.
 fn engine(
-    language: str,
-    steps: u64,
+    language: Language,
     texts: [str],
-) -> std.json.Value needs { std.Log, tack.Functions, Engines } fails { tack.Refused } {
-    let machine = Engines.open(language, steps)
+) -> std.json.Value needs { std.Log, tack.Functions, Scripts } fails { tack.Refused } {
+    let machine = Scripts.open(language)
 
-    if machine == 0 { fail unknown(language) }
+    if machine == 0 { fail unknown(language.ending) }
 
-    defer Engines.close(machine)
+    defer Scripts.close(machine)
     let answer: std.json.Value = .Null
 
     for text in texts {
-        let turn = Engines.turn(machine, 0, text)
+        let turn = Scripts.turn(machine, 0, text)
 
         while turn.kind == 2 {
             let call = std.json.Value.parse(turn.said) ?? .Null
@@ -84,7 +79,7 @@ fn engine(
                     ),
                 },
             }
-            turn = Engines.turn(machine, how, reply)
+            turn = Scripts.turn(machine, how, reply)
         }
 
         if turn.kind == 1 { fail tack.refuse("script_failed", turn.said) }
@@ -94,13 +89,13 @@ fn engine(
 }
 
 /// Refuses a text that the engine for `language` cannot compile.
-pub fn engine_check(language: str, steps: u64, text: str) needs { Engines } fails { tack.Refused } {
-    let machine = Engines.open(language, steps)
+fn engine_check(language: Language, text: str) needs { Scripts } fails { tack.Refused } {
+    let machine = Scripts.open(language)
 
-    if machine == 0 { fail unknown(language) }
+    if machine == 0 { fail unknown(language.ending) }
 
-    defer Engines.close(machine)
-    let turn = Engines.turn(machine, 1, text)
+    defer Scripts.close(machine)
+    let turn = Scripts.turn(machine, 1, text)
 
     if turn.kind != 0 { fail tack.refuse("script_failed", turn.said) }
 }

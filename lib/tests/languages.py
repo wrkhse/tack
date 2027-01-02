@@ -1,5 +1,5 @@
 """Rules and sources in JavaScript and Python do what the same ones in Lua do, within the same limits, in copies of
-Chauffeur and Sourcefed that ask for the engines.
+Chauffeur and Sourcefed whose folders name those languages.
 
     python3 lib/tests/languages.py <folder from build.sh>
 
@@ -12,7 +12,6 @@ from subprocess import run
 HERE = Path(__file__).resolve().parents[2]
 OUT = Path(sys.argv[1]).resolve()
 ENGINES = os.environ.get("TACK_ENGINES") or str(OUT / "engines")
-ASKS = 'Package { name: "%s", deps: [Dep { name: "runtime_js" }, Dep { name: "runtime_py" }] }\n'
 
 
 def build(folder, home):
@@ -20,11 +19,12 @@ def build(folder, home):
 
 
 def plugin(tmp, name):
-    """A copy of one of our plugins that asks for JavaScript and Python, with helpers in both."""
+    """A copy of one of our plugins whose folders have JavaScript and Python too, with helpers in both."""
     folder = Path(tmp) / "plugins" / name
     shutil.copytree(HERE / "plugins" / name, folder, ignore=shutil.ignore_patterns("build", "tests"))
     shutil.copytree(HERE / "lib/tests/fixtures/languages" / name, folder, dirs_exist_ok=True)
-    (folder / "package.blood").write_text(ASKS % name)
+    for code in folder.glob("*.blood"):
+        code.write_text(code.read_text().replace("languages: [runtime.lua()]", "languages: [runtime.lua(), runtime.js(), runtime.py()]"))
     got = build(folder, Path(tmp) / "home")
     assert got.returncode == 0, got
     return folder / "build" / name
@@ -281,22 +281,71 @@ def watched(d):
     print("ok a source in JavaScript and in Python that waits for lines hears each, and keeps its state")
 
 
-def has(program): return b"it took more than %lld steps" in Path(program).read_bytes()
+# Words that only each engine has.
+MARKS = {"js": b"Maximum call stack size exceeded", "py": b"MemoryError"}
+
+
+def has(program, language="js"): return MARKS[language] in Path(program).read_bytes()
+
+
+# A plugin with two folders: `one` and `two` stand for the languages of each.
+TWO = '''namespace two
+
+const ONE: runtime.Folder = runtime.Folder { path: "one", languages: [one] }
+
+const TWO: runtime.Folder = runtime.Folder { path: "two", languages: [two] }
+
+/// The scripts that count
+@derive(tack.ReadTool)
+pub fn scripts() -> str needs { runtime.Scripts } fails { tack.Refused } {
+    let rows: Vec<str> = []
+    for inner in [ONE, TWO] { for s in inner.all("")? { rows.push(s.path.clone()) } }
+    std.text.join(rows, "\\n")
+}
+
+/// What a script of the second folder answers
+@derive(tack.ReadTool)
+pub fn say(name: str) -> str needs { std.Log, runtime.Scripts } fails { tack.Refused } {
+    provide { runtime.NoFunctions } { runtime.ask(TWO.nearest(name, "")?, [], "main", .Null, [])?.said.encode() }
+}
+'''
+FILES = {"one/a.lua": "function main() return 'a' end", "one/b.js": "function main() { return 'b' }", "one/c.py": "def main(): return 'c'",
+         "two/d.py": "def main(ctx, given): return 'd'", "two/e.lua": "function main() return 'e' end", "two/f.js": "function main() { return 'f' }"}
 
 
 def engines(tmp):
-    """Only a plugin that asks for JavaScript or Python has the engines, one with such files that does not is told to, and a
-    download that is not what was pinned is refused, as is a computer with no pinned tools."""
-    assert not any(has(OUT / name) for name in ("chauffeur", "sourcefed", "files", "todos", "tack"))
+    """A plugin has the engines of the languages its code names, and no other: not for a mention in a comment or a text. Each
+    folder is read in its own languages only. A download that is not what was pinned is refused, as is a computer with no
+    pinned tools."""
+    assert not any(has(OUT / name, l) for name in ("chauffeur", "sourcefed", "files", "todos", "tack") for l in MARKS)
     tmp = Path(tmp)
-    assert run([OUT / "tack", "new", tmp / "plain"], capture_output=True).returncode == 0
-    (tmp / "plain/lib").mkdir()
-    (tmp / "plain/lib/helper.js").write_text("function f() {}\n")
-    got = build(tmp / "plain", tmp / "home")
-    assert got.returncode == 1 and 'Dep { name: "runtime_js" }' in got.stderr, got
-    (tmp / "plain/package.blood").write_text('Package { name: "plain", deps: [Dep { name: "regex" }] }\n')
-    got = build(tmp / "plain", tmp / "home")
-    assert got.returncode == 1 and "can only ask for engines" in got.stderr, got
+    folder = tmp / "two"
+    for path, text in FILES.items():
+        (folder / path).parent.mkdir(parents=True, exist_ok=True)
+        (folder / path).write_text(text + "\n")
+    (tmp / "config/two/two").mkdir(parents=True)
+    (tmp / "config/two/two/g.py").write_text("def main(ctx, given): return 'g'\n")
+    (tmp / "config/two/two/h.js").write_text("function main() { return 'h' }\n")
+    env = dict(os.environ, HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / "config"), TACK_HOME=str(tmp / "tack"))
+    mention = "\n// runtime.js() and runtime.py() are only mentioned here.\nconst SAID: str = \"runtime.js() runtime.py()\"\n"
+    for one, two, want in ("runtime.lua(), runtime.js()", "runtime.py()", ["js", "py"]), ("runtime.js()", "runtime.lua()", ["js"]), ("runtime.lua()", "runtime.lua()", []):
+        (folder / "two.blood").write_text(TWO.replace("[one]", f"[{one}]").replace("[two]", f"[{two}]") + mention)
+        got = build(folder, tmp / "home")
+        assert got.returncode == 0, got
+        program = folder / "build/two"
+        assert [l for l in MARKS if has(program, l)] == want, (one, two)
+        said = run([program, "scripts"], env=env, capture_output=True, text=True).stdout.splitlines()
+        endings = {name: [e.strip() for e in names.split(",")] for name, names in (("one", one), ("two", two))}
+        ours = [f"two's own {p}" for p in FILES if f"runtime.{p.split('.')[1]}()" in endings[p.split("/")[0]]]
+        yours = [f"{tmp}/config/two/two/{n}" for n in ("g.py", "h.js") if f"runtime.{n.split('.')[1]}()" in endings["two"]]
+        assert sorted(said) == sorted(ours + yours), (one, two, said)
+    print("ok a plugin has just the engines its code names, not those in a comment or a text, and each folder reads its own languages")
+
+    (folder / "two.blood").write_text(TWO.replace("[one]", "[runtime.lua()]").replace("[two]", "[runtime.py()]"))
+    assert build(folder, tmp / "home").returncode == 0
+    said = run([folder / "build/two", "say", "g"], env=env, capture_output=True, text=True)
+    assert said.stdout == '"g"\n', said
+    print("ok a Python script of the person's is run")
 
     (tmp / "dl").mkdir()
     for system in "arm64-macos", "arm64-linux", "x86_64-linux": (tmp / f"dl/wasi-sdk-35.0-{system}.tar.gz").write_text("not it")
@@ -307,7 +356,7 @@ def engines(tmp):
     (tmp / "bin/uname").chmod(0o755)
     got = run(["sh", HERE / "lib/plugins/runtime/native/make.sh", tmp], env=dict(os.environ, PATH=f"{tmp}/bin:{os.environ['PATH']}"), capture_output=True, text=True, timeout=60)
     assert got.returncode == 1 and "no JavaScript and Python engines for Darwin x86_64" in got.stderr, got
-    print("ok only plugins that ask for JavaScript or Python have the engines, and a changed download or an unpinned computer fails")
+    print("ok a changed download or an unpinned computer fails")
 
 
 with tempfile.TemporaryDirectory(dir="/tmp") as tmp: engines(tmp)

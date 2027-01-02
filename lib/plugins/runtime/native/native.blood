@@ -9,7 +9,9 @@ pub extern service Machine {
     fn close(machine: u64) = "tack_close"
 }
 
-pub layer Native: runtime.Engines needs { Machine } {
+/// `languages` are those that the program has engines for.
+pub layer Native(languages: Vec<runtime.Language>): runtime.Engines needs { Machine } {
+    fn languages() -> Vec<runtime.Language> { languages.clone() }
     fn open(language: str, steps: u64) -> u64 { Machine.open(language, steps) }
     fn turn(machine: u64, how: u64, text: str) -> runtime.Turn {
         let kind = Machine.run(machine, how, text)

@@ -1,6 +1,11 @@
-/// Runs a plugin's scripts, whatever language they are in. A file's ending says which.
+/// Runs a plugin's scripts. A plugin says where they are and in which languages with a `Folder`, which is also what finds
+/// them:
 ///
-/// A language is a folder in `languages`, named after its files' ending, with a package `runtime_ENDING` that has:
+///     const TOOLS: runtime.Folder = runtime.Folder { path: "tools", languages: [runtime.lua(), runtime.js()] }
+///
+///     for rule in TOOLS.all(folder)? { ... }
+///
+/// Lua and JSON run in `runtime_lua` and `runtime_json`, which every program has for the person's hook files. Each has:
 ///
 ///     pub fn check(text: str) fails { tack.Refused }
 ///     pub fn ask(texts: [str], function: str, given: std.json.Value, also: [str]) -> std.json.Value
@@ -11,28 +16,65 @@
 /// `ask` returns `{ found, said, also }`. `run` returns `{ events, state, got }`, and calls `save` with what there is of the
 /// first two before each `sleep` and `receive`. Each language keeps its own limits on steps and memory.
 ///
-/// JavaScript and Python run in an engine in C instead, from `native`, and only in a plugin that asks for them. Their
-/// packages have only `STEPS`, how many steps a script may take, and `OURS`, the text run before the plugin's; `engine_ask`,
-/// `engine_run` and `engine_check` do the rest.
+/// JavaScript and Python run in an engine in C instead, from `native`. Their packages have only `runtime.js()` and
+/// `runtime.py()`, and a program has an engine only when its code names one of those.
 namespace runtime
+
+/// A language that scripts can be in, by the ending of its files. One that runs in an engine says how many `steps` of the
+/// engine a script may take, and has `ours`, the text run before the plugin's.
+pub struct Language { pub ending: str, pub steps: u64 = 0, pub ours: str = "" }
+
+/// Lua and JSON are in every program. Not constants, since the package `lua` takes the name.
+pub fn lua() -> Language { Language { ending: "lua" } }
+
+pub fn json() -> Language { Language { ending: "json" } }
+
+/// A folder of a plugin's scripts, and the languages that count in it. Only these are looked in: the plugin's own, the
+/// person's and a project's.
+pub struct Folder { pub path: str, pub languages: Vec<Language> }
 
 /// `problem` says why a file could not be read. `level` is 0 for the plugin's own, 1 for the person's, and more
 /// for a project's, the nearest folder last.
-pub struct Script { pub path: str, pub text: str, pub problem: str = "", pub level: u64 = 0 }
+pub struct Script {
+    pub path: str,
+    pub text: str,
+    pub language: Language,
+    pub problem: str = "",
+    pub level: u64 = 0,
+}
 
-/// The files a plugin finds by name.
+/// The files a plugin finds, and the engines that run some of them.
 pub service Scripts {
-    /// The one nearest to `folder`, by its path without the ending: in the plugin's folder there or in a parent, up to the
-    /// repository's root when that is trusted, then the person's own, then the plugin's.
-    fn nearest(path: str, folder: str) -> Script from {} fails { tack.Refused }
+    /// The one nearest to `folder`, by its name in `inner` without the ending: in the plugin's folder there or in a parent,
+    /// up to the repository's root when that is trusted, then the person's own, then the plugin's.
+    fn nearest(inner: Folder, name: str, folder: str) -> Script from {} fails { tack.Refused }
     /// Every script in `inner` at all of these levels, from level 0 up, and by name within one. With
     /// no folder, a project's are left alone.
-    fn all(inner: str, folder: str) -> Vec<Script> fails { tack.Refused }
+    fn all(inner: Folder, folder: str) -> Vec<Script> fails { tack.Refused }
     /// The files named for `hook` in `~/.config/tack/hooks` and, from `folder` up to its repository's root when
     /// that is trusted, in `.tack/hooks`. A project's file with the same name does not take the place of the person's.
     fn hooks(hook: str, folder: str) -> Vec<Script> fails { tack.Refused }
     /// The names of hook files in the same folders, without their endings.
     fn hook_names(folder: str) -> Vec<str> fails { tack.Refused }
+    /// A machine of the engine for `language`, as `Engines.open`.
+    fn open(language: Language) -> u64
+    fn turn(machine: u64, how: u64, text: str) -> Turn
+    fn close(machine: u64)
+}
+
+pub fn Folder.all(
+    inner: Folder,
+    folder: str,
+) -> Vec<Script> needs { Scripts } fails { tack.Refused } {
+    Scripts.all(inner, folder)?
+}
+
+pub fn Folder.nearest(
+    inner: Folder,
+    name: str,
+    folder: str,
+) -> Script needs { Scripts } fails { tack.Refused } {
+    Scripts.nearest(inner, name, folder)?
 }
 
 /// What a machine did with its turn: `kind` is 0 when it is done, 1 when it failed and `said` says why, and 2 when it calls
@@ -41,6 +83,8 @@ pub struct Turn { pub kind: u64, pub said: str }
 
 /// The engines that the program has in C, each for a language whose scripts run in it a step at a time.
 pub service Engines {
+    /// The languages that there are engines for.
+    fn languages() -> Vec<Language>
     /// A machine for `language` that stops after `steps`, or 0 when the program has none.
     fn open(language: str, steps: u64) -> u64
     /// Runs a text when `how` is 0 and checks it when 1. Answers the function that it calls when 2, and refuses it when 3.
@@ -49,6 +93,7 @@ pub service Engines {
 }
 
 pub layer NoEngines: Engines {
+    fn languages() -> Vec<Language> { [] }
     fn open(language: str, steps: u64) -> u64 { 0 }
     fn turn(machine: u64, how: u64, text: str) -> Turn { Turn { kind: 1, said: "" } }
     fn close(machine: u64) {}
@@ -81,14 +126,22 @@ fn unknown(ending: str) -> tack.Refused {
 }
 
 /// Refuses a script with a mistake in it, without running it.
-pub fn check(script: Script) needs { Engines } fails { tack.Refused } {
-    check_in(ending(script.path), script.text)?
+pub fn check(script: Script) needs { Scripts } fails { tack.Refused } {
+    match script.language.ending {
+        "lua" => runtime_lua.check(script.text)?,
+        "json" => runtime_json.check(script.text)?,
+        _ => engine_check(script.language, script.text)?,
+    }
 }
 
 /// The helpers that are in the script's own language, then the script.
 fn texts(script: Script, libs: Vec<Script>) -> Vec<str> {
     let all: Vec<str> = []
-    for lib in libs { if ending(lib.path) == ending(script.path) { all.push(lib.text.clone()) } }
+
+    for lib in libs {
+        if lib.language.ending == script.language.ending { all.push(lib.text.clone()) }
+    }
+
     all.push(script.text.clone())
     all
 }
@@ -100,9 +153,14 @@ pub fn ask(
     function: str,
     given: std.json.Value,
     also: [str],
-) -> Reply needs { std.Log, tack.Functions, Engines } fails { tack.Refused } {
+) -> Reply needs { std.Log, tack.Functions, Scripts } fails { tack.Refused } {
+    let texts = texts(script, libs)
     let got = provide { Own } {
-        ask_in(ending(script.path), texts(script, libs), function, given, also)?
+        match script.language.ending {
+            "lua" => runtime_lua.ask(texts, function, given, also)?,
+            "json" => runtime_json.ask(texts, function, given, also)?,
+            _ => engine_ask(script.language, texts, function, given, also)?,
+        }
     }
     Reply {
         found: (got.get("found") ?? .Null).as_bool() == .Some(true),
@@ -115,7 +173,7 @@ pub fn has(
     script: Script,
     libs: Vec<Script>,
     function: str,
-) -> bool needs { std.Log, tack.Functions, Engines } fails { tack.Refused } {
+) -> bool needs { std.Log, tack.Functions, Scripts } fails { tack.Refused } {
     let reply = ask(script, libs, "", .Null, [function.clone()])?
     !((reply.also.get(function) ?? .Null) is .Null)
 }
@@ -128,8 +186,15 @@ pub fn run(
     libs: Vec<Script>,
     function: str,
     given: std.json.Value,
-) -> std.json.Value needs { std.Log, tack.Functions, Engines } fails { tack.Refused } {
-    provide { Own } { run_in(ending(script.path), texts(script, libs), function, given)? }
+) -> std.json.Value needs { std.Log, tack.Functions, Scripts } fails { tack.Refused } {
+    let texts = texts(script, libs)
+    provide { Own } {
+        match script.language.ending {
+            "lua" => runtime_lua.run(texts, function, given)?,
+            "json" => runtime_json.run(texts, function, given)?,
+            _ => engine_run(script.language, texts, function, given)?,
+        }
+    }
 }
 
 fn word(args: Vec<std.json.Value>, at: u64) -> str {

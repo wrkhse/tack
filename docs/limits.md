@@ -56,9 +56,10 @@
 - A hook file that is a symlink is followed too, and a project's hook file with the same name as one of the person's is ignored.
 - Pi's `pi.events` has no wildcard. Tack hears only event names a plugin lists in `hears` or a person's or trusted project's hook file names, read when a session starts and before each turn; events under other names, or before listening, are missed. Only a `change` to an object event's data is put back, in place; other data stays as sent.
 - OpenCode has no general plugin event bus: custom events are only its RPC events (`rpc.ID.EVENT`). Tack listens to those only, for declared names and hook files, and does not apply `change` to them.
-- Hook files and scripts in JavaScript and Python count only in plugins that ask for their engines in `package.blood`. Elsewhere, as
-  any file with an unknown ending, they are ignored. Chauffeur and Sourcefed do not ask, so their rules and sources are Lua only.
-- The engines are made only on arm64 macOS and arm64 or x86_64 Linux. Elsewhere a plugin that asks for them does not build.
+- Hook files and scripts in JavaScript and Python count only in plugins whose code names `runtime.js()` or `runtime.py()`, and scripts
+  only in the folders that name them. Elsewhere, as any file with an unknown ending, they are ignored. Chauffeur and Sourcefed name
+  only `runtime.lua()`, so their rules and sources are Lua only.
+- The engines are made only on arm64 macOS and arm64 or x86_64 Linux. Elsewhere a plugin that names them does not build.
 - JavaScript and Python count the steps of their engine, not of the script, so "as much as Lua" is measured on simple loops: one runs
   about 3.9 million turns in Lua and JavaScript, and 3.6 million in Python. Python's strings and calls cost more steps than Lua's, so
   some scripts stop sooner there.
