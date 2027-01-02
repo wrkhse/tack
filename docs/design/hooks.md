@@ -61,7 +61,7 @@ You can answer any named hook without writing a plugin: put a file named after t
 | File                                 | What it is                                                                                                         |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
 | `agent.before.lua`                   | `function answer(ctx, seen)`, returning a table shaped like `tack.Verdict`, with the same limits as plugin scripts |
-| `agent.before.js`, `agent.before.py` | The same in JavaScript or Python, in a plugin that asks for their engines                                          |
+| `agent.before.js`, `agent.before.py` | The same in JavaScript or Python, in a plugin whose code names them                                                |
 | `agent.before.json`                  | A list of `{ "when": {...}, "then": { "refuse" \| "tell" \| "allow": "..." } }`, for rules that need no code       |
 
 In JSON, `when` can match `tool` exactly, `input` or `text` as a substring of the hook's input, result or text, and `pattern` as a case-insensitive regular expression over the same. `then` takes one or more of `refuse`, `tell` and `allow`, each with its reason.
