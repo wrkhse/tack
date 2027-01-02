@@ -1,0 +1,14 @@
+/// Say what the event rules would do with an event
+@derive(tack.ReadTool)
+pub fn try_event(
+    summary: str,
+) -> str needs { std.Log, tack.Model, tack.Plugin, runtime.Scripts } fails { tack.Refused } {
+    let data = "{\"id\":\"try\",\"summary\":${std.json.encode(summary)}}"
+    let verdict = answer("feed.event", tack.Hook {
+        folder: tack.Plugin.folder(),
+        session: "",
+        text: summary.clone(),
+        input: std.json.Value.parse(data) ?? .Null,
+    })?
+    if verdict.refuse.is_empty() { "sent ${verdict.problem}" } else { "drop: ${verdict.refuse}" }
+}

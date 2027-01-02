@@ -1,0 +1,25 @@
+/// Run a source once at a pretended time and show what it finds, without watching it
+@derive(tack.WriteTool)
+pub fn try_source(
+    source: str,
+    input: str,
+    state: Option<str>,
+    now: Option<str>,
+) -> str needs { Reached, std.Log, tack.Plugin, runtime.Scripts } fails { tack.Refused } {
+    let found = code(source, tack.Plugin.folder())?
+    let input = std.json.Value.parse(input) ?? .Null
+
+    if found.script.ask("check_fields", input, found.libs)?.said is .Str { value } {
+        fail tack.refuse("invalid_args", "$source: $value")
+    }
+
+    provide { ForTrying(now ?? tack.Clock.now()) } {
+        run(found, daemon.Work {
+            name: "try",
+            kind: source.clone(),
+            folder: "",
+            input,
+            state: std.json.Value.parse(state ?? "{}") ?? .Null,
+        })?.encode()
+    }
+}

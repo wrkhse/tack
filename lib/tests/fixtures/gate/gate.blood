@@ -1,0 +1,58 @@
+// A small plugin with hooks that ask scripts, one of them the named hook of the plugin `feed`, for the tests of Tack.
+
+/// `feed` calls this for each event.
+pub fn answer(
+    name: str,
+    seen: tack.Hook,
+) -> tack.Verdict needs { std.Log, tack.Model, runtime.Scripts } fails { tack.Refused } {
+    if name != "feed.event" { return .{} }
+
+    let got = provide { ForRules } { first(scripts.events, "event", seen.folder, seen.input)? }
+
+    if got.said is .Str { value } { return .{ refuse: "$value (${got.path})" } }
+
+    .{ problem: got.wrong }
+}
+
+/// What the first rule with something to say said, and what is wrong with those before it.
+struct Found { said: std.json.Value = .Null, path: str = "", wrong: str }
+
+fn first<T: std.Json>(
+    rules: runtime.Folder,
+    function: str,
+    folder: str,
+    given: T,
+) -> Found needs { std.Log, tack.Functions, runtime.Scripts } fails { tack.Refused } {
+    let libs = scripts.lib.all(folder)?
+    let wrong: Vec<str> = []
+
+    for rule in rules.all(folder)? {
+        if !rule.problem.is_empty() { wrong.push("${rule.path}: ${rule.problem}"); continue }
+
+        match try runtime.ask(rule, libs, function, given, []) {
+            .Ok(reply) => match reply.said {
+                .Null => {},
+                .Bool { value: false } => {},
+                .List { .. } => wrong.push("${rule.path}: it returned something other than text"),
+                _ => {
+                    return Found {
+                        said: reply.said.clone(),
+                        path: rule.path.clone(),
+                        wrong: std.text.join(wrong, "; "),
+                    }
+                },
+            },
+            .Err(r) => wrong.push("${rule.path}: ${r.message}"),
+        }
+    }
+
+    Found { wrong: std.text.join(wrong, "; ") }
+}
+
+layer ForRules: tack.Functions needs { tack.Model } {
+    fn names() -> Vec<str> { ["judge"] }
+    fn call(name: str, args: Vec<std.json.Value>) -> std.json.Value fails { tack.Refused } {
+        let chance = tack.Model.judge(args[0].as_str() ?? "", args[1].as_str() ?? "")?
+        .Number { value: std.json.Number { text: "$chance" } }
+    }
+}

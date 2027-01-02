@@ -1,0 +1,32 @@
+/// Watch something and bring its events into this session
+@derive(tack.WriteTool)
+pub fn watch(
+    name: str,
+    source: Option<str>,
+    input: Option<str>,
+) -> str needs { daemon.Works, tack.Plugin, runtime.Scripts } fails { tack.Refused } {
+    let kind = source ?? "lines"
+    let folder = tack.Plugin.folder()
+    let script = scripts.sources.nearest(kind, folder)?
+
+    if (try runtime.check(script)) is .Err(r) {
+        fail tack.refuse(r.code, "${script.path}: ${r.message}")
+    }
+
+    let session = tack.Plugin.session()
+
+    for w in daemon.Works.list()? {
+        if w.name == name && !w.session.is_empty() && w.session != session {
+            fail tack.refuse("taken", "$name is watched by another session")
+        }
+    }
+
+    daemon.Works.start(daemon.Work {
+        name: name.clone(),
+        kind: kind.clone(),
+        folder,
+        session: session.clone(),
+        input: std.json.Value.parse(input ?? "{}") ?? .Null,
+    })?
+    "watching $name${if session.is_empty() { "; its events are only kept" } else { "" }}"
+}

@@ -1,0 +1,13 @@
+pub fn on_before(
+    seen: tack.Hook,
+) -> tack.Verdict needs { std.Log, runtime.Scripts } fails { tack.Refused } {
+    let got = provide { runtime.NoFunctions } {
+        first(scripts.tools, "tool_before", seen.folder, seen)?
+    }
+
+    match got.said {
+        .Str { value } => .{ refuse: value.clone() },
+        .Object { .. } => .{ change: got.said.field("change") },
+        _ => .{ refuse: got.wrong },
+    }
+}

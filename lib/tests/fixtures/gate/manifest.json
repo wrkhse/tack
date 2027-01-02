@@ -1,0 +1,4 @@
+{
+  "about": "Asks Lua rules about calls and events.",
+  "scripts": { "events": ["lua"], "tools": ["lua"], "lib": ["lua"] }
+}

@@ -1,0 +1,52 @@
+// A small plugin with background work, for the tests of Tack: a script finds events, and a hook can drop them.
+
+/// Asks the other plugins about each event.
+pub fn deliver(
+    event: daemon.Event,
+) -> daemon.Outcome needs { tack.Outside } fails { tack.Refused } {
+    let summary = said(event.data, "summary")
+    let text = "${event.work}: $summary"
+    let verdict = tack.Outside.hook("feed.event", tack.Hook {
+        folder: event.folder.clone(),
+        session: event.session.clone(),
+        text: summary,
+        input: event.data.clone(),
+    })
+
+    if !verdict.refuse.is_empty() { return .Drop { why: verdict.refuse } }
+
+    let why = verdict.problem
+
+    if !why.is_empty() { text.push("\n\n(Not checked fully. $why)") }
+
+    .Send { text, quiet: event.data.field("quiet") is .Bool { value: true }, why }
+}
+
+fn said(data: std.json.Value, name: str) -> str {
+    let value = data.field(name)
+    value.as_str() ?? value.encode()
+}
+
+/// Runs one watch until it is stopped, each time from its saved state.
+pub fn work() needs { Reached, std.Log, daemon.Job, runtime.Scripts } fails { tack.Refused } {
+    while true {
+        let work = daemon.Job.work()?
+        let source = match try code(work.kind, work.folder) {
+            .Ok(found) => found,
+            .Err(r) => { daemon.Job.problem(r.message)?; daemon.Job.sleep(1.0)?; continue }
+        }
+        let went = try {
+            let got = provide { ForSources(work) } { run(source, work)? }
+            let _ = daemon.Job.save(events_in(got), got.field("state"))?
+            got.field("got")
+        }
+        let (next, problem) = match went {
+            .Ok(next) => (next.clone(), next.field("why").as_str() ?? ""),
+            .Err(r) => (std.json.Value.Null, "${source.script.path}: ${r.message}"),
+        }
+
+        if (try wait(work, next.field("wait").as_f64() ?? 5.0, source.mark, problem)) is .Err(r) {
+            if r.code != "changed" { fail r.clone() }
+        }
+    }
+}

@@ -1,0 +1,4 @@
+{
+  "about": "Keeps the lines it is sent as events.",
+  "scripts": { "sources": ["lua"], "lib": ["lua"] }
+}
