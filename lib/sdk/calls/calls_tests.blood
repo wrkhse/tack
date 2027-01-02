@@ -90,6 +90,20 @@ test "a patch gives every file, in OpenCode and Codex" {
     )? == "a gone"
 }
 
+@derive(std.Json)
+struct Issue { title: str, labels: Vec<str> = [], body: Option<str> }
+
+test "the input of any tool as a type of one's own" {
+    let issue: Issue = called("mcp__github__create", r#"{"title":"a","more":1}"#).input_as()?
+    assert issue.title == "a" && issue.labels.is_empty() && issue.body is .None
+
+    for wrong in [r#"{"titel":"a"}"#, r#"{"title":5}"#, r#"{"title":"a","labels":"b"}"#, "null"] {
+        let got: Result<Issue, Refused> = try called("mcp__github__create", wrong).input_as()
+        assert got is .Err(r)
+            && r.message.contains("this mcp__github__create call cannot be read: ")
+    }
+}
+
 test "another tool is none" {
     let seen = called("grep", r#"{"path":"a","command":"ls"}"#)
     assert seen.shell()? is .None && seen.read()? is .None && seen.changes()?.is_empty()

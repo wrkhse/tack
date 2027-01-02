@@ -85,6 +85,16 @@ pub fn Hook.changes(seen: Hook) -> Vec<Change> fails { Refused } {
     }
 }
 
+/// The input of any tool, such as an MCP server's, as a type of the author's own. Look at `tool` first: this fails for an input
+/// that does not fit. A field that the type does not have is left out.
+pub fn Hook.input_as<T: std.Json>(seen: Hook) -> T fails { Refused } {
+    try {
+        std.json.decode<T>(seen.input.encode())?
+    } catch {
+        bad => fail unread(seen, "$bad")
+    }
+}
+
 fn unread(seen: Hook, why: str) -> Refused {
     refuse("invalid_args", "this ${seen.tool} call cannot be read: $why")
 }
