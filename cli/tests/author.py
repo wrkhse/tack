@@ -186,7 +186,9 @@ with tempfile.TemporaryDirectory() as tmp:
         for at in odd_names: shutil.copytree(notes, at / "notes")
         for at in steering, *odd_names: refused(got := tack("release", "notes", cwd=at), "a release cannot be made")
         assert "\x1b" not in got.stderr, got
-        print("ok a release has a program for each system, and only what we made goes out")
+        shutil.copytree(HERE / "plugins/files", tmp / "files", ignore=shutil.ignore_patterns("build"))
+        assert (got := tack("release", "files", cwd=tmp)).returncode == 0, got
+        print("ok a release has a program for each system, also with a screen, and only what we made goes out")
     idle = notes / "idle.hook.blood"
     idle.write_text('namespace notes\n\nfn on_monday() -> str { "more" }\n\npub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: on_monday() } }\n\npub fn answer(name: str, seen: tack.Hook) -> tack.Verdict { tack.Verdict {} }\n')
     (notes / "hello.tool.blood").unlink()

@@ -33,6 +33,9 @@ const DARWIN_EVFILT_VNODE: i16 = -4
 const DARWIN_NOTE: u32 = 0x1u32 | 0x2u32 | 0x4u32 | 0x8u32 | 0x10u32 | 0x20u32 | 0x40u32
 
 fn add(kq: i32, change: std.os.Kevent64) -> bool needs { Takes } {
+    // The compiler leaves out what is for another system only when it is asked like this.
+    if !(std.os.target() is .MacOs) { return false }
+
     let receipt = std.os.Kevent64.zero()
     provide { std.os.KqueueSys } {
         (std.os.KqueueSys.kevent64_one(kq, change, 1, mut receipt, 0, 0, .None) ?? -1i32) >= 0i32
@@ -175,7 +178,7 @@ fn Wake.set(mut w: Wake, paths: Vec<str>, again: bool) needs { Takes } {
 
 /// Waits `ms`, or until a change or input when `ms` is below 0.
 fn Wake.wait(w: Wake, ms: i64) -> Awake needs { Takes } {
-    if w.kq >= 0i32 {
+    if std.os.target() is .MacOs && w.kq >= 0i32 {
         let timeout: Option<std.os.Timespec> = if ms < 0i64 {
             .None
         } else {
