@@ -2,7 +2,7 @@
 
 The goal: **Tack gives a plugin information about the agent it is in, and ways to control it, and the plugin decides what to do with them.**
 
-This is a design; only steps 1 and 2 of it are built. Checked on 2 January 2027 against OpenCode 2.7.0, Pi 1.12.0, Claude Code 2.1.358 and Codex 0.180.0. _Tried_ means seen in the real agent with fake model providers on this machine. _Read_ means only seen in its types, source or docs.
+This is a design; only steps 1 to 3 of it are built. Checked on 2 January 2027 against OpenCode 2.7.0, Pi 1.12.0, Claude Code 2.1.358 and Codex 0.180.0. _Tried_ means seen in the real agent with fake model providers on this machine. _Read_ means only seen in its types, source or docs.
 
 ## What an author writes
 
@@ -38,10 +38,10 @@ for _ in 0..times {
 
 | Function                  | Gives or does                                                                                                     | Needed by                      |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| `can()`                   | The names of the functions that work in this agent                                                                | All                            |
+| `can()`                   | The names of the functions that work here; none without `read`                                                    | All                            |
 | `session(id)`             | Parent, folder, title, model, tokens of the last reply, and `mark`, which changes with each new message           | Failover, warming, skills      |
 | `models()`                | Provider, ID, context limit, and prices for input, output, cache read and cache write                             | Failover, warming              |
-| `messages(id)`            | The messages since the last compaction: kind, text, tool calls, skills                                            | Which skills are already there |
+| `messages(id)`            | The messages since the last compaction: kind, text, tool calls without their results, skills                      | Which skills are already there |
 | `tools()`, `skills()`     | Name and description; for a skill also its path and text                                                          | Choosing tools, `load_skill`   |
 | `switch(id, model, from)` | Changes the session's model, unless it is no longer `from`                                                        | Failover                       |
 | `send(id, text, wake)`    | Adds hidden text; `wake` starts a turn                                                                            | Failover's last word, skills   |
@@ -68,6 +68,7 @@ program → agent   {"allow": true}                                    a line wi
 
 Tried in OpenCode, with a Python program in the place of a plugin's. In five runs, three questions and answers took about 30 ms with starting Python, and once 95 ms. An answer took at most 2 ms, and twice 9 ms. `view --follow` of the screen already keeps such a pipe open.
 
+- The program gets the word `open` at the end of its command, so one that is started without it knows at once that nobody will answer.
 - The hook's own time limit covers the questions too.
 - `on_tools` and `on_models` hold up all of OpenCode while they run, so nobody is there to answer. There each call is refused as `unsupported`.
 
@@ -129,9 +130,9 @@ Each of those OpenCode runs also made five small requests on the idle session. E
 ## Replay and logs
 
 - **A replay never reaches an agent.** It gets its own `tack.Agent`, as it gets its own `tack.Outside`. There is no pipe to ask through either, since a person starts it in a terminal.
-- `session`, `models`, `tools` and `skills` answer from the recording. `switch`, `send` and `ask` do nothing and give the recorded answer. What was not recorded is refused and shown as `not reached`.
+- `session`, `models`, `tools` and `skills` answer from the recording. `switch`, `send` and `ask` do nothing and give the recorded answer. What was not recorded is refused and shown as `not reached`, and so is an answer over 64 KB, of which the trace keeps only the start.
 - Each call is a step in the trace, such as `agent switch two/good`. A step for `messages` keeps only how many there were, so a replay cannot answer it.
-- As everywhere, texts and results are never sent out. Model names, tokens and refusals are.
+- As everywhere, texts and results are never sent out. Of a question to the agent only its time, its size and the code of a refusal are.
 
 ## Two smaller gaps
 

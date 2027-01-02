@@ -12,14 +12,14 @@ You write no package files and no list of tools. The names of the files say what
 
 ## The folder
 
-| File                      | What is in it                                                            |
-| ------------------------- | ------------------------------------------------------------------------ |
-| `manifest.json`           | What the plugin is for, and its [scripts](#scripts)                      |
-| `rules.tool.blood`        | The tool `rules`                                                         |
-| `review.command.blood`    | The command `review`                                                     |
-| `before.hook.blood`       | The hook `on_before`                                                     |
-| `no_rm.before.hook.blood` | One of [several hooks](#several-hooks-of-one-kind) of a kind, as `no_rm` |
-| `more.blood`              | Any other code, which all files can use                                  |
+| File                      | What is in it                                                                                |
+| ------------------------- | -------------------------------------------------------------------------------------------- |
+| `manifest.json`           | What the plugin is for, its [scripts](#scripts), and what it may ask the [agent](#the-agent) |
+| `rules.tool.blood`        | The tool `rules`                                                                             |
+| `review.command.blood`    | The command `review`                                                                         |
+| `before.hook.blood`       | The hook `on_before`                                                                         |
+| `no_rm.before.hook.blood` | One of [several hooks](#several-hooks-of-one-kind) of a kind, as `no_rm`                     |
+| `more.blood`              | Any other code, which all files can use                                                      |
 
 - **Folders are yours to choose.** All files see each other's code, in whatever folder they are. `build` and `tests` are left out.
 - **No file needs a `namespace`,** since `tack build` adds `namespace PLUGIN` in front of the first line. Write a comment about the whole file with `//`, because Blood takes `///` for the comment of what follows it.
@@ -57,6 +57,7 @@ A function names what it uses after `needs`. There is nothing else to use: code 
 | `tack.Shared`    | Small values that all programs of the plugin share                                              |
 | `tack.Clock`     | The time, and cron lines                                                                        |
 | `tack.Plugin`    | The plugin's name, the folder and the agent's session                                           |
+| `tack.Agent`     | The agent's sessions, models, tools and skills, as [the manifest allows](#the-agent)            |
 
 Three parts of Tack are optional: the two in this table, and [`screen`](#a-screen). Using one in your code is enough: `tack build` then puts it
 in your program, and leaves it out of others.
@@ -77,6 +78,38 @@ fn ask(text: str) -> bool needs { Rules } fails { tack.Refused } { ... }
 ```
 
 The comments in [`lib/sdk`](../lib/sdk), [`lib/plugins/daemon`](../lib/plugins/daemon) and [`lib/plugins/runtime`](../lib/plugins/runtime) describe each one in full.
+
+## The agent
+
+A plugin whose manifest has `"agent": ["read"]` can ask OpenCode or Pi about itself while one of its hooks or tools runs. This one is in
+`prompt.hook.blood`, and says when a conversation has filled most of what its model takes:
+
+```blood
+pub fn on_prompt(seen: tack.Hook) -> tack.Verdict needs { tack.Agent } fails { tack.Refused } {
+    if !tack.Agent.can().contains("session") { return .{} }
+
+    let now = tack.Agent.session(seen.session)?
+    let model = tack.Agent.models()?.find({ m => m.provider == now.provider && m.id == now.model })
+    let fits = match model { .Some(m) => m.context, .None => 0 }
+
+    if fits == 0 || now.tokens.input + now.tokens.cache_read < fits * 8 / 10 { return .{} }
+
+    .{ tell: "Most of the context is used. Finish this, then suggest a new session." }
+}
+```
+
+| Function              | What it gives                                                                                                            |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `can()`               | The names of the functions that work here, and none where nothing can be asked                                           |
+| `session(id)`         | Its parent, folder, title, provider and model, the tokens of the last reply, and `mark`, which changes with each message |
+| `models()`            | Each model the person can use: provider, ID, how many tokens fit, and its prices                                         |
+| `messages(id)`        | What was said since the last compaction, with the calls of tools but not their results                                   |
+| `tools()`, `skills()` | Names and descriptions; for a skill also its path and text                                                               |
+
+- **`read` lets a plugin see the whole conversation,** so `install` prints it. Without it, every function but `can` fails with `not_allowed`.
+- **Claude Code and Codex answer nothing yet.** There, in background work and in `on_tools` and `on_models`, each function fails with
+  `unsupported`. A session that the agent does not have is `agent_gone`; Pi only has the one that is open.
+- **The time a question takes counts for the hook,** which has 60 seconds in all.
 
 ## Hooks
 
@@ -399,7 +432,8 @@ every installed plugin's own `replay`.
 
 A replay changes nothing and writes no trace. The plugin starts with nothing in `tack.Shared`, and keeps what it sets until the replay
 ends. `tack.Clock.now` is the time the hook was heard. A question to the model gets the answer recorded for it, and one with none is
-refused, unless `--model` is given. Sites, programs, other plugins and background work are not reached: those are refused, and the
+refused, unless `--model` is given. `tack.Agent` gives what the agent answered then, except `messages`, of which only the number is
+kept. Sites, programs, other plugins and background work are not reached: those are refused, and the
 replay says so under the hook. Your own hook files still answer, as they do in the plugin.
 
 **To call the tools from a program,** save what `client` prints, such as `files client > files.ts`, and import it:

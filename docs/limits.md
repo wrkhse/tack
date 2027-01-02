@@ -37,6 +37,12 @@
 - In OpenCode, `on_subagent` hears the `subagent` tool's start before the child exists, and puts `tell` in its prompt; a
   child session started any other way is heard only after it exists, and its `tell` is put in its session instructions.
   OpenCode gives `helper` as the agent ID for the tool's children, or the child's session ID when its agent is unknown.
+- `tack.Agent` works in hooks and tools in OpenCode and Pi, for a project on this machine. Claude Code and Codex answer nothing, and nor does any
+  agent in `on_tools`, `on_models` or background work. In Pi it knows only the session that is open.
+- A plugin with `"agent": ["read"]` can read the whole conversation of a session, and pass it on wherever the plugin may reach. `install`
+  says so, and nothing asks again.
+- The log of a plugin keeps what the agent answered, with the texts of skills but not of messages. An answer over 64 KB, such as a long list
+  of models, is cut there, so a replay refuses it.
 - `seen.read()` and `seen.changes()` know only the agents' own file tools. A shell command that reads or writes files is only in
   `seen.shell()`, which is how Codex reads, and a plugin's or MCP server's file tool is in none of them.
 - `on_shell` in Pi sees only the person's `!command`, not tools or commands the model runs; Claude Code and Codex do not have it.
