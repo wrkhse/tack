@@ -495,6 +495,40 @@ def widen(agent, tmp):
     print(f"ok {agent}: wider hooks allow, tell, stop, change and several idle turns")
 
 
+def typing(agent, tmp):
+    """A real shell call, read, write and edit arrive typed in on_before, whatever the agent calls its tools and their fields."""
+    home, work, d, env = settle(tmp, Home)
+    shutil.copytree(Path(__file__).parent / "fixtures/notecheck", home / "notecheck", ignore=shutil.ignore_patterns("build", "tools.hook.blood"))  # That hook takes `edit` away.
+    assert (got := cli(TACK, dict(os.environ, TACK_HOME=str(home / "tack-build")), "build", str(home / "notecheck"))).returncode == 0, got
+    assert cli(str(home / "notecheck/build/notecheck"), env, "install", agent).returncode == 0
+    log = d.home / "shared/notecheck-log.json"
+    (work / "a.txt").write_text("one\n")
+    a, b = str(work / "a.txt"), str(work / "b.txt")
+    code = lambda tool, given: {"name": "execute", "input": {"code": f"return tools.{tool}({json.dumps(given)})"}}
+    calls = {
+        "claude": [{"name": "Read", "input": {"file_path": a, "limit": 5}}, {"name": "Write", "input": {"file_path": b, "content": "new"}},
+                   {"name": "Edit", "input": {"file_path": a, "old_string": "one", "new_string": "two"}}],
+        "opencode": [code("read", {"path": a, "limit": 5}), code("write", {"path": b, "content": "new"}), code("edit", {"path": a, "oldString": "one", "newString": "two"})],
+        "pi": [{"name": "read", "input": {"path": a, "limit": 5}}, {"name": "write", "input": {"path": b, "content": "new"}},
+               {"name": "edit", "input": {"path": a, "edits": [{"oldText": "one", "newText": "two"}]}}],
+        "codex": [{"patch": "*** Begin Patch\n*** Add File: b.txt\n+new\n*** Update File: a.txt\n@@\n-one\n+two\n*** End Patch\n"}],
+    }[agent]
+    got, seen = play(agent, env, home, work, [step(agent, "echo typed"), *calls], "#quiet go")
+    rows = [r["seen"] for r in map(json.loads, json.loads(log.read_text()).splitlines()) if r["when"] == "typed"]
+    why = (agent, rows, got, seen)
+    assert [r["shell"]["command"] for r in rows if r["shell"]] == ["echo typed"], why
+    assert [(r["read"]["path"], r["read"]["limit"]) for r in rows if r["read"]] == ([] if agent == "codex" else [(a, 5)]), why
+    end = "\n" if agent == "codex" else ""
+    changes = [c for r in rows for c in r["changes"]]
+    assert len(changes) == 2, why
+    made, changed = changes
+    assert ([made["path"], changed["path"]]) == (["b.txt", "a.txt"] if agent == "codex" else [b, a]), why
+    assert made["what"]["Write"]["content"] == "new" + end, why
+    assert [(e["old"], e["new"]) for e in changed["what"]["Edit"]["edits"]] == [("one" + end, "two" + end)], why
+    if agent != "claude": assert (work / "a.txt").read_text() == "two\n" and (work / "b.txt").read_text() == "new" + end, why
+    print(f"ok {agent}: its shell, {'patch' if agent == 'codex' else 'read, write and edit'} arrive typed")
+
+
 def patient(agent, tmp):
     """A hook that never answers does not freeze OpenCode or Pi: Tack stops waiting after 60 s."""
     if agent not in ("opencode", "pi"): return
@@ -1038,5 +1072,5 @@ def extensions(agent, tmp):
 
 
 for agent in names:
-    for gate in check, follow, hear, widen, patient, shells, toolmodels, commands, subagents, elsewhere, life, extensions:
+    for gate in check, follow, hear, widen, typing, patient, shells, toolmodels, commands, subagents, elsewhere, life, extensions:
         with tempfile.TemporaryDirectory(dir="/tmp") as tmp: gate(agent, tmp)

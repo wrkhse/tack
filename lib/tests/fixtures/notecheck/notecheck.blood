@@ -6,7 +6,25 @@ fn add(row: str) -> std.json.Value needs { tack.Shared } fails { tack.Refused } 
     .Null
 }
 
-fn note(when: str, seen: tack.Hook) needs { tack.Shared } fails { tack.Refused } {
+/// A tool call as the typed functions give it.
+@derive(std.Json)
+struct Typed {
+    tool: str
+    shell: Option<tack.Shell>
+    read: Option<tack.Read>
+    changes: Vec<tack.Change>
+}
+
+fn typed(seen: tack.Hook) -> Typed fails { tack.Refused } {
+    Typed {
+        tool: seen.tool.clone(),
+        shell: seen.shell()?,
+        read: seen.read()?,
+        changes: seen.changes()?,
+    }
+}
+
+fn note<T: std.Json>(when: str, seen: T) needs { tack.Shared } fails { tack.Refused } {
     let row = "{\"when\":\"$when\",\"seen\":${std.json.encode(seen)}}"
     let _ = tack.Shared.turn("log", { => try add(row) })?
 }
