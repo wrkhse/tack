@@ -1,6 +1,6 @@
 /// The tools that agents have in common, typed: `seen.shell()`, `seen.read()` and `seen.changes()`. Each fails when the call is of
-/// such a tool but cannot be read. An agent goes on when a hook fails, so a guard catches that and refuses. Paths are as the agent
-/// wrote them: some are relative to `seen.folder`.
+/// such a tool but cannot be read, which in `on_before` refuses it. Paths are as the agent wrote them: some are relative to
+/// `seen.folder`.
 namespace tack
 
 /// A command for a shell. `folder` is where it runs, when the call says so.

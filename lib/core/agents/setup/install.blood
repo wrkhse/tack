@@ -240,9 +240,10 @@ fn connect(harness: str, name: str, head: str, inside: str, more: Vec<Written>)
     if harness == "codex" { enlist(at.folder, name)? }
 }
 
-/// Removes our file, and the folders it was in when nothing else is there.
+/// Removes our file, and the folders it was in when nothing else is there. Claude Code blocks each call and prompt of an open
+/// session when the folder of a plugin with hooks is gone, so that one stays, empty.
 pub fn disconnect(harness: str, name: str)
-    needs { Extra, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { Extra, Plugin, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, tack.Refused }
 {
     let at = spot(harness, name)?
@@ -263,6 +264,7 @@ pub fn disconnect(harness: str, name: str)
 
     std.sys.Fs.remove(at.file)?
     sweep(at.folder, [])
+    if harness == "claude" && !Plugin.has().hooks.is_empty() { std.sys.Fs.make_dir_all(at.folder)? }
     print("removed ${at.file}")?
 }
 
@@ -352,16 +354,12 @@ fn join(
             "opencode" | "pi" => {
                 "const PROGRAM = $program;\nconst PLACE = $before;\nconst AGENT = ${std.json.encode(harness)};\nconst HOOKS = ${std.json.encode(has.hooks)};\nconst COMMANDS = $commands_json;\n$COMMON${if harness == "pi" { PI } else { OPENCODE }}${Extra.script(harness)}"
             }
-            "codex" => for_codex(id, path, args, here),
+            "codex" => for_codex(id, spot(harness, id)?.file, path, args, here),
             _ => {
                 let events = if !here {
                     ""
                 } else {
-                    settings(
-                        harness,
-                        "{\"type\":\"command\",\"command\":$program,\"args\":[\"hook\",\"claude\",\"",
-                        "\"],\"timeout\":60",
-                    )
+                    settings(harness, id, spot(harness, id)?.file, path)
                 }
                 "\"mcpServers\":{${std.json.encode(id)}:{\"command\":$program,\"args\":${std.json.encode(args)}}}${if events.is_empty() { "" } else { ",$events" }}"
             }

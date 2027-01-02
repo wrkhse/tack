@@ -4,7 +4,10 @@ namespace core
 
 const COMMON: str = r#"
 import { execFile, execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
+const OWN = fileURLToPath(import.meta.url);
 const LIMITS = { timeout: 75_000, maxBuffer: 32 * 1024 * 1024 };
 
 async function raw(args, input, options) {
@@ -35,9 +38,16 @@ const log = (text) => console.error(`[${PLUGIN}] ${text}`);
 /** Without its tools, a plugin still has its hooks. */
 const describe = (options) => start(["describe"], "", options).catch((error) => (log(error.message), []));
 
-/** What the plugin says to this. One that cannot be asked does not hold up the agent. */
+/**
+ * What the plugin says to this. One that cannot be asked refuses a call, and does not hold up the agent otherwise. Nor does
+ * one whose program is gone, and one that was removed while the agent is open is not asked.
+ */
 async function ask(when, seen, warn = log) {
-  const said = await start(["hook", AGENT, when], JSON.stringify(seen), { timeout: 60_000 }).catch((error) => ({ problem: error.message }));
+  if (!existsSync(OWN)) return {};
+
+  const said = await start(["hook", AGENT, when], JSON.stringify(seen), { timeout: 60_000 }).catch(({ message }) =>
+    when === "before" && existsSync(PROGRAM) ? { refuse: `${PLUGIN}: its hook failed, so this call is refused: ${message}` } : { problem: message },
+  );
   if (said.problem) warn(said.problem);
   return said;
 }

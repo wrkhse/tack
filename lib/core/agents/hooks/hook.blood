@@ -56,9 +56,23 @@ fn missing(harness: str) -> Vec<str> {
     }
 }
 
-/// The settings that have Claude Code or Codex start this program for each event that it has a function for. The event's name
-/// goes between `run` and `rest`.
-fn settings(harness: str, run: str, rest: str) -> str needs { Plugin } {
+/// The command for one event, for whichever shell the agent uses. An open session keeps it after the plugin's `file` is removed,
+/// and then it does nothing. Nor does a program that is gone hold up the agent, but the person hears of it. Codex runs a call
+/// when its hook takes too long or fails in any way but with exit code 2, so the command itself stops a slow one in time.
+fn starting(harness: str, event: str, name: str, file: str, program: str) -> str {
+    let gone = "{\\\"systemMessage\\\":\\\"$name: its program is gone, so its hooks do not run\\\"}"
+    let run = "\"$$0\" hook $harness $event"
+    let last = if harness == "codex" && event == "PreToolUse" {
+        "exec 3<&0; $run <&3 & p=$$!; (trap 'kill $$s; exit' TERM; sleep 55 & s=$$!; wait $$s; kill $$p) >/dev/null 2>&1 & w=$$!; wait $$p; c=$$?; kill $$w; [ $$c = 0 ] || { echo \"$name: its hook failed or took too long, so this call is refused\" >&2; exit 2; }"
+    } else {
+        "exec $run"
+    }
+    let script = "[ -e \"$$1\" ] || exit 0; [ -e \"$$0\" ] || { echo \"$gone\"; exit 0; }; $last"
+    "/bin/sh -c ${std.os.shell_quote(script)} ${std.os.shell_quote(program.clone())} ${std.os.shell_quote(file.clone())}"
+}
+
+/// The settings that have Claude Code or Codex start this program for each event that it has a function for.
+fn settings(harness: str, id: str, file: str, program: str) -> str needs { Plugin } {
     let events: Vec<str> = []
     let hooks = Plugin.has().hooks
     let lacks = missing(harness)
@@ -81,7 +95,8 @@ fn settings(harness: str, run: str, rest: str) -> str needs { Plugin } {
         } else {
             ""
         }
-        let row = "\"$name\":[{\"hooks\":[${run}${name}${rest}${extra}}]}]"
+        let command = std.json.encode(starting(harness, name, id, file, program))
+        let row = "\"$name\":[{\"hooks\":[{\"type\":\"command\",\"command\":$command,\"timeout\":60$extra}]}]"
 
         if hooks.contains(when)
             && !lacks.contains(when)

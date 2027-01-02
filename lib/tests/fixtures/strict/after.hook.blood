@@ -1,0 +1,7 @@
+pub fn on_after(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
+    let command = seen.input.encode()
+
+    if command.contains("after-fails") { fail tack.refuse("broke", "it broke") }
+
+    tack.Verdict {}
+}

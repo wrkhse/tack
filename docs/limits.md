@@ -75,7 +75,7 @@
 - In JavaScript, `Date.now()`, `performance.now()` and `new Date()` are always the start of 1970, and `Math.random()` gives the same
   numbers each time, as Lua's `math.random` does. Lua has no clock at all.
 - Your own hook files answer an agent hook only when an installed plugin hears that hook, since the agent starts only plugins for hooks they have.
-- A broken hook file is ignored, reported in `tack logs` and included in the hook's `problem`.
+- A broken hook file is ignored, also before a call, reported in `tack logs` and included in the hook's `problem`.
 - A cloned repository's scripts run as soon as an agent or plugin works there, without asking you: its hook files can rewrite and approve the agent's commands, so they can run anything you can, its rules can refuse or change calls and tell the agent things, and its sources can use every site, token and program in `~/.tack/access/sourcefed.json`.
 - `tack build` keeps a work folder for each plugin in `~/.tack/build`, and nothing removes old ones.
 - A workspace on another machine has to send or take at least 256 KB a minute, or finish within one. After a large

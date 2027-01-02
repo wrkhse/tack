@@ -1,0 +1,9 @@
+pub fn on_before(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
+    let command = seen.input.encode()
+
+    if command.contains("before-fails") { fail tack.refuse("broke", "it broke") }
+
+    while command.contains("before-hangs") {}
+
+    tack.Verdict { allow: true }
+}

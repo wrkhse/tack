@@ -115,8 +115,15 @@ pub fn turns(when: str, seen: tack.Hook) -> Turns {
     Turns { when: when.clone(), seen: seen.clone() }
 }
 
-/// One that fails is a problem for the person, and the next has its turn.
-pub fn Turns.add(mut t: Turns, said: Result<tack.Verdict, tack.Refused>) {
+/// One that fails is a problem for the person, and the next has its turn. Before a call it refuses instead, since nothing
+/// else says that the call is safe.
+pub fn Turns.add(mut t: Turns, said: Result<tack.Verdict, tack.Refused>) needs { tack.Plugin } {
+    let said: Result<tack.Verdict, tack.Refused> = match said {
+        .Err(r) if t.when == "before" => .Ok(tack.Verdict {
+            refuse: "${tack.Plugin.name()}: ${r.message}",
+        }),
+        _ => said.clone(),
+    }
     let (value, problem) = match said {
         .Ok(v) => {
             t.open = v.refuse.is_empty() && !v.stop

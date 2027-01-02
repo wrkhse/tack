@@ -1,0 +1,4 @@
+{
+  "$schema": "manifest.schema.json",
+  "about": "Fails when it is told to."
+}

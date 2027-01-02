@@ -108,7 +108,9 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict {
 
 - **An agent starts the plugin only for the hooks it has.** `install` says which of them the agent lacks.
 - **One that can fail says `fails { tack.Refused }`,** as tools and commands do. Without it, `fail` or `?` does not build.
-- **When a hook fails, the agent goes on** and the reason is shown or logged. A plugin that has to refuse then does so itself.
+- **When `on_before` fails, the call is refused** and the agent gets the reason, also when the hook crashes or takes too long.
+- **When any other hook fails, the agent goes on** and the reason is shown or logged.
+- **A plugin that is removed, or whose program is gone, refuses nothing,** also in a session that was open before.
 - **A refusal wins over an `allow` from another plugin.** Changes are applied in turn.
 - **`on_idle` may give several turns in a row.** `turns` counts them since a person last spoke, and Tack stops after 20 in a row.
 - **`on_after` can give plain text as the new result.** Claude Code takes it for completed tools, not for failed ones. Codex gives the
@@ -129,7 +131,7 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict {
   heard through its child session, with its session ID as `helper` when its agent is unknown. Claude Code and Codex give
   `agent_id` as `helper`.
 - **A hook has 60 seconds;** in OpenCode `on_tools` and `on_models` have 10, since OpenCode holds up everything while they run. Then
-  the agent goes on without it.
+  the agent goes on without it, or refuses the call in `on_before`. Codex gives `on_before` 55.
 - **A plugin's tool has a name of its own in each agent,** such as `mcp__files__write_file` in Codex and `files_write_file` in Pi. Look at how
   `tool` ends.
 
@@ -146,19 +148,15 @@ calls typed, so a misspelt field does not build:
 
 ```blood
 pub fn on_before(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
-    try {
-        if seen.shell()? is .Some(call) && call.command.contains("rm -rf") {
-            return .{ refuse: "Delete files one at a time." }
-        }
-
-        for change in seen.changes()? {
-            if change.path.ends_with(".env") { return .{ refuse: "Leave .env alone." } }
-        }
-
-        .{}
-    } catch {
-        tack.Refused { message, .. } => .{ refuse: message }
+    if seen.shell()? is .Some(call) && call.command.contains("rm -rf") {
+        return .{ refuse: "Delete files one at a time." }
     }
+
+    for change in seen.changes()? {
+        if change.path.ends_with(".env") { return .{ refuse: "Leave .env alone." } }
+    }
+
+    .{}
 }
 ```
 
@@ -176,7 +174,7 @@ if seen.tool.ends_with("create_issue") {
 
 - **`input_as` fails when a field is missing or of another kind.** One with a default or an `Option` may be missing, so a misspelt name there only finds nothing.
 - **`seen.input.field("labels")` is one field as it came,** or `.Null` when there is none, as is `field` of any other JSON.
-- **They fail when such a call cannot be read,** as when an agent renames a field. Without the `catch`, the agent shows why and goes on with the call.
+- **They fail when such a call cannot be read,** as when an agent renames a field. In `on_before` the call is then refused.
 - **Paths are as the agent wrote them,** so some are relative to `seen.folder`.
 - **They are for `on_before` and `on_after`.** In OpenCode, `on_ask` has the permission as its input, not the call.
 
@@ -185,8 +183,8 @@ if seen.tool.ends_with("create_issue") {
 Put each in a file `NAME.WHEN.hook.blood`, as the function `NAME`. They run in the order of their paths, so `10_first/` comes before `20_then/`:
 
 - **Each sees what the ones before it changed.**
-- **The first that refuses or stops is the last that runs.**
-- **One that fails is reported,** and the next has its turn.
+- **The first that refuses or stops is the last that runs.** In `on_before`, so is one that fails.
+- **One that fails in any other hook is reported,** and the next has its turn.
 
 ## Commands
 
