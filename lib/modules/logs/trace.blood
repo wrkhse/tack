@@ -215,6 +215,20 @@ pub layer Tracing(home: str, call: Call): Trace needs { std.sys.Clock, std.sys.F
     }
 }
 
+/// Keeps nothing, for what is in no trace: a command a person runs, and a replay.
+pub layer Untraced: Trace {
+    fn ready() fails { tack.Refused } {}
+    fn add(
+        step: str,
+        about: str,
+        code: str,
+        began: u64,
+        bytes: u64,
+        input: str,
+        output: str,
+    ) fails { tack.Refused } {}
+}
+
 /// A step that belongs to no call yet.
 pub fn line_of(
     step: str,

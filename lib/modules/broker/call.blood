@@ -1,50 +1,6 @@
 /// Runs one call of a tool, with a step written for each thing it reaches.
 namespace broker
 
-/// The services as they are, with a step for each use.
-pub layer TracedOutside(home: str): tack.Outside needs {
-    logs.Trace,
-    std.sys.Clock,
-    std.sys.Env,
-    std.sys.Fs,
-    std.sys.Process,
-    tack.Outside,
-    tack.HookFiles,
-} {
-    fn http(url: str, options: std.json.Value) -> std.json.Value fails { tack.Refused } {
-        let began = std.sys.Clock.now()
-        let got = try tack.Outside.http(url, options)
-        logs.noted("http", url, began, options.encode(), got, { v => v.encode() })?
-    }
-    fn mcp(program: str, tool: str, args: std.json.Value) -> str fails { tack.Refused } {
-        let began = std.sys.Clock.now()
-        let got = try tack.Outside.mcp(program, tool, args)
-        logs.note("mcp", "$program $tool", began, args.encode(), got)
-        match got { .Ok(v) => v, .Err(r) => fail r }
-    }
-    fn hook(name: str, seen: tack.Hook) -> tack.Verdict {
-        let began = std.sys.Clock.now()
-        let about = std.json.Value.parse(std.json.encode(seen)) ?? .Null
-        let all = ask_all(home, logs.Trace.id(), name, about)
-        all.append_cloned(tack.HookFiles.answers(name, seen, logs.Trace.id()))
-        let said = merge_answers(all, true)
-        logs.note("ask", name, began, "", .Ok(std.json.encode(said)))
-        said
-    }
-    fn settings() -> std.json.Value fails { tack.Refused } { tack.Outside.settings()? }
-    fn signed(name: str, text: str, signature: str) -> bool {
-        tack.Outside.signed(name, text, signature)
-    }
-}
-
-pub layer TracedModel: tack.Model needs { logs.Trace, std.sys.Clock, tack.Model } {
-    fn judge(question: str, text: str) -> f64 fails { tack.Refused } {
-        let began = std.sys.Clock.now()
-        let got = try tack.Model.judge(question, text)
-        logs.noted("judge", question, began, text, got, { p => "$p" })?
-    }
-}
-
 /// The plugin's tools.
 pub service Tools {
     fn names() -> Vec<str>

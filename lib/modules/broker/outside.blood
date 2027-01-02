@@ -174,7 +174,9 @@ fn mcp_text(
     text
 }
 
+/// Writes a step for each use.
 pub layer Reach(plugin: str, home: str): tack.Outside needs {
+    logs.Trace,
     std.sys.Clock,
     std.sys.Env,
     std.sys.Fs,
@@ -182,22 +184,32 @@ pub layer Reach(plugin: str, home: str): tack.Outside needs {
     tack.HookFiles,
 } {
     fn http(url: str, options: std.json.Value) -> std.json.Value fails { tack.Refused } {
-        request(home, access(plugin, home)?, url, options)?
+        let began = std.sys.Clock.now()
+        let got = try { request(home, access(plugin, home)?, url, options)? }
+        logs.noted("http", url, began, options.encode(), got, { v => v.encode() })?
     }
     fn mcp(program: str, tool: str, args: std.json.Value) -> str fails { tack.Refused } {
-        let argv = access(plugin, home)?.programs.get(program) ?? fail core.no(
-            "$program is not a program in $home/access/$plugin.json",
-        )
+        let began = std.sys.Clock.now()
+        let got = try {
+            let argv = access(plugin, home)?.programs.get(program) ?? fail core.no(
+                "$program is not a program in $home/access/$plugin.json",
+            )
 
-        if argv.is_empty() { fail core.no("$program has no command") }
+            if argv.is_empty() { fail core.no("$program has no command") }
 
-        mcp_text(argv, tool, args)?
+            mcp_text(argv, tool, args)?
+        }
+        logs.note("mcp", "$program $tool", began, args.encode(), got)
+        match got { .Ok(v) => v, .Err(r) => fail r }
     }
     fn hook(name: str, seen: tack.Hook) -> tack.Verdict {
+        let began = std.sys.Clock.now()
         let about = std.json.Value.parse(std.json.encode(seen)) ?? .Null
-        let all = ask_all(home, "", name, about)
-        all.append_cloned(tack.HookFiles.answers(name, seen, ""))
-        merge_answers(all, true)
+        let all = ask_all(home, logs.Trace.id(), name, about)
+        all.append_cloned(tack.HookFiles.answers(name, seen, logs.Trace.id()))
+        let said = merge_answers(all, true)
+        logs.note("ask", name, began, "", .Ok(std.json.encode(said)))
+        said
     }
     fn settings() -> std.json.Value fails { tack.Refused } { access(plugin, home)?.settings }
     fn signed(name: str, text: str, signature: str) -> bool {

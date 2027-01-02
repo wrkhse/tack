@@ -7,7 +7,7 @@ test "a list names what is there, stays inside and follows no link" {
         std.sys.SystemFs,
         std.sys.SystemProcess,
         std.sys.Random.Live,
-        Quiet,
+        logs.Untraced,
     } {
         let folder = "/tmp/tack-list-${std.sys.Clock.now()}"
         std.sys.Fs.make_dir_all("$folder/sub/deep")?

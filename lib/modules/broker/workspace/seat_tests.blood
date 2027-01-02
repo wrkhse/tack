@@ -1,18 +1,5 @@
 namespace broker
 
-layer Quiet: logs.Trace {
-    fn ready() fails { tack.Refused } {}
-    fn add(
-        step: str,
-        about: str,
-        code: str,
-        began: u64,
-        bytes: u64,
-        input: str,
-        output: str,
-    ) fails { tack.Refused } {}
-}
-
 test "a tool that declared read access cannot write" {
     provide {
         std.os.Libc,
@@ -20,7 +7,7 @@ test "a tool that declared read access cannot write" {
         std.sys.SystemFs,
         std.sys.SystemProcess,
         std.sys.Random.Live,
-        Quiet,
+        logs.Untraced,
     } {
         let at: Place = .Here { root: std.os.DirFd.open_dir(".")? }
         defer at.close()
