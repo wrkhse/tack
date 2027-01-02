@@ -150,10 +150,10 @@ pub fn deliver(event: daemon.Event) -> daemon.Outcome needs { tack.Outside } fai
 - **Other extensions' events are named hooks.** In Pi, `pi.events` sends `pi.events:NAME` with the event's data as
   `seen.input`, and a `change` is put into the sender's object before it reads it back. In OpenCode, RPC events
   (`rpc.ID.EVENT`) are `opencode.rpc:ID.EVENT`, listened to only. Since Pi cannot listen to every name, only those in
-  `hears`, the person's files and a trusted project's files are heard, read when a session starts and before each turn.
+  `hears`, the person's files and a project's files are heard, read when a session starts and before each turn.
 - **The strictest answer wins.** A refusal beats an allow, every `tell` is kept, and since each answer sees the hook as it came, the last `change` counts. A plugin
   that answers with something other than a verdict is reported in `problem`.
-- **Your own files answer them too.** Put a file named after the hook in `~/.config/tack/hooks/` or, after `tack trust`, in
+- **Your own files answer them too.** Put a file named after the hook in `~/.config/tack/hooks/` or in
   `.tack/hooks/` from the project folder up to its repository's root:
   - `agent.before.lua` defines `function answer(ctx, seen)` and returns a table such as `{ refuse = "no" }`. `agent.before.js` and
     `agent.before.py` do the same in JavaScript and Python, in a plugin whose code names them.
@@ -235,8 +235,7 @@ let one = RULES.nearest("tidy", folder)?
 The languages are `runtime.lua()`, `runtime.js()` (JavaScript) and `runtime.py()` (Python), and the ending says which a file is in.
 Only the folders and languages you name are looked in, nearest first:
 
-1. `.PLUGIN/FOLDER` in the folder where the work was started, then in each parent up to the repository's root. The person has to
-   run `PLUGIN trust` there first.
+1. `.PLUGIN/FOLDER` in the folder where the work was started, then in each parent up to the repository's root
 2. `~/.config/PLUGIN/FOLDER`
 3. The plugin's own. The files in the top folders of your plugin go into its program when they are in a language your code names,
    except those in `tests`. Lua files always do.
@@ -269,9 +268,7 @@ so a plugin has one only when its code names `runtime.js()` or `runtime.py()`. A
 | `mcp`                                            | Serves the tools to any MCP client                    |
 | `client`                                         | Prints a TypeScript module that calls the tools       |
 
-Every plugin has `trust [--remove]`, and `tack trust` does the same, which lets this project's own scripts and hook files count,
-for every plugin. One with background work has
-`server`, which moves it to a machine that stays on.
+A plugin with background work has `server`, which moves it to a machine that stays on.
 
 `install` keeps the program in `~/.tack/bin`, with the version before it beside it as `NAME.before`. If the version in place cannot run at all,
 run `~/.tack/bin/NAME.before rollback`.

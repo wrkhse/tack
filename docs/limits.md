@@ -52,9 +52,9 @@
 - An event is kept once for each id. A source has to give the same thing the same id each time.
 - A line that makes a script fail stays first in the queue, and the error is shown. Dropping it silently would lose an event.
 - One message holds at most 4 MB. Events keep their ids forever.
-- A script that is a symlink is followed, since people link their own settings. A project has to be trusted either way.
+- A script that is a symlink is followed, since people link their own settings. So is one in a project.
 - A hook file that is a symlink is followed too, and a project's hook file with the same name as one of the person's is ignored.
-- Pi's `pi.events` has no wildcard. Tack hears only event names a plugin lists in `hears` or a person's or trusted project's hook file names, read when a session starts and before each turn; events under other names, or before listening, are missed. Only a `change` to an object event's data is put back, in place; other data stays as sent.
+- Pi's `pi.events` has no wildcard. Tack hears only event names a plugin lists in `hears` or a person's or project's hook file names, read when a session starts and before each turn; events under other names, or before listening, are missed. Only a `change` to an object event's data is put back, in place; other data stays as sent.
 - OpenCode has no general plugin event bus: custom events are only its RPC events (`rpc.ID.EVENT`). Tack listens to those only, for declared names and hook files, and does not apply `change` to them.
 - Hook files and scripts in JavaScript and Python count only in plugins whose code names `runtime.js()` or `runtime.py()`, and scripts
   only in the folders that name them. Elsewhere, as any file with an unknown ending, they are ignored. Chauffeur and Sourcefed name
@@ -73,8 +73,8 @@
 - In JavaScript, `Date.now()`, `performance.now()` and `new Date()` are always the start of 1970, and `Math.random()` gives the same
   numbers each time, as Lua's `math.random` does. Lua has no clock at all.
 - Your own hook files answer an agent hook only when an installed plugin hears that hook, since the agent starts only plugins for hooks they have.
-- A broken hook file is ignored, reported in `tack logs` and included in the hook's `problem`; a project's hook files count after `tack trust`.
-- Trust belongs to a folder's path. Another repository put there later is trusted too, and `trust` says so. `tack trust` trusts both scripts and hook files.
+- A broken hook file is ignored, reported in `tack logs` and included in the hook's `problem`.
+- A cloned repository's scripts run as soon as an agent or plugin works there, without asking you: its hook files can rewrite and approve the agent's commands, so they can run anything you can, its rules can refuse calls and tell the agent things, and its sources can use every site, token and program in `~/.tack/access/sourcefed.json`.
 - `tack build` keeps a work folder for each plugin in `~/.tack/build`, and nothing removes old ones.
 - A workspace on another machine has to send or take at least 256 KB a minute, or finish within one. After a large
   upload it has a minute to start its answer.
@@ -103,7 +103,7 @@
 - What a script prints is not shown anywhere but `logs`.
 - When a rule fails after a call, Claude Code and Pi show it. OpenCode only writes it to its log, since a notice needs a second kind of plugin.
 - A rule that only computes can take about 10 seconds before it is stopped.
-- The last working version of a trusted project's rules is saved for each folder an agent works in, and stays after that folder is gone.
+- The last working version of a project's rules is saved for each folder an agent works in, and stays after that folder is gone.
 - Someone who can reach the webhook port can still slow it by opening connections again and again. Polling goes on meanwhile.
 - A watch's name belongs to the OpenCode, Codex or Pi session that made it. Another session has to use another name, or `unwatch` it first. One made
   anywhere else has no owner, so the next watch with its name takes its place.

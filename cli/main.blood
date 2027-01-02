@@ -23,11 +23,6 @@ enum Tack {
     Logs(logs.Wanted),
     /// Run each installed plugin again on recorded hooks, as PLUGIN replay does
     Replay(command.Replay),
-    /// Let this project's own scripts and hooks count
-    Trust {
-        /// No longer let them
-        remove: bool,
-    },
 }
 
 pub fn main() -> u8
@@ -43,7 +38,6 @@ pub fn main() -> u8
                     .Release { folder } => build(folder, true)?,
                     .Logs(w) => { logs.logs(core.home(), "", w)?; 0 }
                     .Replay(w) => replay_all(core.home(), w)?,
-                    .Trust { remove } => core.trust(core.own_home()?, ".", !remove)?
                 }
             }
         } catch {

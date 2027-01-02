@@ -91,7 +91,7 @@ stateDiagram-v2
 
 ## Your own source
 
-Save a Lua file in `~/.config/sourcefed/sources`, or in `.sourcefed/sources` of a project you trust. The nearest file with the name
+Save a Lua file in `~/.config/sourcefed/sources`, or in `.sourcefed/sources` of a project. The nearest file with the name
 counts, so you can also replace one of ours. Most sources only need `poll`:
 
 ```lua

@@ -46,13 +46,13 @@ pub struct Script {
 /// The files a plugin finds, and the engines that run some of them.
 pub service Scripts {
     /// The one nearest to `folder`, by its name in `inner` without the ending: in the plugin's folder there or in a parent,
-    /// up to the repository's root when that is trusted, then the person's own, then the plugin's.
+    /// up to the repository's root, then the person's own, then the plugin's.
     fn nearest(inner: Folder, name: str, folder: str) -> Script from {} fails { tack.Refused }
     /// Every script in `inner` at all of these levels, from level 0 up, and by name within one. With
     /// no folder, a project's are left alone.
     fn all(inner: Folder, folder: str) -> Vec<Script> fails { tack.Refused }
-    /// The files named for `hook` in `~/.config/tack/hooks` and, from `folder` up to its repository's root when
-    /// that is trusted, in `.tack/hooks`. A project's file with the same name does not take the place of the person's.
+    /// The files named for `hook` in `~/.config/tack/hooks` and, from `folder` up to its repository's root,
+    /// in `.tack/hooks`. A project's file with the same name does not take the place of the person's.
     fn hooks(hook: str, folder: str) -> Vec<Script> fails { tack.Refused }
     /// The names of hook files in the same folders, without their endings.
     fn hook_names(folder: str) -> Vec<str> fails { tack.Refused }
