@@ -14,8 +14,9 @@ These go in `~/.config/chauffeur/tools`, or in `.chauffeur/tools` of a project. 
 ```lua
 cooldown = 120   -- seconds before one session hears the same words again
 
-function tool_before(ctx, call)   -- the text refuses the call
+function tool_before(ctx, call)   -- text refuses the call, and a table changes it
   if call.input.command == "git push --force" then return "Ask before a force push." end
+  if call.input.command == "npm install" then return { change = { command = "bun install" } } end
 end
 
 function tool_after(ctx, call)    -- the text is told to the agent
@@ -24,6 +25,8 @@ end
 
 - **To change or switch off a rule that comes with Chauffeur,** put a file with the same name in your own folder. An empty one switches it off.
 - **A project only adds rules.** It cannot replace yours, ours, or the helpers they use.
+- **`change` names only the input fields to replace.** The others stay. Every rule then checks the changed call, and a refusal
+  wins. Rules that keep changing each other's work refuse the call.
 - **A rule that fails before a call refuses it.** One that fails after a call is only reported.
 - **A broken save keeps the last version that worked.**
 - **All rules together get about 20 seconds.** After that the call is refused.

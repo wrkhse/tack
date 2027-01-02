@@ -303,10 +303,11 @@ pub fn scripts() -> str needs { runtime.Scripts } fails { tack.Refused } {
     std.text.join(rows, "\\n")
 }
 
-/// What a script of the second folder answers
+/// What a script of the second folder answers to a hook
 @derive(tack.ReadTool)
-pub fn say(name: str) -> str needs { std.Log, runtime.Scripts } fails { tack.Refused } {
-    provide { runtime.NoFunctions } { runtime.ask(TWO.nearest(name, "")?, [], "main", .Null, [])?.said.encode() }
+pub fn say(name: str, input: str) -> str needs { std.Log, runtime.Scripts } fails { tack.Refused } {
+    let seen = tack.Hook { tool: "shell", folder: "/work", turns: 2, nudged: true, input: std.json.Value.parse(input) ?? fail tack.refuse("", "not JSON") }
+    provide { runtime.NoFunctions } { runtime.ask(TWO.nearest(name, "")?, [], "main", seen, [])?.said.encode() }
 }
 '''
 FILES = {"one/a.lua": "function main() return 'a' end", "one/b.js": "function main() { return 'b' }", "one/c.py": "def main(): return 'c'",
@@ -324,7 +325,7 @@ def engines(tmp):
         (folder / path).parent.mkdir(parents=True, exist_ok=True)
         (folder / path).write_text(text + "\n")
     (tmp / "config/two/two").mkdir(parents=True)
-    (tmp / "config/two/two/g.py").write_text("def main(ctx, given): return 'g'\n")
+    (tmp / "config/two/two/g.py").write_text("def main(ctx, seen): return [seen['tool'], seen['folder'], seen['input'], seen['result'], seen['turns'], seen['nudged']]\n")
     (tmp / "config/two/two/h.js").write_text("function main() { return 'h' }\n")
     env = dict(os.environ, HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / "config"), TACK_HOME=str(tmp / "tack"))
     mention = "\n// runtime.js() and runtime.py() are only mentioned here.\nconst SAID: str = \"runtime.js() runtime.py()\"\n"
@@ -343,9 +344,13 @@ def engines(tmp):
 
     (folder / "two.blood").write_text(TWO.replace("[one]", "[runtime.lua()]").replace("[two]", "[runtime.py()]"))
     assert build(folder, tmp / "home").returncode == 0
-    said = run([folder / "build/two", "say", "g"], env=env, capture_output=True, text=True)
-    assert said.stdout == '"g"\n', said
-    print("ok a Python script of the person's is run")
+    say = lambda given: run([folder / "build/two", "say", "g", given], env=env, capture_output=True, text=True)
+    said = say('{"command":"ls"}')
+    assert said.returncode == 0 and json.loads(said.stdout) == ["shell", "/work", {"command": "ls"}, None, 2, True], said
+    # As deep as can be read, so that it is too deep inside a hook.
+    said = say("[" * 128 + "]" * 128)
+    assert said.returncode == 1 and "too large or too deep" in said.stderr, said
+    print("ok a Python script of the person's gets a hook's fields, and a hook that is too deep is refused")
 
     (tmp / "dl").mkdir()
     for system in "arm64-macos", "arm64-linux", "x86_64-linux": (tmp / f"dl/wasi-sdk-35.0-{system}.tar.gz").write_text("not it")

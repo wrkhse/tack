@@ -34,12 +34,11 @@ pub fn webhook(request: daemon.Request) -> daemon.Response
     needs { std.Log, tack.Clock, daemon.Works, tack.Outside, runtime.Scripts, tack.Shared }
 {
     let kind = request.path[1..].clone()
-    let given = std.json.Value.parse(std.json.encode(request)) ?? .Null
 
     try {
         let source = code(kind, ".")?
         let reply = provide { ForTrying("") } {
-            runtime.ask(source.script, source.libs, "webhook", given, [])?
+            runtime.ask(source.script, source.libs, "webhook", request, [])?
         }
 
         if !reply.found { fail tack.refuse("no_script", kind) }

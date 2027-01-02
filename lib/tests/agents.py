@@ -284,6 +284,9 @@ def follow(agent, tmp):
     for more in {}, {"TACK_WORKSPACE": "/nowhere"}:
         ran, told, why = shell("touch refused", **more)
         assert not ran and told, why
+    (rules / "a.lua").write_text('function tool_before(ctx, call) if call.input.command == "touch asked" then return { change = { command = "touch changed" } } end end')
+    ran, told, why = shell("touch asked")
+    assert not ran and (work / "changed").exists(), why
     rules.chmod(0)
     ran, told, why = shell("touch plain2")
     assert not ran, why

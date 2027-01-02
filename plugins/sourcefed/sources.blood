@@ -99,14 +99,14 @@ fn wait(
 @derive(std.Json)
 struct Given { name: str, kind: str, input: std.json.Value, state: std.json.Value, script: str }
 
-fn given(work: daemon.Work, running: str) -> std.json.Value {
-    std.json.Value.parse(std.json.encode(Given {
+fn given(work: daemon.Work, running: str) -> Given {
+    Given {
         name: work.name.clone(),
         kind: work.kind.clone(),
         input: work.input.clone(),
         state: work.state.clone(),
         script: running.clone(),
-    })) ?? .Null
+    }
 }
 
 fn events_in(got: std.json.Value) -> Vec<std.json.Value> {

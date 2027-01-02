@@ -146,14 +146,24 @@ fn texts(script: Script, libs: Vec<Script>) -> Vec<str> {
     all
 }
 
-/// Loads the helpers and the script and returns what a function says to `ctx`, the plugin's functions, and `given`.
-pub fn ask(
+/// Any value as what a script sees of it. Refused when that is more than JSON can be read back from.
+fn seen_as<T: std.Json>(given: T) -> std.json.Value fails { tack.Refused } {
+    std.json.Value.parse(std.json.encode(given)) ?? fail tack.refuse(
+        "invalid_args",
+        "what the script is given is too large or too deep",
+    )
+}
+
+/// Loads the helpers and the script and returns what a function says to `ctx`, the plugin's functions, and `given`, which
+/// is anything with `@derive(std.Json)`, or a `std.json.Value`.
+pub fn ask<T: std.Json>(
     script: Script,
     libs: Vec<Script>,
     function: str,
-    given: std.json.Value,
+    given: T,
     also: [str],
 ) -> Reply needs { std.Log, tack.Functions, Scripts } fails { tack.Refused } {
+    let given = seen_as(given)?
     let texts = texts(script, libs)
     let got = provide { Own } {
         match script.language.ending {
@@ -174,19 +184,20 @@ pub fn has(
     libs: Vec<Script>,
     function: str,
 ) -> bool needs { std.Log, tack.Functions, Scripts } fails { tack.Refused } {
-    let reply = ask(script, libs, "", .Null, [function.clone()])?
+    let reply = ask(script, libs, "", std.json.Value.Null, [function.clone()])?
     !((reply.also.get(function) ?? .Null) is .Null)
 }
 
 /// Loads the helpers and the script and calls a function with `ctx`, the values given and the plugin's functions, and
 /// `state`, a table that lasts. Returns what is still to be saved, as `events` and `state`, and what the function
 /// returned, as `got`.
-pub fn run(
+pub fn run<T: std.Json>(
     script: Script,
     libs: Vec<Script>,
     function: str,
-    given: std.json.Value,
+    given: T,
 ) -> std.json.Value needs { std.Log, tack.Functions, Scripts } fails { tack.Refused } {
+    let given = seen_as(given)?
     let texts = texts(script, libs)
     provide { Own } {
         match script.language.ending {

@@ -245,6 +245,21 @@ Only the folders and languages you name are looked in, nearest first:
 script's functions, and `runtime.run` one that goes on and keeps its state. You choose which functions a script can call, with a
 layer of `tack.Functions`. A plugin that uses the runtime needs at least one script of its own.
 
+Both take any value with `@derive(std.Json)`, or a `std.json.Value`, and the script gets its fields. This hook lets a script refuse a
+tool call, with `function tool_before(ctx, seen)` and `seen.input.command` in Lua:
+
+```blood
+pub fn on_before(
+    seen: tack.Hook,
+) -> tack.Verdict needs { std.Log, runtime.Scripts } fails { tack.Refused } {
+    let rule = RULES.nearest("tidy", seen.folder)?
+    let reply = provide { runtime.NoFunctions } { runtime.ask(rule, [], "tool_before", seen, [])? }
+    tack.Verdict { refuse: reply.said.as_str() ?? "" }
+}
+```
+
+A value too large or too deep to read back is refused with `invalid_args`, and the script does not run.
+
 **JavaScript and Python run in engines built into the program,** QuickJS-ng and MicroPython, which make it about 3.6 MB larger,
 so a plugin has one only when its code names `runtime.js()` or `runtime.py()`. A name in a comment or a text does not count.
 
