@@ -271,7 +271,18 @@ fn build(given: str, release: bool) -> u8
     free(name, optional)?
     let manifest: Manifest = decoded("$folder/manifest.json")?
     let parts: Vec<Part> = []
-    for (path, text) in copy(folder, "$work/$name", true)? { parts.push(part(path, text)?) }
+
+    for (path, text) in copy(folder, "$work/$name", true)? {
+        let one = part(path, text)?
+
+        // A carriage return leaves the author's lines their numbers, and lets a comment follow.
+        if !one.code.trim().starts_with("namespace ") {
+            put("$work/$name/$path", "namespace $name;\r$text")?
+        }
+
+        parts.push(one)
+    }
+
     parts.sort_by({ a, b => a.path.cmp(b.path) })
 
     if parts.all({ p => p.kind.is_empty() }) {

@@ -65,6 +65,8 @@ with tempfile.TemporaryDirectory() as tmp:
     refused("a named hook under another name", {"no_rm.before.hook.blood": hook("no_mv", "tack.Verdict {}")}, "no_rm")
     refused("one name twice", {"a/watch.tool.blood": TOOL, "b/watch.tool.blood": TOOL}, "a/watch.tool.blood", "b/watch.tool.blood")
     refused("another namespace", {"a/watch.tool.blood": TOOL.replace("namespace guard", "namespace guard.a")}, "did you mean guard.a.ReadTool_for_watch?")
+    bare = TOOL.split("\n\n", 1)[1]
+    refused("a mistake in a file without a namespace, by its own line", {"a/watch.tool.blood": "// More.\n\n" + bare.replace('""', "nope")}, "guard/a/watch.tool.blood:5:25", "nope")
     refused("an unknown field", {"manifest.json": '{ "about": "x", "script": {} }'}, "manifest.json:1:", "script")
     refused("no purpose", {"manifest.json": "{}"}, "manifest.json:1:", "about")
     refused("an unknown language", {"manifest.json": '{ "about": "x", "scripts": { "tools": ["lua", "ruby"] } }'}, "ruby")

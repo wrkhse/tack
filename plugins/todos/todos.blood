@@ -1,5 +1,4 @@
-/// A checklist kept in the project's own TODO.md, which people can edit too.
-namespace todos
+// A checklist kept in the project's own TODO.md, which people can edit too.
 
 const FILE: str = "TODO.md"
 const MAX: u64 = 1048576

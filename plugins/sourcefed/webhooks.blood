@@ -1,5 +1,4 @@
-/// Deliveries from the sites themselves. One only wakes the watches it is about; what they tell comes from their next poll.
-namespace sourcefed
+// Deliveries from the sites themselves. One only wakes the watches it is about; what they tell comes from their next poll.
 
 /// The kind and name of the work that listens.
 const WEBHOOKS: str = "webhooks"

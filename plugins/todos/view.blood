@@ -1,5 +1,4 @@
-/// The screen.
-namespace todos
+// The screen.
 
 pub fn view() -> screen.Ui needs { tack.Workspace } fails { tack.Refused } {
     let rows: Vec<screen.Ui> = []

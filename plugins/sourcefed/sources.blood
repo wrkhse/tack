@@ -1,5 +1,4 @@
-/// Runs the script behind a watch, and what that file can call.
-namespace sourcefed
+// Runs the script behind a watch, and what that file can call.
 
 /// A source with the files in `lib` before it, the plugin's own first so that yours can replace what they define. `mark`
 /// changes when any of them does.

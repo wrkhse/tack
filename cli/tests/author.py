@@ -95,7 +95,7 @@ with tempfile.TemporaryDirectory() as tmp:
     documents = tmp / "documents"
     (documents / "theirs").mkdir(parents=True)
     shutil.copy(notes / "manifest.json", theirs)
-    (theirs / "hello.tool.blood").write_text((notes / "hello.tool.blood").read_text().replace("namespace notes", "namespace theirs"))
+    shutil.copy(notes / "hello.tool.blood", theirs)
     links = ".work", ".work/theirs", ".work/theirsmain", ".work/lib/sdk", "theirs", "theirs.new"
     for link in links:
         (documents / "theirs/thesis.txt").write_text("thesis")
@@ -196,7 +196,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert '"tell":"more"' in got.stdout, got
     idle.unlink()
     (tmp / "daemon").mkdir()
-    (tmp / "daemon/daemon.blood").write_text(first.replace("namespace notes", "namespace daemon"))
+    (tmp / "daemon/daemon.blood").write_text(first)
     refused(tack("build", "daemon", cwd=tmp), "taken by a part of Tack")
     (notes / "bare.tool.blood").write_text("namespace notes\n\n@derive(tack.ReadTool)\npub fn bare() -> str { \"\" }\n")
     refused(tack("build", "notes", cwd=tmp), "needs a doc comment")

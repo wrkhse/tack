@@ -16,8 +16,6 @@ tack new notes
 This makes `notes/manifest.json`, which says what the plugin is for, and `notes/hello.tool.blood`, its one tool:
 
 ```blood
-namespace notes
-
 /// Say hello to someone
 @derive(tack.ReadTool)
 pub fn hello(name: str) -> str { "hello $name" }

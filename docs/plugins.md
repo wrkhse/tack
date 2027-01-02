@@ -21,7 +21,8 @@ You write no package files and no list of tools. The names of the files say what
 | `no_rm.before.hook.blood` | One of [several hooks](#several-hooks-of-one-kind) of a kind, as `no_rm` |
 | `more.blood`              | Any other code, which all files can use                                  |
 
-- **Folders are yours to choose.** Every file says `namespace PLUGIN`, in whatever folder it is. `build` and `tests` are left out.
+- **Folders are yours to choose.** All files see each other's code, in whatever folder they are. `build` and `tests` are left out.
+- **No file needs a `namespace`,** since `tack build` adds `namespace PLUGIN` in front of the first line. Write a comment about the whole file with `//`, because Blood takes `///` for the comment of what follows it.
 - **A file that does not hold what its name says is refused,** and so is a tool, command or hook in any other file.
 - **`about` in the manifest is what people and agents read:** `{ "about": "Keeps notes." }`. A field that Tack does not know is refused.
 

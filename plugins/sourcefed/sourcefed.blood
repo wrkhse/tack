@@ -1,5 +1,4 @@
-/// Watches things outside and keeps what happens there as events.
-namespace sourcefed
+// Watches things outside and keeps what happens there as events.
 
 fn ask(
     source: Code,
