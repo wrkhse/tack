@@ -58,7 +58,7 @@ fn answer_of(
     call: logs.Call,
     script: runtime.Script,
     input: str,
-    given: std.json.Value,
+    seen: tack.Hook,
 ) -> Option<tack.Answer> needs { std.sys.Clock, std.sys.Fs, runtime.Scripts } {
     let began = std.sys.Clock.now()
     let problem = if !script.problem.is_empty() {
@@ -77,7 +77,7 @@ fn answer_of(
     if problem.is_empty() {
         match try {
             provide { runtime.NoFunctions, logs.Said(home, call) } {
-                runtime.ask(script, [], "answer", given, [])?
+                runtime.ask(script, [], "answer", seen, [])?
             }
         } {
             .Ok(reply) => {
@@ -133,10 +133,9 @@ pub layer HookFiles(home: str): tack.HookFiles needs {
             session: "",
         }
         let input = std.json.encode(seen)
-        let given = std.json.Value.parse(input) ?? .Null
 
         for script in scripts {
-            if answer_of(home, call, script, input, given) is .Some(answer) { all.push(answer) }
+            if answer_of(home, call, script, input, seen) is .Some(answer) { all.push(answer) }
         }
 
         all
