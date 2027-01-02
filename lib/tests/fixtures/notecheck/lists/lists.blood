@@ -1,0 +1,48 @@
+namespace notecheck
+
+/// The object with another value under this key.
+fn having(v: std.json.Value, key: str, value: std.json.Value) -> std.json.Value {
+    let rows: Vec<str> = ["${std.json.encode(key)}:${value.encode()}"]
+
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if keys[i] != key { rows.push("${std.json.encode(keys[i])}:${values[i].encode()}") }
+        }
+    }
+
+    std.json.Value.parse("{${std.text.join(rows, ",")}}") ?? .Null
+}
+
+/// The list with the description of the item whose id this is replaced.
+fn relabel(list: std.json.Value, id: str, text: str) -> std.json.Value {
+    let rows: Vec<str> = []
+
+    if list is .List { items } {
+        for i in 0..items.len() {
+            let one = items[i]
+
+            if (one.get("id") ?? .Null).as_str() == .Some(id.clone()) {
+                rows.push(
+                    having(one, "description", .Str { value: text.clone() }).encode(),
+                )
+            } else {
+                rows.push(one.encode())
+            }
+        }
+    }
+
+    std.json.Value.parse("[${std.text.join(rows, ",")}]") ?? .Null
+}
+
+/// Without the first item that has `word` in it, and with one word in place of another in the others.
+fn without(list: std.json.Value, word: str, from: str, to: str) -> std.json.Value {
+    let kept: Vec<str> = []
+
+    if list is .List { items } {
+        for i in 0..items.len() {
+            if !items[i].encode().contains(word) { kept.push(swapped(items[i], from, to).encode()) }
+        }
+    }
+
+    std.json.Value.parse("[${std.text.join(kept, ",")}]") ?? .Null
+}

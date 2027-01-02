@@ -1,0 +1,20 @@
+namespace notecheck
+
+pub fn on_models(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("models", seen)?
+
+    if seen.input is .Object { .. } {
+        if seen.input.encode().contains("forbidden") {
+            return tack.Verdict { refuse: "notecheck: not that model" }
+        }
+
+        return tack.Verdict {}
+    }
+
+    let listed = if seen.input.encode().contains("\"wanted\"") {
+        without(without(seen.input, "\"unwanted\"", "32768", "23456"), "\"switch-from\"", "-", "-")
+    } else {
+        seen.input
+    }
+    tack.Verdict { change: listed }
+}

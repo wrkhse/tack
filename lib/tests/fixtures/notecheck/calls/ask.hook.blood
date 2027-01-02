@@ -1,0 +1,18 @@
+namespace notecheck
+
+pub fn on_ask(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("ask", seen)?
+    let text = seen.input.encode()
+
+    if text.contains("curl-allowed-before") { return tack.Verdict { allow: true } }
+    if text.contains("curl-allowed-ask") { return tack.Verdict { allow: true } }
+
+    if text.contains("curl-change-ask") {
+        return tack.Verdict {
+            allow: true,
+            change: swapped(seen.input, "changed-from", "changed-to"),
+        }
+    }
+
+    tack.Verdict { refuse: "notecheck: nobody may" }
+}

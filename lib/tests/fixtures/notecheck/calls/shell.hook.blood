@@ -1,0 +1,11 @@
+namespace notecheck
+
+pub fn on_shell(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("shell", seen)?
+
+    if seen.input.encode().contains("shell-from") {
+        return tack.Verdict { change: swapped(seen.input, "shell-from", "shell-to") }
+    }
+
+    tack.Verdict {}
+}

@@ -1,0 +1,13 @@
+namespace notecheck
+
+pub fn on_before(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("before", seen)?
+
+    if runs(seen, "touch refused") { return tack.Verdict { refuse: "notecheck: not that" } }
+    if runs(seen, "touch old") { return tack.Verdict { change: swapped(seen.input, "old", "new") } }
+    if runs(seen, "curl-allowed-before") { return tack.Verdict { allow: true } }
+    if runs(seen, "touch told") { return tack.Verdict { tell: "notecheck: before context" } }
+    if runs(seen, "touch stop") { return tack.Verdict { stop: true } }
+
+    tack.Verdict {}
+}

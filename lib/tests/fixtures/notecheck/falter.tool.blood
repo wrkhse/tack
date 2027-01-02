@@ -1,0 +1,5 @@
+namespace notecheck
+
+/// Always fails
+@derive(tack.ReadTool)
+pub fn falter() -> str fails { tack.Refused } { fail tack.refuse("faltered", "as always") }

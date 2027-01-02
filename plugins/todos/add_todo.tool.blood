@@ -1,0 +1,14 @@
+namespace todos
+
+/// Add a todo to the project
+@derive(tack.WriteTool)
+pub fn add_todo(text: str) -> str needs { tack.Workspace } fails { tack.Refused } {
+    if text.trim().is_empty() || text.contains("\n") {
+        fail tack.refuse("invalid_args", "a todo is one line of text")
+    }
+
+    let old = load()?
+    let gap = if old.is_empty() || old.ends_with("\n") { "" } else { "\n" }
+    tack.Workspace.write(FILE, "$old$gap- [ ] $text\n")?
+    "added $text"
+}

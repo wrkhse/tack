@@ -1,0 +1,9 @@
+namespace notecheck
+
+pub fn on_subagent(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("subagent", seen)?
+
+    if seen.result == .Null { return tack.Verdict { tell: "notecheck: helper context" } }
+
+    tack.Verdict {}
+}

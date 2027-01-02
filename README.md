@@ -13,10 +13,9 @@ people who use a plugin install only the plugin.
 tack new notes
 ```
 
-This makes `notes/notes.blood`, a complete plugin with one tool:
+This makes `notes/manifest.json`, which says what the plugin is for, and `notes/hello.tool.blood`, its one tool:
 
 ```blood
-/// Say here what notes is for.
 namespace notes
 
 /// Say hello to someone

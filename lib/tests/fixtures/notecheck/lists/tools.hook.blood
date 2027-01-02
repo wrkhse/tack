@@ -1,0 +1,13 @@
+namespace notecheck
+
+pub fn on_tools(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("tools", seen)?
+
+    if tack.Shared.get("broken") != .Null {
+        return tack.Verdict { change: std.json.Value.parse("[null]") ?? .Null }
+    }
+
+    let listed = without(seen.input, "\"websearch\"", "-", "-")
+    let kept = without(listed, "\"edit\"", "-", "-")
+    tack.Verdict { change: relabel(kept, "read", "notecheck: changed tool") }
+}

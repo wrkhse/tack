@@ -1,0 +1,16 @@
+namespace files
+
+/// Create a file, or overwrite one. With `was`, only if that is still all of its text
+@derive(tack.WriteTool)
+pub fn write_file(
+    path: str,
+    content: str,
+    was: Option<str>,
+) -> str needs { tack.Workspace } fails { tack.Refused } {
+    if was is .Some(text) && tack.Workspace.read(path, MAX)? != std.bytes.of_str(text) {
+        fail tack.refuse("changed", "$path has other text by now, so nothing was written")
+    }
+
+    tack.Workspace.write(path, content)?
+    "wrote $path"
+}

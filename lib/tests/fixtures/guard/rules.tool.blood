@@ -1,0 +1,10 @@
+namespace guard
+
+/// List the rules that count
+@derive(tack.ReadTool)
+pub fn rules() -> str needs { runtime.Scripts } fails { tack.Refused } {
+    std.text.join(
+        scripts.tools.all("")?.map({ r => runtime.name_of(r) }),
+        "\n",
+    )
+}

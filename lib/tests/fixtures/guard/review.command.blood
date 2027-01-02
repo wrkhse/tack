@@ -1,0 +1,5 @@
+namespace guard
+
+/// Review the current changes
+@derive(tack.Command)
+pub fn review() -> str { "Review the current changes." }

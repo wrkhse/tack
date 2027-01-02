@@ -1,0 +1,15 @@
+namespace guard
+
+pub fn on_before(
+    seen: tack.Hook,
+) -> tack.Verdict needs { std.Log, runtime.Scripts } fails { tack.Refused } {
+    for rule in scripts.tools.all(seen.folder)? {
+        let reply = provide { runtime.NoFunctions } {
+            runtime.ask(rule, [], "tool_before", seen, [])?
+        }
+
+        if reply.said is .Str { value } { return tack.Verdict { refuse: value.clone() } }
+    }
+
+    tack.Verdict {}
+}

@@ -1,0 +1,6 @@
+namespace notecheck
+
+pub fn on_start(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("start", seen)?
+    tack.Verdict { tell: "notecheck: start context", change: .Str { value: "notecheck start" } }
+}

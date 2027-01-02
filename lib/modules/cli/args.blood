@@ -1,7 +1,6 @@
 /// Turns what an agent or a person gave into a tool's arguments, and refuses anything the tool does not name.
 namespace command
 
-/// Give a coding agent these tools, or use them here
 @derive(cli.Command)
 enum Own {
     /// Connect to a coding agent: opencode, claude, codex or pi
@@ -29,8 +28,9 @@ enum Own {
 }
 
 /// The whole command line. A tool's arguments go by name or in their order.
-fn commands(name: str, tools: Vec<tack.Tool>, added: Vec<core.Added>) -> cli.Spec {
-    let all = cli.describe<Own>(name)
+fn commands(name: str, about: str, tools: Vec<tack.Tool>, added: Vec<core.Added>) -> cli.Spec {
+    let all = cli.root(name.clone(), about.clone())
+    cli.Command.spec<Own>(mut all, cli.ROOT_CMD)
     // `core.typed` takes them before this is asked; here they are for the help.
     for (word, help) in [
         ("on", "Use the folder on another machine: HOST:FOLDER, or a name given with --as"),
@@ -101,7 +101,7 @@ test "only the tool's own arguments, once each" {
     let tool = tack.tool("t", "", .Read, [tack.field<str>("path"), tack.field<Option<u64>>("head")])
 
     for argv in [["t", "a", "--head=3"].to_vec(), ["t", "--path", "a"].to_vec()] {
-        let line = cli.matches(commands("x", [tool.clone()], []), argv)?
+        let line = cli.matches(commands("x", "", [tool.clone()], []), argv)?
         assert broker.arguments(tool, from_line(tool, line)?)?.get("path")?.as_str() == .Some("a")
     }
 
@@ -122,7 +122,7 @@ test "only the tool's own arguments, once each" {
         ["t", "a", "x"].to_vec(),
     ] {
         let refused = try {
-            let line = cli.matches(commands("x", [tool.clone()], []), wrong)?
+            let line = cli.matches(commands("x", "", [tool.clone()], []), wrong)?
             let _ = broker.arguments(tool, from_line(tool, line)?)?
             false
         } catch {

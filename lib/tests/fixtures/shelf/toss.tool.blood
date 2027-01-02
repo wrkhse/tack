@@ -1,0 +1,10 @@
+namespace shelf
+
+/// Throw a book away
+@derive(tack.WriteTool)
+pub fn toss(book: str) -> str needs { tack.Workspace } fails { tack.Refused } {
+    let left = load()?
+    left.retain({ t => t != book })
+    tack.Workspace.write(FILE, std.text.join(left, "\n"))?
+    "tossed $book"
+}

@@ -1,0 +1,140 @@
+/// What an author's folder holds: `manifest.json`, and files whose names say what is in them.
+namespace tack_cli
+
+/// `scripts` has the folders of scripts with the languages that count in each, and code has each as `scripts.FOLDER`.
+/// `schema` is for editors.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct Manifest {
+    @std.Json(rename: "$$schema")
+    schema: str = "",
+    about: str,
+    scripts: Map<str, Vec<str>> = Map.new(),
+}
+
+/// One of the author's files. `function` is what the program calls in it, and `code` what it says outside comments and quotes.
+/// Both `kind` and `function` are empty for a file of other code, and `when` for all but hooks.
+struct Part { path: str, kind: str, when: str, function: str, code: str }
+
+/// Reads a file of JSON, and says where it is wrong.
+fn decoded<T: std.Json>(path: str) -> T needs { std.sys.Fs } fails { tack.Refused } {
+    let text = std.sys.Fs.read_text(path) ?? fail tack.refuse("no_json", "$path cannot be read")
+    try {
+        std.json.decode<T>(text)?
+    } catch {
+        bad => {
+            let at = bad.location(std.bytes.of_str(text))
+            fail tack.refuse("bad_json", "$path:${at.line}:${at.column}: $bad")
+        }
+    }
+}
+
+/// `rules.tool.blood` holds the tool `rules`, `review.command.blood` the command `review`, and `before.hook.blood` the hook
+/// `on_before`. Where several hear one hook, `no_push.before.hook.blood` holds `no_push`.
+fn part(path: str, text: str) -> Part fails { tack.Refused } {
+    let words = std.text.split(std.path.file_name(path) ?? "", ".")
+    let n = words.len()
+    let kind = if n > 2 { words[n - 2].clone() } else { "" }
+    let when = if kind == "hook" { words[n - 3].clone() } else { "" }
+
+    if n > 2 && !(n == 3 && ["tool", "command", "hook"].to_vec().contains(kind))
+        && !(n == 4 && kind == "hook") || words[0] == "package" {
+        fail tack.refuse(
+            "bad_name",
+            "$path: a file ends in .tool.blood, .command.blood, .hook.blood or, for other code, only .blood, and is not package.blood",
+        )
+    }
+
+    if kind == "hook" && !core.HOOKS.to_vec().contains(when) {
+        fail tack.refuse(
+            "bad_name",
+            "$path: there is no hook $when, only ${std.text.join(core.HOOKS.to_vec(), ", ")}",
+        )
+    }
+
+    let code = code_of(text)
+
+    for (holds, marks, where) in [
+        ("tool", ["tack.ReadTool", "tack.WriteTool"].to_vec(), "NAME.tool.blood"),
+        ("command", ["tack.Command"].to_vec(), "NAME.command.blood"),
+        ("hook", ["pub fn on_"].to_vec(), "WHEN.hook.blood, as on_WHEN"),
+    ] {
+        let found = marks.map({ m => std.text.split(code, m).len() - 1 }).fold(0, { a, c => a + c })
+
+        if found != (if kind == holds && n == 3 { 1 } else { 0 }) {
+            fail tack.refuse("wrong_file", "$path has $found of a $holds; each is alone in $where")
+        }
+    }
+
+    if kind == "hook" && !code.contains("fails {") {
+        fail tack.refuse("bad_hook", "$path: a hook says that it fails { tack.Refused }")
+    }
+
+    Part {
+        path: path.clone(),
+        kind: kind.clone(),
+        when: when.clone(),
+        function: if n < 3 {
+            ""
+        } else if kind == "hook" && n == 3 {
+            "on_$when"
+        } else {
+            words[0].clone()
+        },
+        code,
+    }
+}
+
+/// The text without comments and what is in quotes. What is between triple quotes stays, which can refuse a file or make a
+/// program larger. Code inside a quoted `${}` is left out, and the compiler refuses it when nothing else names what it uses.
+fn code_of(text: str) -> str {
+    let rows: Vec<str> = []
+
+    for line in std.text.split(text, "\n") {
+        if line.trim().starts_with("//") { continue }
+
+        let pieces = std.text.split(line.replace("\\\\", "").replace("\\\"", ""), "\"")
+        rows.push("\n")
+        for i in 0..pieces.len() { if i % 2 == 0 { rows.push(pieces[i].clone()) } }
+    }
+
+    std.text.join(rows, "")
+}
+
+/// The constants `scripts.FOLDER`, in a file that no author can have.
+fn constants(name: str, scripts: Map<str, Vec<str>>) -> str {
+    let rows = "namespace $name.scripts\n"
+
+    for (folder, languages) in scripts.entries() {
+        let all = std.text.join(
+            languages.map({ l => "runtime.$l()" }),
+            ", ",
+        )
+        rows.push(
+            "pub const $folder: runtime.Folder = runtime.Folder { path: \"$folder\", languages: [$all] }\n",
+        )
+    }
+
+    rows
+}
+
+test "what a file's name says it holds" {
+    let hook = "fails { tack.Refused }"
+    assert part("in/add.tool.blood", "@derive(tack.ReadTool)")?.function == "add"
+    assert part("before.hook.blood", "pub fn on_before() $hook")?.function == "on_before"
+    assert part("in/no_push.before.hook.blood", hook)?.function == "no_push"
+    assert part("more.blood", "// @derive(tack.Command)\nlet a = \"tack.ReadTool)\"")?.function
+        == ""
+    assert code_of("a(\"\\\"\", b, \"\\\\\", c)") == "\na(, b, , c)"
+
+    for (path, text) in [
+        ("a.read.blood", ""),
+        ("a.b.tool.blood", ""),
+        ("befor.hook.blood", ""),
+        ("before.hook.blood", ""),
+        ("package.blood", ""),
+        ("more.blood", "@derive(tack.ReadTool)"),
+    ] {
+        assert (try part(path, text)) is .Err(_)
+    }
+}

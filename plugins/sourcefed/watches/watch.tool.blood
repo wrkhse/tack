@@ -1,0 +1,54 @@
+namespace sourcefed
+
+/// Watch something and bring its events into this session. `sources` lists what there is, and which fields go in input, a JSON object
+@derive(tack.WriteTool)
+pub fn watch(
+    name: str,
+    source: Option<str>,
+    input: Option<str>,
+) -> str needs { std.Log, daemon.Works, tack.Plugin, runtime.Scripts } fails { tack.Refused } {
+    let kind = source ?? "lines"
+
+    if name.is_empty() || name.contains("/") || kind.contains("/") || kind.starts_with(".") {
+        fail tack.refuse("invalid_args", "names have no / in them")
+    }
+
+    if name == WEBHOOKS || kind == WEBHOOKS {
+        fail tack.refuse("invalid_args", "webhooks is the name of the listener; use another")
+    }
+
+    let given = std.json.Value.parse(input ?? "{}") ?? fail tack.refuse(
+        "invalid_args",
+        "input is not JSON",
+    )
+    let folder = tack.Plugin.folder()
+    let script = code(kind, folder)?
+
+    if !(given is .Object { .. }) {
+        fail tack.refuse("invalid_args", "input must be a JSON object")
+    }
+
+    if ask(script, "check_fields", given)?.as_str() is .Some(wrong) {
+        fail tack.refuse("invalid_args", "$kind: $wrong")
+    }
+
+    let session = tack.Plugin.session()
+
+    for w in daemon.Works.list()? {
+        if w.name == name && !w.session.is_empty() && w.session != session {
+            fail tack.refuse(
+                "taken",
+                "$name is watched by another session; use another name, or unwatch it first",
+            )
+        }
+    }
+
+    daemon.Works.start(daemon.Work {
+        name: name.clone(),
+        kind: kind.clone(),
+        folder,
+        session: session.clone(),
+        input: given,
+    })?
+    "watching $name with ${script.script.path}${if session.is_empty() { "; its events are only kept, since nothing can be sent to where you are" } else { "" }}"
+}

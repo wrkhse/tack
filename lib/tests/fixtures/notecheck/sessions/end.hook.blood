@@ -1,0 +1,6 @@
+namespace notecheck
+
+pub fn on_end(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("end", seen)?
+    tack.Verdict {}
+}

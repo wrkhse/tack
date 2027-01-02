@@ -1,18 +1,13 @@
 /// Runs the script behind a watch, and what that file can call.
 namespace sourcefed
 
-/// Sources, and the helpers they can use.
-const SOURCES: runtime.Folder = runtime.Folder { path: "sources", languages: [runtime.lua()] }
-
-const LIB: runtime.Folder = runtime.Folder { path: "lib", languages: [runtime.lua()] }
-
 /// A source with the files in `lib` before it, the plugin's own first so that yours can replace what they define. `mark`
 /// changes when any of them does.
 struct Code { script: runtime.Script, libs: Vec<runtime.Script>, mark: str }
 
 fn code(kind: str, folder: str) -> Code needs { runtime.Scripts } fails { tack.Refused } {
-    let script = SOURCES.nearest(kind, folder)?
-    let libs = LIB.all(folder)?
+    let script = scripts.sources.nearest(kind, folder)?
+    let libs = scripts.lib.all(folder)?
     let mark = "${script.path}\n"
 
     for l in libs {

@@ -80,15 +80,15 @@ fn new_plugin(
     if std.sys.Fs.exists(folder)? { fail tack.refuse("exists", "$folder is already there") }
 
     std.sys.Fs.make_dir_all(folder)?
-    put("$folder/$name.blood", """
-/// Say here what $name is for.
+    put("$folder/manifest.json", "{\n  \"about\": \"Say here what $name is for\"\n}\n")?
+    put("$folder/hello.tool.blood", """
 namespace $name
 
 /// Say hello to someone
 @derive(tack.ReadTool)
 pub fn hello(name: str) -> str { "hello $$name" }
 """)?
-    core.print("wrote $folder/$name.blood\nnext: tack build $folder")?
+    core.print("wrote $folder/manifest.json and hello.tool.blood\nnext: tack build $folder")?
     0
 }
 

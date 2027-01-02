@@ -1,0 +1,37 @@
+namespace notecheck
+
+pub fn on_after(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
+    note("after", seen)?
+
+    if runs(seen, "echo loud") {
+        return tack.Verdict {
+            tell: "notecheck: heard it",
+            change: swapped(seen.result, "loud", "hushed"),
+        }
+    }
+
+    if runs(seen, "echo zeb") || seen.input.encode().contains("secret.txt") {
+        return tack.Verdict { change: .Str { value: "notecheck: covered" } }
+    }
+
+    if runs(seen, "echo bent") {
+        return tack.Verdict { tell: "notecheck: still told", change: .Bool { value: true } }
+    }
+
+    if runs(seen, "no-such-error") {
+        return tack.Verdict {
+            tell: "notecheck: failure told",
+            change: .Str { value: "notecheck: turned into a result" },
+        }
+    }
+
+    if seen.tool.ends_with("hello") {
+        return tack.Verdict { change: .Str { value: "notecheck: changed hello" } }
+    }
+
+    if runs(seen, "echo structured") {
+        return tack.Verdict { change: .Str { value: "notecheck: changed structured" } }
+    }
+
+    tack.Verdict {}
+}
