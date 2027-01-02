@@ -1,5 +1,4 @@
-/// Watches things outside and keeps what happens there as events.
-namespace sourcefed
+// Watches things outside and keeps what happens there as events.
 
 fn ask(
     source: Code,
@@ -7,13 +6,11 @@ fn ask(
     given: std.json.Value,
 ) -> std.json.Value needs { std.Log, runtime.Scripts } fails { tack.Refused } {
     try {
-        provide { runtime.NoFunctions } {
-            let reply = runtime.ask(source.script, source.libs, function, given, [])?
+        let reply = source.script.ask(function, given, source.libs)?
 
-            if !reply.found { fail tack.refuse("script_failed", "it has no function $function") }
+        if !reply.found { fail tack.refuse("script_failed", "it has no function $function") }
 
-            reply.said
-        }
+        reply.said
     }
     catch {
         tack.Refused { code, message } => fail tack.refuse(code, "${source.script.path}: $message")
@@ -21,7 +18,7 @@ fn ask(
 }
 
 fn said(data: std.json.Value, name: str) -> str {
-    let value = data.get(name) ?? .Null
+    let value = data.field(name)
     value.as_str() ?? value.encode()
 }
 
@@ -32,7 +29,7 @@ pub fn deliver(
 ) -> daemon.Outcome needs { tack.Outside } fails { tack.Refused } {
     let text = "${event.work}: ${said(event.data, "summary")}"
 
-    if (event.data.get("body") ?? .Null) is .Str { value } { text.push("\n\n$value") }
+    if event.data.field("body") is .Str { value } { text.push("\n\n$value") }
 
     let verdict = tack.Outside.hook("sourcefed.event", tack.Hook {
         folder: event.folder.clone(),
@@ -47,5 +44,5 @@ pub fn deliver(
 
     if !why.is_empty() { text.push("\n\n(Not checked fully. $why)") }
 
-    .Send { text, quiet: (event.data.get("quiet") ?? .Null) is .Bool { value: true }, why }
+    .Send { text, quiet: event.data.field("quiet") is .Bool { value: true }, why }
 }

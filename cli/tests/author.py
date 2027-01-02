@@ -95,7 +95,7 @@ with tempfile.TemporaryDirectory() as tmp:
     documents = tmp / "documents"
     (documents / "theirs").mkdir(parents=True)
     shutil.copy(notes / "manifest.json", theirs)
-    (theirs / "hello.tool.blood").write_text((notes / "hello.tool.blood").read_text().replace("namespace notes", "namespace theirs"))
+    shutil.copy(notes / "hello.tool.blood", theirs)
     links = ".work", ".work/theirs", ".work/theirsmain", ".work/lib/sdk", "theirs", "theirs.new"
     for link in links:
         (documents / "theirs/thesis.txt").write_text("thesis")
@@ -187,7 +187,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert "\x1b" not in got.stderr, got
         print("ok a release has a program for each system, and only what we made goes out")
     idle = notes / "idle.hook.blood"
-    idle.write_text('namespace notes\n\nfn on_monday() -> str { "more" }\n\npub fn on_idle(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } { tack.Verdict { tell: on_monday() } }\n')
+    idle.write_text('namespace notes\n\nfn on_monday() -> str { "more" }\n\npub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: on_monday() } }\n\npub fn answer(name: str, seen: tack.Hook) -> tack.Verdict { tack.Verdict {} }\n')
     (notes / "hello.tool.blood").unlink()
     assert tack("build", "notes", cwd=tmp).returncode == 0, "hooks are enough, and a helper may be called on_monday"
     (notes / "hello.tool.blood").write_text(first)
@@ -196,7 +196,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert '"tell":"more"' in got.stdout, got
     idle.unlink()
     (tmp / "daemon").mkdir()
-    (tmp / "daemon/daemon.blood").write_text(first.replace("namespace notes", "namespace daemon"))
+    (tmp / "daemon/daemon.blood").write_text(first)
     refused(tack("build", "daemon", cwd=tmp), "taken by a part of Tack")
     (notes / "bare.tool.blood").write_text("namespace notes\n\n@derive(tack.ReadTool)\npub fn bare() -> str { \"\" }\n")
     refused(tack("build", "notes", cwd=tmp), "needs a doc comment")

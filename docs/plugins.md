@@ -21,7 +21,8 @@ You write no package files and no list of tools. The names of the files say what
 | `no_rm.before.hook.blood` | One of [several hooks](#several-hooks-of-one-kind) of a kind, as `no_rm` |
 | `more.blood`              | Any other code, which all files can use                                  |
 
-- **Folders are yours to choose.** Every file says `namespace PLUGIN`, in whatever folder it is. `build` and `tests` are left out.
+- **Folders are yours to choose.** All files see each other's code, in whatever folder they are. `build` and `tests` are left out.
+- **No file needs a `namespace`,** since `tack build` adds `namespace PLUGIN` in front of the first line. Write a comment about the whole file with `//`, because Blood takes `///` for the comment of what follows it.
 - **A file that does not hold what its name says is refused,** and so is a tool, command or hook in any other file.
 - **`about` in the manifest is what people and agents read:** `{ "about": "Keeps notes." }`. A field that Tack does not know is refused.
 
@@ -65,17 +66,27 @@ in your program, and leaves it out of others.
 | `daemon.Web`      | For background work: answers webhooks                                    |
 | `runtime.Scripts` | Scripts from the project, the person and the plugin                      |
 
+Functions that need the same services can share one name for them. It gives a plugin nothing that the list does not:
+
+```blood
+bundle Rules = { tack.Model, tack.Shared, runtime.Scripts }
+
+fn ask(text: str) -> bool needs { Rules } fails { tack.Refused } { ... }
+```
+
 The comments in [`lib/sdk`](../lib/sdk), [`lib/plugins/daemon`](../lib/plugins/daemon) and [`lib/plugins/runtime`](../lib/plugins/runtime) describe each one in full.
 
 ## Hooks
 
-A hook hears what an agent does. Each is one function, such as this one in `idle.hook.blood`, and says `fails { tack.Refused }` even when it never does:
+A hook hears what an agent does. Each is one function, such as this one in `idle.hook.blood`:
 
 ```blood
-pub fn on_idle(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
-    tack.Verdict { tell: "Run the tests before you stop." }
+pub fn on_idle(seen: tack.Hook) -> tack.Verdict {
+    .{ tell: "Run the tests before you stop." }
 }
 ```
+
+`.{ }` is short for `tack.Verdict { }` where the compiler knows that one is wanted. Empty, it lets everything go on.
 
 | Function      | When                               | What it can do                                                                         | Missing in                              |
 | ------------- | ---------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------- |
@@ -96,6 +107,7 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
 | `on_shell`    | A shell is about to run            | Change its command, folder, environment or time limit                                  | Claude Code, Codex; Pi sees `!cmd` only |
 
 - **An agent starts the plugin only for the hooks it has.** `install` says which of them the agent lacks.
+- **One that can fail says `fails { tack.Refused }`,** as tools and commands do. Without it, `fail` or `?` does not build.
 - **When `on_before` fails, the call is refused** and the agent gets the reason, also when the hook crashes or takes too long.
 - **When any other hook fails, the agent goes on** and the reason is shown or logged.
 - **A plugin that is removed, or whose program is gone, refuses nothing,** also in a session that was open before.
@@ -122,6 +134,49 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
   the agent goes on without it, or refuses the call in `on_before`. Codex gives `on_before` 55.
 - **A plugin's tool has a name of its own in each agent,** such as `mcp__files__write_file` in Codex and `files_write_file` in Pi. Look at how
   `tool` ends.
+
+### What a tool call does
+
+Agents name the fields of their tools differently, and a misspelt name in `seen.input` only finds nothing. These give the common
+calls typed, so a misspelt field does not build:
+
+| Function         | What it gives                                                                            |
+| ---------------- | ---------------------------------------------------------------------------------------- |
+| `seen.shell()`   | `command` and `folder`, or none for another tool                                         |
+| `seen.read()`    | `path`, `offset` and `limit`, or none for another tool                                   |
+| `seen.changes()` | Each file that a write, an edit or a patch changes: its `path`, and `what` becomes of it |
+
+```blood
+pub fn on_before(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
+    if seen.shell()? is .Some(call) && call.command.contains("rm -rf") {
+        return .{ refuse: "Delete files one at a time." }
+    }
+
+    for change in seen.changes()? {
+        if change.path.ends_with(".env") { return .{ refuse: "Leave .env alone." } }
+    }
+
+    .{}
+}
+```
+
+For any other tool, such as an MCP server's, `input_as` gives the input as a type of your own:
+
+```blood
+@derive(std.Json)
+struct Issue { title: str, body: Option<str> }
+
+if seen.tool.ends_with("create_issue") {
+    let issue: Issue = seen.input_as()?
+    if issue.title.is_empty() { return .{ refuse: "Give the issue a title." } }
+}
+```
+
+- **`input_as` fails when a field is missing or of another kind.** One with a default or an `Option` may be missing, so a misspelt name there only finds nothing.
+- **`seen.input.field("labels")` is one field as it came,** or `.Null` when there is none, as is `field` of any other JSON.
+- **They fail when such a call cannot be read,** as when an agent renames a field. In `on_before` the call is then refused.
+- **Paths are as the agent wrote them,** so some are relative to `seen.folder`.
+- **They are for `on_before` and `on_after`.** In OpenCode, `on_ask` has the permission as its input, not the call.
 
 ### Several hooks of one kind
 
@@ -275,11 +330,11 @@ Only the folders and languages you name are looked in, nearest first:
    except in `tests`.
 
 `all` gives every script in a folder, with its `level`: 0 for the plugin's own, 1 for the person's and more for a project's.
-`nearest` gives the one with that name, without its ending, in the order of the languages. `runtime.ask` calls one of a
-script's functions, and `runtime.run` one that goes on and keeps its state. You choose which functions a script can call, with a
-layer of `tack.Functions`.
+`nearest` gives the one with that name, without its ending, in the order of the languages. `SCRIPT.ask` calls one of a
+script's functions, and takes helpers to load before it as `libs`. `runtime.run` calls one that goes on and keeps its state.
+To choose functions of yours that a script can call, use `runtime.ask` with a layer of `tack.Functions`.
 
-Both take any value with `@derive(std.Json)`, or a `std.json.Value`, and the script gets its fields. This hook lets a script refuse a
+All take any value with `@derive(std.Json)`, or a `std.json.Value`, and the script gets its fields. This hook lets a script refuse a
 tool call, with `function tool_before(ctx, seen)` and `seen.input.command` in Lua:
 
 ```blood
@@ -287,8 +342,7 @@ pub fn on_before(
     seen: tack.Hook,
 ) -> tack.Verdict needs { std.Log, runtime.Scripts } fails { tack.Refused } {
     let rule = scripts.rules.nearest("tidy", seen.folder)?
-    let reply = provide { runtime.NoFunctions } { runtime.ask(rule, [], "tool_before", seen, [])? }
-    tack.Verdict { refuse: reply.said.as_str() ?? "" }
+    .{ refuse: rule.ask("tool_before", seen)?.said.as_str() ?? "" }
 }
 ```
 
@@ -366,7 +420,7 @@ pub fn hello() -> str needs { std.Log } {
 ```
 
 `logs ID` shows it under its call as `warn  hello was called times=1`. `print` in a script or hook file, in any language, does the same, as `info`. Such a line
-is never sent anywhere. A function that calls `runtime.ask` or `runtime.run` needs `std.Log` too. In `work` the lines wait with the poll's
+is never sent anywhere. A function that asks or runs a script needs `std.Log` too. In `work` the lines wait with the poll's
 other steps: they are written under the event a poll finds, and dropped with the rest when it finds nothing.
 
 **In Codex,** `install` also approves the plugin's own hooks, because Codex skips the others without a word. `/hooks` in Codex shows them.

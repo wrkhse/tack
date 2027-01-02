@@ -26,7 +26,8 @@ fn program(
 
     for when in core.HOOKS {
         let calls = files.filter({ f => f.when == when }).map({ f =>
-            "            if turns.open { turns.add(try $name.${f.function}(turns.seen)) }\n"
+            let heard = "$name.${f.function}(turns.seen)"
+            "            if turns.open { turns.add(${if fails(files, f.function) { "try $heard" } else { ".Ok($heard)" }}) }\n"
         })
 
         if calls.is_empty() { continue }
@@ -76,7 +77,7 @@ ${std.text.join(arms, "\n")}
 
 $own
 $several
-fn answer(name: str, seen: tack.Hook) -> tack.Verdict needs { $given } fails { tack.Refused } { ${if has(files, "answer") { "$name.answer(name, seen)?" } else { nothing }} }
+fn answer(name: str, seen: tack.Hook) -> tack.Verdict needs { $given } fails { tack.Refused } { ${if has(files, "answer") { "$name.answer(name, seen)${if fails(files, "answer") { "?" } else { "" }}" } else { nothing }} }
 
 fn hook(when: str, seen: tack.Hook, trace: str) -> tack.Verdict needs { $given, tack.HookFiles } fails { tack.Refused } {
     if when.contains(":") { return tack.Outside.hook(when, seen) }
@@ -185,6 +186,14 @@ $first        command.main("$name", ${std.json.encode(about).replace("$$", "$$$$
 /// Whether the author's code has a function.
 fn has(files: Vec<Part>, name: str) -> bool {
     files.any({ f => f.code.contains("pub fn $name(") })
+}
+
+/// Whether the author's function says that it can fail. Blood refuses a `try` or `?` on one that cannot.
+fn fails(files: Vec<Part>, name: str) -> bool {
+    files.any({ f =>
+        let parts = std.text.split(f.code, "pub fn $name(")
+        parts.len() > 1 && std.text.split(parts[1], "fn ")[0].contains("fails {")
+    })
 }
 
 /// Whether a tool reads or writes, as its @derive says.

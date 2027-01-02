@@ -2,6 +2,7 @@ namespace notecheck
 
 pub fn on_before(seen: tack.Hook) -> tack.Verdict needs { tack.Shared } fails { tack.Refused } {
     note("before", seen)?
+    note("typed", typed(seen)?)?
 
     if runs(seen, "touch refused") { return tack.Verdict { refuse: "notecheck: not that" } }
     if runs(seen, "touch old") { return tack.Verdict { change: swapped(seen.input, "old", "new") } }

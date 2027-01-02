@@ -1,5 +1,3 @@
-namespace sourcefed
-
 /// Stop watching; a later watch of that name, source and input goes on from the same place
 @derive(tack.WriteTool)
 pub fn unwatch(name: str) -> str needs { daemon.Works } fails { tack.Refused } {

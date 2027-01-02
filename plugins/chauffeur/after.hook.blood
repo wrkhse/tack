@@ -1,15 +1,5 @@
-namespace chauffeur
-
-pub fn on_after(seen: tack.Hook) -> tack.Verdict
-    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
-    fails { tack.Refused }
-{ advised(seen)? }
-
 /// After a call, the agent is told what all rules say. A project's come last, as in `checked`.
-fn advised(seen: tack.Hook) -> tack.Verdict
-    needs { std.Log, tack.Clock, tack.Model, runtime.Scripts, tack.Shared }
-    fails { tack.Refused }
-{
+pub fn on_after(seen: tack.Hook) -> tack.Verdict needs { Rules } fails { tack.Refused } {
     let begun = seconds()?
     let call = call_of(seen)
     let told: Vec<str> = []
@@ -40,14 +30,14 @@ fn advised(seen: tack.Hook) -> tack.Verdict
                 || due(
                     "${seen.session} ${seen.helper} ${rule.path} $text",
                     begun,
-                    (said.also.get("cooldown") ?? .Null).as_i64() ?? 0,
+                    said.also.field("cooldown").as_i64() ?? 0,
                 ) {
                 told.push(text)
             }
         }
     }
 
-    tack.Verdict { tell: std.text.join(told, "\n\n"), problem: std.text.join(wrong, "; ") }
+    .{ tell: std.text.join(told, "\n\n"), problem: std.text.join(wrong, "; ") }
 }
 
 /// Whether to say it: not within the cooldown, which is a week at most. When that cannot be saved, it is said again.
