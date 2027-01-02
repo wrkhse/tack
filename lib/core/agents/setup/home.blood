@@ -115,6 +115,31 @@ pub bundle Machine = {
 
 pub fn no(why: str) -> tack.Refused { tack.refuse("outside", why) }
 
+/// Arguments that hand curl a token's file under a name to use in others, so the token is in neither.
+pub fn lend(
+    home: str,
+    variable: str,
+    name: str,
+) -> Vec<str> needs { std.sys.Fs } fails { tack.Refused } {
+    let file = "$home/tokens/$name"
+
+    if name.contains("/") || !(std.sys.Fs.exists(file) ?? false) {
+        fail no("there is no token at $file")
+    }
+
+    ["--variable", "$variable@$file"]
+}
+
+/// Arguments that have curl send this header. None for one that could take the token to another customer of the same server.
+pub fn header(name: str, value: str) -> Option<Vec<str>> {
+    let line = "$name: $value"
+    let key = std.text.lower(name)
+
+    if !plain(key) || key == "host" || line.contains("\n") || line.contains("\r") { return .None }
+
+    .Some(["-H", line])
+}
+
 pub fn field(v: std.json.Value, key: str) -> str { (v.get(key) ?? .Null).as_str() ?? "" }
 
 pub fn bad(why: str) -> tack.Refused { tack.refuse("invalid_args", why) }

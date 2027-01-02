@@ -171,23 +171,14 @@ fn post(
     )
 
     if !p.token.is_empty() {
-        let file = "$home/tokens/${p.token}"
-
-        if p.token.contains("/") || !(std.sys.Fs.exists(file) ?? false) {
-            fail core.no("there is no token at $file")
-        }
-
-        cmd.args.append_cloned(
-            [
-                "--variable",
-                "token@$file",
-                "--expand-header",
-                "authorization: Bearer {{token:trim}}",
-            ].to_vec(),
-        )
+        cmd.args.append_cloned(core.lend(home, "token", p.token)?)
+        cmd.args.append_cloned(["--expand-header", "authorization: Bearer {{token:trim}}"].to_vec())
     }
 
-    cmd.args.append_cloned(headers(p)?)
+    for (name, value) in p.headers.entries() {
+        cmd.args.append_cloned(core.header(name, value) ?? fail core.no("bad header $name"))
+    }
+
     cmd.args.append_cloned(["--url", url].to_vec())
     let said = try {
         std.sys.Process.run(cmd)?.stdout
@@ -199,26 +190,6 @@ fn post(
     }
 
     if !said.starts_with("2") { fail core.no("it answered $said") }
-}
-
-/// The curl arguments for the place's own headers, each checked first.
-fn headers(p: logs.Place) -> Vec<str> fails { tack.Refused } {
-    let args: Vec<str> = []
-
-    for (name, value) in p.headers.entries() {
-        let line = "$name: $value"
-
-        if !core.plain(std.text.lower(name))
-            || std.text.lower(name) == "host"
-            || line.contains("\n")
-            || line.contains("\r") {
-            fail core.no("bad header $name")
-        }
-
-        args.append_cloned(["-H", line].to_vec())
-    }
-
-    args
 }
 
 /// Gives the lines to a program on its standard input.

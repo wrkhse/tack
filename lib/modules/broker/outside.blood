@@ -40,23 +40,6 @@ fn site(access: Access, host: str, account: str) -> Site fails { tack.Refused } 
     access.sites.get(under) ?? fail core.no("requests to $host are not allowed")
 }
 
-/// Hands curl a token's file under a name to use in its arguments, so the token is in neither.
-fn lend(
-    mut cmd: std.sys.Command,
-    home: str,
-    variable: str,
-    name: str,
-) needs { std.sys.Fs } fails { tack.Refused } {
-    let file = "$home/tokens/$name"
-
-    if name.contains("/") || !(std.sys.Fs.exists(file) ?? false) {
-        fail core.no("there is no token at $file")
-    }
-
-    cmd.args.push("--variable")
-    cmd.args.push("$variable@$file")
-}
-
 @derive(std.Json)
 struct Said { status: u64, headers: Map<str, Vec<str>> }
 
@@ -83,14 +66,14 @@ fn request(
     }
 
     if !to.token.is_empty() {
-        lend(mut cmd, home, "token", to.token)?
+        cmd.args.append_cloned(core.lend(home, "token", to.token)?)
 
         if to.user.is_empty() {
             cmd.args.append_cloned(
                 ["--expand-header", "authorization: Bearer {{token:trim}}"].to_vec(),
             )
         } else {
-            lend(mut cmd, home, "user", to.user)?
+            cmd.args.append_cloned(core.lend(home, "user", to.user)?)
             cmd.args.append_cloned(["--expand-user", "{{user:trim}}:{{token:trim}}"].to_vec())
         }
     }
@@ -104,17 +87,8 @@ fn request(
 
     if (options.get("headers") ?? .Null) is .Object { keys, values } {
         for i in 0..keys.len() {
-            let line = "${keys[i]}: ${values[i].as_str() ?? values[i].encode()}"
-
-            // A host of its own could take the token to another customer of the same server.
-            if !core.plain(std.text.lower(keys[i]))
-                || std.text.lower(keys[i]) == "host"
-                || line.contains("\n")
-                || line.contains("\r") {
-                fail core.no("bad header")
-            }
-
-            cmd.args.append_cloned(["-H", line].to_vec())
+            let value = values[i].as_str() ?? values[i].encode()
+            cmd.args.append_cloned(core.header(keys[i], value) ?? fail core.no("bad header"))
         }
     }
 

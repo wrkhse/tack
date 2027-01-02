@@ -207,20 +207,24 @@ def poll(input, cursor, now):
     return {"cursor": {"seen": input["n"], "polls": shared["polls"]}, "events": events}
 ''',
 }
+# The same words in both languages.
+REQUESTS = {"other_customer": "http('https://allowed.example/', {'headers': {'Host': 'evil.example'}})", "two_headers": "http('https://allowed.example/', {'headers': {'x-a': 'b\\nhost: evil.example'}})",
+            "no_token": "http('https://keyed.example/', {})"}
 SOURCE_HOSTILE = {
     "js": {"loop": "while (true) {}", "memory": "const a = []; for (;;) a.push(new Uint8Array(1e7));", "other_host": "http('https://evil.example/', {})",
-           "plain_http": "http('http://allowed.example/', {})", "program": "mcp('/bin/sh', 'x', {})"},
+           "plain_http": "http('http://allowed.example/', {})", "program": "mcp('/bin/sh', 'x', {})", **REQUESTS},
     "py": {"loop": "while True:\n        pass", "memory": "a = []\n    while True:\n        a.append(bytearray(10000000))", "other_host": "http('https://evil.example/', {})",
-           "plain_http": "http('http://allowed.example/', {})", "program": "mcp('/bin/sh', 'x', {})", "file": "open('/etc/passwd')"},
+           "plain_http": "http('http://allowed.example/', {})", "program": "mcp('/bin/sh', 'x', {})", "file": "open('/etc/passwd')", **REQUESTS},
 }
 SAID = {"loop": "steps", "other_host": "requests to evil.example are not allowed", "plain_http": "only https", "program": "is not a program",
+        "other_customer": "bad header", "two_headers": "bad header", "no_token": "there is no token at ",
         "memory": {"js": "out of memory", "py": "MemoryError"}, "file": "EPERM"}
 
 
 def sources(d):
     """A poll source finds the same in each language, with the input checked, and one that misbehaves fails and reaches nothing."""
     (d.dir / "tack/access").mkdir(parents=True)
-    (d.dir / "tack/access/feed.json").write_text(json.dumps({"sites": {"allowed.example": {}}, "settings": {"site": " here"}}))
+    (d.dir / "tack/access/feed.json").write_text(json.dumps({"sites": {"allowed.example": {}, "keyed.example": {"token": "missing"}}, "settings": {"site": " here"}}))
     folder = d.config / "sources"
     folder.mkdir(parents=True)
     found = {}

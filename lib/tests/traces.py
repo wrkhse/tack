@@ -325,6 +325,22 @@ def sends(h):
     finally: place.close()
 
 
+def unsent(h):
+    """A place whose token is missing, or whose header could take the token elsewhere, is sent nothing, and logs says why."""
+    place = Place()
+    try:
+        url = f"http://127.0.0.1:{place.port}"
+        for more, why in ({"token": "missing"}, f"there is no token at {h.at}/tokens/missing"), ({"token": "../tokens/axiom"}, "there is no token at"), ({"headers": {"Host": "x"}}, "bad header Host"), ({"headers": {"x-a": "b\nhost: x"}}, "bad header x-a"):
+            settings(h, {"to": "otlp", "url": url, **more})
+            h.hook("echo unsent")
+            until(lambda: why in h("tack", "logs"), why)
+        assert not place.got, place.got
+    finally: place.close()
+    ended(h)
+    (h.at / "traces/sent.json").unlink()
+    print("ok a place without its token, or with a bad header, is sent nothing, and logs says why")
+
+
 def down(h):
     port = free_port()
     settings(h, {"to": "otlp", "url": f"http://127.0.0.1:{port}"})
@@ -383,4 +399,4 @@ def quick(h):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         h = Home(tmp)
-        for part in together, shows, hides, failed, stopped, follows, ages, kept, unwritable, hooks, own, sends, down, late, quick: part(h)
+        for part in together, shows, hides, failed, stopped, follows, ages, kept, unwritable, hooks, own, sends, unsent, down, late, quick: part(h)
