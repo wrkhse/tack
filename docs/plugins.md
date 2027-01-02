@@ -70,10 +70,10 @@ The comments in [`lib/sdk`](../lib/sdk), [`lib/plugins/daemon`](../lib/plugins/d
 
 ## Hooks
 
-A hook hears what an agent does. Each is one function, such as this one in `idle.hook.blood`, and says `fails { tack.Refused }` even when it never does:
+A hook hears what an agent does. Each is one function, such as this one in `idle.hook.blood`:
 
 ```blood
-pub fn on_idle(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
+pub fn on_idle(seen: tack.Hook) -> tack.Verdict {
     tack.Verdict { tell: "Run the tests before you stop." }
 }
 ```
@@ -97,6 +97,7 @@ pub fn on_idle(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } {
 | `on_shell`    | A shell is about to run            | Change its command, folder, environment or time limit                                  | Claude Code, Codex; Pi sees `!cmd` only |
 
 - **An agent starts the plugin only for the hooks it has.** `install` says which of them the agent lacks.
+- **One that can fail says `fails { tack.Refused }`,** as tools and commands do. Without it, `fail` or `?` does not build.
 - **When a hook fails, the agent goes on** and the reason is shown or logged. A plugin that has to refuse then does so itself.
 - **A refusal wins over an `allow` from another plugin.** Changes are applied in turn.
 - **`on_idle` may give several turns in a row.** `turns` counts them since a person last spoke, and Tack stops after 20 in a row.

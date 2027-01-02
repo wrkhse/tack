@@ -66,10 +66,6 @@ fn part(path: str, text: str) -> Part fails { tack.Refused } {
         }
     }
 
-    if kind == "hook" && !code.contains("fails {") {
-        fail tack.refuse("bad_hook", "$path: a hook says that it fails { tack.Refused }")
-    }
-
     Part {
         path: path.clone(),
         kind: kind.clone(),
@@ -119,10 +115,9 @@ fn constants(name: str, scripts: Map<str, Vec<str>>) -> str {
 }
 
 test "what a file's name says it holds" {
-    let hook = "fails { tack.Refused }"
     assert part("in/add.tool.blood", "@derive(tack.ReadTool)")?.function == "add"
-    assert part("before.hook.blood", "pub fn on_before() $hook")?.function == "on_before"
-    assert part("in/no_push.before.hook.blood", hook)?.function == "no_push"
+    assert part("before.hook.blood", "pub fn on_before()")?.function == "on_before"
+    assert part("in/no_push.before.hook.blood", "")?.function == "no_push"
     assert part("more.blood", "// @derive(tack.Command)\nlet a = \"tack.ReadTool)\"")?.function
         == ""
     assert code_of("a(\"\\\"\", b, \"\\\\\", c)") == "\na(, b, , c)"

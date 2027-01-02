@@ -14,7 +14,7 @@ COMMAND = '(seen.input.get("command") ?? .Null).as_str() ?? ""'
 SEES = "tack.Verdict { tell: \"%s sees ${" + COMMAND + "}\" }"
 
 
-def hook(name, says): return f"namespace guard\n\npub fn {name}(seen: tack.Hook) -> tack.Verdict fails {{ tack.Refused }} {{\n    {says}\n}}\n"
+def hook(name, says): return f"namespace guard\n\npub fn {name}(seen: tack.Hook) -> tack.Verdict {'fails { tack.Refused } ' if 'fail ' in says else ''}{{\n    {says}\n}}\n"
 
 
 def build(files):
@@ -67,6 +67,7 @@ with tempfile.TemporaryDirectory() as tmp:
     refused("another namespace", {"a/watch.tool.blood": TOOL.replace("namespace guard", "namespace guard.a")}, "did you mean guard.a.ReadTool_for_watch?")
     bare = TOOL.split("\n\n", 1)[1]
     refused("a mistake in a file without a namespace, by its own line", {"a/watch.tool.blood": "// More.\n\n" + bare.replace('""', "nope")}, "guard/a/watch.tool.blood:5:25", "nope")
+    refused("a hook that fails without saying so, by its own line", {"no_rm.before.hook.blood": hook("no_rm", 'seen.shell()?\n    tack.Verdict {}')}, "guard/no_rm.before.hook.blood:4:", "fails")
     refused("an unknown field", {"manifest.json": '{ "about": "x", "script": {} }'}, "manifest.json:1:", "script")
     refused("no purpose", {"manifest.json": "{}"}, "manifest.json:1:", "about")
     refused("an unknown language", {"manifest.json": '{ "about": "x", "scripts": { "tools": ["lua", "ruby"] } }'}, "ruby")

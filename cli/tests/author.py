@@ -187,7 +187,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert "\x1b" not in got.stderr, got
         print("ok a release has a program for each system, and only what we made goes out")
     idle = notes / "idle.hook.blood"
-    idle.write_text('namespace notes\n\nfn on_monday() -> str { "more" }\n\npub fn on_idle(seen: tack.Hook) -> tack.Verdict fails { tack.Refused } { tack.Verdict { tell: on_monday() } }\n')
+    idle.write_text('namespace notes\n\nfn on_monday() -> str { "more" }\n\npub fn on_idle(seen: tack.Hook) -> tack.Verdict { tack.Verdict { tell: on_monday() } }\n\npub fn answer(name: str, seen: tack.Hook) -> tack.Verdict { tack.Verdict {} }\n')
     (notes / "hello.tool.blood").unlink()
     assert tack("build", "notes", cwd=tmp).returncode == 0, "hooks are enough, and a helper may be called on_monday"
     (notes / "hello.tool.blood").write_text(first)
